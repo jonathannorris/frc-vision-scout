@@ -89,6 +89,14 @@ def build_reference(match_id: str, save_samples: bool = True, start: int = 0, st
     return frames, med, pre
 
 
+def named_corners(q: np.ndarray) -> np.ndarray:
+    """The four corners of one tag as the detector returns them, reordered to tl, tr, br, bl as somebody facing the
+    upright tag sees them. The detector's order comes from the decoded pattern, so it also holds for a tag seen at a
+    steep slant, whose two highest corners in the picture are not its top corners (wall tags 6, 17 and 30 at Utah were
+    named one place off and thrown out). OpenCV's 36h11 patterns are stored upside down: always half a turn."""
+    return np.roll(np.asarray(q), -2, axis=0)
+
+
 def detect_tags(frames: np.ndarray, scales=(3, 4)) -> dict[int, dict]:
     d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     p = cv2.aruco.DetectorParameters()
@@ -109,11 +117,7 @@ def detect_tags(frames: np.ndarray, scales=(3, 4)) -> dict[int, dict]:
         arr = np.array([x[1] for x in v])
         ks = np.array([x[0] for x in v])
         med = np.median(arr, axis=0)
-        # name corners by image position (viewer's left/right, top/bottom)
-        order = np.argsort(med[:, 1])
-        top, bot = med[order[:2]], med[order[2:]]
-        tl, tr = top[np.argsort(top[:, 0])]
-        bl, br = bot[np.argsort(bot[:, 0])]
+        tl, tr, br, bl = named_corners(med)
         n = len(frames)
         early, late = arr[ks < n // 4], arr[ks > 3 * n // 4]
         out[i] = dict(tl=tl.tolist(), tr=tr.tolist(), br=br.tolist(), bl=bl.tolist(), n_detections=len(v),

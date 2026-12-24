@@ -141,12 +141,14 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,227 matches, 798 teams and 25 official in-season events:
+As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
 | Pinnacles (California) | 70 of 71 | Houston weights | two-way | 70 | 69 | 70 | 77 / 10 / 13% | 10.0% |
 | Half Moon Bay (California) | 66 of 67 | Houston weights | two-way | 66 | 65 | 65 | 78 / 8 / 14% | 11.6% |
+| Central Valley (California) | 66 of 67 | Houston weights | two-way | 66 | 49 | 66 | 84 / 6 / 9% | 7.4% |
+| San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
@@ -156,23 +158,26 @@ As of 24 Dec 2026 the site has 2,227 matches, 798 teams and 25 official in-seaso
 | Waterloo | 78 of 78 | Version 4 | two-way | 78 | 78 | 78 | 92 / 3 / 5% | 2.9% |
 | Durham | 61 of 71 | Version 4 | two-way | 61 | 37 | 38 | 86 / 7 / 8% | 5.4% |
 | Georgian | 77 of 79 | Version 4 | two-way | 77 | 77 | 77 | 89 / 4 / 7% | 4.5% |
-| Humber | 70 of 74 | Version 4 | two-way | 70 | 63 | 63 | 89 / 4 / 7% | 4.6% |
+| Humber | 73 of 74 | Version 4 | two-way | 73 | 63 | 63 | 89 / 4 / 7% | 4.8% |
 | McMaster | 57 of 75 | Version 4 | two-way | 57 | 56 | 57 | 94 / 2 / 4% | 2.6% |
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1063 | 1067 | 1078 | 77 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but UNC Asheville and Cabarrus.
-- **Names:** over the 2,227 matches with grades 80 / 8 / 11% of named time is confirmed, probable and unknown.
-  351 matches are flagged for a check of the names.
-- **Robots that did not play:** 131 in 124 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 128, by the owner 1). 30 more in 24 matches "may not have played" and are left out of averages.
-- **Not on the site:** 110 of 2,337 official matches (57 in Houston, 51 in Ontario, 2 in California).
+- **Names:** over the 2,386 matches with grades 80 / 8 / 12% of named time is confirmed, probable and unknown.
+  372 matches are flagged for a check of the names.
+- **Robots that did not play:** 156 in 143 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 153, by the owner 1). 35 more in 29 matches "may not have played" and are left out of averages.
+- **Not on the site:** 109 of 2,495 official matches (57 in Houston, 48 in Ontario, 4 in California).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own.
+- **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
+  broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
+  robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
 - Every robot has a team number, given by software; no person has confirmed them.
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
@@ -234,8 +239,8 @@ Honest limits:
   for eight high scorers. **Robot passes are not counted at present**, so the site shows none: on 41 clips of the
   hardest event the older way found 13 where an AI count has 312. A new pass counter finds about half of those, but in one whole
   match about a quarter of what it counted were no passes.
-- **Where attempts are not or badly counted**: not at all at Cabarrus, whose broadcast has no alliance views, nor in 23
-  matches at Durham, seven at Humber and one at Half Moon Bay; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
+- **Where attempts are not or badly counted**: not at all at Cabarrus and UNC Asheville, whose broadcasts have no alliance views, nor in 23
+  matches at Durham, ten at Humber and one at Half Moon Bay; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
   scored while hardly any attempt was counted, the ranges are wider: 9 of 1,236 alliances at nine Ontario events.
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
   it against. Alliance totals come from the score bar. 7.1% of the official count goes to no robot: the bar stops 2.7% below it,
