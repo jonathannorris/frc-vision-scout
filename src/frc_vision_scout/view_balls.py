@@ -55,13 +55,15 @@ GREY_ROWS, GREY_STEP = 150, 60                    # rows searched for a title ba
 FIELD = Area(rows=(0, 540), left=(0,), blank=(), mask=(270, 960))       # the field camera's window in a canonical frame
 
 
-def field_area() -> Area:
-    """The field camera in a raw "cmp2026" frame (Houston, California): its window with the rows above, down to the stone
-    strip, without the score bar."""
-    from .layout import ABOVE_MASKS, SIDE_VIEW_ROWS
+def field_area(spec=None) -> Area:
+    """The one field camera in a raw frame: all rows that show it (layout.camera_rows), without the score bar. spec: the match's layout; None =
+    Houston's and California's, whose camera ends at the stone strip."""
+    from .layout import COMPOSITES, bar_boxes, camera_rows
 
-    h = SIDE_VIEW_ROWS[0]
-    return Area(rows=(0, h), left=(0,), blank=tuple(ABOVE_MASKS["small_top"]), mask=(h // 2, 960))
+    spec = COMPOSITES["cmp2026"] if spec is None else spec
+    a, b = camera_rows(spec)
+    boxes = tuple((x0, max(y0, a) - a, x1, min(y1, b) - a) for x0, y0, x1, y1 in bar_boxes(spec) if max(y0, a) < min(y1, b))
+    return Area(rows=(a, b), left=(0,), blank=boxes, mask=((b - a) // 2, 960))
 
 
 @lru_cache(maxsize=None)

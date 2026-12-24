@@ -1458,17 +1458,26 @@ def _match_frames(match_id: str) -> tuple[int, int]:
 
 def find_balls(match_id: str) -> None:
     """The counter's search of the video, ahead of time: it needs the score bar's events and the layout, no tracks. With
-    FRC_KEEP_SIGHTINGS=1 the counter later finds its results; without it the work is lost, so nothing is done."""
-    from .layout import COMPOSITES, match_spec
+    FRC_KEEP_SIGHTINGS=1 the counter later finds its results; without it the work is lost, so nothing is done. In a layout the counter does not
+    count in yet its one camera is searched all the same: a later counter then needs no video (docs/vast-rematch.md)."""
+    from .layout import match_spec
     from .shots_detect import keep_enabled
+    from .views import match_views
 
     if not keep_enabled():
         return
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
-    if spec == COMPOSITES["cmp2026"]:
-        VB.search(match_id, start, end, workers(), VB.field_area(), raw=True)
+    if one_camera(spec) or match_views(match_id) is None:
+        VB.search(match_id, start, end, workers(), VB.field_area(spec), raw=True)
     else:
         VB.search(match_id, start, end, workers())
+
+
+def one_camera(spec) -> bool:
+    """A layout counted in its field camera (Houston, California)."""
+    from .layout import COMPOSITES
+
+    return spec == COMPOSITES["cmp2026"]
 
 
 def scene(match_id: str, passes: bool = False) -> Scene | None:
@@ -1501,6 +1510,17 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
     return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")))
 
 
+def keep_sightings(match_id: str) -> None:
+    """For a match that was not counted: its sightings for a later counter (FRC_KEEP_SIGHTINGS=1). A failure is only said."""
+    from .config import video_path
+
+    try:
+        if video_path(match_id).exists():
+            find_balls(match_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"  sightings for a later count: not kept ({type(e).__name__}: {e})", flush=True)
+
+
 def run(match_id: str) -> dict | None:
     """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
     from . import view_passes as PS
@@ -1510,6 +1530,7 @@ def run(match_id: str) -> dict | None:
     passes = PS.enabled() and PS.possible(match_id)
     m = scene(match_id, passes)
     if m is None:
+        keep_sightings(match_id)
         return None
     t1 = time.time()
     version = 2 if m.field else shots_version()

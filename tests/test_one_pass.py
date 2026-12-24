@@ -206,8 +206,8 @@ def test_balls_early_only_where_they_are_kept(monkeypatch):
     assert not batch.balls_early("m", 2)
     monkeypatch.setenv("FRC_KEEP_SIGHTINGS", "1")
     assert batch.balls_early("m", 2) and not batch.balls_early("m", 1)
-    has[0] = False                                  # one camera, nothing to count in
-    assert not batch.balls_early("m", 2)
+    has[0] = False                                  # one camera, nothing to count in yet: kept for a later counter
+    assert batch.balls_early("m", 2)
     has[0] = True
     monkeypatch.setenv("FRC_BALLS_EARLY", "0")
     assert not batch.balls_early("m", 2)

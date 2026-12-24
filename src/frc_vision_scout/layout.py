@@ -312,6 +312,31 @@ ABOVE_MASKS = {
 }
 
 
+SMALL_BAR = (0, 940, 1920, 1080)      # what the small bar at the bottom covers, with its title row
+
+
+def camera_rows(spec: Spec) -> tuple[int, int]:
+    """First and last row + 1 of the frame that show the one field camera, without rows a full-width bar covers; an even number of them. The
+    field window is a part of it: above and below lie the rest of the flights and of the floor."""
+    if spec == COMPOSITES["cmp2026"]:
+        return 0, SIDE_VIEW_ROWS[0]
+    if spec.field_rows:                                  # a strip between other pictures
+        a, b = spec.field_rows
+    elif spec.end_views:                                 # the split layout: the alliance views lie below
+        a, b = spec.field_y0, spec.field_y0 + FIELD_ROWS
+    else:
+        r = BAR_ROWS[spec.bar] if spec.bar != "small_top" else None        # the small bar leaves picture beside it
+        a, b = (r[1] if r and r[0] == 0 else 0), (r[0] if r and r[0] > 0 else 1080)
+    return a, b - (b - a) % 2
+
+
+def bar_boxes(spec: Spec) -> list[tuple[int, int, int, int]]:
+    """Graphics over camera_rows, in frame pixels: what a search for moving yellow must not see."""
+    if spec.bar in ABOVE_MASKS:
+        return ABOVE_MASKS[spec.bar]
+    return [SMALL_BAR] if spec.bar == "small" and not spec.end_views else []
+
+
 def above_rows(spec: Spec) -> int:
     """Rows of camera picture above the field window that the launch finder may read: field_y0 for a layout whose bar
     style has measured masks (ABOVE_MASKS), else 0."""

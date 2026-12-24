@@ -108,7 +108,7 @@ or `add_lanes.py`. Send the videos and a first copy while it still works.
 `bring` takes everything a match leaves but the pictures: detections of the field view and the alliance views, camera fits, the reader's scores for every crop (`identity/*.npz`), the
 matcher's answers and embeddings (`matcher/`), headings looks, the tracker's colour features, tracks, launches, fuel. With `FRC_KEEP_SIGHTINGS=1`, set by `make_roots.py`, also the
 field camera's ball sightings (`shots/ball_sightings.npz`) and, when the shot counter ran, those of the alliance views (`shots/view_ball_sightings.npz`: the balls and the masks, all the
-counter ever takes from the video). In the split layout the field picture's own yellow is kept beside them (`shots/field_ball_sightings.npz`, with the place of the title banner),
+counter ever takes from the video). In a layout with one camera, counted or not, they are those of the whole camera picture (`shots/field_ball_sightings.npz`, since 24 Dec 2026 for every layout: a later counter then needs no video; about 30 MB a match). In the split layout the field picture's own yellow is kept beside them (`shots/field_ball_sightings.npz`, with the place of the title banner),
 from the same pass over the video: passes are counted from it (experiment 94, part 4), so they can be added later without the video. It costs about **30 s of processor time a match** (14 to
 18 s of waiting with two processes, two matches on a crowded PC); cutting the yellow into balls, 2.5 to 3 minutes of processor time, waits until the passes are counted.
 
