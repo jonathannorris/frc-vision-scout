@@ -41,7 +41,8 @@ optimum where one is found cheaply, else exactly as before.
      source rows} and {out rows, sink rows} with two entries of one sign always in different parts and of opposite
      signs in the same part, so that matrix is totally unimodular (Heller-Tompkins) and s, e and l are 0/1 at a vertex
      (the vertex is re-taken by an LP with u fixed when HiGHS returns a non-vertex). If the core's value UB < LB + tau,
-     no fixed variable can change in an optimal solution and UB is the optimum ("rc_core_exact").
+     no fixed variable can change in an optimal solution and UB is the optimum ("rc_core_exact"). After the last tau UB - LB itself is
+     tried: two robots read on one spot for half a minute (2024oncmp1_qm6) left the bound 81 too low, and step 4 took 140 s and 6.4 GB.
   4. Anything not proven this way (LP fractional without the core, LP or core not solved, the check failing) falls
      back to the original model, solved exactly as before with the full time limit ("legacy").
   With Blood (native.stitch), 2 begins with prices for the pieces that several robots want: each robot's cheapest path at
@@ -83,6 +84,7 @@ FAST_ENV = "FRC_MILP_FAST"
 INT_TOL = 1e-6           # an LP/MILP value within this of 0 or 1 counts as 0/1
 GAP_TOL = 1e-6           # the LP's 0/1 solution is taken when its cost is within this of the checked lower bound
 RC_TAUS = (0.5, 2.0, 8.0)   # reduced-cost fixing thresholds, tried in turn on a fractional LP
+RC_TAU_MOST = 400.0         # then the gap between the best answer so far and the bound, when it is no wider than this
 FAST_SHARE = 0.5         # share of the time limit the fast steps may use before the original model is solved
 
 
@@ -405,7 +407,8 @@ def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict, core: bool
     hi_all = np.concatenate([b_eq, b_ub])
     if dearer is not None:   # a stronger bound than one column's reduced cost: the whole path through it
         d = np.where(d < 0, d, np.maximum(d, dearer))
-    for tau in RC_TAUS:
+    taus, best = list(RC_TAUS), np.inf
+    for tau in taus:            # grows by one step below
         if left() < 1.0:
             info["why"] = "fast time share used up"
             return None
@@ -442,6 +445,9 @@ def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict, core: bool
         if ubv < lb + tau:
             info.update(method="rc_core_exact", ub=ubv, gap_cert=ubv - lb, tau=tau, core_vars=int(act.sum()))
             return xr
+        best = min(best, ubv)
+        if tau == RC_TAUS[-1] and best - lb < RC_TAU_MOST:   # a wide gap, but an answer is known: with the gap itself as threshold it, or a better one, is proven
+            taus.append(best - lb + 1e-3)
     info["why"] = "no core proved"
     return None
 
