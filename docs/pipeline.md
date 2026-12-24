@@ -1784,6 +1784,19 @@ matcher never saw is not measured. The weights are model files outside the repos
   more. `--no-auto-calibration` stops such matches instead; `--redo-calibration` re-decides reused and automatic
   fits.
 
+### The first fit of a new layout or camera position: check the walls (rule since 23 Dec 2026)
+
+Before the first fit of a new layout or a new camera position is approved, run `experiments/pc_rematch/fit_check.py data/out/<match>` and look at the two pictures it writes: `check.jpg` (floor, tops of walls and guardrails,
+wall tags) and `corners.jpg` (the four corners enlarged).
+
+- **A small error does not prove the walls.** The error only counts the points a fit was given, and those are mostly at the hubs. Indiana's first fit had 0.92 px and put the wall tags 40-70 px off; Wisconsin's had 0.60 px and
+  put them 3-4 px off, up to 15 cm on the floor at the ends.
+- **The lines must lie on the picture where the fit had no point,** at both ends: corner posts, tops of the walls, floor edge, tags 13-16 and 29-32.
+- **When a wall is off:** the centres of the white tag panels go into `landmark_picks.json`, then fit again. An anchor is carried to the other matches of its event, so its fault would be in all of them.
+- **A few px are fine.** Humber's fit (whole event) has no wall tag and is right at the blue wall; at the red wall two tags are 4-6 px off, 4-10 cm on the field. That was left as it is.
+
+The tool also prints the camera's height and the share of the floor in the picture, for the rating of a new event ([the PC's queue](../experiments/pc_rematch/README.md)).
+
 ### Automatic fit acceptance for composite layouts (`--fit-rule cmp_consensus_v1`, off by default)
 
 At the Championship the camera is re-aimed and re-zoomed often, so an event gets many new automatic fits, each
