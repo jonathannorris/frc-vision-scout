@@ -91,7 +91,7 @@ DEFAULTS = {
     "kernel_log": True,
     # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
-    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105,
+    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 0,
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
 
@@ -293,6 +293,7 @@ class Queue:
         self.two: dict | None = None                  # the second process: {"p", "ev", "ms", "at", "t0", "fh"}
         self.two_on = False                           # both() allows it while its own steps run
         self.two_tried: set = set()                   # matches it did not finish are left to the usual detect step
+        self.naming: list = []                        # the group both() is at
         self.two_wait, self.two_short = 0.0, []       # not before; when memory stopped it
         self.stopping = False
         self.last_give = 0.0
@@ -644,16 +645,25 @@ class Queue:
         finally:
             self.ev = was
 
-    def beside_next(self) -> tuple[dict, list[str]] | None:
-        """(entry, matches) the second process may detect now: the rest of the entry being run when it goes group by group ("one_camera"), else the
-        first entry behind it that may start and whose camera fits are looked at. None: nothing to do."""
+    def beside_next(self) -> tuple[dict, list[str], str] | None:
+        """(entry, matches, "detect") the second process may detect now: the rest of the entry being run when it goes group by group ("one_camera"), else the
+        first entry behind it that may start and whose camera fits are looked at. None: nothing to do.
+        "beside_read": N and N matches or more behind the group being named are detected but not read: (entry, the next group of them, "identify"), the bumper
+        numbers. The reading takes nothing but the detections, so only the matcher, the names and the tracks are left when their turn comes. Only for
+        "one_camera" entries: with alliance views it needs a tracker pass in the middle."""
         def todo(ev):
             return self.as_entry(ev, lambda: [m for m in self.matches(ev) if m not in self.two_tried and not self.left_out(m) and not self.staged(m)
                                               and (self.out / m / "match.json").exists() and self.ok(m, "calibration") and not self.ok(m, "detect")])
 
         n = self.cfg["beside_group"]
+        if self.ev.get("one_camera") and self.cfg["beside_read"] and self.naming:
+            ms = self.matches(self.ev)
+            ms = [m for m in ms[max((ms.index(m) for m in self.naming if m in ms), default=-1) + 1:]
+                  if self.ok(m, "detect") and not self.ok(m, "identify") and m not in self.two_tried and not self.left_out(m) and not self.staged(m)]
+            if len(ms) >= self.cfg["beside_read"]:
+                return self.ev, ms[:n], "identify"
         if self.ev.get("one_camera") and (ms := todo(self.ev)):
-            return self.ev, ms[:n]
+            return self.ev, ms[:n], "detect"
         names = [self.rid(e) for e in self.cfg["events"]]
         for e in self.cfg["events"][names.index(self.rid(self.ev)) + 1:] if self.rid(self.ev) in names else []:
             if self.rid(e) in self.state["events_done"]:
@@ -663,7 +673,7 @@ class Queue:
             if self.rid(e) not in self.state["begun"]:
                 self.as_entry(e, lambda: (self.begin(e), self.seed(e)))
             if ms := todo(e):
-                return e, ms[:n]
+                return e, ms[:n], "detect"
         return None
 
     def beside_poll(self) -> None:
@@ -689,18 +699,19 @@ class Queue:
         if nxt is None:
             self.two_wait = time.time() + 60
             return
-        ev, ms = nxt
+        ev, ms, kind = nxt
         self.as_entry(ev, self.same_detector)
         path = self.root / "logs" / "steps_beside.log"
         fh = open(path, "ab")
-        fh.write(f"\n===== {now()} detect beside {ms[0]}..{len(ms)}\n".encode())
+        fh.write(f"\n===== {now()} {kind} beside {ms[0]}..{len(ms)}\n".encode())
         fh.flush()
-        env = self.as_entry(ev, lambda: self.env(True, {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}))
+        extra = {"FRC_IDENTITY_END_PRETRACK": "always"} if kind == "identify" else {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}     # the reader's settings as in both()
+        env, mode = self.as_entry(ev, lambda: self.env(True, extra)), ["--identity-mode", "reader"] if kind == "identify" else []
         self.save(open_beside={"boot": boot_id(), "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}})
-        p = subprocess.Popen(["nice", "-n", "12", *self.batch("run", "--identity", "--until", "detect", "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
+        p = subprocess.Popen(["nice", "-n", "12", *self.batch("run", "--identity", *mode, "--until", kind, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
                              stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, cwd=self.root, start_new_session=True)
-        self.two = {"p": p, "ev": ev, "ms": ms, "at": path.stat().st_size, "t0": time.time(), "fh": fh}
-        self.log(f"beside: detect {ms[0]}..{len(ms)}")
+        self.two = {"p": p, "ev": ev, "ms": ms, "kind": kind, "at": path.stat().st_size, "t0": time.time(), "fh": fh}
+        self.log(f"beside: {'read' if kind == 'identify' else kind} {ms[0]}..{len(ms)}")
 
     def beside_done(self) -> None:
         """It has ended by itself: what it finished counts, the rest is left to the usual detect step."""
@@ -713,12 +724,12 @@ class Queue:
             text = fh.read().decode(errors="replace")
         self.check_gpu(t["t0"], text)
         self.fallback_check(text)
-        good = [m for m in t["ms"] if self.ok(m, "detect")]
+        good = [m for m in t["ms"] if self.ok(m, t["kind"])]
         self.two_tried |= set(t["ms"]) - set(good)
         s = self.state["seconds"]
         s["beside"] = round(s.get("beside", 0) + time.time() - t["t0"], 1)
         self.save()
-        self.log(f"beside: {len(good)} of {len(t['ms'])} detected in {time.time() - t['t0']:.0f} s")
+        self.log(f"beside: {len(good)} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} in {time.time() - t['t0']:.0f} s")
 
     def beside_end(self, why: str, quick: bool = False) -> None:
         """Stop it: a stage that was cut off is not done, whatever files it left."""
@@ -729,10 +740,12 @@ class Queue:
         t["fh"].close()
         os.sync()
         self.save(open_beside=None)
-        self.log(f"beside: stopped after {time.time() - t['t0']:.0f} s, {sum(self.ok(m, 'detect') for m in t['ms'])} of {len(t['ms'])} detected ({why})")
+        self.log(f"beside: stopped after {time.time() - t['t0']:.0f} s, {sum(self.ok(m, t['kind']) for m in t['ms'])} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} ({why})")
 
     def beside_wait(self, ms: list[str]) -> None:
         """Let it finish the matches that are needed now: two processes never work on the same match."""
+        if self.two is not None and self.two["kind"] == "identify" and set(ms) & set(self.two["ms"]):
+            return self.beside_end("their turn has come")                 # what is read stays; the names step reads the rest
         while self.two is not None and set(ms) & set(self.two["ms"]):
             self.check_stop()
             b = self.blocked()
@@ -1045,7 +1058,7 @@ class Queue:
                     if r and not str(r.get("device", "")).startswith("cuda"):
                         raise Halt(f"{m}: identify ran on {r.get('device')}, not on the GPU")
 
-        self.two_on = True
+        self.two_on, self.naming = True, list(ms)
         try:
             while todo():
                 try:

@@ -747,6 +747,22 @@ def test_beside_the_next_group_is_detected_while_one_is_named(tmp_path):
     assert "beside: 2 of 2 detected" in log
 
 
+def test_beside_reads_the_next_group_once_enough_is_detected(tmp_path):
+    root, more = beside(tmp_path, env={"FAKE_S": 0.15}, beside_read=2)
+    assert start(root).wait(60) == 0
+    L, log = check_beside(root, tmp_path, more)
+    assert L.index(f"{MS[2]} detect") < L.index(f"{MS[2]} identify") < L.index(f"{MS[1]} trim"), "the second group was not read beside the first"
+    assert L.index(f"{MS[2]} identify") < L.index(f"{MS[2]} match") and len(L) == len(set(L)), "read before it was matched, and once"
+    assert f"beside: read {MS[2]}..2" in log and "STALE" not in " ".join(L)
+
+
+def test_beside_never_reads_ahead_where_alliance_views_need_the_tracker(tmp_path):
+    root, more = beside(tmp_path, one_camera=False, env={"FAKE_S": 0.12}, beside_read=1)
+    assert start(root).wait(60) == 0
+    _, log = check_beside(root, tmp_path, more)
+    assert "beside: read" not in log
+
+
 def test_beside_an_event_with_alliance_views_is_detected_whole_first(tmp_path):
     root, more = beside(tmp_path, one_camera=False, env={"FAKE_S": 0.12})
     assert start(root).wait(60) == 0

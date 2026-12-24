@@ -113,6 +113,10 @@ entry the next one is detected in advance. It starts with `beside_start_mb` of m
 times in an hour it stays off) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. A busy processor is no reason: side jobs are what stands still then
 (`experiments/pc_rematch/side_keeper.py`), and every stop throws away the match being detected. Its output is in `logs/steps_beside.log`.
 
+`"beside_read": 20` (off by default): once 20 matches or more behind the group being named are detected, the second process reads the bumper numbers of the next group instead
+of detecting further ahead. The reading takes nothing but the detections; matcher, names and tracks follow in playing order as before. Only for `"one_camera": true`: with alliance
+views the reading needs a tracker pass in the middle. When the group's own turn comes, the reading stops and the names step reads the rest.
+
 `<root>/tune.json` changes settings between two groups without a restart, for example `{"workers": 3, "threads_per_worker": 4, "beside": true}`; `"env"` is merged.
 
 ### One detector per event
