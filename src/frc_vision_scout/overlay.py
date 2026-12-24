@@ -677,7 +677,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     if step == 1:
         from . import results_screen
 
-        if game.SCORING and results_screen.enabled():      # the fuel that still counts after the bar has stopped
+        if "fuel" in game.STAGES and results_screen.enabled():      # the fuel that still counts after the bar has stopped
             screen = results_screen.run(match_id, ev.get("match_end"))
             if verbose:
                 print("results screen:", screen.get("why") or {al: screen[al]["auto_fuel"] + screen[al]["teleop_fuel"] for al in ("red", "blue")}, flush=True)

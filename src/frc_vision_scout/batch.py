@@ -74,9 +74,10 @@ from . import config as cfg
 from . import gpu_share, stage_limit
 from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
+from .seasons import AFTER_TRACK, YEAR
 
-NAS_CANDIDATES = (Path("/home/deck/nas/Backup/FRC 2026 Match Videos"), Path("/Volumes/Backup/FRC 2026 Match Videos"))
-STAGES = ("precheck", "overlay", "calibration", "detect", "track", "shots", "fuel", "figures", "export", "trim")
+NAS_CANDIDATES = (Path(f"/home/deck/nas/Backup/FRC {YEAR} Match Videos"), Path(f"/Volumes/Backup/FRC {YEAR} Match Videos"))
+STAGES = ("precheck", "overlay", "calibration", "detect", "track", *AFTER_TRACK)      # after the tracker: the season's own (seasons/)
 # with automatic team identification on (--identity / FRC_IDENTITY_AUTO=1): "identify" between detect and track
 STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
 # matcher first (FRC_IDENTITY_MODE=matcher_first with identity on; identity_match.py, batch_matcher.py): the matcher's
@@ -84,7 +85,7 @@ STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
 MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 STAGES_MF = STAGES[:4] + MATCHER_STAGES + ("identify",) + STAGES[4:]
 PRE_STAGES = ("precheck", "overlay", "calibration")
-POST_STAGES = ("track", "shots", "fuel", "figures", "export", "trim")
+POST_STAGES = ("track", *AFTER_TRACK)
 WATCH_S = 10.0   # with FRC_STAGE_LIMIT: seconds between two looks at the stages' times
 GPU_KINDS = ("detect", "identify", "identify_end", "match")   # tasks of the long-lived GPU process(es)
 # speed switches (experiments 29 and 37; off by default = the batch as before, outputs identical either way):
@@ -2690,11 +2691,6 @@ def main(argv=None) -> int:
             prepare(ek, root, a.quals_only, a.matches)
         return 0
     # run
-    from .seasons import game
-
-    if not game.SCORING and a.until in (None, *POST_STAGES[1:]):
-        print(f"{game.NAME}: no stages after the tracker in this season's folder (seasons/), so the run ends with it", flush=True)
-        a.until = "track"
     if a.matches:
         matches = list(a.matches)
         if a.event_key:

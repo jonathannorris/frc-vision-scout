@@ -14,7 +14,7 @@ from frc_vision_scout import batch, cli, field, field_geometry as G, field_landm
 from frc_vision_scout.seasons import game, check_match
 frame = np.random.default_rng(0).integers(0, 255, (1080, 1920, 3), np.uint8)
 out = {"name": game.NAME, "auto": game.AUTO_S, "teleop": game.TELEOP_S, "size": [G.FIELD_LENGTH, G.FIELD_WIDTH], "tags": len(G.TAGS), "zones": list(G.zone_bounds()),
-       "boxes": len(T.hub_boxes()), "elements": sorted(G.elements()), "layouts": {}}
+       "boxes": len(T.hub_boxes()), "elements": sorted(G.elements()), "layouts": {}, "stages": [list(batch.STAGES), list(batch.POST_STAGES), cli.STAGES]}
 for t in G.TAGS:
     c = G.tag_corners(t)
     assert abs(np.linalg.norm(c["tl"] - c["tr"]) - G.TAG_SIZE) < 1e-9 and abs(np.linalg.norm(c["tl"] - c["bl"]) - G.TAG_SIZE) < 1e-9 and c["tl"][2] > c["bl"][2]
@@ -41,6 +41,7 @@ def test_2026_is_the_default():
     assert (d["name"], d["auto"], d["teleop"], d["size"], d["tags"]) == ("REBUILT", 20, 140, [16.541, 8.069], 32)
     assert d["2026onwat_qm1"] and d["qm31"] and not d["2025oncmp1_qm9"] and not d["2024oncmp1_qm6"]
     assert len(d["zones"]) == 5 and d["boxes"] == 2 and d["layouts"] == {}
+    assert d["stages"][1:] == [["track", "shots", "fuel", "figures", "export", "trim"], ["overlay", "detect", "track", "shots", "fuel", "render"]]
 
 
 def test_2025():
@@ -55,6 +56,7 @@ def test_2024():
     d = season(2024)
     assert (d["name"], d["auto"], d["teleop"], d["size"], d["tags"]) == ("CRESCENDO", 15, 135, [16.541, 8.211], 16)
     assert d["layouts"] == {"stage_split": [540, 1]} and d["boxes"] == 0
+    assert d["stages"] == [["precheck", "overlay", "calibration", "detect", "track"], ["track"], ["overlay", "detect", "track"]]      # ends with the tracks
 
 
 def test_solids_are_the_hubs_grown_by_the_margin():
