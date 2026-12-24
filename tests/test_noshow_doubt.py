@@ -104,7 +104,7 @@ def test_the_index_says_where_no_camera_shows_a_human_players_throws(tmp_path, m
     idx = D.write_index()
     got = {x["id"]: x.get("human_throws_not_shown") for x in idx["matches"]}
     assert got["2026joh_qm1"] and set(got["2026joh_qm1"]) <= {"red", "blue"} and got["2026onnew_qm1"] == ["red"] and got["2026onwat_qm1"] is None
-    assert idx["notes"]["human_throws_not_shown"].replace("{alliance}", "red") == D.throws_note(["red"])["red"]
+    assert idx["notes"]["human_throws_not_shown"].replace("{alliance}", "red").startswith("No camera shows the red human player's throws here")
 
 
 if __name__ == "__main__":

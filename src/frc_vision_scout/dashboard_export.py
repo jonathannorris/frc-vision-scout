@@ -712,6 +712,10 @@ def screen_note(x: dict) -> dict:
                  **({"why": x[al]["why"]} if x[al].get("why") else {})} for al in ("red", "blue")}
 
 
+# for the matches of throws_not_shown.json (most of Houston), where the size is measured: the same teams in both framings (docs/pipeline.md)
+THROWS_NOTE_INDEX = ("No camera shows the {alliance} human player's throws here, so each {alliance} robot's auto fuel is probably too high, often by 2 to 3.")
+
+
 def throws_note(alliances: list[str]) -> dict:
     """fuel_report.json's human_throws_not_shown for meta.json: {alliance: one sentence for the page}"""
     return {al: f"No camera shows the {al} human player's throws here, so {al} robots' auto fuel may be a little too high." for al in alliances}
@@ -1725,7 +1729,7 @@ def write_index() -> dict:
            "teams": dict(sorted(team_index.items(), key=lambda kv: (-len(kv[1]), int(kv[0]) if kv[0].isdigit() else 0))),
            "events": events}
     if any("human_throws_not_shown" in x for x in matches):
-        idx["notes"] = {"human_throws_not_shown": throws_note(["{alliance}"])["{alliance}"]}
+        idx["notes"] = {"human_throws_not_shown": THROWS_NOTE_INDEX}
     try:  # home page aggregate (dashboard_season.py), written before the index that names its version; optional
         from .dashboard_season import write_season
         s = write_season(DASH_DIR)
