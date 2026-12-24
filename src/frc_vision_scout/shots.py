@@ -935,7 +935,7 @@ def attrib_params(match_id: str | None = None) -> dict:
         if match_id is None:
             raise ValueError(f"{ATTRIB_ENV}=auto needs the match id")
         from . import shots_detect as _sd
-        low = _sd.auto_area_info(match_id)["cap"] == int(_sd._AUTO["low_camera_cap"])
+        low = _sd.low_camera(_sd.auto_area_info(match_id))
     elif v in ("low", "1", "on"):
         low = True
     else:
