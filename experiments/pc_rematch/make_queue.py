@@ -4,7 +4,7 @@ import json, sys
 from pathlib import Path
 
 H = Path.home(); R = H / "frc-rematch"; T = H / "frc-train"; N = H / "nas/Backup"; V = N / "FRC 2026 Match Videos"; TO = N / "FRC Match Tracker Data/rematch_20261223"
-NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026onosh-more": "Durham (Oshawa), 24 further matches", "2026onham": "McMaster (Hamilton)", "2026onnob": "North Bay", "2026onwat": "Waterloo", "2026onbar": "Georgian (Barrie)",
+NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026onosh-more": "Durham (Oshawa), 24 further matches", "2026ontor-more": "Humber (Toronto), 3 further matches", "2026onham": "McMaster (Hamilton)", "2026onnob": "North Bay", "2026onwat": "Waterloo", "2026onbar": "Georgian (Barrie)",
          "2026onwin": "Windsor", "2026onwel": "Niagara", "2026oncmp1": "Ontario provincials, Science division", "2026oncmp2": "Ontario provincials, Technology division",
          "2026oncmp": "Ontario provincials, finals", "2026cahal": "Half Moon Bay", "2026nccab": "Cabarrus", "2026capin": "Pinnacles", "2026caclv": "Central Valley", "2026casac": "Sacramento", "2026ncash": "UNC Asheville",
          **{f"2026{k}": f"{v} Division (Houston)" for k, v in dict(arc="Archimedes", mil="Milstein", gal="Galileo", hop="Hopper", joh="Johnson", new="Newton", dal="Daly", cur="Curie").items()}, "2026cmptx": "Einstein (Houston)"}
