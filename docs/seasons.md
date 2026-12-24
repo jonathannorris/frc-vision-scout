@@ -64,7 +64,7 @@ Line counts are those of 24 Dec 2026; the column "tied by" names the constants t
 | Fuel per robot | `fuel*`, `standstill`, `results_screen`, `right_play` | no | counters, shifts at 0, 10, 35, 60, 85, 110 s, hub arrows |
 | Defence, dead time | `defence`, `dead_time` | rules yes, zones no | the opponents' side comes from 2026's zones |
 | Site data | `dashboard_export`, `dashboard_season`, `dashboard_extras`, `render` | half | tracks, names and distances are generic; periods, fuel, lanes past the hub and `field.json` are not |
-| Blue Alliance, ratings | `tba`, `statbotics` | yes | `hubScore` in the score breakdown |
+| Blue Alliance, ratings | `tba`, `statbotics`, `epa` (`PARTS`, `slim_side`) | yes | `hubScore` in the score breakdown |
 | Queue, batch | `batch`, `batch_matcher`, `season_queue`, `one_pass` | yes | the list of stages after the tracker |
 | Website | `dashboard/`, `experiments/replay3d` | half | field drawing, 3D field, fuel charts, the words |
 

@@ -5,7 +5,7 @@
 import { hasCounts, countSeg, countKey } from "./fuelcount.js";
 import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
-import { loadSeason, loadFigures, official, fin, fx, int } from "./home.js";
+import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, quality } from "./autoview.js";
 import { teleopHeat, drawTeamHeat, GAP_S } from "./heat.js";
@@ -336,9 +336,9 @@ export class TeamView {
     let W = 0, L = 0, T = 0;
     for (const e of evs) for (const r of e.rows) if (r.o && played(r.o)) { const a = ["red", "blue"].find((x) => r.o[x].teams.includes(+team) || r.o[x].surrogates.includes(+team)); if (!a) continue; if (r.o.winner === a) W++; else if (r.o.winner) L++; else T++; }
     const rows = evs.flatMap((e) => e.rows), can = hasCounts(rows, figs), fuel = can && this.count === "fuel";
-    const sb = season && season.teams[team] && season.teams[team].season.sb, yr = Object.keys(TBA.events)[0] || null;
+    const sb = season && season.teams[team] && season.teams[team].season.sb, yr = Object.keys(TBA.events)[0] || null, sbLink = `<a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a>`;
     el.innerHTML = `<p class="ec-src rate">${fuel ? "Official results, with our own fuel count beside them." : "From official results, not from our video."}</p>
-      <p class="ec-lead">${W + L + T ? `<b>${W}–${L}${T ? `–${T}` : ""}</b> over the season. ` : ""}${sb && fin(sb.epa) ? `Its <b>EPA</b> is <b>${fx(sb.epa)}</b>: the points <a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a> says it adds to its alliance's score.${fin(sb.rank_w) ? ` That is ${C.nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? ` and ${C.nth(sb.rank_d)} of ${sb.of_d} in its district` : ""}.` : ""} ` : ""}See it on ${tbaTeamLink(team, yr, { text: "The Blue Alliance" })}.</p>
+      <p class="ec-lead">${W + L + T ? `<b>${W}–${L}${T ? `–${T}` : ""}</b> over the season. ` : ""}${sb && fin(sb.epa) ? `Its <b>EPA</b> is <b>${fx(sb.epa)}</b>: ${ownEpa(season) ? `the points it adds to its alliance's score, worked out the way ${sbLink} does it.` : `the points ${sbLink} says it adds to its alliance's score.`}${fin(sb.rank_w) ? ` That is ${C.nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? ` and ${C.nth(sb.rank_d)} of ${sb.of_d} in its district` : ""}.` : ""} ` : ""}See it on ${tbaTeamLink(team, yr, { text: "The Blue Alliance" })}.</p>
       ${can ? countSeg(fuel ? "fuel" : "score") : ""}${fuel ? countKey(rows, figs) : ""}
       ${evs.map((e) => {
         const ev = TBA.events[e.ek], rk = ev && ev.rankings && ev.rankings.teams && ev.rankings.teams[team], est = season && season.teams[team] && season.teams[team].events[e.ek], opr = official(team, e.ek).opr, h = Math.ceil(e.rows.length / 2);

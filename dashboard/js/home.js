@@ -90,13 +90,13 @@ const COLS = [
   { id: "orank", label: "Rank", title: "official qualification rank (The Blue Alliance); all events: the best rank", get: (r) => (r.o.best ? r.o.best.rank : null), grp: "off", asc: true },
   { id: "orec", label: "W–L–T", title: "official qualification record (The Blue Alliance); all events: summed", get: (r) => (r.o.events ? (r.o.w + 0.5 * r.o.t) / Math.max(1, r.o.w + r.o.l + r.o.t) : null), grp: "off" },
   { id: "oopr", label: "Fuel OPR", title: "official component OPR for fuel (The Blue Alliance): fuel per match solved from alliance totals over all the team's matches at the event; one event only", get: (r) => r.o.opr, grp: "off", evOnly: true },
-  // Statbotics EPA (statbotics.io; fetched at build time by frc_vision_scout.statbotics, carried in season.json as "sb"):
+  // EPA, Statbotics' rating, worked out by frc_vision_scout.epa (older builds: fetched from statbotics.io), in season.json as "sb":
   // one event = the team's EPA at the end of that event; all events = its season EPA (after its last match of the year)
-  { id: "sepa", label: "EPA", title: "Statbotics total EPA: points per match the team adds to its alliance's official score (includes tower / climb points, which have no column here). One event: EPA at the end of that event; all events: the team's season EPA after its last match of the year", get: (r) => sbv(r, "epa"), grp: "sb" },
-  { id: "srank", label: "EPA rank", title: "rank by Statbotics total EPA. One event: among the event's teams in Statbotics (1 = highest); all events: world rank of the season EPA (tooltip on the number: Ontario district rank)", get: (r) => sbv(r, r.ek ? "rank" : "rank_w"), grp: "sb", asc: true },
-  { id: "sfuel", label: "Fuel EPA", title: "Statbotics EPA of fuel points only (auto + teleop; 1 point per fuel in an active hub), comparable with Fuel / match and Fuel OPR", get: (r) => sbv(r, "fuel"), grp: "sb" },
-  { id: "sauto", label: "Auto fuel", title: "Statbotics EPA of auto fuel points (no tower points)", get: (r) => sbv(r, "auto"), grp: "sb" },
-  { id: "stele", label: "Teleop fuel", title: "Statbotics EPA of teleop fuel points: transition, the four shifts and the endgame period (no tower points)", get: (r) => sbv(r, "tele"), grp: "sb" },
+  { id: "sepa", label: "EPA", title: "total EPA (Statbotics' rating): points per match the team adds to its alliance's official score (includes tower / climb points, which have no column here). One event: EPA at the end of that event; all events: the team's season EPA after its last match of the year", get: (r) => sbv(r, "epa"), grp: "sb" },
+  { id: "srank", label: "EPA rank", title: "rank by total EPA. One event: among the event's teams (1 = highest); all events: world rank of the season EPA (tooltip on the number: district rank)", get: (r) => sbv(r, r.ek ? "rank" : "rank_w"), grp: "sb", asc: true },
+  { id: "sfuel", label: "Fuel EPA", title: "EPA of fuel points only (auto + teleop; 1 point per fuel in an active hub), comparable with Fuel / match and Fuel OPR", get: (r) => sbv(r, "fuel"), grp: "sb" },
+  { id: "sauto", label: "Auto fuel", title: "EPA of auto fuel points (no tower points)", get: (r) => sbv(r, "auto"), grp: "sb" },
+  { id: "stele", label: "Teleop fuel", title: "EPA of teleop fuel points: transition, the four shifts and the endgame period (no tower points)", get: (r) => sbv(r, "tele"), grp: "sb" },
 ];
 const sbv = (r, k) => (r.sb && fin(r.sb[k]) ? +r.sb[k] : null);
 const GRP_CLS = { off: " off-col", sb: " sb-col" };
@@ -173,7 +173,7 @@ export class RankTable {
     const span = (g) => cols.filter((c) => c.grp === g).length;
     const head1 = `<tr class="grp"><th colspan="${span("team") + 1}"></th>${has("trk") ? `<th colspan="${span("trk")}" class="g-trk">Tracked from video, per match <span class="est-tag">estimate</span></th>` : ""}
       ${has("id") ? `<th colspan="${span("id")}" class="g-id">Team identity</th>` : ""}${has("off") ? `<th colspan="${span("off")}" class="g-off off-col">${offTag()}</th>` : ""}
-      ${!has("sb") ? "" : `<th colspan="${span("sb")}" class="g-sb sb-col"><a class="tba" href="${SB_SITE}${ek ? `/event/${encodeURIComponent(ek)}` : ""}" target="_blank" rel="noopener" title="${ek ? `${esc(ek)} on Statbotics` : "Statbotics"}: ratings from official match scores, not from video">Statbotics EPA</a></th>`}</tr>`;
+      ${!has("sb") ? "" : `<th colspan="${span("sb")}" class="g-sb sb-col"><a class="tba" href="${SB_SITE}${ek ? `/event/${encodeURIComponent(ek)}` : ""}" target="_blank" rel="noopener" title="${ek ? `${esc(ek)} on Statbotics` : "Statbotics"}: ratings from official match scores, not from video">EPA, as on Statbotics</a></th>`}</tr>`;
     const head2 = `<tr><th class="n" title="position in the current sort among teams with at least ${min} matches">#</th>${cols.map((c) => `<th class="${c.id === "team" ? "" : "n"}${GRP_CLS[c.grp] || ""}" ${c.id === col.id ? `aria-sort="${this.sort.desc ? "descending" : "ascending"}"` : ""}>
       ${c.noSort ? `<span title="${esc(c.title)}">${esc(c.label)}</span>` : `<button type="button" class="sort${c.id === col.id ? " on" : ""}" data-sort="${c.id}" title="${esc(c.title || "")}">${esc(c.label)}${c.id === col.id ? (this.sort.desc ? " ▾" : " ▴") : ""}</button>`}</th>`).join("")}</tr>`;
     const body = shown.map((r) => {
@@ -228,12 +228,19 @@ function sbRank(r) {
   if (r.ek) return b && fin(b.rank) ? `${b.rank}<span class="dim">/${b.of}</span>` : DASH;
   if (!b || !fin(b.rank_w)) return DASH;
   const d = fin(b.rank_d) ? `${String(b.district || "").toUpperCase()} district ${b.rank_d} of ${b.of_d}; ` : "";
-  return `<span title="${esc(`${d}world ${b.rank_w} of ${b.of_w} (Statbotics season EPA)`)}">${b.rank_w}<span class="dim">/${b.of_w}</span></span>`;
+  return `<span title="${esc(`${d}world ${b.rank_w} of ${b.of_w} (season EPA)`)}">${b.rank_w}<span class="dim">/${b.of_w}</span></span>`;
 }
+
+// the ratings were worked out by the project itself (frc_vision_scout.epa), with Statbotics' method; else they are Statbotics' own
+export const ownEpa = (season) => !!(season && season.statbotics && season.statbotics.source === "computed");
 
 // one line for the note under the rankings: where the EPA columns come from and, per event, whether Statbotics had it
 function sbNote(season, ek) {
   const sb = season.statbotics;
+  if (ownEpa(season)) {
+    const e = ek ? sb.events && sb.events[ek] : sb.season;
+    return ` EPA columns: worked out by us from official match scores, not from this project's video tracking, the way <a class="tba" href="${SB_SITE}" target="_blank" rel="noopener">Statbotics</a> does it${e && e.fetched ? ` (results of ${esc(e.fetched)})` : ""}; total EPA includes tower points, which have no column here.${e && e.ok ? "" : " None for this event yet."}`;
+  }
   if (!sb) return " Statbotics EPA columns: no Statbotics data in this build.";
   const e = ek ? sb.events && sb.events[ek] : sb.season;
   const when = e && e.fetched ? ` (fetched ${esc(e.fetched)})` : "";

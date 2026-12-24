@@ -10,7 +10,7 @@ import { hasCounts, countCell, countSeg, countKey } from "./fuelcount.js";
 import { esc, isHidden, toFt } from "./data.js";
 import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { go } from "./route.js";
-import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount } from "./home.js";
+import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount, ownEpa } from "./home.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { seasonFigures } from "./seasonnumbers.js";
 import { seasonWeek } from "./eventnames.js";
@@ -201,7 +201,7 @@ export class EventView {
     const R = C.ratings(season, ek), sb = `<a class="tba" href="${SB_SITE}/event/${encodeURIComponent(ek)}" target="_blank" rel="noopener">Statbotics</a>`, tba = `<a class="tba" href="${esc(eventUrl(ek))}" target="_blank" rel="noopener">The Blue Alliance</a>`;
     if (!R.ranked && !R.kind) { body.innerHTML = `<p class="dim">This event has no qualification ranking and no ratings: only playoff matches were played.</p>`; return; }
     const both = R.ranked && R.kind, by = !R.ranked ? "rating" : !R.kind ? "rank" : this.order;
-    body.innerHTML = `<p class="ec-lead">${R.ranked ? `<b>Rank</b> is the official qualification ranking. ` : ""}${R.kind === "EPA" ? `<b>EPA</b> is the rating from ${sb}, its version of Elo: the points a robot adds to its alliance's score.` : R.kind ? `<b>OPR</b> is the rating of ${tba}: the points a robot adds to its alliance's score. ${sb} has no ratings for this event here.` : ""}</p>
+    body.innerHTML = `<p class="ec-lead">${R.ranked ? `<b>Rank</b> is the official qualification ranking. ` : ""}${R.kind === "EPA" ? `<b>EPA</b> is the points a robot adds to its alliance's score: a version of Elo from ${sb}${ownEpa(season) ? ", worked out here the same way from official results" : ""}.` : R.kind ? `<b>OPR</b> is the rating of ${tba}: the points a robot adds to its alliance's score. ${sb} has no ratings for this event here.` : ""}</p>
       ${both ? `<div class="ec-seg" id="ecOrder" role="group" aria-label="Order by"><button type="button" data-o="rank">By rank</button><button type="button" data-o="rating">By ${R.kind}</button></div>` : ""}
       <div id="ecRate"></div>
       <p class="note small">${both ? `▲ or ▼: rated at least ${C.farOf(R)} places above or below its rank, often down to its schedule and partners. ` : ""}Ranks from ${tba}.</p>
