@@ -356,7 +356,7 @@ As of 23 Dec 2026:
   machines 1,738, the eight Houston divisions one to a machine. The rented machines cost about 22 US dollars between 02:20 and
   17:20, tests and transfers included ([vast-rematch.md](vast-rematch.md#fast-or-cheap-one-division-per-machine)). The code moved on during the day, so matches differ in small things: the slowest
   loops ran in Python for most of them, with the same results.
-- **Added since:** 24 more matches from Durham, live the same evening (23 of them have no counted scoring attempts), and a new event, Sacramento (California, 91 matches). The site has 2,152 matches of 24 events.
+- **Added since:** 24 more matches from Durham, live the same evening (23 of them have no counted scoring attempts), and two new events, Sacramento (California, 91 matches) and UNC Asheville (North Carolina, 75 matches, 24 Dec; like Cabarrus without counted scoring attempts). The site has 2,227 matches of 25 events.
 - **Named twice:** the first 12 matches of an event, and nearly every match in which a team had no photo yet, were named again with the photos of
   the whole event ([vast-rematch.md](vast-rematch.md#the-start-of-an-event)). For 54 matches whose photo matcher had been dropped because
   one team had no photo, confirmed names rose from 56% to 74% on average; 53 got better, one stayed the same.
