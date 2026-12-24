@@ -16,7 +16,10 @@
 
 import { API_PREFIX, reviewApi } from "./review_api.js";
 
-const KEY_RE = /^(?:[A-Za-z0-9][A-Za-z0-9_.-]*\/)*[A-Za-z0-9][A-Za-z0-9_.-]*\.json$/;
+// The JSON files served: the site's own, each kind named, and nothing else. The bucket also holds things that are not the
+// site's (the video downloader's, under frc-2026/), so a name that merely ends in .json is not enough. A new kind of file
+// goes in here and in hosting/sync.py, which refuses to upload what this does not serve.
+const KEY_RE = /^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+\/(?:meta|frames)\.json|(?:tba|statbotics|library)\/\d{4}[a-z0-9]{2,12}\.json|statbotics\/season_\d{4}\.json|library\/index\.json|replay3d\/team_types\.json|downloads\/index\.json)$/;
 // files served that are not JSON: library/<event>/<team>/<name>.jpg (robot photos, #/training)
 const PHOTO_RE = /^library\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$/;
 // the Data page's downloads: downloads/<event>.zip, at that depth only (downloads/index.json lists them)
