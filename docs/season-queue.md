@@ -110,7 +110,8 @@ results, about a third faster.
 `"beside": true` puts a second process on the card while a group is named: the detector's pass of the matches that come next (with `"overlap"` only). An entry with
 `"one_camera": true` (no alliance views, so no match waits for another's view fit) then goes group by group, each detected while the one before is named; behind any
 entry the next one is detected in advance. It starts with `beside_start_mb` of memory available, is stopped first when less than `beside_min_mb` are left (after four
-times in an hour it stays off) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. Its output is in `logs/steps_beside.log`.
+times in an hour it stays off) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. A busy processor is no reason: side jobs are what stands still then
+(`experiments/pc_rematch/side_keeper.py`), and every stop throws away the match being detected. Its output is in `logs/steps_beside.log`.
 
 `<root>/tune.json` changes settings between two groups without a restart, for example `{"workers": 3, "threads_per_worker": 4, "beside": true}`; `"env"` is merged.
 

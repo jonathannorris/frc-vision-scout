@@ -91,7 +91,7 @@ DEFAULTS = {
     "kernel_log": True,
     # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
-    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 92,
+    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105,
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
 
@@ -683,9 +683,6 @@ class Queue:
         elif (c := card_temp_c()) > self.cfg["beside_max_card_c"]:
             self.two_wait = time.time() + 300
             self.beside_end(f"the card at {c:.0f} C")
-        elif (w := self.strained()) and not w.endswith("available"):      # load or heat; for memory it has its own, lower limit
-            self.two_wait = time.time() + 120
-            self.beside_end(w)
 
     def beside_start(self) -> None:
         nxt = self.beside_next()

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 from frc_vision_scout import season_page as SP
@@ -759,6 +760,21 @@ def test_beside_stops_first_when_memory_gets_short(tmp_path):
     assert start(root).wait(60) == 0
     _, log = check_beside(root, tmp_path, more)
     assert "beside: stopped after" in log and "stopped to give way" not in log      # the names went on
+
+
+def test_beside_is_not_stopped_by_a_busy_or_warm_processor(tmp_path, monkeypatch):
+    root, _ = beside(tmp_path)
+    q, ends = SQ.Queue(root), []
+    q.two = {"p": types.SimpleNamespace(poll=lambda: None)}
+    monkeypatch.setattr(q, "beside_end", lambda why, quick=False: ends.append(why))
+    monkeypatch.setattr(SQ, "cpu_temp_c", lambda: 200.0)
+    monkeypatch.setattr(SQ.os, "getloadavg", lambda: (500.0, 500.0, 500.0))
+    monkeypatch.setattr(SQ, "card_temp_c", lambda: 60.0)
+    q.beside_poll()
+    assert not ends and q.strained()
+    monkeypatch.setattr(SQ, "card_temp_c", lambda: 106.0)
+    q.beside_poll()
+    assert ends == ["the card at 106 C"]
 
 
 def test_beside_gives_way_with_everything_else(tmp_path):
