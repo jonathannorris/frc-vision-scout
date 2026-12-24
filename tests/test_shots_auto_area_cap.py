@@ -1,6 +1,5 @@
 """Tests for FRC_SHOTS_AREA_MAX=auto (experiment 69): the match's camera fit picks the blob finder's largest blob area.
-A high camera (every Ontario camera, the championship's day-1 camera) keeps AREA_MAX (360 px); the championship's low,
-close camera gets the higher cap. Since experiment 70 unset means auto; 0 / off is the fixed cap of before; an
+The cap grows with the ball's size from AREA_MAX (360 px, small balls) to the 900 px of the championship's low, close camera (experiment 109). Since experiment 70 unset means auto; 0 / off is the fixed cap of before; an
 explicit number still works. The cameras below are real
 stored fits (numbers copied from their calibration.json). No video is read.
 Run: python -m pytest tests"""
@@ -47,11 +46,23 @@ def cam(m):
     return Camera.from_dict(FITS[m])
 
 
-def test_high_cameras_keep_360_and_low_cameras_get_the_higher_cap():
+CAPS = {"2026onwat_qm22": 442, "2026dal_qm45": 526, "2026cur_qm3": 854}      # high cameras: 900 / 335 times the ball's area
+
+
+def test_the_cap_grows_with_the_ball_and_low_cameras_get_the_highest():
     for m in HIGH:
-        assert SD.auto_area_cap(cam(m)) == SD.AREA_MAX == 360, m
+        assert abs(SD.auto_area_cap(cam(m)) - CAPS[m]) <= 2 and not SD.low_camera({"cap": 0, "ball_area_px": SD.ball_area_median(cam(m))}), m
     for m in LOW:
-        assert SD.auto_area_cap(cam(m)) == SD._AUTO["low_camera_cap"] > SD.AREA_MAX, m
+        assert SD.auto_area_cap(cam(m)) == SD._AUTO["low_camera_cap"] and SD.low_camera({"cap": 0, "ball_area_px": SD.ball_area_median(cam(m))}), m
+
+
+def test_the_cap_has_no_jump_and_small_balls_keep_360(monkeypatch):
+    size = lambda a: monkeypatch.setattr(SD, "ball_area_median", lambda c: a) or SD.auto_area_cap(None)      # noqa: E731
+    assert [size(a) for a in (60, 116, 134)] == [360] * 3                       # Hemlock, Israel, Apollo, Cabarrus: as before
+    assert [size(a) for a in (335, 336, 600)] == [900] * 3
+    c = [size(a) for a in range(100, 400)]
+    assert max(np.diff(c)) <= 3 and min(np.diff(c)) >= 0
+    assert SD.low_camera({"cap": 900, "ball_area_px": None}) and not SD.low_camera({"cap": 360, "ball_area_px": None})
 
 
 def test_ball_area_measure_and_margin():
@@ -97,8 +108,8 @@ def test_unset_and_auto_read_the_match_fit(tmp_path, monkeypatch, setting):
         monkeypatch.setenv(SD.AREA_ENV, setting)
     assert SD.area_auto()
     for m in HIGH:
-        assert SD.area_max(m) == 360, m
-        assert SD.auto_area_info(m)["cap"] == 360
+        assert abs(SD.area_max(m) - CAPS[m]) <= 2, m
+        assert SD.auto_area_info(m)["cap"] == SD.area_max(m)
     for m in LOW:
         assert SD.area_max(m) == SD._AUTO["low_camera_cap"], m
     info = SD.auto_area_info("2026cmptx_sf5m1")
