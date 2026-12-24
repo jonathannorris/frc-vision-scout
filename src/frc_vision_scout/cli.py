@@ -151,8 +151,9 @@ def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
 
         detect.run(match_id, method=kw.get("method") or "yolo")
     elif stage == "track":
-        from . import track
+        from . import identity_weak, track
 
+        identity_weak.before_track(match_id)
         track.run(match_id)
     elif stage == "identify":
         from . import identity

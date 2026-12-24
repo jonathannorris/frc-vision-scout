@@ -310,27 +310,38 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
 
 def photos_from_reads(C: pd.DataFrame, T: pd.DataFrame, ids: dict, reads: list) -> list[dict]:
     """library_update's "reader ran" rule: gate-passed crops (C) on a slot of the final tracks (T, identities.json
-    `ids`) whose team has a confident read (margin >= 10) on the same slot within 2 s."""
+    `ids`) whose team has a confident read (margin >= 10) on the same slot within 2 s. A weak read (identity_weak) counts only
+    when no crop of its piece named another team ("clean") and no read of another team lies on the slot within the piece. A photo beside weak reads
+    alone has the source "weak"; a team with photos beside ordinary reads in this match gets none of these."""
     team_of = {s: v.get("team") for s, v in ids.items() if not s.startswith("_") and isinstance(v, dict)}
     Tb = T[T.x0.notna() & T.slot.notna()]
     Tf = {f: g for f, g in Tb.groupby("frame")}
     backed = {}   # slot -> frames of confident reads agreeing with the slot's team
+    weak, against = {}, {}   # slot -> weak reads that agree; slot -> frames of reads of another team
     for r in reads:
         if r.get("margin", 0) < 10 or not r.get("box") or "frame" not in r:
             continue
         s = box_slot(Tf, int(r["frame"]), r["box"])
         if s is not None and team_of.get(s) is not None and int(team_of[s]) == int(r["team"]):
-            backed.setdefault(s, []).append(int(r["frame"]))
+            if r.get("source") != "weak":
+                backed.setdefault(s, []).append(int(r["frame"]))
+            elif r.get("clean"):
+                weak.setdefault(s, []).append(r)
+        elif s is not None:
+            against.setdefault(s, []).append(int(r["frame"]))
+    weak = {s: np.array([int(r["frame"]) for r in v if not any(r["piece"][0] <= f <= r["piece"][1] for f in against.get(s, ()))])
+            for s, v in weak.items()}
     backed = {s: np.array(sorted(v)) for s, v in backed.items()}
+    near = lambda q, s, f: s in q and len(q[s]) > 0 and np.abs(q[s] - f).min() <= 2 * FPS   # noqa: E731
     rows = []
     for r in C[C.gate_pass].itertuples():
         s = box_slot(Tf, int(r.frame), (r.x0, r.y0, r.x1, r.y1))
-        if s is None or s not in backed:
+        src = "read" if near(backed, s, int(r.frame)) else "weak" if near(weak, s, int(r.frame)) else None
+        if src is None:
             continue
-        if np.abs(backed[s] - int(r.frame)).min() > 2 * FPS:
-            continue
-        rows.append(dict(crop=r.Index, team=int(team_of[s]), source="read", slot0=r.slot, frame=int(r.frame)))
-    return rows
+        rows.append(dict(crop=r.Index, team=int(team_of[s]), source=src, slot0=r.slot, frame=int(r.frame)))
+    read = {x["team"] for x in rows if x["source"] == "read"}
+    return [x for x in rows if x["source"] == "read" or x["team"] not in read]
 
 
 def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_dir: Path, per_match: int = 10,
@@ -349,7 +360,29 @@ def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_di
                          {"source": "read", "reader_ran": True, "seeded_from": str(od), **(extra or {})})
 
 
-def _write_photos(m, store, C, e, rows, pos, per_match, rec_extra) -> dict:
+def add_weak_photos(m: str, store: Store, per_match: int = 10) -> dict:
+    """Photos beside weak reads (identity_weak) for a match already in the store, of teams it has no photo of; the photos it has stay as they are.
+    From the final tracks as they are: a robot must already carry the team's name there."""
+    from .identity_match import match_dir, pass_tracks_path
+
+    rec, md, od = store.record(m), match_dir(m), cfg.out_dir(m)
+    if rec is None or not (md / "emb.npz").exists():
+        return {"skipped": "the match has no photos in the store" if rec is None else "no emb.npz (packed?)"}
+    P, e0 = store.load(m)
+    have = {int(t) for t in P.team}
+    C = pd.read_csv(md / "crops.csv.gz")
+    rows = [r for r in photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False), json.loads((od / "identities.json").read_text()),
+                                         json.loads((od / "auto_reads.json").read_text()).get("reads", []))
+            if r["source"] == "weak" and r["team"] not in have]
+    if not rows:
+        return {"photos": 0}
+    pos = pd.read_csv(pass_tracks_path(m, "track_noreads"), low_memory=False, usecols=["frame", "slot", "x_m", "y_m"]).set_index(["slot", "frame"])
+    old = {k: v for k, v in rec.items() if k not in ("match", "event", "model_id", "photos", "csv_sha", "emb_sha", "written_at", "candidates")}
+    out = _write_photos(m, store, C, np.load(md / "emb.npz")["e"], rows, pos, per_match, {**old, "weak_teams": sorted({r["team"] for r in rows})}, (P, e0))
+    return {"photos": out["photos"] - len(P), "teams": sorted({r["team"] for r in rows})}
+
+
+def _write_photos(m, store, C, e, rows, pos, per_match, rec_extra, keep_too: tuple | None = None) -> dict:
     P = pd.DataFrame(rows, columns=["crop", "team", "source", "slot0", "frame"])
     keep = []
     for t, g in P.groupby("team"):
@@ -360,6 +393,8 @@ def _write_photos(m, store, C, e, rows, pos, per_match, rec_extra) -> dict:
     P["y_m"] = [float(a[1]) for a in xy]
     P["match"] = m
     emb = e[P.crop.to_numpy(int)] if len(P) else np.zeros((0, e.shape[1] if e.ndim == 2 else 0), e.dtype)
+    if keep_too is not None:   # photos and embeddings the match has already
+        P, emb = pd.concat([keep_too[0], P], ignore_index=True), np.concatenate([keep_too[1], emb.astype(keep_too[1].dtype)])
     rec = store.write(m, P.reset_index(drop=True), emb, {"source": rec_extra.get("source"), "candidates": int(len(rows)),
                                                          **{k: v for k, v in rec_extra.items() if k != "source"}})
     return {"photos": int(len(P)), "teams": int(P.team.nunique()) if len(P) else 0,

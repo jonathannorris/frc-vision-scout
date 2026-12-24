@@ -84,6 +84,24 @@ camera are reused:
 - `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
 - The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
 
+### Weak reads for matches read earlier
+
+New runs count weak bumper crops that agree by themselves, at the start of the `track` stage
+([identity.md](identity.md#weak-reads-that-agree-experiment-111-24-dec-2026)). A second pass that runs `track` again does so too, from the stored scores and
+without the card. What it does not do by itself is give that second pass the new photos, because the photos are compared before `track`. So, before the pass:
+
+```sh
+export FRC_OUT_DIR=<root>/data/out FRC_WORK_DIR=<root>/data/work
+python -m frc_vision_scout.identity_weak --match 2026mrcmp_qm1,2026mrcmp_qm2 --dry      # what it would name; writes nothing
+python -m frc_vision_scout.identity_weak --match 2026mrcmp_qm1,2026mrcmp_qm2 --photos   # reads, and photos beside them
+```
+
+- Under a second a match. It needs `auto_reads.json`, `auto_read_scores.csv` and `matcher/track_noreads/`, for the photos also `matcher/emb.npz`, `decision.json` and the match's
+  record in the event's store.
+- `--photos` only adds photos of teams the match has none of, and only where the robot carries that team's name already. Photos taken beside
+  numbers entered by hand stay.
+- Running it twice changes nothing more; `--rule 0` takes the reads back, not the photos.
+
 ### Numbers the reader never reads
 
 Do this once 20 to 30 matches of an event are named. It pays most where the picture is weak or has one camera: at Mid-Atlantic 36 of 66 teams had no photo after 30 matches.
