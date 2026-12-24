@@ -1,4 +1,4 @@
-"""Fewer bumper pictures for the reader (FRC_IDENTITY_SHORT, off by default; experiment 106, 24 Dec 2026).
+"""Fewer bumper pictures for the reader (FRC_IDENTITY_SHORT; experiment 106, 24 Dec 2026; on in `batch run` and the single-match command, 0 = off).
 
 The reader looks at four overlapping slices of every bumper crop (window set few4). Most of them cannot change anything: a
 number that is not legible in the wide slice is hardly ever legible in the others, and a robot that was read clearly three

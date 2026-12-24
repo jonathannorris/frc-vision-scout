@@ -119,3 +119,23 @@ def test_groups_from_a_track(tmp_path):
     assert (SH.track_groups(d, tmp_path / "none.csv", 30.0, 1.0) == -1).all()
     a = pd.DataFrame({"assign": ["ok", "far"], "slot": ["B1", ""], "frame": [300, 300]})
     assert SH.tie_groups(a, 30.0, 8.0).tolist()[1] == -1
+
+
+def test_on_by_default_in_the_batch_and_off_on_request(monkeypatch):
+    import os
+    names = [v for v, _ in I._ENV.values()]
+
+    def with_env(**env):
+        for k in names:
+            monkeypatch.delenv(k, raising=False)
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        added = I.apply_pipeline_defaults()
+        s = I.settings()["short"]
+        for k in added:
+            os.environ.pop(k)
+        return s
+
+    assert with_env() == SH.RULE
+    assert with_env(FRC_IDENTITY_SHORT="0") == "" and with_env(FRC_IDENTITY_SHORT="") == ""
+    assert with_env(FRC_IDENTITY_WINDOWS="all") == ""          # other windows: read whole, no error

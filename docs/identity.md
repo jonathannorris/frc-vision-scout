@@ -853,7 +853,7 @@ side, and a track that jumps to a robot of the other alliance.
 
 ## The short reading (experiment 106, 24 Dec 2026)
 
-`FRC_IDENTITY_SHORT=1` (`identity_short.py`; off by default) makes the bumper reader look at fewer pictures. The wide slice of a crop is
+`FRC_IDENTITY_SHORT=1` (`identity_short.py`; the default of the batch runner and the single-match command since 24 Dec 2026, `0` = off) makes the bumper reader look at fewer pictures. The wide slice of a crop is
 read first, and the other three only when the wide one gave a hint that was not yet clear. Crops of one robot within 5 seconds form a
 group, best crops first; the group ends after three clear reads that agree, or once five crops gave no hint (they are read two at a time, so six). The setting can also be
 written out as `lo:hi:block seconds:clear reads:tries`; `1` means `1:12:5:3:5`.
@@ -891,7 +891,7 @@ measured: from the slices it reads, expect somewhat less saved.
 | Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
 | Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
-| Short reading (`FRC_IDENTITY_SHORT`) | In the code since experiment 106 (24 Dec 2026), off by default; no match on the site uses it |
+| Short reading (`FRC_IDENTITY_SHORT`) | The default of new runs since 24 Dec 2026 (experiment 106); matches made before that were read whole |
 | Name certainty rules 3 | The default in the code since experiment 100 (22 Dec 2026); every match on the site since the re-match of 23 Dec 2026 |
 | Name certainty rules 2 and doubted reads | Experiment 87 (21 Dec 2026). Replaced by rules 3; no match on the site has rules 2 since 23 Dec 2026 |
 | Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); every match on the site since 23 Dec 2026 |
