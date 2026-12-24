@@ -30,6 +30,7 @@ REJECT = 0.24                         # a digit further from every template is n
 AUTO_SLACK = 5                        # fuel by which the screen's auto may differ from the bar's
 COUNT_S = 3.0                         # seconds after the end in which fuel on its way still counts
 MOST = 60                             # more than this cannot be on its way at the buzzer (47 the most seen): something else is wrong
+FALL, FALL_S = 5, 5.0                  # a counter that shows so much less for good, so long before the end, is no count any more
 SIDES = ((600, 960), (960, 1320))     # the two halves (px of a 1920x1080 picture)
 CELL = {"left": (606, 746), "right": (1174, 1316)}
 ROWS = {"auto_fuel": (371, 421), "auto_tower": (425, 475), "teleop_fuel": (533, 583), "teleop_tower": (587, 637), "penalty": (641, 691)}
@@ -168,15 +169,29 @@ def load(folder: Path) -> dict | None:
     return json.loads(p.read_text()) if enabled() and p.exists() else None
 
 
+def fell_back(fuel: np.ndarray, end: int, fps: float) -> int | None:
+    """Index from which a counter that had counted further showed less and never came back (2026oncmp1_qm1: 0 to the end, with 68 before), else
+    None. fuel: the display per frame, nan = not read. A misread digit comes back, and a correction of up to FALL is no loss."""
+    k = np.flatnonzero(~np.isnan(fuel))
+    if not len(k):
+        return None
+    top = np.maximum.accumulate(fuel[k])
+    if top[-1] - fuel[k[-1]] <= FALL:
+        return None
+    a = int(k[np.flatnonzero(top - fuel[k] <= FALL)[-1] + 1])
+    return a if end - a >= FALL_S * fps else None
+
+
 def bar_lost(timer: np.ndarray, fuel: np.ndarray, end: int, fps: float) -> int:
     """Index of the first frame from which the bar no longer told the fuel: the end of the match, or earlier when its clock stood still to
-    the end or the number could not be read any more. timer, fuel: the display per frame, nan = not read"""
+    the end, the number could not be read any more or it fell back for good. timer, fuel: the display per frame, nan = not read"""
     k = np.flatnonzero(~np.isnan(timer[:end]))
     a = end
     if len(k) and timer[k[-1]] > 2:                       # a second or two are the clock's rounding
         a = int(k[np.flatnonzero(np.diff(timer[k]) != 0)[-1] + 1] + fps) if (np.diff(timer[k]) != 0).any() else end
     k = np.flatnonzero(~np.isnan(fuel[:end]))
-    return max(0, min(a, end, int(k[-1]) + 1 if len(k) else end))
+    fell = fell_back(fuel, end, fps)
+    return max(0, min(a, end, int(k[-1]) + 1 if len(k) else end, end if fell is None else fell))
 
 
 def tail(total: int, inc: np.ndarray, due: np.ndarray, lost: int, end: int, fps: float, slack: int = 0) -> tuple[np.ndarray, int, str]:

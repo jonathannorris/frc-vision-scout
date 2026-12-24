@@ -83,6 +83,7 @@ def again(root: Path, q: dict, entry: dict, m: str, count: bool = False, models:
     kept = {f: (t / "out" / m / f).read_bytes() for f in ("tracks.csv", "view_launches.csv")[:1 if count else 2] if (t / "out" / m / f).exists()}
     counted = (t / "out" / m / "view_launches.csv").exists()
     env["FRC_KEEP_SIGHTINGS"] = "1"
+    env["FRC_MATCHER_OPTIONAL"] = "1"      # no robot is named here (the tracks must stay byte for byte): an event from another machine lacks the matcher's files
     nice = ["nice", "-n", "10", q["python"], "-m"]
     batch = ["frc_vision_scout.batch", "run", "--identity", "--workers", "1", "--threads-per-worker", "2", "--matches", m, "--from"]
     for step in ([batch + ["fuel"]] if count else [["frc_vision_scout.cli", "fuel", m, "--force"], batch + ["figures"]]):      # the batch's fuel stage counts anew

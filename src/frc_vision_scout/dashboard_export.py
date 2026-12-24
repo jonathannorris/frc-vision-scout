@@ -1101,6 +1101,15 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         if fuel is not None:
             fuel = {s: (steps([None] * n) if s in doubt else v) for s, v in fuel.items()}
 
+    fell = rep.get("bar_fell_back") or {}      # the scoreboard fell back and stayed there: no final fuel, and no robot's fuel of a part of the match
+    if fell:
+        tables = without_fuel(tables, fell)
+        if fuel is not None:
+            fuel = {s: (steps([None] * n) if alliance[s] in fell else v) for s, v in fuel.items()}
+        osum = {**osum, "final": {**(osum.get("final") or {}), **{f"{al}_fuel": None for al in fell}}}
+        warnings.append("the score bar's fuel fell back and stayed there (" + ", ".join(f"{al} had {x['had']}" for al, x in fell.items())
+                        + "): no final fuel, and the robots' fuel is left out")
+
     false_slots = (rep.get("low_precision_slots", [])
                    if "lowprec=false" in str(rep.get("estimate_config", "")) else [])
     auto = auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
@@ -1339,6 +1348,24 @@ def withhold_doubtful(tables: dict, doubt: dict) -> dict:
         out["alliance_fuel"] = [(r | {"robots_in_doubt": in_doubt.get((r.get("alliance"), r.get("period")), 0)})
                                 if r.get("alliance") in als else r for r in tables["alliance_fuel"]]
     return out
+
+
+def without_fuel(tables: dict, fell: dict) -> dict:
+    """The match tables without the fuel of the alliances whose score bar was lost for good during the match (fuel_report.json bar_fell_back):
+    {alliance: {"frame", "had", "auto_ok"}}. The auto numbers stay when it happened later. Attempts, distance and the like stay."""
+    keep = ("fuel_range_method",)
+
+    def bare(r: dict, name: str) -> dict:
+        x = fell.get(r.get("alliance"))
+        if not x or r.get("absent") or r.get("withheld") or (r.get("period") == "auto" and x["auto_ok"]):
+            return r
+        gone = [k for k in r if k not in keep and ("fuel" in k or k.startswith("share") or k in ("confidence", "confidence_reason", "counter_balls", "alliance_counted",
+                                                   "robots_est", "robots_in_doubt") or k.startswith(("human_player", "unattributed")))]
+        if name == "scouting_summary" and x["auto_ok"]:
+            gone = [k for k in gone if not k.startswith("auto_")]
+        return {**r, **{k: None for k in gone}, "fuel_not_known": True}
+
+    return {**tables, **{t: [bare(r, t) for r in tables[t]] for t in ("robot_fuel", "scouting_summary", "alliance_fuel") if t in tables}}
 
 
 # ============================================================================ autonomous period

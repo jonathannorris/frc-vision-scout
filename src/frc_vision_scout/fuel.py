@@ -362,8 +362,9 @@ def load_inputs(match_id: str) -> Inputs:
             ends = [f0 + c[1] for al in ALLIANCES if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS))]
             s["last"] = max([s["to"] - 1, *ends])
         inp.extra["bar"] = dict(ov=ov, changes=summ["shift_changes"], stretches=stood, moved=moved)
+    seen = {c: shown[c].reindex(frames).to_numpy(float) for c in ("timer_s", "red_fuel", "blue_fuel") if c in shown}
+    fell = {al: k for al in ALLIANCES if (k := RS.fell_back(seen[f"{al}_fuel"], end, cfg.FPS)) is not None}
     if fits:
-        seen = {c: shown[c].reindex(frames).to_numpy(float) for c in ("timer_s", "red_fuel", "blue_fuel")}
         for al in ALLIANCES:
             x = inp.extra["screen"][al]
             inp.inc[al], x["added"], no = RS.tail(x["auto_fuel"] + x["teleop_fuel"], inp.inc[al], SS.expected(tried[al], arrow[al], cfg.FPS),
@@ -371,6 +372,10 @@ def load_inputs(match_id: str) -> Inputs:
             if no:
                 x["why"] = no
             inp.counter[al] = np.cumsum(inp.inc[al]).astype(float)
+            if not no:
+                fell.pop(al, None)
+    if fell:                      # what was scored from there on is not known, and nothing else in the video says it
+        inp.extra["bar_fell"] = {al: dict(frame=f0 + k, had=int(np.nanmax(seen[f"{al}_fuel"][:k])), auto_ok=tele is not None and f0 + k > tele) for al, k in fell.items()}
     return inp
 
 
@@ -1455,6 +1460,9 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         rep["bar_standstill"] = dict(balls_moved=bar["moved"], stretches=[
             dict(seconds=round((s["to"] - s["from"]) / cfg.FPS, 1), clock=s["clock"], frames=[int(to_video(s["from"])), int(to_video(s["to"]))])
             for s in bar["stretches"]])
+    if "bar_fell" in inp.extra:
+        to_v = (lambda f: f) if inp.extra["fm"].empty else inp.extra["fm"].to_v
+        rep["bar_fell_back"] = {al: {**x, "frame": int(to_v(x["frame"]))} for al, x in inp.extra["bar_fell"].items()}
     if "screen" in inp.extra:
         rep["results_screen"] = inp.extra["screen"]
     rep["bursts"] = bursts(inp, results["est"])

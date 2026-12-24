@@ -138,3 +138,27 @@ def test_off_by_the_switch(tmp_path, monkeypatch):
     assert RS.load(tmp_path)
     monkeypatch.setenv("FRC_RESULTS_SCREEN", "0")
     assert RS.load(tmp_path) is None
+
+
+def test_a_counter_that_falls_back_for_good_is_lost():
+    F, end = 30, 900
+    fuel = np.r_[np.linspace(0, 68, 400).round(), np.zeros(560)]
+    assert RS.fell_back(fuel, end, F) == 400 and RS.bar_lost(np.full(960, np.nan), fuel, end, F) == 400
+    assert RS.fell_back(np.r_[fuel[:400], np.zeros(20), np.full(540, 68.0)], end, F) is None       # a misread that comes back
+    assert RS.fell_back(np.r_[fuel[:400], np.full(560, 65.0)], end, F) is None                      # a correction
+    assert RS.fell_back(np.full(960, np.nan), end, F) is None
+
+
+def test_without_a_final_count_no_robot_has_one():
+    from frc_vision_scout.dashboard_export import without_fuel
+
+    row = lambda al, period, **k: dict(slot="R1", alliance=al, period=period, fuel_est=9, share=0.2, confidence="A", seconds_shooting=3, **k)      # noqa: E731
+    T = {"robot_fuel": [row("red", "auto"), row("red", "total"), row("blue", "total")], "alliance_fuel": [dict(alliance="red", period="total", counter_balls=68, robots_est=60)],
+         "scouting_summary": [dict(slot="R1", alliance="red", auto_fuel_est=5, total_fuel_est=9, distance_m=50, confidence="A")], "robot_launches": [dict(alliance="red", shots=70)]}
+    t = without_fuel(T, {"red": dict(frame=900, had=68, auto_ok=True)})
+    assert [r["fuel_est"] for r in t["robot_fuel"]] == [9, None, 9] and t["robot_fuel"][1]["seconds_shooting"] == 3 and t["robot_fuel"][1]["share"] is None
+    assert t["alliance_fuel"][0]["counter_balls"] is None and t["robot_launches"] == T["robot_launches"]
+    s = t["scouting_summary"][0]
+    assert (s["auto_fuel_est"], s["total_fuel_est"], s["distance_m"], s["fuel_not_known"]) == (5, None, 50, True)
+    early = without_fuel(T, {"red": dict(frame=300, had=8, auto_ok=False)})
+    assert early["robot_fuel"][0]["fuel_est"] is None and early["scouting_summary"][0]["auto_fuel_est"] is None

@@ -317,6 +317,10 @@ without such a loss is not taken. When the bar stood still across the end of aut
 
 @@NUMBERS@@
 
+When the scoreboard itself falls back and stays there (2026oncmp1_qm1: 68 and 80 fuel, then 0 to the end) and no results screen helps, the match has no
+final fuel: `meta.final` is null for the alliance, and its robots' fuel is left out of the tables (`"fuel_not_known": true`), but for auto when that was over
+before. Attempts, distance and the rest stay. So it enters no average.
+
 `python -m frc_vision_scout.results_screen <match> ...` reads it again from the video. Finished matches need no video when the screens were read beforehand:
 `refuel.py --screens <folder>`.
 
