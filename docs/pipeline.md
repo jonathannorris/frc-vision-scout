@@ -1478,6 +1478,11 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
     batch runner and the single-match command since 24 Dec 2026, where `FRC_IDENTITY_SHORT=0` reads every slice as before. Needs
     windows `few4` (with another window set or a cascade the default stays off). Results differ slightly from the full reading: see
     [identity.md](identity.md#the-short-reading-experiment-106-24-dec-2026).
+  - `FRC_IDENTITY_WEAK=1`: a robot that no crop reads clearly gets the team that many weak crops agree on. Off in the code; a default of the
+    batch runner and the single-match command since 24 Dec 2026, with windows `few4`; `FRC_IDENTITY_WEAK=0` = without it. It works on the
+    reading's files at the start of the `track` stage and needs the tracker's pass without names, which combined naming makes. Such reads
+    have `"source": "weak"` in `auto_reads.json`. `python -m frc_vision_scout.identity_weak --match <id>,<id>` does the same for matches read earlier
+    (`--dry` only prints, `--rule 0` takes it back). See [identity.md](identity.md#weak-reads-that-agree-experiment-111-24-dec-2026).
   - `FRC_IDENTITY_END_PRETRACK`: what end views do on a match without earlier tracks. `auto` runs the tracker inside
     the stage on this run's main-view reads and ties the end-view crops to those tracks; `always` does that even
     when earlier tracks exist; empty or `0` skips end views without tracks, as before. Off in the code; `auto` is a
@@ -1488,7 +1493,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
   `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
-  `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`. To keep an old value, set the variable explicitly
+  `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`, `FRC_IDENTITY_WEAK=1`. To keep an old value, set the variable explicitly
   (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`
   skips end views on a match without tracks, as before). `python -m frc_vision_scout.identity` and direct calls of
   `identity.run` use the code defaults. The adapter (`FRC_IDENTITY_ADAPTER`) and end views (`FRC_IDENTITY_ENDVIEW`)

@@ -90,6 +90,7 @@ auto_read_scores.csv gets the column by_splits, window_scores.npz and end_scores
 Fewer slices (experiment 106, 24 Dec 2026; FRC_IDENTITY_SHORT): see identity_short.py. Off in the code, a default of the batch
 runner and the single-match command since 24 Dec 2026 (0 = every slice, as before). About half the model time; the
 scores of the slices that are read are the same, a few crops fewer are reads. Timing key "short", settings key "short".
+Weak reads that agree (experiment 111, 24 Dec 2026; FRC_IDENTITY_WEAK): see identity_weak.py; applied to this stage's files by the track stage.
 PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
 (`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
 (apply_pipeline_defaults). Set a variable explicitly to keep an old value, e.g. FRC_IDENTITY_STEP=10.
@@ -124,7 +125,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
 # (end views on a brand-new match; nothing changes on a match that already has tracks).
 PIPELINE_DEFAULTS = {"FRC_IDENTITY_WINDOWS": "few4", "FRC_IDENTITY_FAST": "1", "FRC_IDENTITY_THREADS": "4",
                      "FRC_IDENTITY_MERGE_ADAPTER": "1", "FRC_IDENTITY_STEP": "20", "FRC_IDENTITY_END_TIED": "1",
-                     "FRC_IDENTITY_END_PRETRACK": "auto", "FRC_IDENTITY_SHORT": "1"}
+                     "FRC_IDENTITY_END_PRETRACK": "auto", "FRC_IDENTITY_SHORT": "1", "FRC_IDENTITY_WEAK": "1"}
 
 
 def _flag(v: str) -> int:
@@ -172,8 +173,8 @@ def apply_pipeline_defaults() -> dict:
     and means the code default). Returns what was added. Called by batch.main and cli.main when identity is on."""
     added = {}
     for k, v in PIPELINE_DEFAULTS.items():
-        if k == "FRC_IDENTITY_SHORT" and (os.environ.get("FRC_IDENTITY_WINDOWS") != "few4" or os.environ.get("FRC_IDENTITY_CASCADE")):
-            continue        # the short reading is a rule for the four slices of few4; other window sets are read whole
+        if k in ("FRC_IDENTITY_SHORT", "FRC_IDENTITY_WEAK") and (os.environ.get("FRC_IDENTITY_WINDOWS") != "few4" or os.environ.get("FRC_IDENTITY_CASCADE")):
+            continue        # the short reading is a rule for the four slices of few4, weak reads were only tested with them
         if k not in os.environ:
             os.environ[k] = v
             added[k] = v

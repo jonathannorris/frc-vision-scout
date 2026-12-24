@@ -1027,9 +1027,10 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
         from . import cli
 
         def track():
-            from . import track as T
+            from . import identity_weak, track as T
 
             cli.check_inputs("track", m)
+            identity_weak.before_track(m)
             T.run(m)
             return track_stats(m)
 

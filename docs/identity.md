@@ -926,6 +926,65 @@ named because the other two were taken. That is not good enough evidence, so the
 **Limits:** in 53 of the 55 a number could be read somewhere, so this says little about stretches without any. 40 without an error still allow a true error rate of about 7 %. The
 percentages compare with the present names, not with a truth. All of it is one event with one camera.
 
+## Weak reads that agree (experiment 111, 24 Dec 2026)
+
+A crop is a read when its team leads by a margin of 10. For some numbers that is harder than for others. A score is the logarithm of
+P(number | picture) minus the number's median over the match, and that logarithm is never above 0: no picture can score more than minus the
+median, the number's *ceiling*. It is about 19 for four and five digits, 11 to 23 for three, 10 to 14 for two. In 1,998 finished matches 19 % of
+the robots with a ceiling under 14 had no read (56 of 298), against 3 % of the others. It is not the ceiling alone: a clear number is still
+read when its partners' numbers score below their medians on the same picture, as 195 and 70 mostly are, while 33 is never read.
+
+`FRC_IDENTITY_WEAK=1` (`identity_weak.py`; the default of the batch runner and the single-match command since 24 Dec 2026, `0` = off) counts weak crops of one
+robot together. A piece of track without a read, from the tracker's pass without names and cut at its risky joins, gets a team when
+
+- at least 3 blocks of 2 seconds name it (crops with a margin of 4 or more). A block has one voice per camera, however many crops it has, and
+  none when its crops name two teams;
+- they are at least 80 % of the blocks with a voice;
+- the number moves along: the voices' places in the picture lie 80 px apart, or two cameras saw it;
+- no other robot of the alliance has a read of that team, or as many voices for it, at the same time.
+
+One crop per voice then becomes a read, marked `"source": "weak"` in `auto_reads.json`; its margin is 10 in the files and `was` keeps the old one, so no
+later step counts it a second time as a weak vote. Such reads can confirm a name. This happens at the start of the track stage, from files alone, because the
+season queue reads the numbers before the tracker's pass without names exists.
+
+**Photos.** Until now the event's photo store took pictures beside every accepted read, without asking further. Beside weak reads it takes them only when no crop
+of the piece named another team, no read of another team lies on the robot within the piece, and the team has no photo beside an ordinary read in that match.
+Weak reads do not decide whether another event's photos of a team count.
+
+The rule was chosen on 686 matches of eight events and tested on 1,312 others. "Known" robots are known by their clear reads, which were
+then taken away, or by the photo matcher:
+
+| Test, short reading | Named right | Named wrong |
+|---|---|---|
+| Pieces known by clear reads, clear crops of the whole match taken out | 12,692 | 2 |
+| The same, everything within the same 5 s taken out too | 1,915 | 5 (0.3 %) |
+| Pieces without a read, known by the photos | 1,431 | 3 (0.2 %) |
+| For comparison: pieces with one clear read, against the photos | 8,778 | 57 (0.6 %) |
+
+Of 634 robots known in a match but never read there, 218 got a right name (17 of the 54 with a ceiling under 14) and none a wrong one. The rule as built,
+replayed through the tracker and the grades on 60 of the test matches:
+
+| | Without | With |
+|---|---|---|
+| All evidence, photos too: confirmed | 88.67 % | 88.68 % |
+| No photos at all, and two robots a match without their clear crops: confirmed | 50.0 % | 63.0 % |
+| The same: unknown | 22.5 % | 19.5 % |
+| The same: confirmed and wrong | 0.016 % | 0.005 % |
+| The same: robots of a match with photos for the store | 271 | 341 |
+
+So it helps where photos are missing, at the start of an event, and changes next to nothing where they are there. Of the 728 photos that only weak reads brought in
+the second case, 708 show the robot the full evidence names, 20 could not be told, none is wrong; with all evidence it is 10 photos in 60 matches. At the first
+ten Mid-Atlantic matches, looked at once at the end, two Claude agents had read 20 robots by eye with the same result, all of them robots the reader had never
+read: the rule reads 10 of them, none wrongly.
+
+- **Looser:** `2:3:0.8:3` also takes crops with a margin of 3. It was the first choice on the first events and passed the test too, but it named 4 pieces of never-read robots wrongly for
+  58 more right ones, and an error would spread through the photos.
+- **Tried and not taken:** a crop as a read when the reader itself would write the number (right, but it adds little), a bar that follows the ceiling, scores stretched to one
+  ceiling (11 instead of 4 wrong reads of two-digit numbers), and one baseline per length (166 instead of 47 wrong reads of three-digit numbers).
+- **Not cured:** a number the reader cannot make out. Team 33 at Hemlock gets no name: its best margin there is under 5 with a ceiling of 13.
+- **Limits:** no truth here comes from a person. The 60 matches of the replay are among those the test had used. What the photos brought by weak reads do to later
+  matches was not measured, and nothing was run on a graphics card.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -943,6 +1002,7 @@ percentages compare with the present names, not with a truth. All of it is one e
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
 | A team without a photo (`FRC_MATCHER_MISSING`, `FRC_MATCHER_EARLIER_EVENTS=season`) | The default since 24 Dec 2026; matches made before that used the old rule |
 | Short reading (`FRC_IDENTITY_SHORT`) | The default of new runs since 24 Dec 2026 (experiment 106); matches made before that were read whole |
+| Weak reads that agree (`FRC_IDENTITY_WEAK`) | The default of new runs since 24 Dec 2026 (experiment 111); no match on the site was made with it before that |
 | Name certainty rules 3 | The default in the code since experiment 100 (22 Dec 2026); every match on the site since the re-match of 23 Dec 2026 |
 | Name certainty rules 2 and doubted reads | Experiment 87 (21 Dec 2026). Replaced by rules 3; no match on the site has rules 2 since 23 Dec 2026 |
 | Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); every match on the site since 23 Dec 2026 |

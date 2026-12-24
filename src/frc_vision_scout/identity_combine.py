@@ -189,7 +189,7 @@ def teams_seen_elsewhere(decision: dict) -> list[int]:
 
 
 def numbers_against_photos(D: pd.DataFrame, C: pd.DataFrame, reads: list, far) -> dict[int, tuple[int, int]]:
-    """{team: (agree, against)} for teams known from other events only: accepted bumper numbers of the team that lie in a piece the matcher gave to it, and in a piece it gave to somebody else. The number is
+    """{team: (agree, against)} for teams known from other events only: accepted bumper numbers of the team (no weak ones, identity_weak) that lie in a piece the matcher gave to it, and in a piece it gave to somebody else. The number is
     put to the nearest crop of the alliance within half a second."""
     ans = {(r.slot, int(r.stretch)): int(r.team) for r in D[D.team.notna() & (D.stretch >= 0)].itertuples()}
     out = {int(t): [0, 0] for t in far}
@@ -197,7 +197,7 @@ def numbers_against_photos(D: pd.DataFrame, C: pd.DataFrame, reads: list, far) -
     side = {a: C[C.slot.str[0] == a] for a in "RB"}
     for r in reads:
         t = int(r["team"])
-        if t not in out or "box" not in r:
+        if t not in out or "box" not in r or r.get("source") == "weak":
             continue
         q = side["R" if r["alliance"] == "red" else "B"]
         q = q[(q.frame - r["frame"]).abs() <= 15]
