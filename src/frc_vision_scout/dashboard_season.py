@@ -89,7 +89,7 @@ each robot's tracked numbers without loading any meta.json:
   generated_at, version (hash of the content), slots (R1..B3, the order of each "s" list), fields (the order of each
   slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade, def_s, att, att_lo,
   att_hi, att_few, defd_s; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted)
-  matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
+  matches   {match_id: {"bar": [red, blue] fuel read from the video (counted_fuel), "s": [[...fields] per slot]}}
             plus "off": [red, blue], the official fuel count (The Blue Alliance's, meta.json tba), only when there is one; and
             "video_of_replayed_play": true where "off" is another play's than the video's (right_play.py)
             plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
@@ -326,9 +326,8 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
             k[1] += 1
     if (meta.get("fuel_method") or {}).get("range"):   # added key, only when a group has such a match (docstring)
         t["fuel_range_new_matches"] = t.get("fuel_range_new_matches", 0) + 1
-    fin = meta.get("final") or {}
     for a in ("red", "blue"):
-        v = _num(fin.get(f"{a}_fuel"))
+        v = counted_fuel(meta, a)
         if v is not None:
             t["score_bar_fuel"] += v
     tba = meta.get("tba") or {}
@@ -421,10 +420,18 @@ def load_statbotics(dash_dir: Path, event_keys: list[str]) -> tuple[dict, dict, 
     return summary, season_teams, per_event
 
 
+def counted_fuel(meta: dict, al: str) -> float | None:
+    """An alliance's fuel as read from the video: the results screen after the match, which has the fuel that fell after the buzzer
+    (meta.json results_screen, results_screen.py), else the score bar's last number."""
+    x = (meta.get("results_screen") or {}).get(al) or {}
+    if _num(x.get("bar")) is not None and _num(x.get("added")) is not None:
+        return _num(x["bar"]) + _num(x["added"])
+    return _num((meta.get("final") or {}).get(f"{al}_fuel"))
+
+
 def _match_figures(meta: dict, rows: list[dict]) -> dict:
     """one match's entry in season_matches.json: score-bar fuel per alliance and each slot's numbers (MATCH_FIELDS)"""
-    fin = meta.get("final") or {}
-    bar = [_num(fin.get(f"{a}_fuel")) for a in ("red", "blue")]
+    bar = [counted_fuel(meta, a) for a in ("red", "blue")]
     by = {r["slot"]: r for r in rows}
     nd = {"fuel": 0, "fuel_lo": 0, "fuel_hi": 0, "auto": 0, "pass_own": 0, "pass_own_land": 0, "dead_s": 1, "dist_m": 1, "def_s": 1,
           "att": 0, "att_lo": 0, "att_hi": 0, "att_few": 0, "defd_s": 1}

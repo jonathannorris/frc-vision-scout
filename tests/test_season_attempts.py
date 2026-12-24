@@ -119,3 +119,15 @@ def test_the_official_count_stands_beside_ours_and_a_replayed_play_is_marked(bui
     assert m["2026x_qm1"]["off"] == [101, None] and "video_of_replayed_play" not in m["2026x_qm1"]
     assert m["2026x_qm2"]["off"] == [7, 8] and m["2026x_qm2"]["video_of_replayed_play"] is True
     assert "off" not in m["2026x_qm3"]                     # no official count, no key: the page then hides its switch
+
+
+def test_our_count_has_the_fuel_of_the_results_screen(build):
+    a, b, c = _meta("2026x_qm1", True), _meta("2026x_qm2", True), _meta("2026x_qm3", True)
+    for m in (a, b, c):
+        m["final"] = {"red_fuel": 90, "blue_fuel": 50}
+    a["results_screen"] = {"red": {"auto": 20, "teleop": 79, "bar": 90, "added": 9}, "blue": {"auto": 10, "teleop": 140, "bar": 50, "added": 0, "why": "too much"}}
+    b["results_screen"] = {"why": "no results screen in the video"}
+    c["final"] = {"red_fuel": None, "blue_fuel": 50}            # the scoreboard broke: not known, not 0
+    s, _, f = build(a, b, c)
+    assert [f["matches"][f"2026x_qm{i}"]["bar"] for i in (1, 2, 3)] == [[99, 50], [90, 50], [None, 50]]
+    assert s["season"]["totals"]["score_bar_fuel"] == 99 + 90 + 150
