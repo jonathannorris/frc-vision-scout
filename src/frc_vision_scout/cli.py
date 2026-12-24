@@ -58,7 +58,7 @@ def stage_outputs(stage: str, match_id: str, video: bool = True) -> list[Path]:
     if stage == "shots":
         return [od / n for n in ("launches.csv", "shooting.csv", "shots_summary.csv", "shots_report.json")]
     if stage == "fuel":
-        from .fuel import OUTPUTS
+        from .seasons.y2026.fuel import OUTPUTS
 
         return [od / n for n in OUTPUTS]
     if stage == "render":
@@ -108,7 +108,7 @@ def check_inputs(stage: str, match_id: str, tracks: Path | None = None, video: b
         ensure_calibration(match_id)
     need = list(stage_inputs(stage, match_id))
     if stage in ("track", "shots") and not video_path(match_id).exists():      # the kept results stand in for a video that is gone
-        from .shots_detect import KEPT_FILE
+        from .seasons.y2026.shots_detect import KEPT_FILE
 
         kept = WORK_DIR / match_id / {"track": "track/appearance.npz", "shots": f"shots/{KEPT_FILE}"}[stage]
         if kept.exists():
@@ -159,11 +159,11 @@ def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
 
         identity.run(match_id, force=True)
     elif stage == "shots":
-        from . import shots
+        from .seasons.y2026 import shots
 
         shots.run(match_id)
     elif stage == "fuel":
-        from . import fuel, fuel_views
+        from .seasons.y2026 import fuel, fuel_views
 
         if fuel_views.enabled() and not fuel_views.counts_current(match_id):   # the batch always counts anew
             fuel_views.count_launches(match_id)

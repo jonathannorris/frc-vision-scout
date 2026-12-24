@@ -1,8 +1,10 @@
-"""One function over a few large items in forked processes (the children see the parent's memory: nothing is copied in)."""
+"""One function over a few large items in forked processes (the children see the parent's memory: nothing is copied in), and an iterator that runs ahead in a thread."""
 from __future__ import annotations
 
 import multiprocessing as mp
+import queue
 import sys
+import threading
 
 _JOB: tuple = ()
 
@@ -33,3 +35,45 @@ def fork_map(fn, items, workers: int) -> list:
     finally:
         _JOB = ()
         cv2.setNumThreads(threads)
+
+
+def prefetch(it, depth=32):
+    """Run iterator `it` (e.g. video.iter_frames: OpenCV decodes without the GIL) in a thread, `depth` items ahead."""
+    q: queue.Queue = queue.Queue(maxsize=depth)
+    END = object()
+    stop = threading.Event()   # set when the consumer stops early (error): the thread then ends and closes `it`
+
+    def put(x):
+        while not stop.is_set():
+            try:
+                q.put(x, timeout=0.2)
+                return True
+            except queue.Full:
+                pass
+        return False
+
+    def run():
+        try:
+            for x in it:
+                if not put(x):
+                    break
+        except BaseException as e:   # pragma: no cover - re-raised in the consumer
+            put(e)
+        finally:
+            close = getattr(it, "close", None)
+            if close is not None:
+                close()               # runs the finally blocks of a generator `it` (e.g. the mpool clean-up)
+        put(END)
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    try:
+        while True:
+            x = q.get()
+            if x is END:
+                break
+            if isinstance(x, BaseException):
+                raise x
+            yield x
+    finally:
+        stop.set()

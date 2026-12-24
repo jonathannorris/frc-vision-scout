@@ -35,8 +35,8 @@ import os
 import numpy as np
 import pandas as pd
 
-from . import config as cfg
-from .config import out_dir
+from ... import config as cfg
+from ...config import out_dir
 
 ENV = "FRC_FUEL_FROM_VIEWS"
 METHOD = "alliance_views_v2"      # fuel_report.json / meta.json: how the robots' launches were counted
@@ -366,9 +366,9 @@ def launch_tables(match_id: str, views: dict) -> tuple[pd.DataFrame, pd.DataFram
     launches from outside the own side (the site shows those that fly far enough home as passes). A counted launch has no
     stored path: it is drawn from the robot's tracked place at its launch frame to the middle of its hub. One that stands
     for two or three balls is there as often."""
-    from . import field_geometry as GEO
-    from . import stalls as ST
-    from .field import load_calibration
+    from ... import field_geometry as GEO
+    from ... import stalls as ST
+    from ...field import load_calibration
     from .shots import RobotTable, on_own_side, shooting_table
 
     od = out_dir(match_id)

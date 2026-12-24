@@ -66,7 +66,7 @@ def uncounted(inp, est, al: str, attempts: np.ndarray) -> np.ndarray:
     the bar rises and hardly any attempt was counted (else nothing: a short gap, a graphic over the picture, does the split no
     harm). There the counter does not see one of its robots well; so elsewhere too the balls with fewer than FULL attempts each
     around them count, where a partner's misses would hide them. attempts: counted ones per launch frame, human throws included."""
-    from . import config as cfg
+    from ... import config as cfg
 
     h, lag = int(round(STRETCH_S / 2 * cfg.FPS)), est.med_lag
     y = steady(inp.inc[al])
@@ -246,7 +246,7 @@ def main() -> int:
     import json
     import sys
 
-    from . import config as cfg
+    from ... import config as cfg
     from . import fuel as F
 
     for m in sys.argv[1:]:

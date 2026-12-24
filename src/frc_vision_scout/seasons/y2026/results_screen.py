@@ -21,7 +21,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .overlay import feature_distance, glyph_feature, segment, text_mask
+from ...overlay import feature_distance, glyph_feature, segment, text_mask
 
 FILE = "results_screen.json"
 TEMPLATE_PATH = Path(__file__).with_name("results_templates.npz")
@@ -230,8 +230,8 @@ def find(frames, match_id: str) -> dict:
 
 def run(match_id: str, match_end: int | None = None) -> dict:
     """Look through the end of the match's video and write FILE."""
-    from . import config as cfg
-    from .video import _iter_raw
+    from ... import config as cfg
+    from ...video import _iter_raw
 
     od = cfg.out_dir(match_id)
     if match_end is None:

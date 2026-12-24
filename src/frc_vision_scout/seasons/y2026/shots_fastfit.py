@@ -39,13 +39,12 @@ experiment 25. Measurements: data/work/gpuport/results.txt, data/work/exp25_shot
 from __future__ import annotations
 
 import os
-import queue
-import threading
 
 import numpy as np
 
-from . import config as cfg
-from . import native
+from ... import config as cfg
+from ... import native
+from ...parallel import prefetch  # noqa: F401 - its old place
 
 _OPTS = ("fit", "batch", "link", "prefetch", "cc", "pipe", "mpool", "fitpool", "blobs")
 _ALL = ("fit", "batch", "link", "prefetch", "cc", "pipe", "mpool", "fitpool")   # what 1 / all turns on ("blobs" only when named)
@@ -77,48 +76,6 @@ def enabled(opt: str) -> bool:
 
 
 _PAIRS = ((0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2))
-
-
-def prefetch(it, depth=32):
-    """Run iterator `it` (e.g. video.iter_frames: OpenCV decodes without the GIL) in a thread, `depth` items ahead."""
-    q: queue.Queue = queue.Queue(maxsize=depth)
-    END = object()
-    stop = threading.Event()   # set when the consumer stops early (error): the thread then ends and closes `it`
-
-    def put(x):
-        while not stop.is_set():
-            try:
-                q.put(x, timeout=0.2)
-                return True
-            except queue.Full:
-                pass
-        return False
-
-    def run():
-        try:
-            for x in it:
-                if not put(x):
-                    break
-        except BaseException as e:   # pragma: no cover - re-raised in the consumer
-            put(e)
-        finally:
-            close = getattr(it, "close", None)
-            if close is not None:
-                close()               # runs the finally blocks of a generator `it` (e.g. the mpool clean-up)
-        put(END)
-
-    th = threading.Thread(target=run, daemon=True)
-    th.start()
-    try:
-        while True:
-            x = q.get()
-            if x is END:
-                break
-            if isinstance(x, BaseException):
-                raise x
-            yield x
-    finally:
-        stop.set()
 
 
 def _map(fn, jobs, dev=None):

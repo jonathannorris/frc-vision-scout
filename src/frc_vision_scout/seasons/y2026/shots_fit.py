@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import config as cfg
+from ... import config as cfg
 
 G = -9.81
 BALL_R = 0.075

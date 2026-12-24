@@ -623,7 +623,7 @@ def recognise_window_layout(m: str, raw: list, split_ok: bool):
 
 def _shots_fast_label() -> str:
     """The shots stage's fast paths this run uses (shots_fastfit.enabled: FRC_SHOTS_FAST, unset = its DEFAULT)."""
-    from . import shots_fastfit as FAST
+    from .seasons.y2026 import shots_fastfit as FAST
     on = [o for o in FAST._OPTS if FAST.enabled(o)]
     v = os.environ.get("FRC_SHOTS_FAST", "")
     return f"{','.join(on) or 'off'} (FRC_SHOTS_FAST={v!r})" + (f", device {FAST._device()}" if FAST._device() else "")
@@ -992,8 +992,8 @@ def balls_early(m: str, workers: int) -> bool:
     """Find the shot counter's balls while the card reads the match (task_balls)? Only where they are kept (FRC_KEEP_SIGHTINGS), or the fuel stage
     would not find them, and with a worker to spare. In a layout the counter does not count in yet as well: kept for a later one, so that no video
     has to be read twice. FRC_BALLS_EARLY=0: never."""
-    from . import fuel_views, shots_detect
-    from . import view_launches as VL
+    from .seasons.y2026 import fuel_views, shots_detect
+    from .seasons.y2026 import view_launches as VL
 
     return (workers > 1 and os.environ.get("FRC_BALLS_EARLY", "").strip().lower() not in ("0", "off", "false", "no")
             and shots_detect.keep_enabled() and (fuel_views.enabled() or VL.enabled()))
@@ -1002,7 +1002,7 @@ def balls_early(m: str, workers: int) -> bool:
 def task_balls(m: str) -> dict:
     """CPU worker, beside the match's own tasks (so without their stage note): view_launches.find_balls, read again by the fuel stage. A failure
     only means that the fuel stage looks for the balls itself."""
-    from . import view_launches as VL
+    from .seasons.y2026 import view_launches as VL
 
     t = time.time()
     with open(match_batch_dir(m) / "balls.log", "w", buffering=1) as fh, contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh):
@@ -1034,15 +1034,15 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
             return track_stats(m)
 
         def shots():
-            from . import shots as S
+            from .seasons.y2026 import shots as S
 
             cli.check_inputs("shots", m)
             S.run(m)
             return shots_stats(m)
 
         def fuel():
-            from . import fuel as F
-            from . import fuel_views as FV
+            from .seasons.y2026 import fuel as F
+            from .seasons.y2026 import fuel_views as FV
 
             cli.check_inputs("fuel", m)
             if FV.enabled():   # unless FRC_FUEL_FROM_VIEWS=0: the split rests on the launches the alliance views show
@@ -1085,7 +1085,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
 def view_launches_extra(m: str) -> bool:
     """FRC_VIEW_LAUNCHES=1: launches per robot from the alliance views, after the fuel stage (view_launches.py). Files of
     its own, read by no stage, so a failure here is printed and the match goes on. False when the option is off."""
-    from . import view_launches as VL
+    from .seasons.y2026 import view_launches as VL
 
     if not VL.enabled():
         return False

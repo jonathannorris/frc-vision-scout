@@ -23,8 +23,8 @@ import json
 
 import numpy as np
 
-from .config import work_dir
-from . import config as cfg
+from ...config import work_dir
+from ... import config as cfg
 
 EXT_MAX = 180       # frames each side
 THIN_RATIO = 0.3    # expected / counted below this (2 s windows) -> thin evidence
