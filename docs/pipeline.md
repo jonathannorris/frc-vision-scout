@@ -2045,11 +2045,11 @@ position was only carried on, whole streams from inside were taken for passes, a
 
 - **Rule** (`view_launches.Sources.scoring`): not seen for more than 5 frames, and the carried position no farther outside the line than twice its spread: then the flight decides. Down in the own hub it is an attempt, else a pass. Not
   if it starts within 1.8 m (6 ft, two robots) of a partner the tracker does see at home (`PARTNER`): a lost robot fits nearly every flight around it. The bar has no part in the choice.
-- **What it changes:** 169 robots in 124 of the 1,947 matches with attempts, 55 of them by 3 attempts or more, 7 by 10 or more.
-- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 41 changed streams with 277 attempts 1.34 > 0.77, so part of the fuel around a lost robot stays
+- **What it changes:** 195 robots in 138 of the 2,194 matches with attempts, 60 of them by 3 attempts or more, 7 by 10 or more.
+- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 43 changed streams with 292 attempts 1.28 > 0.73, so part of the fuel around a lost robot stays
   unseen. Streams the rule leaves alone, 33,027 attempts: -0.04, give or take 0.02: where the tracker sees the robots, the counter explains the bar.
-- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 19 new streams, read by an agent that knew nothing of the rule: 17 into the hub, one looked
-  like a pass, one could not be told; 13 of the 14 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
+- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 18 new streams, read by an agent that knew nothing of the rule: 16 into the hub, one looked
+  like a pass, one could not be told; 12 of the 13 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
 - **Range and grade** (`fuel_lost.py`): a lost robot's stream may be a partner's, all of it at once. So the robot's low is at most its estimate less the balls that rest on such attempts, from 3 such balls on the grade is at most B and
   the reason says it, and a partner's high goes up by them if it may have been the one: it stood within 3 m (10 ft) of the lost robot's carried position (then their names may have been swapped) or was lost itself. The estimates stay.
 - **Known cases, not corrected by hand:** 2026hop_qm35, 3015 fired and 1287 got the credit (93 > 110; before the rule 2486 had most of it); 2026dal_qm5, 3 attempts of 999 that it did not make. In both the tracker had the robot
