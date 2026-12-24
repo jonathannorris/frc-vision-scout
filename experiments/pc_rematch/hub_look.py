@@ -3,7 +3,7 @@ that hub (on the far side from the camera), each as three pictures: before, behi
 import csv, json, sys, cv2, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path.home() / "frc-rematch/code_first/src")); from frc_vision_scout import field
-E, out = sys.argv[1], Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True); V = next((Path.home() / "nas/Backup/FRC 2026 Match Videos").glob(E + " -*")); HX = {"red": 11.916, "blue": 4.625}
+E, out = sys.argv[1], Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True); V = next(d for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for d in (Path.home() / "nas/Backup" / r).glob(E + " -*")); HX = {"red": 11.916, "blue": 4.625}
 for a in sys.argv[3:]:
     q, c = a.split(":"); m = f"{E}_{q}"; O = Path("data/out") / m; mj = json.loads((O / "match.json").read_text()); y0 = (mj.get("broadcast") or {}).get("field_y0") or 0
     cam = field.Camera.from_dict(json.loads((O / "calibration.json").read_text())["camera"]); far = cam.center[1] > 4.03; hx = HX[c]; a0 = json.loads((O / "overlay_summary.json").read_text())["events"]["match_start"]
