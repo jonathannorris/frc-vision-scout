@@ -422,10 +422,12 @@ def load_statbotics(dash_dir: Path, event_keys: list[str]) -> tuple[dict, dict, 
 
 def counted_fuel(meta: dict, al: str) -> float | None:
     """An alliance's fuel as read from the video: the results screen after the match, which has the fuel that fell after the buzzer
-    (meta.json results_screen, results_screen.py), else the score bar's last number."""
+    (meta.json results_screen, results_screen.py), else the score bar's last number. The same rule as the page's (dashboard/js): with "why" the
+    alliance's fuel was not added to its robots, so the bar's number stands. The screen shows the official result: agreeing with
+    it proves the reading, it is no count of our own."""
     x = (meta.get("results_screen") or {}).get(al) or {}
-    if _num(x.get("bar")) is not None and _num(x.get("added")) is not None:
-        return _num(x["bar"]) + _num(x["added"])
+    if not x.get("why") and _num(x.get("auto")) is not None and _num(x.get("teleop")) is not None:
+        return _num(x["auto"]) + _num(x["teleop"])
     return _num((meta.get("final") or {}).get(f"{al}_fuel"))
 
 

@@ -131,3 +131,13 @@ def test_our_count_has_the_fuel_of_the_results_screen(build):
     s, _, f = build(a, b, c)
     assert [f["matches"][f"2026x_qm{i}"]["bar"] for i in (1, 2, 3)] == [[99, 50], [90, 50], [None, 50]]
     assert s["season"]["totals"]["score_bar_fuel"] == 99 + 90 + 150
+
+
+def test_a_match_without_known_fuel_counts_for_attempts_but_not_for_fuel(build):
+    a, b = _meta("2026x_qm1", True), _meta("2026x_qm2", True)
+    for r in b["tables"]["scouting_summary"]:
+        r.update(total_fuel_est=None, fuel_not_known=True)
+    alone, _, _ = build(a)
+    both, fig, _ = build(a, b)
+    x, y = (z["teams"]["1"]["season"] for z in (alone, both))
+    assert fig("2026x_qm2", "R1")["fuel"] is None and x["fuel"] == y["fuel"] == 50 and (y["n"], y["att_n"]) == (2, 2)
