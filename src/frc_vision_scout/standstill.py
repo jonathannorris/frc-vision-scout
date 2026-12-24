@@ -190,21 +190,36 @@ def mend(ov, changes: list, ev: dict, fps: float, stretches: list[dict]) -> tupl
     return ov, changes
 
 
-def by_attempts(inc: np.ndarray, raw: np.ndarray, f0: int, attempts: np.ndarray, arrow: np.ndarray, fps: float, stretches: list[dict]) -> np.ndarray:
-    """inc (the mended increments) with every catch-up's balls where the attempts of the stretch would have counted. raw: the
-    increments as the bar showed them; attempts: launches per match frame; arrow: whether the hub's arrow was on. An attempt whose
-    ball cannot reach the hub before the arrow goes off scores nothing, so it draws none."""
+def expected(attempts: np.ndarray, arrow: np.ndarray, fps: float) -> np.ndarray:
+    """Per match frame how much fuel the attempts should have brought in by the usual delay. attempts: launches per frame; arrow: whether the
+    hub's arrow was on. An attempt whose ball cannot reach the hub before the arrow goes off scores nothing, so it draws none."""
     from scipy.stats import gamma
 
+    n = len(attempts)
     t, soon = (np.arange(int(8 * fps)) + 0.5) / fps, int(DELAY[2] * fps)
-    in_time = np.r_[arrow[soon:], np.repeat(arrow[-1:], soon)][:len(inc)]
-    on = np.convolve(arrow, np.ones(int(TAIL_S * fps)))[:len(inc)] > 0
-    due = np.convolve(attempts * in_time, gamma.pdf(t, DELAY[0], loc=DELAY[2], scale=DELAY[1]) / fps)[:len(inc)] * on
+    in_time = np.r_[arrow[soon:], np.repeat(arrow[-1:], soon)][:n]
+    on = np.convolve(arrow, np.ones(int(TAIL_S * fps)))[:n] > 0
+    return np.convolve(attempts * in_time, gamma.pdf(t, DELAY[0], loc=DELAY[2], scale=DELAY[1]) / fps)[:n] * on
+
+
+def by_attempts(inc: np.ndarray, raw: np.ndarray, f0: int, attempts: np.ndarray, arrow: np.ndarray, fps: float, stretches: list[dict],
+                teleop: int | None = None, auto: int | None = None) -> np.ndarray:
+    """inc (the mended increments) with every catch-up's balls where the attempts of the stretch would have counted. raw: the
+    increments as the bar showed them. teleop, auto: the frame teleop starts at and the auto fuel of the results screen, when there is one: a
+    stretch across that frame then gets exactly the balls before it that the screen says."""
+    due = expected(attempts, arrow, fps)
     out = inc.copy()
     for s in stretches:
         c = catch_up(raw, f0, s, fps)
-        if c is not None:
-            out[c[0]:c[1] + 1] = spread(c[2], due[c[0]:c[1] + 1])
+        if c is None:
+            continue
+        a, b, n = c
+        k = teleop - f0 if teleop is not None else -1
+        if auto is not None and a < k <= b:
+            first = int(np.clip(auto - out[:a].sum(), 0, n))
+            out[a:k], out[k:b + 1] = spread(first, due[a:k]), spread(n - first, due[k:b + 1])
+        else:
+            out[a:b + 1] = spread(n, due[a:b + 1])
     return out
 
 
