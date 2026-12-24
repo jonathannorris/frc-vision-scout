@@ -329,6 +329,7 @@ def load_inputs(match_id: str) -> Inputs:
         if d.get("tp", 0) + d.get("fp", 0) >= 3 and d.get("precision", 1.0) < LOWPREC:
             lowprec.append(s)
     xy = {s: held(tr[tr.slot == s].sort_values("frame")[["x_m", "y_m"]].to_numpy(float), len(frames)) for s in SLOTS}
+    found = {s: held((tr[tr.slot == s].sort_values("frame")[["status"]] == "detected").to_numpy(float), len(frames))[:, 0] > 0.5 for s in SLOTS} if "status" in tr else None
     meta = tr[["frame", "t", "slot", "team", "alliance"]].copy()
     if f1 > f_tr:   # the frames past the tracks: each slot as on its last tracked frame
         last = meta[meta.frame == f_tr]
@@ -342,7 +343,7 @@ def load_inputs(match_id: str) -> Inputs:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
-                 sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps))
+                 sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps, found=found))
     screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
     end, tele = int(ev["match_end"]) - f0, int(ev["teleop_start"]) if ev.get("teleop_start") is not None else None
     tried = None

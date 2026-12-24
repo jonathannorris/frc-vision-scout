@@ -5,7 +5,7 @@ least certain part: of the streams looked at, about one in ten was a partner's. 
 grow with balls two robots share, and a lost robot's stream is often fired alone. So
 
     the low is at most the estimate less the balls that such attempts explain,
-    a partner's high is at least its estimate plus those of them that fell while it was in reach of the hub.
+    the high of a partner that may have been the one (maybe()) is at least its estimate plus these balls.
 
 The estimates stay. Such attempts need no mark of their own: a robot the tracker sees outside its own side never scores, so a counted attempt
 from a position outside it is one of these.
@@ -15,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 
 SIDES = ("auto", "post")
+SWAP_M = 3.0             # m between the lost robot's carried position and a partner whose name it may really bear
 
 
 def outside(inp, slot, frame) -> np.ndarray:
@@ -26,32 +27,56 @@ def outside(inp, slot, frame) -> np.ndarray:
     return np.where(red, x < OWN_X[0], x > OWN_X[1])
 
 
+def maybe(inp, slot: str, partner: str, frame) -> np.ndarray:
+    """Can the partner be the robot that fired at these frames? When it stood near the lost robot's carried position (their names may have been
+    swapped: 2026hop_qm35, 2026dal_qm5) or was lost itself. A partner seen elsewhere is not."""
+    q = np.clip(np.asarray(frame, int) - inp.f0, 0, inp.n - 1)
+    a, b = inp.extra["xy"][slot][q], inp.extra["xy"][partner][q]
+    found = inp.extra.get("found")
+    return (np.hypot(*(a - b).T) <= SWAP_M) | (~found[partner][q] if found else False)
+
+
+def rows(inp):
+    """The counted attempts from a position outside the robot's own side."""
+    ev = (inp.extra.get("views") or {}).get("events")
+    if ev is None or not len(ev):
+        return None
+    ev = ev[ev.target == "own_hub"]
+    ev = ev[outside(inp, ev.slot.tolist(), ev.launch_frame.to_numpy())]
+    return ev if len(ev) else None
+
+
 def balls(inp, est, rb: dict) -> dict:
     """{alliance: (down, up)}, each (3, n) by counter frame: balls of a robot's estimate that rest on attempts while it was lost, and
     those of its partners that may be its own. Alliances without any are left out."""
     from .fuel import AL_SLOTS, conv_k
 
-    views, out = inp.extra.get("views") or {}, {}
-    ev = views.get("events")
-    if ev is None or not len(ev):
+    ev, out = rows(inp), {}
+    if ev is None:
         return out
-    ev = ev[ev.target == "own_hub"]
-    ev = ev[outside(inp, ev.slot.tolist(), ev.launch_frame.to_numpy())]
-    for al in views["alliances"]:
-        E = np.zeros((3, inp.n))
-        w = ev["maybe_two"].to_numpy(float) + 1
-        if "seen" in ev:                                       # as fuel_views.evidence_rows() weighs them
-            from .fuel_views import SEEN
-            w = w * SEEN[0] / ev["seen"].to_numpy(float)
+    w = ev["maybe_two"].to_numpy(float) + 1
+    if "seen" in ev:                                           # as fuel_views.evidence_rows() weighs them
+        from .fuel_views import SEEN
+        w = w * SEEN[0] / ev["seen"].to_numpy(float)
+    f = ev.launch_frame.to_numpy(int)
+    for al in inp.extra["views"]["alliances"]:
+        W, got = est.W[al][:3], np.diff(est.cum[al][:3], axis=1, prepend=0)
+        down, up = np.zeros((3, inp.n)), np.zeros((3, inp.n))
         for j, s in enumerate(AL_SLOTS[al]):
             m = (ev.slot == s).to_numpy()
-            np.add.at(E[j], ev.launch_frame.to_numpy(int)[m] - inp.f0, w[m])
-        if not E.any():
-            continue
-        W = est.W[al][:3]
-        share = np.clip(np.divide(conv_k(E, est.K), W, out=np.zeros_like(W), where=W > 1e-12), 0, 1)
-        down = np.diff(est.cum[al][:3], axis=1, prepend=0) * share
-        out[al] = down, (down.sum(0) - down) * rb[al]["reach"][:3]
+            if not m.any():
+                continue
+
+            def part(keep):
+                E = np.zeros((1, inp.n))
+                np.add.at(E[0], f[m][keep] - inp.f0, w[m][keep])
+                return got[j] * np.clip(np.divide(conv_k(E, est.K)[0], W[j], out=np.zeros(inp.n), where=W[j] > 1e-12), 0, 1)
+            down[j] += part(np.ones(int(m.sum()), bool))
+            for k, p in enumerate(AL_SLOTS[al]):
+                if k != j:
+                    up[k] += part(maybe(inp, s, p, f[m]))
+        if down.any():
+            out[al] = down, up
     return out
 
 
@@ -71,27 +96,25 @@ def ranges(inp, est, rb: dict) -> dict:
 
 
 def attempts(inp) -> dict:
-    """{(slot, period, "teleop" or "total"): (attempts it made while the tracker had lost it, its partners' such attempts)}."""
-    from .fuel import AL_SLOTS, ALLIANCES
+    """{(slot, period, "teleop" or "total"): (attempts it made while the tracker had lost it, its partners' such attempts that may be its own)}."""
+    from .fuel import AL_SLOTS, alliance_of
 
-    views, out = inp.extra.get("views") or {}, {}
-    ev = views.get("events")
-    if ev is None or not len(ev):
+    ev, out = rows(inp), {}
+    if ev is None:
         return out
-    ev = ev[ev.target == "own_hub"]
-    ev = ev[outside(inp, ev.slot.tolist(), ev.launch_frame.to_numpy())]
-    if not len(ev):
-        return out
-    per = {n: (a, b) for n, a, b in inp.periods}
-    late = [v for n, v in per.items() if n not in SIDES]
-    spans = {n: [v] for n, v in per.items() if n != "post"} | {"teleop": late, "total": [v for n, v in per.items() if n != "post"]}
-    f, k = ev.launch_frame.to_numpy(), ev.maybe_two.to_numpy(int) + 1
-    for al in ALLIANCES:
-        for n, ab in spans.items():
-            m = np.any([(f >= a) & (f < b) for a, b in ab], axis=0)
-            own = {s: int(k[m & (ev.slot == s).to_numpy()].sum()) for s in AL_SLOTS[al]}
-            if t := sum(own.values()):
-                out.update({(s, n): (own[s], t - own[s]) for s in own})
+    per = {n: (a, b) for n, a, b in inp.periods if n != "post"}
+    spans = {n: [v] for n, v in per.items()} | {"teleop": [v for n, v in per.items() if n not in SIDES], "total": list(per.values())}
+    f, k = ev.launch_frame.to_numpy(int), ev.maybe_two.to_numpy(int) + 1
+    for s in sorted(set(ev.slot)):
+        m = (ev.slot == s).to_numpy()
+        for p in AL_SLOTS[alliance_of(s)]:
+            may = m.copy()
+            if p != s:
+                may[m] = maybe(inp, s, p, f[m])
+            for n, ab in spans.items():
+                if c := int(k[may & np.any([(f >= a) & (f < b) for a, b in ab], axis=0)].sum()):
+                    mine, theirs = out.get((p, n), (0, 0))
+                    out[p, n] = (mine + c, theirs) if p == s else (mine, theirs + c)
     return out
 
 

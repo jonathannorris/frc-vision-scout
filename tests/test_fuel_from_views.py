@@ -481,6 +481,8 @@ def test_fuel_of_a_robot_the_tracker_had_lost_may_be_a_partners(match, monkeypat
     p = tmp_path / m / "tracks.csv"
     t = pd.read_csv(p)
     t.loc[t.slot == "R2", "x_m"] = 10.5                              # red's own side begins at 10.92 m
+    t.loc[t.slot == "R2", "status"] = "coasted"
+    t.loc[t.slot == "R1", ["x_m", "y_m"]] = 11.5, 6.0                 # 1.4 m from it: their names may have been swapped
     t.to_csv(p, index=False)
     inp, est, lost, _ = split(m)
     a, b, r1 = seen.loc[("R2", "total")], lost.loc[("R2", "total")], lost.loc[("R1", "total")]
@@ -493,5 +495,6 @@ def test_fuel_of_a_robot_the_tracker_had_lost_may_be_a_partners(match, monkeypat
     assert (x.fuel_low.diff().fillna(0) >= 0).all() and (x.fuel_low <= x.fuel_est).all() and x.fuel_low.iloc[-1] <= 1
     n = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, lost=fuel.LOST.attempts(inp))}
     assert n["R2", "total"]["shots"] == 10 and n["R2", "total"]["shots_low"] == 0 and n["R1", "total"]["shots_high"] >= 50
+    assert lost.loc[("R3", "total")].fuel_high <= seen.loc[("R3", "total")].fuel_high                # seen elsewhere: not the one
     blue = [k for k in lost.index if k[0][0] == "B"]
     pd.testing.assert_frame_equal(lost.loc[blue], seen.loc[blue], check_dtype=False)
