@@ -2034,7 +2034,11 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
   `human_throws_from_view` in `fuel_report.json`.
 
   A throw is one ball: people get no more fuel than throws were seen, plus the share the search misses (`fuel_views.THROWS_FOUND`); what nobody explains goes to nobody. Where neither camera shows an alliance's throws,
-  `meta.json` says so with a sentence for the page: `human_throws_not_shown` (Ontario 2026: red at Technology). When the split is held against ratings from official counts, remember that these contain the people's fuel: with
+  `meta.json` says so with a sentence for the page: `human_throws_not_shown` (Ontario 2026: red at Technology). Matches exported before that have it from a table, `throws_not_shown.json` (each match's own camera fit; most of Houston, 2026cahal, red at 2026utwv): `index.json` lists the
+  alliances per match and the sentence once, under `notes`. **What it costs**, from Houston's eight divisions, whose camera is framed differently from match to match (auto, per alliance and match): where 16 frames or more of a throw are
+  shown (355 alliances) people get 11.2 fuel and nobody 0.5; where 8 or fewer are (1,132), 1.0 and 4.2, and much the same among alliances with 70 to 110 fuel on the bar. So the three robots together keep about 7 fuel too many there, 2 to 3 each. The same teams
+  say it, too: the framing changed after the first day (up to about qm62), and of 893 alliances whose teams played under both, the later ones score 4.9 more on the bar, but their robots get 12.3 more, people 10.9 less and nobody 3.5
+  more: 7.4 too many for the robots (95 % range of the people's part: 10.0 to 11.5). It takes for granted that people threw as well on the later days.
   it added to the three robots, blue's share error at Technology falls from 11.8 to 11.2 points; left out, it seems to rise from 11.8 to 12.0.
 - **Look at the last column of the tool, too:** a camera can show much of a flight and still miss its middle (`human_throws.py` prints the middle third).
 
@@ -2045,11 +2049,15 @@ position was only carried on, whole streams from inside were taken for passes, a
 
 - **Rule** (`view_launches.Sources.scoring`): not seen for more than 5 frames, and the carried position no farther outside the line than twice its spread: then the flight decides. Down in the own hub it is an attempt, else a pass. Not
   if it starts within 1.8 m (6 ft, two robots) of a partner the tracker does see at home (`PARTNER`): a lost robot fits nearly every flight around it. The bar has no part in the choice.
-- **What it changes:** 169 robots in 124 of the 1,947 matches with attempts, 55 of them by 3 attempts or more, 7 by 10 or more.
-- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 41 changed streams with 277 attempts 1.34 > 0.77, so part of the fuel around a lost robot stays
+- **What it changes:** 195 robots in 138 of the 2,194 matches with attempts, 60 of them by 3 attempts or more, 7 by 10 or more.
+- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 43 changed streams with 292 attempts 1.28 > 0.73, so part of the fuel around a lost robot stays
   unseen. Streams the rule leaves alone, 33,027 attempts: -0.04, give or take 0.02: where the tracker sees the robots, the counter explains the bar.
-- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 19 new streams, read by an agent that knew nothing of the rule: 17 into the hub, one looked
-  like a pass, one could not be told; 13 of the 14 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
+- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 18 new streams, read by an agent that knew nothing of the rule: 16 into the hub, one looked
+  like a pass, one could not be told; 12 of the 13 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
+- **Range and grade** (`fuel_lost.py`): a lost robot's stream may be a partner's, all of it at once. So the robot's low is at most its estimate less the balls that rest on such attempts, from 3 such balls on the grade is at most B and
+  the reason says it, and a partner's high goes up by them if it may have been the one: it stood within 3 m (10 ft) of the lost robot's carried position (then their names may have been swapped) or was lost itself. The estimates stay.
+- **Known cases, not corrected by hand:** 2026hop_qm35, 3015 fired and 1287 got the credit (93 > 110; before the rule 2486 had most of it); 2026dal_qm5, 3 attempts of 999 that it did not make. In both the tracker had the robot
+  seen elsewhere under a partner's name. 2026mil_qm38, 7890 (12 > 24): it could not be settled in the video whether that stream went at the hub.
 - **Broadcast stalls** (`stalls.py`): nobody is lost during a cut, and launches in a cut do not enter the counter's tables. The fuel had left them out before, too; only the export's list of launches held them.
 
 ## Known limits
@@ -2073,8 +2081,9 @@ position was only carried on, whole streams from inside were taken for passes, a
 - Robots defending or pushing next to a hub get false launches (balls bouncing off or falling out of the hub).
 - Human-player launches are inferred from where a flight starts; near the outpost some human-player balls may be
   robot fuel and the reverse.
-- The score bar stops counting at the buzzer, so official totals are higher than the bar. Those balls are not
-  attributed to anyone.
+- The score bar stops counting at the buzzer, so official totals are higher than the bar. Where the video shows the
+  [results screen](#the-results-screen-frc_results_screen-on-by-default-since-dec-2026) that fuel is shared out too; without the screen it
+  is not attributed to anyone.
 - Score-bar points other than fuel are not split per robot.
 - Frozen or repeated video (the broadcast clock stops) looks like stopped robots; dead time leaves those stretches
   out, other per-robot numbers do not.

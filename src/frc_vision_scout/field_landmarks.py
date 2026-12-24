@@ -224,7 +224,10 @@ def camera_side(cam) -> int:
 
 def auto_lines(cam) -> dict:
     """The traced lines for this camera: AUTO_LINES, or AUTO_LINES_OTHER_SIDE for a camera on the other side."""
-    return AUTO_LINES if camera_side(cam) > 0 else AUTO_LINES_OTHER_SIDE
+    from . import field_geometry as G
+
+    lines = AUTO_LINES if camera_side(cam) > 0 else AUTO_LINES_OTHER_SIDE
+    return {k: v for k, v in lines.items() if k not in G.NO_LINE} if G.NO_LINE else lines
 
 
 def load_picks(match_id: str) -> list[tuple]:
@@ -241,9 +244,9 @@ def _occluders(cam):
     out = []
     els = G.elements()
     for name, e in els.items():
-        if "bump" in name or "depot" in name:
+        if any(k in name for k in G.LOW):
             continue
-        h = G.HUB_TOP_H if "hub" in name else e["h"]
+        h = next((v for k, v in G.HIDES_TO.items() if k in name), e["h"])
         poly = np.asarray(e["poly"])
         P = np.vstack([np.c_[poly, np.zeros(len(poly))], np.c_[poly, np.full(len(poly), h)]])
         uv = cam.project(P)
@@ -302,7 +305,7 @@ def _line_xyz(name, n=600):
 
     fixed, free = G.LINES[name]
     span = G.FIELD_WIDTH if free == "y" else G.FIELD_LENGTH
-    s = np.linspace(0.0, span, n)
+    s = np.linspace(*G.SPANS.get(name, (0.0, span)), n)
     P = np.zeros((n, 3))
     for ax, val in fixed.items():
         P[:, "xyz".index(ax)] = val

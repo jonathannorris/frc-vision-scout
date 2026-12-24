@@ -80,7 +80,11 @@ def at(key, k):
     return v
 score = [{"frame": k, "clock_s": at("timer_s", START + k), "red": at("red_score", START + k), "blue": at("blue_score", START + k), "red_fuel": at("red_fuel", START + k), "blue_fuel": at("blue_fuel", START + k)} for k in range(0, N, 10)]
 fuel = [at("red_fuel", START + k) for k in range(N)]   # the red alliance's fuel on the score bar, every frame
-out = {"match": MID, "label": m["tba"]["label"], "event": "North Bay", "left_wall": "red", "fps": 30, "frames": N, "start_frame": START, "close_crop": CROP, "field_m": [16.541, 8.069], "robots": robots, "launches": L, "score_bar": score, "red_fuel": fuel, "auto_end_s": round((m["events"]["auto_end"] - f0) / fps, 1), "final": m["final"]}
+def counted(al):
+    """An alliance's fuel, as js/fuelcount.js ourCount reads it: from the result screen in the video (it has the fuel after the buzzer), else the score bar's last number."""
+    x = (m.get("results_screen") or {}).get(al) or {}
+    return x["auto"] + x["teleop"] if not x.get("why") and None not in (x.get("auto"), x.get("teleop")) else m["final"][f"{al}_fuel"]
+out = {"match": MID, "label": m["tba"]["label"], "event": "North Bay", "left_wall": "red", "fps": 30, "frames": N, "start_frame": START, "close_crop": CROP, "field_m": [16.541, 8.069], "robots": robots, "launches": L, "score_bar": score, "red_fuel": fuel, "auto_end_s": round((m["events"]["auto_end"] - f0) / fps, 1), "final": m["final"], "counted": {al: counted(al) for al in ("red", "blue")}}
 json.dump(out, open(K / "clip.json", "w"), separators=(",", ":"))
 if "--video" in sys.argv:
     # the upload has two video frames per data frame (60 and 30 a second): keep the first of each pair, play at 30

@@ -50,6 +50,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .seasons import AFTER_TRACK
+
 POLL_S = 2.0
 GRACE_S = 4.0
 OWNER = "frc-season-queue"
@@ -67,7 +69,7 @@ SEED_OPTIONAL = ("calibration_batch.json", "calibration_robot_check.json", "cali
                  "reference_prematch.png", "field_diagram.png", "landmark_picks.json",
                  # what someone entered after looking at the video: no-shows, bumper numbers read by hand, frames of another camera
                  "no_show_checks.json", "bumper_reads.json", "other_camera.json")
-FINAL_STAGES = ("match_decide", "track", "shots", "fuel", "figures", "export", "trim")
+FINAL_STAGES = ("match_decide", "track", *AFTER_TRACK)
 DONE = ("ok", "adopted", "skipped")
 DEFAULTS = {
     "events": [],             # [{"event": "2026onwel", "matches": [...] or absent = every NAS video, "seed_from": dir}]

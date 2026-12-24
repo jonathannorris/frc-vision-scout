@@ -18,6 +18,8 @@ const YT_HOST = "https://www.youtube.com"; // must be the frame-src host in dash
 const HAS_RVFC = typeof HTMLVideoElement !== "undefined" && "requestVideoFrameCallback" in HTMLVideoElement.prototype;
 export const LOCAL_RATES = [0.25, 0.5, 1, 1.5, 2, 4];
 const START_WAIT_MS = 10000; // the longest the start is held back for startWait
+const CC_TRIES = 8;           // how often captions are switched off per start of a video: each try can make YouTube reload them
+const FLAP_N = 12, FLAP_MS = 8000; // this many changes of state in this time, with nobody touching the controls: the player is restarting itself
 const YT_STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 const YT_ERRORS = { 2: "invalid video id", 5: "the browser cannot play it", 100: "video not found or private",
   153: "player configuration error" };
@@ -93,7 +95,7 @@ export class Player {
   async setMatch(m, startFrame) {
     const gen = ++this.gen;
     this.stopAll();
-    this.m = m; this.frame = startFrame; this.vFrame = startFrame;
+    this.m = m; this.frame = startFrame; this.vFrame = startFrame; this.flaps = [];
     const yid = m.meta.youtube && m.meta.youtube.id, url = localUrl(m);
     this.avail = { youtube: !!yid, local: false };
     this.problem = { youtube: yid ? "" : "no YouTube video known for this match", local: url ? "checking…" : "no local video file" };
@@ -175,6 +177,7 @@ export class Player {
   }
   play() {
     if (!this.m || this.waiting) return;
+    this.flaps = [];
     if (this.holdStart()) this.onState(); else this.startNow();
   }
   // true: the start is held back until startWait's promise resolves (asked again then: the visitor may have moved on to
@@ -200,7 +203,7 @@ export class Player {
     this.onState();
   }
   pause() {
-    this.waiting = null;
+    this.waiting = null; this.flaps = [];
     if (this.mode === "youtube") {
       this.ytPlayIntent = false; this.playQueued = false;
       if (this.ytReady) {
@@ -219,7 +222,7 @@ export class Player {
   seekFrame(f, { scrub = false } = {}) {
     if (!this.m) return;
     f = Math.max(0, Math.min(this.m.n - 1, Math.round(f)));
-    this.frame = f;
+    this.frame = f; this.flaps = [];
     if (this.mode === "youtube") return this.seekYouTube(f, scrub);
     if (this.mode === "virtual") { this.vFrame = f; this.vLast = performance.now(); return; }
     this.target = f;
@@ -320,11 +323,18 @@ export class Player {
   // While the page's sound is off YouTube keeps switching captions back on (its captions-when-muted behaviour, seen
   // on phones), so with the sound off they are switched off again on every play; with the sound on, the viewer's CC
   // button is left alone after the start of the video.
-  ytCaptionsSweep() { for (const ms of [0, 300, 800, 1500, 3000, 5000]) setTimeout(() => this.ytCaptionsOff(), ms); }
+  // Each try can make YouTube load them again and report that (onApiChange, a change of state), so the tries are counted:
+  // unlimited, the page and the player could keep each other busy for ever. A sweep replaces the one before it.
+  ytCaptionsSweep() {
+    const now = performance.now();
+    if (!this.ccSwept || now - this.ccSwept > 5000) { this.ccSwept = now; this.ccLeft = CC_TRIES; }
+    (this.ccTimers || []).forEach(clearTimeout);
+    this.ccTimers = [0, 300, 800, 1500, 3000, 5000].map((ms) => setTimeout(() => this.ytCaptionsOff(), ms));
+  }
   ytCaptionsOff() {
-    if (this.ccBusy || !this.yt || !this.ytReady) return;
+    if (this.ccBusy || !this.yt || !this.ytReady || this.mode !== "youtube" || !(this.ccLeft > 0)) return;
     if (!this.muted && this.ccUntil && performance.now() > this.ccUntil) return;
-    this.ccBusy = true;
+    this.ccBusy = true; this.ccLeft--;
     try { this.yt.setOption("captions", "track", {}); } catch { /* ignore */ }
     try { this.yt.unloadModule("captions"); } catch { /* ignore */ }
     this.ccBusy = false;
@@ -361,11 +371,19 @@ export class Player {
     if (!this.ytPlayIntent && (st === YT_STATE.CUED || st === YT_STATE.UNSTARTED || st === YT_STATE.ENDED)) this.pauseOnPlay = true;
     try { this.yt.seekTo(t, !scrub); } catch { /* ignore */ }
   }
+  // true: the player changes state again and again without the visitor doing anything (seen on a phone, 24 Dec 2026: the
+  // black picture and the spinner flash for ever and YouTube reports no error)
+  flapping(now = performance.now()) {
+    if (this.mode !== "youtube") return false;
+    this.flaps = (this.flaps || []).filter((t) => now - t < FLAP_MS); this.flaps.push(now);
+    return this.flaps.length >= FLAP_N;
+  }
   onYtState(s) {
     const prev = this.ytState;
     this.ytState = s;
-    // before the first real playback (the cued, paused start frame), and on every play while the sound is off
-    if (prev !== s && (!this.ccUntil || (this.muted && s === YT_STATE.PLAYING))) this.ytCaptionsSweep();
+    if (prev !== s && this.flapping()) { this.youTubeFailed("YouTube's player kept restarting here, so it was stopped"); return; }
+    // when a video is cued, and on every play while the sound is off
+    if (prev !== s && (s === YT_STATE.CUED || (this.muted && s === YT_STATE.PLAYING))) this.ytCaptionsSweep();
     if (s === YT_STATE.CUED && this.cuePending) {
       this.cuePending = false; clearTimeout(this.cueTimer);
       try { this.yt.setPlaybackRate(this.rate); } catch { /* ignore */ }
@@ -379,7 +397,7 @@ export class Player {
       else {
         this.ytPlayIntent = true; this.waiting = null;
         if (!this.ccUntil) { // first real playback of this video: keep captions off through its first seconds
-          this.ccUntil = performance.now() + 8000;
+          this.ccUntil = performance.now() + 8000; this.ccSwept = 0;
           this.ytCaptionsSweep();
         }
       }

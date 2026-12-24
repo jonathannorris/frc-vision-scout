@@ -7,7 +7,7 @@
 // key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote } from "./data.js";
 import { STYLE, slotColor, slotShape, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
@@ -268,6 +268,8 @@ export class AutoView {
     }
     const off = m.meta.tba && m.meta.tba.periods && m.meta.tba.periods.find((r) => r.period === "auto");
     $("autoNote").innerHTML = off && Number.isFinite(off.red.official) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
+    const hp = throwsNote(m.meta);
+    if (hp) $("autoNote").insertAdjacentHTML("beforeend", ` ${esc(hp)}`);
     $("aTEnd").textContent = `${fmtS(A.duration_s)} s`;
     const f0 = startFrame !== null ? Math.max(A.a0, Math.min(A.a1 - 1, startFrame)) : A.a0;
     if (!same) {

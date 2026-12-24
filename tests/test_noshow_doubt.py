@@ -90,6 +90,23 @@ def test_the_note_on_throws_no_camera_shows():
     assert throws_note(["red"]) == {"red": "No camera shows the red human player's throws here, so red robots' auto fuel may be a little too high."}
 
 
+def test_the_index_says_where_no_camera_shows_a_human_players_throws(tmp_path, monkeypatch):
+    from frc_vision_scout import dashboard_export as D
+
+    table = {"2026abc": {"red": {"matches": "all"}, "blue": {"matches": ["qm2"]}}}
+    assert D.not_shown("2026abc_qm2", table) == ["red", "blue"] and D.not_shown("2026abc_qm1", table) == ["red"] and D.not_shown("2026xyz_qm1", table) == []
+    monkeypatch.setattr(D, "DASH_DIR", tmp_path)
+    monkeypatch.setattr(D, "TBA_DASH_DIR", tmp_path / "tba")
+    own = {"red": "No camera shows ..."}
+    for m, extra in (("2026dal_qm1", {}), ("2026joh_qm1", {}), ("2026onnew_qm1", {"human_throws_not_shown": own}), ("2026onwat_qm1", {})):      # Houston: the table; a new one: its own word
+        (tmp_path / m).mkdir()
+        (tmp_path / m / "meta.json").write_text(json.dumps({"id": m, "event_key": m.split("_")[0], "robots": {}, **extra}))
+    idx = D.write_index()
+    got = {x["id"]: x.get("human_throws_not_shown") for x in idx["matches"]}
+    assert got["2026joh_qm1"] and set(got["2026joh_qm1"]) <= {"red", "blue"} and got["2026onnew_qm1"] == ["red"] and got["2026onwat_qm1"] is None
+    assert idx["notes"]["human_throws_not_shown"].replace("{alliance}", "red").startswith("No camera shows the red human player's throws here")
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_") and not v.__code__.co_argcount:      # those with a folder run in pytest only

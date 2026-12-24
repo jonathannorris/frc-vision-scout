@@ -267,7 +267,7 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
 
 def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None,
                    fuel: dict | None = None, more: dict | None = None, bar: dict | None = None,
-                   unseen: dict | None = None) -> list[dict]:
+                   unseen: dict | None = None, lost: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low,
@@ -277,7 +277,8 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     attempts_low: far fewer launches counted than balls scored (too_few()). The fuel is then split by the field camera, the
     count is uncertain and its high at least the alliance's fuel in that period. bar: (alliance, period) -> that fuel.
     unseen: fuel_range.beyond(): (slot, period) -> attempts it may have made in stretches where hardly any were counted while
-    the bar rose; they raise the high."""
+    the bar rose; they raise the high. lost: fuel_lost.attempts(): (slot, period) -> (its attempts made while the tracker had lost it, its
+    partners'): the first may be a partner's, the second its own."""
     # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
     counted, low = views["alliances"] + views.get("low", []), views.get("low", [])
     per = _with_sums(periods)
@@ -290,12 +291,16 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
             add = None if k is None else 0
             if seen and _al(s) in down:
                 lo = min(lo, int(k * down[_al(s)]))
+            mine, theirs = (lost or {}).get((s, n), (0, 0))
+            if seen:
+                lo = max(0, min(lo, k - mine))
             if seen and more:
                 add = sum(more[s][q][0] for q, _, _ in periods if n in (q, "total") or n == "teleop" and q != "auto")
                 k, hi = (k + add if RAISE else k), hi + add
                 if _al(s) not in low and (n in ("auto", "teleop", "total") or n.startswith("shift")):
                     lo = min(max(lo, fuel.get((s, n), 0)), k)          # what it scored at least, it launched
             hi = hi + unseen.get((s, n), 0) if seen and unseen else hi
+            hi = hi + theirs if seen else hi
             if _al(s) in low and bar:      # it may have launched all the alliance scored
                 hi = max(hi, sum(v for (x, q), v in bar.items()
                                  if x == _al(s) and (q == n or n == "teleop" and q.startswith("shift"))))

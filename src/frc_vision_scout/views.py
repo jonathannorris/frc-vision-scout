@@ -91,12 +91,12 @@ def enabled() -> bool:
 def layout_views(spec) -> dict | None:
     """The views of a broadcast layout (layout.Spec): {"name", "views", "band", "pad", "masks"}, or None when the
     layout has none or is not one of the known ones."""
-    from .layout import COMPOSITES, STANDARD, open_end_views
+    from .layout import COMPOSITES, STANDARD, open_end_views, over_views
 
     if spec == STANDARD:
         return {"name": "split", **_SPLIT}
     if open_end_views(spec):      # nothing is drawn over the views
-        return {"name": "split", **_SPLIT, "masks": []}
+        return {"name": "split", **_SPLIT, "masks": over_views(spec)}
     if spec == COMPOSITES["cmp2026"]:
         from . import side_views as SV
         from .layout import SIDE_VIEW_BANNER, SIDE_VIEW_ROWS

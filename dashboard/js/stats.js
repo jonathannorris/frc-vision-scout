@@ -1,7 +1,7 @@
 // The match page's Robots tab: the six robots side by side, then one of them in detail (where it was, its fuel shift by
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
-import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
+import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE, throwsNote } from "./data.js";
 import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { drawHeat } from "./heat.js";
@@ -53,7 +53,7 @@ export function compareNote(meta, figs) {
   const N = SLOTS.map((s) => robotNumbers(meta, s, figs)).filter(Boolean), att = N.filter((n) => n.att !== null);
   return ["Pick a robot to see its match below. The highest in a column is yellow. The thin line on a bar shows how far off the estimate could be.",
     att.length ? `Attempts are fuel sent at the hub, in or not.${att.some((n) => n.few) ? " A + means at least that many: too few were seen to count them all." : ""}${att.length < N.length ? " A dash: not counted." : ""}` : "",
-    N.some((n) => n.pass !== null) ? PASS_NOTE : ""].filter(Boolean).join(" ");
+    N.some((n) => n.pass !== null) ? PASS_NOTE : "", throwsNote(meta)].filter(Boolean).join(" ");
 }
 // a broadcast that showed one camera's picture over the whole frame, without the two close views of the hubs (meta.broadcast and
 // meta.alliance_views, written by the pipeline for every match): what that means for the numbers, else ""
@@ -81,10 +81,12 @@ export function topRobot(meta) {
 function periodBars(meta, s) {
   const by = fuelByPeriod(meta, s), list = periodsOf(meta);
   if (!Object.keys(by).length) return `<p class="dim">No fuel estimate for this match.</p>`;
-  const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0;
+  const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true) || !(meta.tables.robot_fuel || []).some((r) => r.period === p); // no robot has a row: that shift was not told apart
   const top = niceMax(Math.max(5, ...list.map((p) => (by[p] && by[p].fuel_high) || 0))), h = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const off = (p) => hub[p] !== undefined && hub[p] <= 0;
-  return `<div class="rb-per">${list.map((p) => { const r = by[p], e = est(p), lo = r ? r.fuel_low ?? e : 0, hi = r ? r.fuel_high ?? e : 0;
+  if (list.every(lost)) return `<p class="dim">Not known: the scoreboard in the video broke.</p>`;
+  return `<div class="rb-per">${list.map((p) => { if (lost(p)) return `<div title="${PERIOD_NAME[p]}: not known"><b>–</b><span class="pl"></span><em>${PERIOD_SHORT[p]}</em></div>`;
+    const r = by[p], e = est(p), lo = r ? r.fuel_low ?? e : 0, hi = r ? r.fuel_high ?? e : 0;
     return `<div class="${off(p) ? "off" : ""}" title="${esc(`${PERIOD_NAME[p]}: about ${e} fuel${r ? `, could be ${lo} to ${hi}` : ""}${off(p) ? "; its hub was not counting" : ""}`)}"><b>${e}</b><span class="pl"><i class="${p === "auto" ? "au" : ""}" style="height:${h(e)}"></i>${hi > lo ? `<u style="bottom:${h(lo)};height:${h(hi - lo)}"></u>` : ""}</span><em>${PERIOD_SHORT[p]}</em></div>`; }).join("")}</div>`;
 }
 function zoneBar(meta, s) {
@@ -112,7 +114,7 @@ export function robotDetail(meta, s, mode) {
   }
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {};
   const at = attemptsOf(meta, s), tries = !at ? "" : at.few ? `At least <b>${at.n}</b> scoring attempts were seen.` : `It took about <b>${at.n} scoring attempts</b>${fin(at.lo) ? `, between ${at.lo} and ${at.hi}` : ""}.`;
-  const say = [fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "", tries,
+  const say = [sc.fuel_not_known ? `Its fuel is not known: the scoreboard in the video broke.${fin(sc.auto_fuel_est) ? ` In auto it scored ${sc.auto_fuel_est > 0 ? `about <b>${sc.auto_fuel_est}</b>` : "none"}.` : ""}` : fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "", tries,
     fin(sm.distance_m) ? `Drove <b>${ftNum(sm.distance_m)} ft</b>, ${ftNum(sm.mean_speed_mps, 1)} ft/s on average.` : "", sureText(meta, s)].filter(Boolean);
   return `${head}<p class="ec-lead">${say.join(" ")}</p>
     <div class="ec-grid rb-two">
@@ -200,5 +202,5 @@ export function allianceTable(meta) {
 // played; they stay in the robots' column (the counter is exact) but are not shown for any robot
 function doubtNote(rows) {
   const parts = rows.filter((r) => r.period === "total" && r.robots_in_doubt > 0).map((r) => `${r.robots_in_doubt} of the ${esc(r.alliance)} robots' ${fmt(r.robots_est)}`);
-  return parts.length ? `<p class="note small">Robots includes fuel credited to a robot that may not have played (${parts.join("; ")}). It is not shown for any robot and not given to the others.</p>` : "";
+  return parts.length ? `<p class="note small">Robots includes fuel credited to a robot whose numbers are left out (${parts.join("; ")}). It is not shown for any robot and not given to the others.</p>` : "";
 }

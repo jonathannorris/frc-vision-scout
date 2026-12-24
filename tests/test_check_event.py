@@ -57,3 +57,12 @@ def test_reads_against_names():
     q = lambda f, x, team, margin=15: {"frame": f, "box": [x, 340, x + 50, 380], "team": team, "margin": margin, "source": "automatic"}      # noqa: E731 - 240 px lower
     assert C.reads_against_names([q(10, 0, 610), q(11, 0, 610), q(10, 200, 610), q(11, 200, 610), q(10, 200, 4, 5)], meta, fr) == (2, 1)
     assert C.reads_against_names([], meta, fr) == (0, 0)
+
+
+def test_an_impossible_number_of_attempts_is_a_fault():
+    def match(shots):
+        return {"tables": {"robot_fuel": [{"team": t, "fuel_est": 40, "period": "total"} for t in (1, 2, 3)],
+                           "robot_launches": [{"team": t, "alliance": "red", "period": "total", "shots": shots} for t in (1, 2, 3)]}}
+    assert C.per_fuel(match(60)) == {"red": 1.5} and C.per_fuel(match(None)) == {}
+    assert C.attempts_odd([C.per_fuel(match(60))] * 8) is None and C.attempts_odd([C.per_fuel(match(136))] * 8).startswith("3.40 attempts per fuel")
+    assert C.attempts_odd([C.per_fuel(match(136))] * 3) is None        # too few to judge an event by

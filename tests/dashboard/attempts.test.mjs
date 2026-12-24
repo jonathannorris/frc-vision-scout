@@ -2,10 +2,10 @@
 // js/home.js behind, js/seasonnumbers.js countedIn, js/teampage.js averageAt, js/eventcharts.js teamGames).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attemptsOf, doubtShort, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
+import { attemptsOf, doubtShort, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS, shootingAt, shootingKept, isHidden, throwsNote } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
-import { compareHtml, compareNote, scoutingTable, cameraNote } from "../../dashboard/js/stats.js";
+import { compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
 import { averageAt } from "../../dashboard/js/teampage.js";
 import { teamGames, strips } from "../../dashboard/js/eventcharts.js";
 
@@ -67,4 +67,51 @@ test("a possible no-show: one robot by itself, or an alliance in which it cannot
   const all = m("B1", "B2", "B3", "R1");
   assert.deepEqual(["B1", "B2", "B3", "R1"].map((s) => doubtShort(all, s)), ["One of these three may not have played", "Numbers left out", "Numbers left out", "May not have played: numbers left out"]);
   assert.equal(doubtShort(all, "B3", true), "One of these three may not have played");
+});
+test("a match whose scoreboard broke: dashes from then on, no zeros, and the auto kept", () => {
+  const m = meta(), per = (period, o) => ({ slot: "R1", period, ...o }), gone = { fuel_est: null, fuel_low: null, fuel_high: null, fuel_not_known: true };
+  Object.assign(m, { events: {}, hub_active_by_period: {}, tables: { ...m.tables, robot_fuel: [per("auto", { fuel_est: 7, fuel_low: 5, fuel_high: 9 }), per("shift1", gone), per("total", gone)] } });
+  Object.assign(m.tables.scouting_summary[0], { total_fuel_est: null, total_fuel_low: null, total_fuel_high: null, auto_fuel_est: 7, share_of_alliance_fuel: null, fuel_not_known: true });
+  const html = robotDetail(m, "R1", "heat"), n = [...html.matchAll(/<b>([^<]*)<\/b><span class="pl">/g)].map((x) => x[1]);
+  assert.match(html, /Its fuel is not known: the scoreboard in the video broke\. In auto it scored about <b>7<\/b>\./); assert.doesNotMatch(html, /null|NaN|undefined/);
+  assert.equal(n[0], "7"); assert.ok(n.length > 1 && n.slice(1).every((x) => x === "–"), n.join());
+});
+test("fuel by shift where the shifts were not all read: no made-up zeros", () => {
+  const per = (period, n) => ({ slot: "R1", period, fuel_est: n, fuel_low: n, fuel_high: n });
+  const show = (rows) => { const m = meta(); Object.assign(m, { events: {}, hub_active_by_period: {}, tables: { ...m.tables, robot_fuel: rows } });
+    return [...robotDetail(m, "R1", "heat").matchAll(/<b>([^<]*)<\/b><span class="pl">.*?<em>([^<]*)<\/em>/g)].map((x) => `${x[2]} ${x[1]}`); };
+  assert.deepEqual(show([per("auto", 17), per("teleop", 134), per("total", 151)]), ["Auto 17", "Teleop 134"]);
+  const l = show([per("auto", 12), per("shift1", 0), per("shift2", 3), per("shift4", 1), per("shift5", 0), per("shift6", 0), per("total", 16)]);
+  assert.equal(l.length, 7); assert.equal(l[2], "Shift 1 3"); assert.equal(l[3], "Shift 2 –"); assert.equal(l[5], "Shift 4 0");
+});
+test("a robot known to have been on the field, but hidden, is not said to have maybe not played", () => {
+  const m = { robots: Object.fromEntries(SLOTS.map((s, i) => [s, { team: String(100 + i), alliance: s[0] === "R" ? "red" : "blue", doubtful: s === "R3" || s === "B1" }])) };
+  m.robots.R3.doubt_note = "On the field, but it stood hidden behind the hub all match, as far as the video shows. Its numbers are left out.";
+  m.robots.B1.doubt_note = "May not have played: it is never seen, but a robot standing hidden behind the hub can't be ruled out. Its numbers are left out.";
+  for (const t of [doubtShort(m, "R3"), doubtShort(m, "R3", true), doubtWhy(m, "R3").note, idMark(m, "R3"), teamText(m, "R3")]) { assert.match(t, /on the field/i); assert.doesNotMatch(t, /may not have played/i); }
+  for (const t of [doubtShort(m, "B1"), doubtWhy(m, "B1").note, idMark(m, "B1"), teamText(m, "B1")]) assert.match(t, /may not have played/i);
+});
+test("no scoring or passing is shown for a robot whose numbers are left out", () => {
+  const fr = { R1: "011", R2: "110" }, m = meta(); assert.deepEqual(shootingKept(fr, m), fr); assert.equal(shootingKept(undefined, m), null);
+  m.robots.R1.doubtful = true; const shooting = shootingKept(fr, m); assert.deepEqual(shooting, { R2: "110" });
+  assert.equal(shootingAt({ shooting }, "R1", 1), false); assert.equal(shootingAt({ shooting }, "R2", 1), true);
+});
+test("a hidden robot: the export's own field, or the note's first words in older files", () => {
+  const doubt = (o) => ({ team: "1", doubtful: true, doubt_note: "Its numbers are left out.", ...o });
+  assert.equal(isHidden(doubt({ hidden: true })), true); assert.equal(isHidden(doubt({ doubt_note: "On the field, but hidden." })), true);
+  assert.equal(isHidden(doubt({})), false); assert.equal(isHidden({ team: "1", hidden: true }), false);
+  const m = meta(); Object.assign(m.robots.R1, doubt({ hidden: true })); assert.match(doubtShort(m, "R1"), /^On the field, but out of sight/);
+});
+test("human player throws no camera shows: the export's sentence with the notes, nothing without the field", () => {
+  const m = meta(), say = "No camera shows the red human player's throws here."; assert.equal(throwsNote(m), "");
+  const before = compareNote(m, figs(4)); m.human_throws_not_shown = { red: say };
+  assert.equal(throwsNote(m), say); assert.equal(compareNote(m, figs(4)), `${before} ${say}`);
+});
+test("human player throws, older exports: the list in index.json with the sentence from its notes; the match's own field first", () => {
+  const m = meta(), ix = (list, notes = { human_throws_not_shown: "Not shown: {alliance}, so {alliance} is high." }) => ({ notes, matches: [{ id: m.id, human_throws_not_shown: list }] });
+  assert.equal(throwsNote(m, ix(["blue"])), "Not shown: blue, so blue is high.");
+  assert.equal(throwsNote(m, ix(["blue", "red"])), "Not shown: red, so red is high. Not shown: blue, so blue is high.");
+  for (const none of [null, ix(undefined), ix(["green"]), { matches: [] }]) assert.equal(throwsNote(m, none), "");
+  assert.equal(throwsNote(m, { ...ix(["red"]), notes: undefined }), "");
+  m.human_throws_not_shown = { red: "Own words." }; assert.equal(throwsNote(m, ix(["red"])), "Own words.");
 });

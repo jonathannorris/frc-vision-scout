@@ -3,10 +3,13 @@ export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
 // The periods a match's fuel tables have. Matches limited to the match window (export meta.match_window, records from
 // the start of autonomous to the buzzer) have no "post" rows (balls by launch time after the buzzer), so they get no
-// Post column or bar; older exports keep it, so their totals still add up on the page.
+// Post column or bar; older exports keep it, so their totals still add up on the page. Where the shifts could not be read from
+// the video there is one "teleop" row in their place.
 export function periodsOf(meta) {
   const rf = (meta && meta.tables && meta.tables.robot_fuel) || [];
-  return rf.some((r) => r.period === "post") ? PERIODS : PERIODS.filter((p) => p !== "post");
+  const has = (p) => rf.some((r) => r.period === p);
+  if (has("teleop") && !PERIODS.some((p) => p.startsWith("shift") && has(p))) return ["auto", "teleop"];
+  return has("post") ? PERIODS : PERIODS.filter((p) => p !== "post");
 }
 
 // `version` (an export time from index.json) names one export of a file: the URL gets ?v=<version>, so the hosted
@@ -153,7 +156,7 @@ export function decode(meta, fr) {
     else m.ov[k] = expand(ov[k], n);
   }
   // ---- shooting
-  m.shooting = fr.shooting || null;
+  m.shooting = shootingKept(fr.shooting, meta);
   m.falseSlots = new Set(meta.launches_false_slots || []);
   // ---- fuel estimates (counter time)
   m.fuel = null;
@@ -422,6 +425,9 @@ export function nameShares(meta, s) {
   if (!(tot > 0)) return null;
   return { named: r.named_s, C: sec.C, P: sec.P, U: sec.U, pc: sec.C / tot, pp: sec.P / tot, pu: sec.U / tot };
 }
+// Scoring and passing by frame, without the robots whose numbers are left out (may not have played, or stood hidden all
+// match): what such a track picked up belongs to other robots, so no view shows it.
+export const shootingKept = (shooting, meta) => (shooting ? Object.fromEntries(Object.entries(shooting).filter(([s]) => !isDoubtful(meta, s))) : null);
 export function shootingAt(m, s, f) {
   return !!(m.shooting && m.shooting[s] && m.shooting[s].charCodeAt(f) === 49);
 }
@@ -522,9 +528,21 @@ export function isDoubtful(meta, s) {
   return !!(r && r.doubtful && !r.absent);
 }
 export const DOUBT_TEXT = "may not have played";
+// Left out like these, but known to have been there: a check of the video found it hidden all match. The export says so in a
+// field of its own (robots[s].hidden); files from before 24 December 2026 say it only in the note's first words
+export const isHidden = (r) => !!r && r.doubtful === true && (r.hidden === true || /^On the field\b/.test(r.doubt_note || ""));
+export const HIDDEN_TEXT = "on the field, but out of sight";
+// Where no camera shows an alliance's human player's throws: the sentence for each such alliance, else "". The match's own field
+// comes first (human_throws_not_shown); older exports have it in index.json, as a list per match and the sentence once in its notes
+export function throwsNote(meta, index = indexCache) {
+  const own = meta.human_throws_not_shown || {}, list = ((index && index.matches || []).find((m) => m.id === meta.id) || {}).human_throws_not_shown || [], say = index && index.notes && index.notes.human_throws_not_shown;
+  return ["red", "blue"].map((a) => own[a] || (list.includes(a) && typeof say === "string" ? say.replaceAll("{alliance}", a) : "")).filter((t) => t && typeof t === "string").join(" ");
+}
+export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);
 // The same in a few words, for a table or a card. Where a whole alliance is marked, one robot was missing and the software cannot
 // tell which: said once, on the first of the three (alone: a card on its own, said on each)
 export function doubtShort(meta, s, alone = false) {
+  if (isHidden(meta.robots[s])) return "On the field, but out of sight: numbers left out";
   const three = SLOTS.filter((x) => x[0] === s[0] && isDoubtful(meta, x));
   if (three.length < 3) return "May not have played: numbers left out";
   return alone || s === three[0] ? "One of these three may not have played" : "Numbers left out";
@@ -545,8 +563,8 @@ export function identityOf(meta, s) {
   }
   if (r.doubtful) {
     const w = doubtWhy(meta, s);
-    return { team: r.team || null, level: "doubt", text: `${r.team ? `Team ${r.team}` : s} may not have played this match. ${w.note}`,
-             detail: w.detail, flagged: true, doubt: true };
+    return { team: r.team || null, level: "doubt", text: `${r.team ? `Team ${r.team}` : s} ${isHidden(r) ? "was hidden from the camera." : "may not have played this match."} ${w.note}`,
+             detail: w.detail, flagged: true, doubt: doubtText(r) };
   }
   if (!r.team) return { team: null, level: "unknown", text: "team unknown: no bumper read attributable to this robot" };
   const chk = meta.identity_check && al && meta.identity_check[al];
@@ -567,14 +585,14 @@ export function teamShort(meta, s) {
 export function teamText(meta, s) {
   const i = identityOf(meta, s);
   if (i.absent) return `${i.team || s} (did not play)`;
-  if (i.doubt) return `${i.team || s} (may not have played)`;
+  if (i.doubt) return `${i.team || s} (${i.doubt})`;
   return i.team ? `${i.team}` : `${s} (team unknown)`;
 }
 // small HTML mark after a team number that was not entered by hand: a grey "A"; its tooltip says how it was named
 export function idMark(meta, s) {
   const i = identityOf(meta, s);
   if (i.absent) return ` <span class="dnp" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">did not play</span>`;
-  if (i.doubt) return ` <span class="maybe" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">may not have played</span>`;
+  if (i.doubt) return ` <span class="maybe" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">${i.doubt}</span>`;
   if (i.level === "auto" || i.level === "unconfirmed") return `<span class="idmark auto" title="${esc(i.text)}">A</span>`;
   return "";
 }
