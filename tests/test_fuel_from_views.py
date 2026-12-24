@@ -498,3 +498,25 @@ def test_fuel_of_a_robot_the_tracker_had_lost_may_be_a_partners(match, monkeypat
     assert lost.loc[("R3", "total")].fuel_high <= seen.loc[("R3", "total")].fuel_high                # seen elsewhere: not the one
     blue = [k for k in lost.index if k[0][0] == "B"]
     pd.testing.assert_frame_equal(lost.loc[blue], seen.loc[blue], check_dtype=False)
+
+
+def test_a_count_that_cannot_be_is_not_used_and_says_so(match, monkeypatch):
+    """2026utwv: 775 attempts for 8 fuel. Red's 50 on the bar allow 200 at most."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    od = cfg.out_dir(m)
+    b1 = [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)]
+    red = lambda n: views([(100 + 3 * i, "R1", "own_hub", 0) for i in range(n)] + b1) or (od / VL.REPORT_FILE).write_text(json.dumps(dict(source=VL.SOURCE_FIELD)))      # noqa: E731
+    red(200)
+    assert split(m)[0].extra["views"]["many"] == {} and split(m)[0].extra["views"]["alliances"] == ["red", "blue"]
+    red(201)
+    inp, _, rf, _ = split(m)
+    v = inp.extra["views"]
+    assert v["many"] == {"red": [201, 50]} and v["alliances"] == ["blue"] and v["low"] == []
+    r = rf.loc[("R1", "total")]
+    assert r.launch_source == "field_camera" and r.hub_launches_detected == 8 and r.confidence != "A" and "cannot be" in r.confidence_reason
+    rows = {(x["slot"], x["period"]): x for x in FV.robot_launches(v, inp.periods, inp.teams)}
+    assert rows["R1", "total"]["source"] == "none" and rows["R1", "total"]["shots"] is None and rows["B1", "total"]["shots"] == 12
+    assert (FV.read(m, None, 0, 10 ** 9, without=["red"])["events"].alliance == "blue").all()
+    (od / VL.REPORT_FILE).write_text(json.dumps(dict(source="alliance_view")))                                  # Ontario's views: never
+    assert split(m)[0].extra["views"]["many"] == {}
