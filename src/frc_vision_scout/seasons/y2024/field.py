@@ -52,3 +52,10 @@ LOW, HIDES_TO = (), {}
 
 def landmark(key: str) -> np.ndarray:
     raise KeyError(key)
+
+
+POSTS: list = []
+
+
+def draw_more(ax, RED, BLUE, lw, show_labels) -> None:
+    """No small parts or labels on the drawing."""

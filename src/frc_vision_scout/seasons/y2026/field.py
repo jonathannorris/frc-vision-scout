@@ -192,3 +192,37 @@ def landmark(key: str) -> np.ndarray:
         z = 0.25 * IN + (TOWER_UPRIGHT_H if p[3] == "top" else 0.0)
         return np.array([xy[0], xy[1], z])
     raise KeyError(key)
+
+
+# thin upright posts drawn on the camera overlay: (x, y, height)
+POSTS = [(p[0], p[1], TOWER_UPRIGHT_H) for al in ("red", "blue") for p in tower_uprights(al).values()]
+
+
+def draw_more(ax, RED, BLUE, lw, show_labels) -> None:
+    """The small parts and the labels of this field on field.draw_field's top-down drawing."""
+    L, W = FIELD_LENGTH, FIELD_WIDTH
+    for al in ("red", "blue"):
+        for p in tower_uprights(al).values():
+            ax.plot(*p, "s", color=RED if al == "red" else BLUE, ms=3, zorder=7)
+    # outpost openings on the alliance walls
+    for x, y, c in ((L, OUTPOST_RED_Y, RED), (0.0, OUTPOST_BLUE_Y, BLUE)):
+        ax.plot([x, x], [y - OUTPOST_OPEN_W / 2, y + OUTPOST_OPEN_W / 2], color="#ffbf00", lw=lw * 4, zorder=7)
+    if show_labels:
+        kw = dict(ha="center", va="center", fontsize=7, zorder=8)
+        ax.text(*HUB_RED, "HUB", color="w", **kw)
+        ax.text(*HUB_BLUE, "HUB", color="w", **kw)
+        ax.text(L - 2.0, W - 0.25, "RED ALLIANCE ZONE", color=RED, **kw)
+        ax.text(2.0, W - 0.25, "BLUE ALLIANCE ZONE", color=BLUE, **kw)
+        ax.text(CENTER_X, W - 0.25, "NEUTRAL ZONE", color="0.25", **kw)
+        for hub in (HUB_RED, HUB_BLUE):
+            for yy, lab in ((0.8, "TRENCH"), (2.5, "BUMP"), (W - 2.5, "BUMP"), (W - 0.8, "TRENCH")):
+                ax.text(hub[0], yy, lab, rotation=90, ha="center", va="center", fontsize=6, color="0.2", zorder=8,
+                        bbox=dict(fc="w", ec="none", alpha=0.6, pad=0.5))
+        ax.text(L - 0.9, TOWER_RED_Y, "TOWER", color=RED, rotation=90, **kw)
+        ax.text(0.9, TOWER_BLUE_Y, "TOWER", color=BLUE, rotation=90, **kw)
+        ax.text(L - 0.6, DEPOT_RED_Y, "DEPOT", rotation=90, **kw)
+        ax.text(0.6, DEPOT_BLUE_Y, "DEPOT", rotation=90, **kw)
+        ax.text(L + 0.25, OUTPOST_RED_Y, "OUTPOST", rotation=90, fontsize=6, ha="center", va="center", zorder=8)
+        ax.text(-0.25, OUTPOST_BLUE_Y, "OUTPOST", rotation=90, fontsize=6, ha="center", va="center", zorder=8)
+        ax.text(CENTER_X, -0.25, "far side (scoring table, y = 0)", fontsize=7, ha="center", va="center")
+        ax.text(0.0, -0.25, "origin", fontsize=6, ha="center", va="center", color=BLUE)

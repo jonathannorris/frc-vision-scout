@@ -33,13 +33,14 @@ src/frc_vision_scout/
 | `BARS`, `LAYOUTS` | `__init__.py` | where the broadcast draws the clock, the field camera and the alliance views; which graphics lie over them | in `layout.py` (many) |
 | `overlay_templates.npz` | file | the bar's digits, only when its letters differ from 2026's | beside `overlay.py` |
 | `VIEW_CAMERAS` | `__init__.py` | measured alliance-view cameras of this season, or `None` | `view_camera_library.json` |
-| `SCORING` | `__init__.py` | whether the stages after the tracker know this game. `False`: a run ends with the tracks | `True` |
+| `STAGES` | `__init__.py` | what runs after the tracker, in order. Empty: a run ends with the tracks | shots, fuel, figures, export |
 | `FIELD_LENGTH`, `FIELD_WIDTH`, `GUARDRAIL_H`, `TAG_SIZE`, `TAGS` | `field.py` | size of the field, places of the AprilTags | from WPILib's JSON |
 | `elements()`, `LOW`, `HIDES_TO` | `field.py` | what stands on the field, and what of it hides the floor behind | hubs, bumps, trenches, towers, depots |
 | `SOLIDS` | `field.py` | where a robot's centre cannot be | the two hubs |
 | `SPANS`, `NO_LINE` | `field.py` | which parts of the guardrail and which floor lines are there | all |
 | `zone_bounds()` | `field.py` | zones along the field | five zones |
 | `landmark()` | `field.py` | extra points for a camera fit by hand | tower uprights |
+| `POSTS`, `draw_more()` | `field.py` | thin posts on the camera overlay; small parts and labels of the drawing. May be empty | towers, outposts, labels |
 
 ## What is generic and what is not
 
@@ -73,8 +74,8 @@ Each step is one commit, tested on finished 2026 matches with byte-for-byte equa
 
 1. **Done (24 Dec 2026):** `seasons/`, field, clock, bars and layouts of other seasons, digit templates per season, a run that ends with the
    tracks where the season has no scoring. This was enough to run 2024 and 2025.
-2. **Stages after the tracker as a list of the season.** `game.STAGES` names them (`shots`, `fuel`, `figures`) and the modules that run them;
-   `batch` and `cli` go through the list. `SCORING` goes away. Small: two files.
+2. **Done (24 Dec 2026): stages after the tracker as a list of the season.** `game.STAGES` names them; the batch, the command line and the queue build their
+   lists from it. How each stage is run still stands in `batch.task_post` and `cli.run_stage`; that moves with the modules in step 3.
 3. **The scoring modules move into `seasons/y2026/`:** `shots*`, `view_launches`, `view_balls`, `view_passes`, `fuel*`, `standstill`, `results_screen`,
    `right_play` and the kernels (`native`, `native_src`). Only imports change. About 9,000 lines leave the shared folder, so it is plain what a new game does not have.
 4. **The export in two halves:** tracks, names, distances, headings (shared) and the game's tables (season). The biggest step, since `dashboard_export` and
@@ -82,7 +83,7 @@ Each step is one commit, tested on finished 2026 matches with byte-for-byte equa
 5. **The score bar:** `overlay` keeps clock and team numbers; the counters, shift and arrows become fields of the season's bar.
 6. **The site:** `field.json` comes from the season already; the pages get the season from the index and show only the tables a season has.
 
-Steps 2 and 3 are worth doing before kickoff. Steps 4 to 6 are better done with the 2027 game known, because only then is it clear what the second game needs.
+Step 3 is worth doing before kickoff. Steps 4 to 6 are better done with the 2027 game known, because only then is it clear what the second game needs.
 
 ### What stays where it is
 
@@ -95,7 +96,7 @@ Steps 2 and 3 are worth doing before kickoff. Steps 4 to 6 are better done with 
 
 In January, after kickoff (first Saturday of the month):
 
-1. **The field, the same day.** Copy `seasons/y2026` to `seasons/y2027`, keep `__init__.py` and `field.py`, set `SCORING = False`. Take field size and tags from WPILib's
+1. **The field, the same day.** Copy `seasons/y2026` to `seasons/y2027`, keep `__init__.py` and `field.py`, set `STAGES = ()`. Take field size and tags from WPILib's
    `2027-*.json` (it ships with the kickoff release), the sizes of the big elements from the game manual, section "Arena". Fill `elements()` and `SOLIDS`. About two hours.
 2. **The clock.** `AUTO_S` and `TELEOP_S` from the manual.
 3. **The first broadcast** (week 1, end of February; some teams stream practice events earlier). Take one still of every screen layout. Measure in the picture: the clock, a strip of white beside it, a strip of
@@ -104,4 +105,4 @@ In January, after kickoff (first Saturday of the month):
 5. **The camera.** One fit per event: read the centres of 8 to 12 tags in the median picture, run `field_landmarks --auto` and `field`, look at the overlay (walls, floor edges, tags at both ends).
 6. **A trial** of three matches with `FRC_SEASON=2027 ... batch run --until track`. Look at the tracks before any scoring is written.
 7. **The detector.** See "What the experiment on 2024 and 2025 says" below.
-8. **Scoring,** the only part that has to be thought out anew: `seasons/y2027/` gets its own stages, then `SCORING = True`.
+8. **Scoring,** the only part that has to be thought out anew: `seasons/y2027/` gets its own stages, and their names go into `STAGES`.

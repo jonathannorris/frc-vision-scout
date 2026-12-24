@@ -41,7 +41,6 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from . import field_geometry as G
-from .seasons import game
 from .config import DEFAULT_MATCH_ID, FIELD_VIEW, FRAME_W, out_dir
 
 FIELD_LENGTH, FIELD_WIDTH = G.FIELD_LENGTH, G.FIELD_WIDTH
@@ -265,32 +264,7 @@ def draw_field(ax, show_labels: bool = True, alpha: float = 1.0, carpet: bool = 
         else:  # depot
             kw = dict(fc="#fff2a8", ec=c, alpha=alpha)
         ax.add_patch(Polygon(e["poly"], closed=True, lw=lw, zorder=4, **kw))
-    if game.SCORING:      # the labels and small parts of this game's field
-        for al in ("red", "blue"):
-            for p in G.tower_uprights(al).values():
-                ax.plot(*p, "s", color=RED if al == "red" else BLUE, ms=3, zorder=7)
-        # outpost openings on the alliance walls
-        for x, y, c in ((L, G.OUTPOST_RED_Y, RED), (0.0, G.OUTPOST_BLUE_Y, BLUE)):
-            ax.plot([x, x], [y - G.OUTPOST_OPEN_W / 2, y + G.OUTPOST_OPEN_W / 2], color="#ffbf00", lw=lw * 4, zorder=7)
-        if show_labels:
-            kw = dict(ha="center", va="center", fontsize=7, zorder=8)
-            ax.text(*G.HUB_RED, "HUB", color="w", **kw)
-            ax.text(*G.HUB_BLUE, "HUB", color="w", **kw)
-            ax.text(L - 2.0, W - 0.25, "RED ALLIANCE ZONE", color=RED, **kw)
-            ax.text(2.0, W - 0.25, "BLUE ALLIANCE ZONE", color=BLUE, **kw)
-            ax.text(G.CENTER_X, W - 0.25, "NEUTRAL ZONE", color="0.25", **kw)
-            for hub in (G.HUB_RED, G.HUB_BLUE):
-                for yy, lab in ((0.8, "TRENCH"), (2.5, "BUMP"), (W - 2.5, "BUMP"), (W - 0.8, "TRENCH")):
-                    ax.text(hub[0], yy, lab, rotation=90, ha="center", va="center", fontsize=6, color="0.2", zorder=8,
-                            bbox=dict(fc="w", ec="none", alpha=0.6, pad=0.5))
-            ax.text(L - 0.9, G.TOWER_RED_Y, "TOWER", color=RED, rotation=90, **kw)
-            ax.text(0.9, G.TOWER_BLUE_Y, "TOWER", color=BLUE, rotation=90, **kw)
-            ax.text(L - 0.6, G.DEPOT_RED_Y, "DEPOT", rotation=90, **kw)
-            ax.text(0.6, G.DEPOT_BLUE_Y, "DEPOT", rotation=90, **kw)
-            ax.text(L + 0.25, G.OUTPOST_RED_Y, "OUTPOST", rotation=90, fontsize=6, ha="center", va="center", zorder=8)
-            ax.text(-0.25, G.OUTPOST_BLUE_Y, "OUTPOST", rotation=90, fontsize=6, ha="center", va="center", zorder=8)
-            ax.text(G.CENTER_X, -0.25, "far side (scoring table, y = 0)", fontsize=7, ha="center", va="center")
-            ax.text(0.0, -0.25, "origin", fontsize=6, ha="center", va="center", color=BLUE)
+    G.draw_more(ax, RED, BLUE, lw, show_labels)      # the small parts and labels of the season's field
     m = 0.5
     ax.set_xlim(L + m, -m)
     ax.set_ylim(W + m, -m)
@@ -980,13 +954,12 @@ def render_overlay(cam, ref, rows, path):
             col = (200, 200, 200)
         bot, top = _box(e["poly"], e["h"])
         _poly3d(cam, bot, img, col, 1, closed=True)
-        if "hub" in name or "tower" in name or "trench" in name or not game.SCORING:
+        if not any(k in name for k in G.LOW):
             _poly3d(cam, top, img, col, 1, closed=True)
             for a, b in zip(bot, top):
                 _poly3d(cam, [a, b], img, col, 1)
-    for al in ("red", "blue") if game.SCORING else ():
-        for p in G.tower_uprights(al).values():
-            _poly3d(cam, [[p[0], p[1], 0], [p[0], p[1], G.TOWER_UPRIGHT_H]], img, (0, 255, 255), 1)
+    for x, y, h in G.POSTS:
+        _poly3d(cam, [[x, y, 0], [x, y, h]], img, (0, 255, 255), 1)
     for tid in G.TAGS:
         c = G.tag_corners(tid)
         _poly3d(cam, [c["tl"], c["tr"], c["br"], c["bl"]], img, (255, 0, 255), 1, closed=True, step=0.01)

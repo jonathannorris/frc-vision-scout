@@ -3,7 +3,7 @@ from . import field  # noqa: F401
 
 NAME = "REEFSCAPE"
 AUTO_S, TELEOP_S = 15, 135        # Game Manual 2025, section 6: 15 s auto, 2:15 teleop
-SCORING = False
+STAGES = ()                       # nothing runs after the tracker
 VIEW_CAMERAS = "seasons/y2025/view_cameras.json"
 # Score bar of the Ontario provincials: name -> {"rows": (first, last + 1) black in the field picture, "boxes": what is drawn over the frame, "at": canonical
 # element -> where this bar draws it}. Measured on 2025oncmp1_qm20.

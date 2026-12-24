@@ -9,6 +9,7 @@ import os
 DEFAULT = 2026
 YEAR = int(os.environ.get("FRC_SEASON", "").strip() or DEFAULT)
 game = importlib.import_module(f".y{YEAR}", __name__)
+AFTER_TRACK = (*game.STAGES, "trim") if game.STAGES else ()      # "trim" tidies up what the season's stages leave
 
 
 def check_match(match_id: str) -> None:
