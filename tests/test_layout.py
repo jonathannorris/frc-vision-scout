@@ -244,10 +244,25 @@ def test_field_rows_black_out_what_is_beside_the_picture():
 def test_a_strip_tells_two_layouts_with_one_bar():
     import cv2
 
-    for name, hsv in (("large_low_strip", (18, 120, 150)), ("large_top_short", (99, 200, 160))):
+    for name, hsv in (("large_low_strip", (18, 120, 150)), ("large_top_short", (99, 200, 160)), ("large_top_stone", (18, 120, 150))):
         (a, b), *_ = L.STRIPS[name]
         f = np.full((1080, 1920, 3), 90, np.uint8)
         assert not L.strip_shown(f, name)
         f[a:b] = cv2.cvtColor(np.uint8([[hsv]]), cv2.COLOR_HSV2BGR)[0, 0]
         assert L.strip_shown(f, name) and L.strip_shown(f, "large_full_top")
     assert set(L.STRIPS) == {n for n, s in L.COMPOSITES.items() if s.field_rows}
+
+
+def test_live_captions_over_the_strip_do_not_matter():
+    import cv2
+
+    name = "large_top_stone"
+    (a, b), *_ = L.STRIPS[name]
+    f = np.full((1080, 1920, 3), 90, np.uint8)
+    f[701:746] = cv2.cvtColor(np.uint8([[(18, 120, 150)]]), cv2.COLOR_HSV2BGR)[0, 0]
+    f[683:790, 499:1441] = 0                                   # the captions' black box
+    assert L.strip_shown(f, name) and not L.strip_shown(np.full_like(f, 90), name)
+    order = list(L.COMPOSITES)                                 # the bar is Cabarrus's: the layout with the strip is asked first
+    assert order.index(name) < order.index("large_full_top") and L.COMPOSITES[name].bar == L.COMPOSITES["large_full_top"].bar
+    c = L.normalise(f + 1, L.COMPOSITES[name])
+    assert c[:445].any() and not c[445:540].any()              # the strip, the captions below it and the side views are gone

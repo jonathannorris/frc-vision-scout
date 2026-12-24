@@ -34,7 +34,9 @@ Two state championships (experiment 109) show a field picture of fewer than 540 
 rows that hold it, the rest of the window is blacked out. Their bars are known ones:
 
   * "large_low_strip" (2026wicmp Wisconsin): two side views and a logo on top, a stone strip, the field in rows 412-824, the large bar at the bottom, red on the left;
-  * "large_top_short" (2026incmp Indiana): the large bar at full size at the top with blue on the left, the field in rows 256-735, two side views and a logo below.
+  * "large_top_short" (2026incmp Indiana): the large bar at full size at the top with blue on the left, the field in rows 256-735, two side views and a logo below;
+  * "large_top_stone" (2026micmp and its divisions, Michigan): the large bar at full size at the top with red on the left, the field in rows 256-700, a stone strip, two low cameras below; live captions
+    lie over the middle of the strip (columns 499-1440), in the Hemlock division also over the lowest 19 rows of the field.
 
 Such a layout is told by its bar AND by the coloured strip that borders the field picture (STRIPS), so another event with the same bar over a whole picture is not taken for it. A new
 one of this kind is one line in COMPOSITES and one in STRIPS. Its side views are not used (side_views false).
@@ -401,12 +403,14 @@ def bar_candidates(field_y0: int, end_views: bool) -> list[Spec]:
 COMPOSITES = {
     "cmp2026": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
     "cmp2026_full": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False, side_views=False),
+    "large_top_stone": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False, side_views=False, field_rows=(256, 701)),   # before large_full_top, whose bar it has
     "large_full_top": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False),
     "large_low_strip": Spec(field_y0=285, bar="large", end_views=False, side_views=False, field_rows=(412, 825)),
     "large_top_short": Spec(field_y0=256, bar="large_full_top", bar_swap=True, end_views=False, side_views=False, field_rows=(256, 736)),
 }
 # name -> (frame rows, lowest and highest hue 0-179, least saturation, least value) of the strip that borders the field picture, measured on qm10 of each event
-STRIPS = {"large_low_strip": ((368, 398), 8, 30, 40, 60), "large_top_short": ((739, 747), 92, 106, 120, 80)}
+STRIPS = {"large_low_strip": ((368, 398), 8, 30, 40, 60), "large_top_short": ((739, 747), 92, 106, 120, 80), "large_top_stone": ((710, 738), 8, 30, 40, 60)}
+STRIP_HIDDEN = {"large_top_stone": (480, 1460)}   # name -> columns the live captions may cover: not looked at
 STRIP_ROWS = (708, 742)      # inside cmp2026's stone strip (rows 703-751)
 STRIP_SHARE_MIN = 0.5        # share of sandstone-coloured pixels there: 0.91-0.99 with the side views, 0.00-0.01 without
 
@@ -426,5 +430,6 @@ def strip_shown(frame: np.ndarray, name: str) -> bool:
     if name not in STRIPS:
         return True
     (a, b), h0, h1, s0, v0 = STRIPS[name]
-    h, s, v = cv2.split(cv2.cvtColor(frame[a:b], cv2.COLOR_BGR2HSV))
+    x0, x1 = STRIP_HIDDEN.get(name, (0, 0))
+    h, s, v = cv2.split(cv2.cvtColor(np.hstack([frame[a:b, :x0], frame[a:b, x1:]]), cv2.COLOR_BGR2HSV))
     return float(((h >= h0) & (h <= h1) & (s > s0) & (v > v0)).mean()) >= STRIP_SHARE_MIN
