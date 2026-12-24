@@ -1009,7 +1009,7 @@ picture (experiment 102), with the same switches, files and columns. It needs `c
 - The search covers rows 0-703 of the frame as broadcast (`view_balls.field_area`), without the score bar.
 - A launch must rise over 1.7 m (5.6 ft, `OVER`). This removes balls bouncing on the floor and in robots: false launches on
   the simulated Daly match fell from 597 to 19.
-- A flight from outside the own side into the own hub is not believed (scores come from the alliance zone).
+- A flight from outside the own side into the own hub is not believed (scores come from the alliance zone). Except from a robot the tracker had lost, see "A robot the tracker lost".
 - Balls fired side by side count by the yellow they show, up to three to a lump (`LUMP`).
 - **Interlaced videos** (`view_balls.woven`; since 23 Dec 2026 the frames arrive with the stripes undone, [see above](#interlaced-pictures-frc_deinterlace-on-by-default-since-23-dec-2026), and the even rows used here are the same): in the Curie Division of the 2026 Championship (all 14 videos looked at, none of 53
   others) every frame is woven from two instants and a fast ball is two striped ghosts. There one instant of every frame is used. Without it the counter found
@@ -2025,14 +2025,32 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
 
   | Fuel a match, autonomous | Robots | Human players | Nobody |
   |---|---|---|---|
-  | Technology blue, before > after | 50.6 > 46.2 | 0.1 > 7.4 | 3.6 > 0.7 |
+  | Technology blue, before > after | 50.6 > 46.3 | 0.1 > 7.2 | 3.6 > 0.9 |
   | Technology red (not shown) | 53.6 | 1.8 | 2.5 |
-  | North Bay blue, before > after | 34.2 > 28.4 | 2.8 > 10.5 | 2.5 > 0.7 |
+  | North Bay blue, before > after | 34.2 > 28.9 | 2.8 > 9.9 | 2.5 > 0.7 |
   | Science blue / red (unchanged) | 47.6 / 53.4 | 10.1 / 7.4 | 0.3 / 0.6 |
 
   So robots of a red alliance at Technology probably keep about 3 fuel too many in autonomous, 1 a robot, if people threw there as much as at Science. Files: `view_human_throws.csv`, `throws` in `view_launches_report.json`,
   `human_throws_from_view` in `fuel_report.json`.
+
+  A throw is one ball: people get no more fuel than throws were seen, plus the share the search misses (`fuel_views.THROWS_FOUND`); what nobody explains goes to nobody. Where neither camera shows an alliance's throws,
+  `meta.json` says so with a sentence for the page: `human_throws_not_shown` (Ontario 2026: red at Technology). When the split is held against ratings from official counts, remember that these contain the people's fuel: with
+  it added to the three robots, blue's share error at Technology falls from 11.8 to 11.2 points; left out, it seems to rise from 11.8 to 12.0.
 - **Look at the last column of the tool, too:** a camera can show much of a flight and still miss its middle (`human_throws.py` prints the middle third).
+
+### A robot the tracker lost (experiment 109, 24 Dec 2026)
+
+A launch from outside the own side is a pass (the owner's rule). Where the tracker sees the robot, the score bar agrees: 251 streams of passes from outside, up to 4 m, brought no fuel beyond what the counted attempts explain. Where the
+position was only carried on, whole streams from inside were taken for passes, and in Houston's and California's one camera they were not believed at all (610 in 2026onnob_qm48: 16 attempts within 2 s, the bar +17).
+
+- **Rule** (`view_launches.Sources.scoring`): not seen for more than 5 frames, and the carried position no farther outside the line than twice its spread: then the flight decides. Down in the own hub it is an attempt, else a pass. Not
+  if it starts within 1.8 m (6 ft, two robots) of a partner the tracker does see at home (`PARTNER`): a lost robot fits nearly every flight around it. The bar has no part in the choice.
+- **What it changes:** 169 robots in 124 of the 1,947 matches with attempts, 55 of them by 3 attempts or more, 7 by 10 or more.
+- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 41 changed streams with 277 attempts 1.34 > 0.77, so part of the fuel around a lost robot stays
+  unseen. Streams the rule leaves alone, 33,027 attempts: -0.04, give or take 0.02: where the tracker sees the robots, the counter explains the bar.
+- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 19 new streams, read by an agent that knew nothing of the rule: 17 into the hub, one looked
+  like a pass, one could not be told; 13 of the 14 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
+- **Broadcast stalls** (`stalls.py`): nobody is lost during a cut, and launches in a cut do not enter the counter's tables. The fuel had left them out before, too; only the export's list of launches held them.
 
 ## Known limits
 
