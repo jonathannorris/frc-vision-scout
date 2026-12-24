@@ -716,6 +716,14 @@ def test_retrim_brings_published_v1_matches_to_the_rule_from_untrimmed_copies():
     _with_old_export(check)
 
 
+def test_a_robot_without_known_fuel_still_ends_with_the_match():
+    """The bar fell back (2026oncmp1_qm1): the rows hold no fuel to cut, but no period may end after the buzzer."""
+    row = dict(slot="R1", team=1000, alliance="red", start_frame=MS, end_frame=N, fuel_est=None, fuel_low=None, fuel_high=None, fuel_not_known=True)
+    meta = dict(tables=dict(robot_fuel=[dict(row, period="shift6"), dict(row, period="total")]), fps=30.0)
+    got = MW.trim_tables(meta, {}, dict(match_start=MS, match_end=ME), [])["robot_fuel"]
+    assert [r["end_frame"] for r in got] == [ME, ME] and all(r["fuel_est"] is None for r in got)
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"):

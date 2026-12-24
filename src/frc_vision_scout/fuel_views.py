@@ -183,6 +183,16 @@ def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[
     return hub, out
 
 
+def throws_not_shown(match_id: str) -> list[str]:
+    """Alliances whose human player's throws at the hub no camera shows (view_launches.throw_shown): their fuel, if any, is with the robots or with
+    nobody. [] for a match counted before this was written down."""
+    from . import view_launches as VL
+
+    p = out_dir(match_id) / VL.REPORT_FILE
+    says = (json.loads(p.read_text()).get("throws") or {}) if p.exists() else {}
+    return [al for al in ALLIANCES if al in says and says[al]["counts"] == "field_camera" and says[al]["field_shows"] < VL.FIELD_ENOUGH]
+
+
 def shots_of(views: dict, slot: str, a: int, b: int) -> tuple[int, int, int]:
     """(count, low, high) of a robot's launches at its own hub in frames a..b-1, by the counter's own range rule."""
     from .view_launches import SOURCE_FIELD, span

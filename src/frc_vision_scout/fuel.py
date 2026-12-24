@@ -1479,6 +1479,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         rep["bar_fell_back"] = {al: {**x, "frame": int(to_v(x["frame"]))} for al, x in inp.extra["bar_fell"].items()}
     if "people" in inp.extra:                     # human players' throws from the alliance view: {alliance: [the field camera's, the view's]}
         rep["human_throws_from_view"] = {al: list(v) for al, v in inp.extra["people"].items()}
+    if inp.extra.get("views") and (dark := FV.throws_not_shown(match_id)):
+        rep["human_throws_not_shown"] = dark
     if "screen" in inp.extra:
         rep["results_screen"] = inp.extra["screen"]
     rep["bursts"] = bursts(inp, results["est"])

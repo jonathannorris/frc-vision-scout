@@ -182,6 +182,25 @@ def test_the_estimate_does_not_depend_on_the_range():
     assert ((t.fuel_high - t.fuel_low) <= 2).all()
 
 
+def _one_throw_and_a_stream(people, robot=()):
+    """Blue's robot fires 17 that the counter filed as passes (2026onnob_qm48), beside one throw by a person."""
+    inp = make_inputs([], {"blue": [100 + LAG + i for i in range(17)]})
+    inp.launches = pd.DataFrame([dict(launch_frame=100, slot="", best_slot="HP_blue", candidates="HP_blue", target="own_hub", unassigned_reason="human_player",
+                                 launcher_status="detected")] +
+                           [dict(launch_frame=f, slot="B3", best_slot="B3", candidates="B3", target="own_hub", unassigned_reason="", launcher_status="detected") for f in robot])
+    n = len(list(robot))
+    caps = {s: {p[0]: (n, n) if s == "B3" and p[0] == "auto" else (0, 0) for p in inp.periods} for s in ("B1", "B2", "B3")}
+    inp.extra.update(caps={s: c | {"total": (n, n) if s == "B3" else (0, 0)} for s, c in caps.items()}, views=dict(alliances=["blue"]), **({"people": {"blue": (0, 1)}} if people else {}))
+    return fuel.attribute(inp, fuel.Config(), KP).balls["blue"].src.value_counts().to_dict()
+
+
+def test_one_throw_never_takes_a_robots_stream():
+    assert _one_throw_and_a_stream(people=True) == {"unattributed": 15, "HP": 2}                 # one seen, at 77 % found: two at most
+    assert _one_throw_and_a_stream(people=False) == {"HP": 17}                                   # the field camera's sightings: as before
+    got = _one_throw_and_a_stream(people=True, robot=range(95, 111))
+    assert got["B3"] >= 15 and got.get("HP", 0) <= 2 and "unattributed" not in got               # the robot's launches are known: they explain the rest
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"):

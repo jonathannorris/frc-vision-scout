@@ -1,7 +1,9 @@
 """Tests for robots that may not have played (possible no-show): the export withholds their numbers, the season
 aggregate leaves them out of averages, and the stills check picks sensible frames.
 Run: python tests/test_noshow_doubt.py (prints ok) or with pytest."""
-from frc_vision_scout.dashboard_export import doubt_slots, withhold_doubtful
+import json
+
+from frc_vision_scout.dashboard_export import doubt_slots, hidden_slots, throws_note, withhold_doubtful
 from frc_vision_scout.dashboard_season import _match_figures, robot_rows, team_stats
 from frc_vision_scout.noshow_stills import pick_frames
 
@@ -77,8 +79,19 @@ def test_still_frames_cover_start_peaks_spread_and_end():
     assert [r for _, r in pick_frames({}, m0, m1, fps)] == ["start", "spread", "spread", "spread", "end"]
 
 
+def test_a_robot_that_stood_hidden_is_told_apart(tmp_path):
+    robots = {"R3": {"team": 333}, "B3": {"team": "666"}}
+    assert hidden_slots({"R3": {}, "B3": {}}, robots, tmp_path) == []                            # no list
+    (tmp_path / "no_show_checks.json").write_text(json.dumps({"doubtful": [{"team": 666, "alliance": "blue", "hidden": True}, {"team": 333, "alliance": "red"}]}))
+    assert hidden_slots({"R3": {}, "B3": {}}, robots, tmp_path) == ["B3"] and hidden_slots({"R3": {}}, robots, tmp_path) == []
+
+
+def test_the_note_on_throws_no_camera_shows():
+    assert throws_note(["red"]) == {"red": "No camera shows the red human player's throws here, so red robots' auto fuel may be a little too high."}
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
-        if k.startswith("test_"):
+        if k.startswith("test_") and not v.__code__.co_argcount:      # those with a folder run in pytest only
             v()
     print("ok")

@@ -150,7 +150,8 @@ def checked_played(path: Path) -> dict:
 
 def checked_doubtful(path: Path) -> dict:
     """{alliance: [entry, ...]} from the "doubtful" part of no_show_checks.json: teams a look at the video could not settle.
-    Entries as in "absent" (team, alliance, checked_by, date, method, confirmation, page_note, note)."""
+    Entries as in "absent" (team, alliance, checked_by, date, method, confirmation, page_note, note), and "hidden": true for a robot that stood on
+    the field but was never seen (dashboard_export.hidden_slots)."""
     try:
         d = json.loads(Path(path).read_text())
     except FileNotFoundError:

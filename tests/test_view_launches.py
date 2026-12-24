@@ -554,9 +554,11 @@ def test_the_views_throws_replace_the_field_cameras(tmp_path, monkeypatch):
     hub = pd.DataFrame(dict(launch_frame=[10, 20, 30], slot=["", "", "R1"], best_slot=["HP_blue", "HP_red", "R1"], candidates=["HP_blue", "HP_red", "R1"],
                             target="own_hub", unassigned_reason=["human_player", "human_player", ""], launcher_status="detected"))
     same, none = FV.human_rows("m", hub, None, 0, 100)
+    assert FV.throws_not_shown("m") == []
     assert same is hub and none == {}                                 # a match counted before: nothing changes
     pd.DataFrame(dict(launch_frame=[12, 15, 500], alliance="blue")).to_csv(tmp_path / VL.THROWS_FILE, index=False)
-    (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {"red": {"counts": "field_camera"}, "blue": {"counts": "alliance_view"}}}))
+    (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {"red": {"counts": "field_camera", "field_shows": 9.3}, "blue": {"counts": "alliance_view", "field_shows": 6.0}}}))
+    assert FV.throws_not_shown("m") == ["red"]                         # neither camera shows red's
     got, told = FV.human_rows("m", hub, None, 0, 100)
     assert told == {"blue": (1, 2)} and got.launch_frame.tolist() == [12, 15, 20, 30] and got.best_slot.tolist() == ["HP_blue", "HP_blue", "HP_red", "R1"]
 

@@ -1607,6 +1607,11 @@ def alone(throws: list[dict], launches: pd.DataFrame, teleop: float) -> list[dic
     return [r for r in throws if r["launch_frame"] < teleop or not near(r)]
 
 
+def field_throws(pic: Picture) -> dict:
+    """The report's throws of a match counted in its field camera: no other camera could show them."""
+    return {a: dict(field_shows=round(throw_shown(pic.cam, pic.pane, al), 1), view_shows=None, found=0, counts="field_camera") for al, a in enumerate(("red", "blue"))}
+
+
 def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
     """THROWS_FILE, and for the report how many frames of a typical throw each camera shows and whose throws count."""
     from .field import load_calibration
@@ -1652,8 +1657,7 @@ def run(match_id: str) -> dict | None:
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
     (od / THROWS_FILE).unlink(missing_ok=True)
-    if not m.field:
-        rep["throws"] = _write_throws(od, match_id, m, flights_)
+    rep["throws"] = field_throws(m.pics[0]) if m.field else _write_throws(od, match_id, m, flights_)
     if passes:
         rep["passes"] = PS.report(robots)
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))
