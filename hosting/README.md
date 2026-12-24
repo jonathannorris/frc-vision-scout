@@ -168,9 +168,9 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - Files are read one at a time, so a run needs little memory although the data is 4.7 GB.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
-- Each JSON file is one `wrangler r2 object put` (2-3 s). Fine for tens of files; for an event of hundreds, an
-  S3-compatible tool with a token limited to this bucket would be faster (not set up). Photos use
-  `wrangler r2 bulk put` instead, with the same `wrangler login` and no token.
+- The matches' files go up like the photos, 250 at a time through one `wrangler r2 bulk put`, with the same `wrangler login`
+  and no token; the record is saved after every batch. At most about 200 files a minute, to stay under Cloudflare's API limit, so
+  400 matches should take about five minutes, their ZIPs not counted. Before 24 Dec 2026 every file was a wrangler of its own, 1.5 to 3 s each. The other files (lists, event files, ZIPs) still go up one by one, `index.json` last.
 
 ## Add a finished event from the batch PC
 
@@ -211,7 +211,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
   `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
   At about 2.1 MB a match that is 4.9 GB for 2,386 matches (24 Dec 2026), and 1.1 GB of ZIPs beside them.
-- Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
+- Match files go up in batches, about 200 a minute at most: a 69-match event (138 files) in a minute or two.
 
 ## Roll back
 
