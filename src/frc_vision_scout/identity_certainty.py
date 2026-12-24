@@ -599,7 +599,8 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         # that were used, by the rule recorded with the names, whatever the environment says today
         from .identity_combine import usable_answers
 
-        D = usable_answers(D, pd.read_csv(md / "crops.csv.gz"), json.loads((md / "decision.json").read_text()), cfg.load_match_info(match_id)["teams"], (cb.get("missing") or {}).get("mode") or "")
+        D = usable_answers(D, pd.read_csv(md / "crops.csv.gz"), json.loads((md / "decision.json").read_text()), cfg.load_match_info(match_id)["teams"], (cb.get("missing") or {}).get("mode") or "",
+                           {int(t): (v["numbers_agree"], v["numbers_against"]) for t, v in (cb.get("other_events") or {}).items()})
     from . import stalls as ST
 
     fm = ST.frame_map(match_id, od)

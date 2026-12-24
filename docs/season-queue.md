@@ -84,6 +84,22 @@ camera are reused:
 - `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
 - The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
 
+### Numbers the reader never reads
+
+Do this once 20 to 30 matches of an event are named. It pays most where the picture is weak or has one camera: at Mid-Atlantic 36 of 66 teams had no photo after 30 matches.
+The tools are in `experiments/pc_rematch/`.
+
+1. `never_read.py` lists the teams without an accepted number.
+2. `eye_tracks.py` makes one picture file per robot-track of these teams, two matches a team, under a random id. The key goes to a folder of its own.
+3. Two readers look at them independently. Neither gets the key or a list of teams. Each answers per file: the number; certain, likely or cannot tell; in which pictures it is
+   readable; which other digits are possible; whether all pictures show the same robot. The first reader's answers are written down before anybody opens the key.
+4. `eye_agree.py` picks what is entered: (a) both certain, same number, a team of the alliance; (b) the first certain, the second likely with the same number, and no alternative the
+   second names is another team of the match. Only pictures both name. Where the two differ, nothing is entered.
+5. `hand_reads.py` enters them where they were read, whatever name the path had there, and takes the photos. The records say who read them; two agents are not a person.
+6. Then the second pass, with a list of every path that changed its name.
+
+At Mid-Atlantic 28 of the 36 teams got a number this way. A team without one stays without; a second round with other matches comes before the second pass.
+
 ### Videos that are here already
 
 `"singles": {"folder": ..., "why": ..., "files": [{"file": "2026onwel_sf13m1__replay", "id": <YouTube id>, "name": ...}]}` in `queue_page.json` adds a list of single videos to fetch into a folder of their own,

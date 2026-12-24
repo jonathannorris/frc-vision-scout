@@ -1718,7 +1718,7 @@ that fell back and why:
 | `step_failed` | `track_noreads`, `match` or `match_decide` failed for the match | The match goes to the reader; a note in `data/work/<match>/matcher/combine_fallback.json` keeps an older matcher table from being used. The next run retries the step and removes the note when it succeeds |
 | `not_run` | No matcher table for the match: a single-match run outside the batch (`FRC_IDENTITY_AUTO=1 frc-vision-scout run <match>`), or a batch stopped before the matcher steps | The final track uses the reader's reads |
 | `stale` | `detections.csv` is newer than the matcher's table: detection was re-run after the matcher steps (for example `frc-vision-scout detect <match> --force`) | The old matcher answers are not used. A batch run re-runs the matcher steps |
-| `no_reference` | A team of the match had no reference photo at all (no base photo and none from the event yet) when the match was decided | The matcher could only name that team by elimination, so none of its answers for the match are used |
+| `no_reference` | Only with `FRC_MATCHER_MISSING=0`, or when no alliance has a photo of any team. A team of the match had no reference photo at all (no base photo and none from the event yet) when the match was decided | The matcher could only name that team by elimination, so none of its answers for the match are used |
 
 On the 222 Ontario provincials matches of experiment 71 only `no_reference` would have applied, once
 (`2026oncmp1_qm9`, team 1360). That match is named by the reader alone now.
@@ -1828,8 +1828,10 @@ Settings (environment):
 | `FRC_MATCHER_MODEL` | `data/work/models/matcher/v2_a` when it exists | folder of a trained matcher run (`config.json` + checkpoint) |
 | `FRC_MATCHER_CKPT` | `config.json` `ckpt`, else the step experiment 28 chose | checkpoint file in that folder |
 | `FRC_MATCHER_GATE` | `<model folder>/gate_model.npz` | the gate |
-| `FRC_MATCHER_BASE_LIBRARY` | `data/work/models/matcher/base_library` when it exists | earlier events' photos embedded with this model |
-| `FRC_MATCHER_EARLIER_EVENTS` | events that ended before this one began (TBA cache dates) | which base photos count |
+| `FRC_MATCHER_BASE_LIBRARY` | `data/work/models/matcher/base_library` when it exists | other events' photos embedded with this model (`experiments/vast_rematch/make_base.py`) |
+| `FRC_MATCHER_EARLIER_EVENTS` | `season` (since 24 Dec 2026): every other event of the same year with dates in the TBA cache, before or after this one, the nearest in time first, 24 photos a team at most | which base photos count. `earlier`: events that ended before this one began (the rule before). Or a comma list |
+| `FRC_MATCHER_OWN_FIRST` | on with `season`, else off | a team's photos of other events stop counting once it has one of this event. `1` / `0` sets it |
+| `FRC_MATCHER_MISSING` | `partners` (since 24 Dec 2026) | a team without any photo: `partners`, `alliance` or `0` (the rule before); see [identity.md](identity.md#a-team-without-a-photo-24-dec-2026) |
 | `FRC_MATCHER_LIBRARY` | `data/work/library_match` | the event photo store |
 | `FRC_MATCHER_SEED` / `--seed-matches` | 10 | qualification matches always read per event |
 | `FRC_MATCHER_TAU` | 0.10 | confident slot margin (also for the library's own photos) |

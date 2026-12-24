@@ -532,6 +532,21 @@ def test_photos_of_another_event_alone_have_to_look_right_by_themselves():
     assert len(_named(IC.usable_answers(D, C, d, teams))) == 5 and IC.usable_answers(D, C, {**d, "season": False}, teams) is D
 
 
+def test_the_matchs_own_numbers_decide_about_photos_of_another_event():
+    D, C, teams, dec = _answers()
+    d = {**dec(), "season": True}
+    d["gallery"]["12"] = [6, 0]
+    C = C.assign(frame=100, x0=[100., 300., 500., 500., 700., 900.], y0=50.)      # one crop a piece
+    read = lambda team, x, f=100: {"team": team, "alliance": "red", "frame": f, "box": [x, 50, x + 80, 120]}      # noqa: E731
+    n = lambda *r: IC.numbers_against_photos(D, C, list(r), [12])      # noqa: E731
+    assert n(read(12, 310), read(12, 305, 110)) == {12: (2, 0)} and n(read(12, 105)) == {12: (0, 1)}
+    assert n(read(12, 310, 200), read(11, 100), read(12, 2000)) == {12: (0, 0)}      # too late, another team, nobody there
+    red = lambda num: {k: v for k, v in _named(IC.usable_answers(D, C, d, teams, numbers=num)).items() if k[0][0] == "R"}      # noqa: E731
+    assert IC.usable_answers(D, C, d, teams, numbers={12: (2, 0)}) is D      # the photos are good: as with own ones
+    assert red({}) == red({12: (1, 1)}) == {("R1", 0): 11, ("R2", 0): 12}
+    assert red({12: (0, 1)}) == {("R1", 0): 11}      # a rebuilt robot: its foreign photos count as none
+
+
 def test_a_match_is_graded_by_the_rule_it_was_named_with(tmp_path, monkeypatch):
     """The grades use the matcher's answers the names used: the mode recorded in identity.json, whatever the environment says when the match is graded again."""
     from frc_vision_scout import identity_certainty as ICERT
