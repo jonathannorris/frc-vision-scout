@@ -559,3 +559,12 @@ def test_the_views_throws_replace_the_field_cameras(tmp_path, monkeypatch):
     (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {"red": {"counts": "field_camera"}, "blue": {"counts": "alliance_view"}}}))
     got, told = FV.human_rows("m", hub, None, 0, 100)
     assert told == {"blue": (1, 2)} and got.launch_frame.tolist() == [12, 15, 20, 30] and got.best_slot.tolist() == ["HP_blue", "HP_blue", "HP_red", "R1"]
+
+
+def test_after_autonomous_only_throws_beside_no_robots_stream():
+    import pandas as pd
+
+    fires = pd.DataFrame(dict(launch_frame=[100, 1000, 2000], alliance=["blue", "blue", "red"], target=["own_hub", "own_hub", "own_hub"]))
+    r = lambda f, al="blue": dict(launch_frame=f, alliance=al)      # noqa: E731
+    got = VL.alone([r(105), r(970), r(1010), r(1100), r(1990), r(1990, "red")], fires, teleop=700)
+    assert [(x["launch_frame"], x["alliance"]) for x in got] == [(105, "blue"), (1100, "blue"), (1990, "blue")]
