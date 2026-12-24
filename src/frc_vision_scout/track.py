@@ -1219,7 +1219,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             read_team, read_source, clog = IC.merge(fm.reads_to_match(mr["reads"]), read_team, read_source, conflicts,
                                                     tracks, d, teams)
             clog.update(pieces=mr["pieces"], pieces_labelled=mr["pieces_labelled"],
-                        file=_rel_project(Path(mr["file"]), PROJECT_ROOT))
+                        file=_rel_project(Path(mr["file"]), PROJECT_ROOT), **({"missing": mr["missing"]} if "missing" in mr else {}))
         alog["combine"] = clog
         if dv is not None and TV.reads_enabled():   # after the combined rule (field tracklets only); bumper evidence
             read_team, read_source = _view_reads(match_id, dv, tracks_m, n_field, len(d), teams, auto, read_team,

@@ -164,6 +164,12 @@ def _sha(p: Path, content: bool = False) -> str:
     return hashlib.sha256(b).hexdigest()[:16]
 
 
+def own_first() -> bool:
+    """FRC_MATCHER_OWN_FIRST=1 (off by default): a team's photos of other events stop counting once it has one of this event. For events in which photos of LATER events
+    are allowed too (FRC_MATCHER_EARLIER_EVENTS): a robot may have been rebuilt in between."""
+    return os.environ.get("FRC_MATCHER_OWN_FIRST", "").strip().lower() not in ("", "0", "off", "no", "false")
+
+
 class Library:
     """Base photos (earlier events) + own photos as of match `as_of` (store matches before it)."""
 
@@ -200,8 +206,9 @@ class Library:
         return self.e[g.index.to_numpy()].sum(0), len(g)
 
     def proto(self, team, alliance):
-        v, n = self.base(team, alliance)
+        """(sum of the photos' embeddings, base photos, own photos). FRC_MATCHER_OWN_FIRST=1: other events' photos only for a team without any of this event."""
         own = self.own.get(team, [])[-self.self_max:]
+        v, n = (None, 0) if own and own_first() else self.base(team, alliance)
         if own:
             sv = np.sum([e for _, _, e in own], 0)
             v = sv if v is None else v + sv

@@ -435,3 +435,55 @@ def test_a_missing_matcher_stops_the_run_unless_allowed(tmp_path, monkeypatch, c
         said = capsys.readouterr().out
         assert "the matcher cannot run (" in said and "FRC_MATCHER_MODEL" in said and batch.OPTIONAL_ENV in said      # the season queue looks for the first words
     assert bool(os.environ[IC.FALLBACK_ENV]) == falls_back
+
+
+def _answers():
+    """Red 11, 12, 13 (13 without a photo), blue 21, 22, 23. Three pieces a side with the matcher's answers and the crops' scores."""
+    import pandas as pd
+
+    D = pd.DataFrame([("R1", 0, 11, .5), ("R2", 0, 12, .3), ("R3", 0, 13, .4), ("R3", 1, 11, .3), ("B1", 0, 21, .5), ("B2", 0, 22, .5), ("B1", -1, 21, .5), ("R1", -1, 11, .5)], columns=["slot", "stretch", "team", "smargin"])
+    C = pd.DataFrame([("R1", 0, .7, .2, 0), ("R2", 0, .1, .65, 0), ("R3", 0, .2, .1, 0), ("R3", 1, .4, .1, 0), ("B1", 0, .7, .2, .1), ("B2", 0, .2, .5, .1)], columns=["slot", "stretch", "score0", "score1", "score2"]).assign(gate_pass=True)
+    return D, C, {"red": [11, 12, 13], "blue": [21, 22, 23]}, lambda *miss: {"gallery": {str(t): [0, 0 if t in miss else 5] for t in (11, 12, 13, 21, 22, 23)}}
+
+
+def _named(D):
+    return {(r.slot, int(r.stretch)): int(r.team) for r in D.itertuples() if r.team == r.team}
+
+
+def test_one_team_without_a_photo_does_not_silence_the_other_alliance(monkeypatch):
+    D, C, teams, dec = _answers()
+    monkeypatch.setenv(IC.MISSING_ENV, "alliance")
+    assert _named(IC.usable_answers(D, C, dec(13), teams)) == {("B1", 0): 21, ("B2", 0): 22, ("B1", -1): 21}
+    assert IC.usable_answers(D, C, dec(), teams) is D and IC.alliances_left(dec(13), teams) == ["blue"] and IC.alliances_left(dec(13, 21), teams) == []
+
+
+def test_partners_count_only_when_they_look_like_themselves(monkeypatch):
+    D, C, teams, dec = _answers()
+    monkeypatch.setenv(IC.MISSING_ENV, "partners")
+    got = _named(IC.usable_answers(D, C, dec(13), teams))
+    assert {k: v for k, v in got.items() if k[0][0] == "R"} == {("R1", 0): 11, ("R2", 0): 12}      # never 13, and not the piece that only wins because 13 has no score
+    assert IC.alliances_left(dec(11, 12, 13), teams) == ["blue"] and IC.alliances_left(dec(13), teams) == ["red", "blue"]
+
+
+def test_missing_mode_is_off_unless_asked_for(tmp_path, monkeypatch):
+    _dirs(tmp_path, monkeypatch)
+    _inputs(monkeypatch, gallery_missing=(13,))
+    assert IC.missing_mode() == "" and IC.fallback_reason(M)[0] == "no_reference"
+    monkeypatch.setenv(IC.MISSING_ENV, "alliance")
+    assert IC.fallback_reason(M) is None
+    d = IC.load_matcher_reads(M)
+    assert d["missing"]["teams"] == [13] and len(d["missing"]["alliances_used"]) == 1
+    side = "blue" if d["missing"]["alliances_used"] == ["blue"] else "red"
+    assert all(r["alliance"] == side for r in d["reads"])
+
+
+def test_other_events_photos_give_way_to_the_events_own(monkeypatch):
+    from types import SimpleNamespace
+
+    from frc_vision_scout.identity_library import Library
+
+    lib = SimpleNamespace(own={11: [("m", "read", np.ones(2))]}, self_max=40, base=lambda t, al: (np.full(2, 5.0), 3))
+    assert Library.proto(lib, 11, "red")[1:] == (3, 1) and Library.proto(lib, 11, "red")[0][0] == 6.0
+    monkeypatch.setenv("FRC_MATCHER_OWN_FIRST", "1")
+    assert Library.proto(lib, 11, "red")[1:] == (0, 1) and Library.proto(lib, 11, "red")[0][0] == 1.0
+    assert Library.proto(lib, 12, "red")[1:] == (3, 0)

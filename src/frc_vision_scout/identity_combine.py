@@ -53,6 +53,7 @@ identity_fallback. fallback_reason() decides, in this order (codes):
                 single-match re-run with --force); the old answers are tied to the old detections
   no_reference  a team of the match had no reference photo at all (base library and the event's own photos) when
                 the match was decided: the matcher can then only name it by elimination, so its answers are not used
+                (FRC_MATCHER_MISSING, off by default, keeps the answers such a team cannot spoil: usable_answers())
 Certainty grades (identity_certainty.py) are still written for a match that fell back, graded on bumper reads alone.
 """
 from __future__ import annotations
@@ -163,6 +164,48 @@ def teams_without_reference(decision: dict) -> list[int]:
     return sorted(int(t) for t, v in (decision.get("gallery") or {}).items() if sum(int(x or 0) for x in v) == 0)
 
 
+MISSING_ENV = "FRC_MATCHER_MISSING"
+PARTNER_FLOOR = 0.60       # mean score (cosine) of a piece's crops: from here on a robot is not mistaken for a partner. 2026micmp3 and 2026utwv, 15,007 pieces of known robots:
+#                            a robot scores 0.67 with its own photos (middle), 0.28 to 0.36 with a partner's; without its own photos 0.25 % of its pieces (0.04 % of the crops) would
+#                            pass for a partner at 0.60, with the margin alone 5 %; 75 % of a partner's own pieces pass
+
+
+def missing_mode() -> str:
+    """FRC_MATCHER_MISSING, for a match in which a team has no reference photo. Empty or 0 (the default): none of the matcher's answers are used. "alliance": those of
+    the other alliance are (red and blue are decided separately, so a missing photo in one says nothing about the other). "partners": also those that name a partner of
+    that team, when the piece looks like the partner by itself (PARTNER_FLOOR). The team without a photo is never named by the matcher; the tracker's elimination is as it was."""
+    v = os.environ.get(MISSING_ENV, "").strip().lower()
+    if v in ("", "0", "off", "no", "false"):
+        return ""
+    if v not in ("alliance", "partners"):
+        raise ValueError(f"{MISSING_ENV} must be alliance, partners or empty, not {v!r}")
+    return v
+
+
+def alliances_left(decision: dict, teams: dict) -> list[str]:
+    """Alliances that can still give answers in missing_mode(): those with photos of all their teams; with "partners" those with a photo of any."""
+    miss = set(teams_without_reference(decision))
+    return [al for al in ("red", "blue") if not (n := len(miss & {int(t) for t in teams[al]})) or missing_mode() == "partners" and n < len(teams[al])]
+
+
+def usable_answers(D: pd.DataFrame, C: pd.DataFrame, decision: dict, teams: dict) -> pd.DataFrame:
+    """D (decide.csv) without the answers a team without photos may have spoiled: team empty, margin 0. D itself when every team has a photo."""
+    miss = set(teams_without_reference(decision))
+    bad = {al for al in ("red", "blue") if miss & {int(t) for t in teams[al]}}
+    if not bad:
+        return D
+    drop = D.slot.str[0].map({"R": "red", "B": "blue"}).isin(bad)
+    if missing_mode() == "partners" and "score0" in C:
+        sc = C[C.gate_pass & (C.stretch >= 0)].groupby(["slot", "stretch"])[["score0", "score1", "score2"]].mean()
+        for i, r in D[drop & D.team.notna() & (D.stretch >= 0)].iterrows():
+            tm = [int(t) for t in teams["red" if r.slot[0] == "R" else "blue"]]
+            if int(r.team) not in miss and int(r.team) in tm and (r.slot, r.stretch) in sc.index and sc.loc[(r.slot, r.stretch)].iloc[tm.index(int(r.team))] >= PARTNER_FLOOR:
+                drop[i] = False
+    D = D.copy()
+    D.loc[drop, "team"], D.loc[drop, "smargin"] = np.nan, 0.0
+    return D
+
+
 def fallback_reason(match_id: str) -> tuple[str, str] | None:
     """(code, reason) when the match must be named by the reader's reads alone, else None (module docstring)."""
     import json
@@ -191,7 +234,7 @@ def fallback_reason(match_id: str) -> tuple[str, str] | None:
     except (OSError, ValueError):
         return "not_run", "the matcher steps did not finish for this match (no readable decision.json)"
     miss = teams_without_reference(decision)
-    if miss:
+    if miss and (missing_mode() == "" or not alliances_left(decision, cfg.load_match_info(match_id)["teams"])):
         return "no_reference", (f"no reference photo of team{'s' if len(miss) > 1 else ''} "
                                 f"{', '.join(map(str, miss))} when the match was decided")
     return None
@@ -224,13 +267,17 @@ def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
     if why is not None:
         raise NoMatcherReads(*why)
     p = matcher_path(match_id, "decide.csv.gz")
-    D = pd.read_csv(p)
-    C = pd.read_csv(matcher_path(match_id, "crops.csv.gz"))
+    import json
+
+    C, decision, teams = pd.read_csv(matcher_path(match_id, "crops.csv.gz")), json.loads(matcher_path(match_id, "decision.json").read_text()), cfg.load_match_info(match_id)["teams"]
+    D = usable_answers(pd.read_csv(p), C, decision, teams)
+    miss = teams_without_reference(decision)
     det = pd.read_csv(cfg.out_dir(match_id) / "detections.csv")
     labels = piece_labels(D, tau)
     reads = matcher_reads(C, labels, det, D)
     return {"reads": reads, "tau": tau, "pieces_labelled": len(labels),
-            "pieces": int(D[D.stretch >= 0].groupby(["slot", "stretch"]).ngroups), "file": str(p)}
+            "pieces": int(D[D.stretch >= 0].groupby(["slot", "stretch"]).ngroups), "file": str(p),
+            **({"missing": {"teams": miss, "mode": missing_mode(), "alliances_used": alliances_left(decision, teams)}} if miss else {})}
 
 
 # ------------------------------------------------------------------ pictures as a cost (experiment 99)
@@ -253,7 +300,11 @@ def crop_scores(match_id: str) -> list[dict]:
     C = pd.read_csv(matcher_path(match_id, "crops.csv.gz"))
     if "score0" not in C:
         return []
+    import json
+
     teams = cfg.load_match_info(match_id)["teams"]
+    dp = matcher_path(match_id, "decision.json")
+    miss = set(teams_without_reference(json.loads(dp.read_text()))) if dp.exists() else set()      # their score is 0, not a measurement: picture_cost leaves such an alliance out
     det = pd.read_csv(cfg.out_dir(match_id) / "detections.csv")
     C = C[C.gate_pass & ~C.crowded]
     dfr = {int(f): g for f, g in det[det.frame.isin(set(C.frame))].groupby("frame")}
@@ -268,7 +319,7 @@ def crop_scores(match_id: str) -> list[dict]:
             continue
         tm = [int(t) for t in teams["red" if r.slot[0] == "R" else "blue"]]
         out.append({"frame": int(r.frame), "u": float(g.bx.iloc[i]), "v": float(g.by.iloc[i]), "team": tm[0],
-                    "scores": dict(zip(tm, (float(r.score0), float(r.score1), float(r.score2))))})
+                    "scores": {t: float("nan") if t in miss else float(v) for t, v in zip(tm, (r.score0, r.score1, r.score2))}})
     return out
 
 
