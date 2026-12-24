@@ -672,6 +672,13 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     apply_match_teams(match_id, summary, verbose)
     with open(od / "overlay_summary.json", "w") as fh:
         json.dump(summary, fh, indent=2)
+    if step == 1:
+        from . import results_screen
+
+        if results_screen.enabled():      # the fuel that still counts after the bar has stopped
+            screen = results_screen.run(match_id, ev.get("match_end"))
+            if verbose:
+                print("results screen:", screen.get("why") or {al: screen[al]["auto_fuel"] + screen[al]["teleop_fuel"] for al in ("red", "blue")}, flush=True)
     if verbose:
         print(f"read {len(df)} frames in {elapsed:.1f}s -> {od}")
         print(json.dumps({k: summary[k] for k in ("events", "final")}, indent=2))

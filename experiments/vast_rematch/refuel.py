@@ -7,6 +7,9 @@ fitted delay between launch and score bar was narrower than fuel.MIN_SPREAD_S: t
 --count: the scoring attempts are counted again first, for every finished match (it includes --all), from the sightings kept beside the match's work files
 (FRC_KEEP_SIGHTINGS=1 when it was made). Still no video. A match without kept sightings keeps what it had. Tracks and names stay byte for byte.
 
+--screens: a folder <match>.json with the results screens read from the videos beforehand (frc_vision_scout.results_screen). Each is put beside the match's score
+bar first, and only the matches are done whose screen can be used and shows more fuel than the bar did (with --matches: all of those named).
+
 <queue folder> is a season queue's folder (a lane on a rented machine, or the home PC's); matches whose data/ folders are packed away are named and left alone.
 --python: the interpreter, when the queue's own is that of another machine (an event brought home from a rented one).
 --models: the folder of the models (default: the queue's data/work/models, else data/work/models beside the code). It holds which side of a team's robot is the
@@ -51,7 +54,17 @@ def models_of(root: Path, code: Path, given: Path | None) -> Path | None:
     return None
 
 
-def again(root: Path, q: dict, entry: dict, m: str, count: bool = False, models: Path | None = None) -> str:
+def screen_adds(screens: Path, m: str, out: Path) -> int | None:
+    """Fuel the match's results screen shows beyond the bar, both alliances; None when there is no screen or it is not this match's."""
+    try:
+        s, b = json.loads((screens / f"{m}.json").read_text()), json.loads((out / "fuel_report.json").read_text())
+        bar = {al: x["bar_total"] for al, x in (b.get("bar_vs_official") or {}).items() if al in ("red", "blue")} or {al: x["counted_balls"] for al, x in b["range"]["alliances"].items()}
+        return sum(max(0, s[al]["auto_fuel"] + s[al]["teleop_fuel"] - bar[al]) for al in ("red", "blue")) if s.get("named") else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def again(root: Path, q: dict, entry: dict, m: str, count: bool = False, models: Path | None = None, screens: Path | None = None) -> str:
     t0, ev, data, t = time.time(), m.split("_")[0], root / "data", root / "refuel" / "work" / m
     run = entry.get("run") or entry["event"]
     old = root / "staged" / run / m
@@ -61,6 +74,8 @@ def again(root: Path, q: dict, entry: dict, m: str, count: bool = False, models:
         shutil.copytree(data / d / m, t / d / m)
     if models:
         (t / "work" / "models").symlink_to(models)
+    if screens and (screens / f"{m}.json").exists():
+        shutil.copy(screens / f"{m}.json", t / "out" / m / "results_screen.json")
     env = env_for(q, entry, t, ev, None, False)
     env.pop("FRC_MATCHER_WHOLE_EVENT")
     if count and (t / "out" / m / "view_launches.csv").exists() and not any((t / "work" / m / "shots").glob("*_ball_sightings.npz")):
@@ -109,12 +124,13 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="every finished match, not only those below the limit")
     ap.add_argument("--count", action="store_true", help="count the scoring attempts again first (every finished match)")
     ap.add_argument("--models", type=Path, help="folder with headings/team_fronts.json")
+    ap.add_argument("--screens", type=Path, help="folder with <match>.json, the results screens")
     ap.add_argument("--python", help="interpreter to use instead of the queue's")
     ap.add_argument("--at-once", type=int, default=2)
     ap.add_argument("--dry-run", action="store_true", help="only name the matches")
     a = ap.parse_args()
     root, named = a.root.resolve(), set(filter(None, a.matches.split(",")))
-    a.all = a.all or a.count or bool(named)
+    a.all = a.all or a.count or bool(named) or bool(a.screens)
     sys.path.insert(0, str(a.code.resolve()))
     from frc_vision_scout.fuel import MIN_SPREAD_S
 
@@ -129,6 +145,8 @@ def main() -> int:
             m, out = d.name, root / "data" / "out" / d.name
             if not (d / "frames.json").exists() or (m not in named if named else a.all and m in done):
                 continue
+            if a.screens and not named and not screen_adds(a.screens, m, out):
+                continue
             s, fixed = spread_s(out / "fuel_report.json", float(json.loads((d / "meta.json").read_text())["fps"]))
             if s is None:
                 print(f"{m}: left alone, no {out / 'fuel_report.json'} (packed away?)")
@@ -142,7 +160,7 @@ def main() -> int:
     if models is None:
         print("no headings/team_fronts.json found (--models): matches with a known front will be kept as they are")
     with ThreadPoolExecutor(a.at_once) as ex:
-        for x in ex.map(lambda j: again(root, q, *j, a.count, models), jobs):
+        for x in ex.map(lambda j: again(root, q, *j, a.count, models, a.screens), jobs):
             print(x, flush=True)
             said.append(x)
     note.write_text("\n".join(sorted(done | {x.split(":")[0] for x in said if ": ok" in x})) + "\n")

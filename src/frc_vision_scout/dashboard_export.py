@@ -78,6 +78,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import field_geometry as G
+from . import right_play
 from . import tba as TBA
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, event_excluded, load_match_info, match_excluded
 
@@ -699,9 +700,17 @@ def bar_period_counts(ovd: dict, ev: dict, shift_changes, fps: float, warnings: 
     return out
 
 
+def screen_note(x: dict) -> dict:
+    """fuel_report.json's results_screen for meta.json: per alliance {"auto", "teleop", "bar", "added"} and "why" it was not added, or {"why"}"""
+    if "red" not in x:
+        return {"why": x.get("why")}
+    return {al: {"auto": x[al]["auto_fuel"], "teleop": x[al]["teleop_fuel"], "bar": x[al]["bar"], "added": x[al]["added"],
+                 **({"why": x[al]["why"]} if x[al].get("why") else {})} for al in ("red", "blue")}
+
+
 def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dict, osum: dict, fps: float,
                 tables: dict, team_of: dict, warnings: list[str],
-                fm=None) -> tuple[str | None, str | None, dict | None, str]:
+                fm=None, screen: dict | None = None) -> tuple[str | None, str | None, dict | None, str]:
     """(event_key, tba_match_key, meta["tba"] or None, status text). Cross-checks go to warnings."""
     ek = minfo.get("event_key") if isinstance(minfo.get("event_key"), str) else None
     if ek and not TBA.EVENT_KEY_RE.match(ek):
@@ -719,6 +728,10 @@ def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dic
         return ek, mk, None, (status if not raw or not raw.get("matches") else f"{mk} not in TBA's match list")
     d = TBA.match_detail(m)
     bar = bar_period_counts(ovd, ev, osum.get("shift_changes"), fps, warnings, fm)
+    for al, d6 in (bar or {}).items():       # the fuel the results screen shows and the bar did not any more counts in the last shift
+        x = (screen or {}).get(al)
+        if x and x.get("added"):
+            d6["shift6"], d6["total"] = d6["shift6"] + x["added"], d6["total"] + x["added"]
     launch = {}
     for r in tables.get("alliance_fuel", []):
         if r.get("alliance") in ("red", "blue") and r.get("period"):
@@ -1106,7 +1119,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     if not fm.empty:   # shift changes read in a cut (the replay's score bar) are left out
         osum = {**osum, "shift_changes": ST.clean_shift_changes(osum.get("shift_changes"), fm)}
     event_key, tba_match_key, tba, tba_status = tba_section(match_id, minfo, tba_events or {}, ovd, ev, osum, fps,
-                                                            tables, team_of, warnings, fm)
+                                                            tables, team_of, warnings, fm, rep.get("results_screen"))
     youtube = youtube_section(minfo, tba, yt, warnings)
 
     meta = {
@@ -1124,6 +1137,10 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "shift_changes": osum.get("shift_changes"),
         # stretches in which the broadcast's score bar stood still (standstill.py), only in matches with one
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
+        # the results screen after the match (results_screen.py): per alliance its fuel, what the bar showed and how much was added; or why it was not used
+        **({"results_screen": screen_note(rep["results_screen"])} if rep.get("results_screen") else {}),
+        # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)
+        **({"video_of_replayed_play": True} if right_play.known(match_id, (youtube or {}).get("id")) else {}),
         **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),
         "hub_active_by_period": hub_active,  # share of the period's frames with that alliance's hub arrow on
         "teams_schedule": minfo.get("teams"), "official": minfo.get("official"),

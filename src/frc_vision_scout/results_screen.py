@@ -251,3 +251,17 @@ def build(pictures: dict[str, tuple[np.ndarray, dict]]) -> list[str]:
             add("head", words[int(k)] if int(k) < len(words) else [], y1 - y0, text, f"{name} head")
     np.savez_compressed(TEMPLATE_PATH, **{f"{k}_X": np.stack(X).astype(np.float32) for k, (X, _) in data.items()}, **{f"{k}_y": np.array(y) for k, (_, y) in data.items()})
     return skipped
+
+
+def main() -> int:
+    """python -m frc_vision_scout.results_screen <match> ...: read (again) the results screen from the match's video"""
+    import sys
+
+    for m in sys.argv[1:]:
+        r = run(m)
+        print(m, r.get("why") or r, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

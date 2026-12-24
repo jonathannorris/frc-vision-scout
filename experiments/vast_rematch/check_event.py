@@ -6,7 +6,7 @@
   --other        a second run of some of the same matches, for example the rehearsal
 Checks: every stage ok; nothing the site has is lacking; match length; names against the site; time unseen; every ball of the score bar given to somebody or marked as
 without a source, and no unusual share of a match without one; the delay between launch and score bar not at a limit (--data); attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
-robots seen enough; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
+robots seen enough; the video shows the play the official result is of; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
 """
 import argparse
 import csv
@@ -64,6 +64,23 @@ def without_source(meta: dict, fit: dict | None = None, fps: float = 30) -> tupl
         if bar >= 100 and not 2.3 <= middle <= 3.7:
             look.append(f"delay to the score bar {middle:.1f} s")
     return share, look
+
+
+def other_play(meta: dict, frames: dict) -> list[str]:
+    """[] or one look: the bar does not fit the official result, so the video may show a play that was replayed (frc_vision_scout.right_play)."""
+    from frc_vision_scout import right_play as RP
+    from frc_vision_scout.match_window import value_at
+
+    hub = {al: ((meta.get("tba") or {}).get(al) or {}).get("hub") or {} for al in ("red", "blue")}
+    if not any(hub.values()):
+        return []
+    if meta.get("video_of_replayed_play"):
+        return ["look the video shows a play that was replayed (known): the official result is another play's"]
+    at = (meta.get("events") or {}).get("teleop_start")
+    T = {r["alliance"]: r.get("counter_balls") for r in meta["tables"]["alliance_fuel"] if r["period"] == "total"}
+    bar = {al: (None if at is None else value_at((frames.get("overlay") or {}).get(f"{al}_fuel"), at + round(float(meta["fps"]))) or 0, T.get(al)) for al in hub}
+    off = {al: (h.get("autoCount"), h.get("totalCount")) for al, h in hub.items()}
+    return [f"look the video may show a play that was replayed: {al} auto {bar[al][0]}, official {off[al][0]}; total {bar[al][1]}, official {off[al][1]}" for al in RP.off(bar, off)]
 
 
 def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: float = 12) -> tuple[int, int]:
@@ -141,7 +158,7 @@ def main() -> int:
         r["no_source"], odd = without_source(meta, (rep.get("kernel") or {}).get("fit"), float(meta["fps"]))
         n += [f"look {x}" for x in odd]
         bad, look = periods(meta)
-        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look]
+        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look] + other_play(meta, fr)
         gone = {s for s, x in meta["robots"].items() if x.get("absent") or x.get("identity_method") == "absent" or x.get("doubtful")}
         h = (fr.get("headings") or {}).get("robots") or {}
         r["angle"] = round(sum(c in "fa" for t in h.values() for c in t["sure"]) / max(1, sum(len(t["sure"]) for t in h.values())), 3)
