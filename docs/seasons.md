@@ -113,5 +113,90 @@ In January, after kickoff (first Saturday of the month):
 4. **The digits.** Read one whole match. When the clock jumps, cut the ten digits from that match into `overlay_templates.npz`. 2024 and 2025 both needed this, and ten seconds of one match gave all of them.
 5. **The camera.** One fit per event: read the centres of 8 to 12 tags in the median picture, run `field_landmarks --auto` and `field`, look at the overlay (walls, floor edges, tags at both ends).
 6. **A trial** of three matches with `FRC_SEASON=2027 ... batch run --until track`. Look at the tracks before any scoring is written.
-7. **The detector.** See "What the experiment on 2024 and 2025 says" below.
+7. **The detector.** 25 to 50 labelled stills from the first broadcast weekend: see "Teaching the detector a new game" below.
 8. **Scoring,** the only part that has to be thought out anew: `seasons/y2027/` gets its own stages, and their names go into `STAGES`.
+
+## What the experiment on 2024 and 2025 says
+
+On 24 December 2026 today's pipeline followed the robots of six matches each of the Ontario provincials of 2024 and 2025, without new training and without any scoring (experiment 110). Everything judged by eye was judged by a
+Claude agent, not by a person.
+
+| | 2024 | 2025 | 2026 |
+|---|---|---|---|
+| Robots found in stills (every robot of which something shows) | 228 of 317 (72 %) | 184 of 314 (59 %) | 139 of 163 (85 %) |
+| Time seen by the field camera | 76 % | 69 % | 86 % |
+| Not seen for more than a second | 10 % | 15 % | 6 % |
+| Names confirmed / probable / unknown | 69 / 13 / 18 % | 57 / 19 / 24 % | 80 / 11 / 9 % |
+| Names read blind: right / cannot tell / wrong | 59 / 1 / 0 | 54 / 0 / 1 | 59 / 1 / 0 |
+| Wrong names seen in full matches | 7 in 4, longest about 4 s | 12 in 4, longest about 4 s | none in 1 |
+
+**The field, the clock, the cameras and the names carry over. The detector does not.** It misses robots of a shape it has not learned, 2025's with their lifts most of all, and hardly ever sees one where there is none.
+A lower threshold does not repair that: from 0.3 to 0.1 it finds 9 of 31 missed robots in 2025 and adds 6 boxes on no robot. Training does (next section).
+
+**Numbers of 2026 in shared code that got in the way**
+
+- `field.check_robots_on_field` looks at boxes of confidence 0.7 and more and wants them in 100 places of the picture. With 2025's weaker detector only 2 of 16 matches were judged at all, so it said nothing about four of the five whose field
+  picture jumps. At 0.6 it judges 10 and refuses four of the five and no other. **With a new game, read "not judged" as "not checked".** Its limits along and across the field held for 2024.
+- `view_tags.expected` skips tags lower than 0.7 m (2026's wall tags). In 2025 12 of 22 tags are that low. A season's own file of view cameras can name its tags and limits (`seasons/y2025/view_cameras.json`).
+- `overlay`'s digit templates of 2026 misread the clock of both years. Each season brings its own.
+- `track_appearance` masks yellow, the colour of 2026's fuel. What that does to other games was not measured.
+- A team that did not play has to be entered, as in 2026 (`no_show_checks.json`): the rule flagged 9525 in 2025oncmp1_qm9 but did not empty its slot.
+
+## Teaching the detector a new game
+
+25 labelled stills of 2025, trained for six minutes on top of today's weights, raised the share of robots found in other matches of the same event from 65 to 92 % (281 robots at least a third visible, 60 stills).
+
+| Stills | Found | Partly hidden ones found | Boxes on no robot | 2026: found | 2026: boxes on no robot |
+|---|---|---|---|---|---|
+| 0 | 183 (65 %) | 19 of 100 | 0 | 94.0 % | 59 |
+| 25 | 258 (92 %) | 78 | 6 | 93.8 % | 91 |
+| 50 | 258 (92 %) | 78 | 5 | 94.3 % | 115 |
+| 100 | 266 (95 %) | 85 | 7 | 94.7 % | 99 |
+
+**What it does to the tracks** (the 100 stills; six matches that were not trained on, everything from the detection on made anew):
+
+| | Today's detector | 100 stills learned | 2026 |
+|---|---|---|---|
+| Time seen by the field camera | 69 % | 84 % | 86 % |
+| Not seen for more than a second | 15.1 % | 4.9 % | 5.6 % |
+| the six matches | 22.6, 20.0, 6.5, 21.0, 14.7, 7.1 | 7.7, 7.0, 2.3, 7.1, 4.1, 1.9 | |
+| Names confirmed / probable / unknown | 57 / 19 / 24 % | 65 / 19 / 16 % | 80 / 11 / 9 % |
+| 81 blind questions: not seen / right / wrong | 26 / 54 / 1 | 13 / 68 / 0 | |
+
+Lost time is then where it is in 2026. The names stay behind, and for 10 of 35 robots the confirmed share went down; the reader and the matcher have learned nothing of the new season, which was not tried. The test matches come from the same two
+divisions as the stills, partly with the same robots. Tracks were made with the weights of 100 stills only, not with those of 25 or 50.
+
+50 stills of one division alone found 88 % in the other division, against 90 % with stills of both and 67 % before. One run each, one agent's labels; differences under about 4 points say nothing. A venue with another camera will probably do worse than these.
+
+**What to collect, in the first weekend with a broadcast**
+
+1. **25 to 50 stills to train on,** ten a match, from as many matches and teams as there are, and from two venues or divisions if there are two. `new_game.py stills` spreads them over the whole match, so that the start, the end and
+   every corner are in it. Do not pick the pretty ones: the gain is in the robots behind people, structures and plexiglass.
+2. **30 to 60 stills to test on,** from other matches. Without them nobody knows whether it helped.
+3. **One still of every screen layout,** and one frame every 10 seconds of one match per division (step 3 above).
+4. **Ten seconds of one clock** for the digits.
+
+**How** (`experiments/new_game_detector/new_game.py`; the matches need the batch as far as the detection, `--until detect`)
+
+```sh
+export FRC_SEASON=2027 PYTHONPATH=src       # and FRC_OUT_DIR, FRC_WORK_DIR, FRC_NAS_DIR as for the batch; from the project folder
+N="python experiments/new_game_detector/new_game.py"
+$N stills lab27 --train 2027xx_qm3 2027xx_qm8 ... --test 2027xx_qm5 2027xx_qm12 ...
+#   look at lab27/sheets, write lab27/labels.txt (the format is at the top of new_game.py)
+$N labels lab27                             # then look at lab27/drawn: a second person or agent, some of them without seeing the labels
+$N tiles lab27 --counts 25 50 --old <the images/train folders of today's training tiles>
+python ~/frc-train/train.py --data lab27/50.yaml --base <copy of robot_pose.pt> --epochs 10 --imgsz 640 --batch 4 --workers 2 \
+    --close-mosaic 3 --name new50 --hyp scale=0.5 optimizer=AdamW lr0=0.0005 warmup_epochs=1      # on the PC's card
+$N predict lab27 <copy of robot_pose.pt> today; $N predict lab27 runs/new50/weights/last.pt new50
+$N score lab27 today new50
+```
+
+`train.py` is the training script on the PC (`~/frc-train`). Its card is shared: take the lock `~/frc-cmp-lock` and ask who runs the queue.
+
+**Time:** labelling 160 stills took one agent under half an hour, a run on the PC's card 6 to 8 minutes, a test under a minute.
+
+**Before the new weights are used**
+
+- The share found on the test stills is up by more than 4 points, and the boxes on no robot stay under about one in ten stills. Look at ten stills with the new boxes: a number can come from boxes on carts.
+- Run two or three test matches with the old and the new weights and compare what counts: time not seen, names, and names read off the bumpers by someone who does not know which version is which.
+- **Today's weights stay for 2026.** The new ones find no more robots there and put half as many boxes again, or twice as many, where there is none. They belong in the new season's own work folder (`FRC_WORK_DIR`/models/robot_pose.pt), never over the file in use.
