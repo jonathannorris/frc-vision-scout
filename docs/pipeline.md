@@ -1655,11 +1655,15 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   a plain `batch run`). The detector's pass hands its frames on, so the alliance views with the headings, the tracker's colour features and, with
   `FRC_KEEP_SIGHTINGS=1`, the field camera's moving balls are done in it. `status.json` says so under `detect.result.one_pass`. A part that fails is
   left to its own stage, which reads the video as before.
-- **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default, not
-  yet timed on a graphics card). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
+- **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
+  the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are
   removed when the reader takes them. If they are missing or were made for another period, video, layout, detector or setting, the reader
   takes everything from the video as before. Pictures, boxes and cameras were equal to the byte on real matches of three layouts.
+  On the home PC (four matches) detection and reading together took 87.1 seconds a match instead of 91.8: reading 5.8 less, detection 1.1 more on
+  average, 4.1 more at Ontario's Technology division with its alliance views. All 581 accepted reads were the same, and with two streams the
+  lowest free memory was no lower (5,722 MB against 5,490). As the files wait on the disk until the match is read, detection should not run far ahead:
+  the queue there keeps it to 60 matches.
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
