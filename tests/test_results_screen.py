@@ -90,7 +90,7 @@ def test_the_screen_of_another_match_does_not_count():
     ((8, "112", 2, "125"), "2026onxyz_qm112", True), ((8, "112", 2, "125"), "2026onxyz_qm12", False), ((8, "1", 2, "125"), "2026onxyz_qm1", True),
     ((8, "20", 2, "50"), "2026onxyz_sf20m1", False),
     ((5, 7, 1, 5, "1", 1, 5, "2"), "2026onxyz_sf2m1", True), ((5, 7, 1, 5, "1", 1, 5, "2"), "2026onxyz_sf1m1", False), ((5, 7, 1, 5, "5", 1, 5, "13"), "2026onxyz_sf3m1", False),
-    ((5, "1"), "2026onxyz_f1m1", True), ((5, "2"), "2026onxyz_f1m1", False), ((5, 9), "2026onxyz_f1m3", True), ((5, 9), "2026onxyz_f1m2", False)])
+    ((5, "1"), "2026onxyz_f1m1", True), ((5, "2"), "2026onxyz_f1m1", False), ((8, 5, "1"), "2026onxyz_f1m1", True), ((8, 5, 10), "2026onxyz_f1m3", True), ((5, 9), "2026onxyz_f1m3", True), ((5, 9), "2026onxyz_f1m2", False)])
 def test_names(line, match, right):
     y0, y1, x0, x1 = RS.HEAD
     assert RS.names(head(np.full((1080, 1920, 3), 25, np.uint8), *line)[y0:y1, x0:x1], match) is right

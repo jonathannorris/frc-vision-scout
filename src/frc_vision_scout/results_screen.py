@@ -104,7 +104,8 @@ def head_glyphs(img: np.ndarray) -> tuple[list, list[int]]:
 
 
 def names(img: np.ndarray, match_id: str) -> bool:
-    """whether the line names this match: "Qualification 20 of 50", "Upper Bracket - Round 1 - Match 2", "Final 1", "Final Tiebreaker". A space is 11 to
+    """whether the line names this match: "Qualification 20 of 50", "Upper Bracket - Round 1 - Match 2", "Final 1", "Einstein Final 1",
+    "Final Tiebreaker". A space is 11 to
     17 px, two ones stand up to 12 apart: so the glyphs are counted, not cut into words."""
     m = re.fullmatch(r"\d{4}[a-z0-9]+_(qm|sf|f)(\d+)(?:m(\d+))?", match_id)
     g, gap = head_glyphs(img)
@@ -126,9 +127,9 @@ def names(img: np.ndarray, match_id: str) -> bool:
         return worst <= REJECT and int(s) >= int(m[2])
     if level == "sf":
         return len(wide) >= 5 and gap[-k] >= 13 and says(g[-k:], m[2])
-    if len(wide) != 1:
+    if len(wide) not in (1, 2):                                                # "Einstein Final 1"
         return False
-    return says(g[wide[0]:], m[3]) if m[3] in ("1", "2") else len(g) - wide[0] > 5
+    return says(g[wide[-1]:], m[3]) if m[3] in ("1", "2") else len(g) - wide[-1] > 5
 
 
 def read(frame: np.ndarray, match_id: str) -> dict | None:
