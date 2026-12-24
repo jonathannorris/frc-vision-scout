@@ -141,12 +141,13 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 23 Dec 2026 the site has 2,061 matches, 761 teams and 23 official in-season events:
+As of 23 Dec 2026 the site has 2,152 matches, 788 teams and 24 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
 | Pinnacles (California) | 70 of 71 | Houston weights | two-way | 70 | 69 | 70 | 77 / 10 / 13% | 10.0% |
 | Half Moon Bay (California) | 66 of 67 | Houston weights | two-way | 66 | 65 | 65 | 78 / 8 / 14% | 11.6% |
+| Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
 | Niagara | 69 of 69 | Version 4 | two-way | 69 | 69 | 69 | 87 / 5 / 8% | 4.6% |
 | Ontario provincials | 222 of 231 | Version 4 | two-way | 222 | 211 | 222 | 80 / 10 / 10% | 5.3% |
@@ -159,13 +160,13 @@ As of 23 Dec 2026 the site has 2,061 matches, 761 teams and 23 official in-seaso
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1063 | 1067 | 1078 | 77 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Cabarrus.
-- **Names:** over the 2,061 matches with grades 80 / 8 / 11% of named time is confirmed, probable and unknown.
-  313 matches are flagged for a check of the names.
-- **Robots that did not play:** 109 in 105 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 106, by the owner 1). 24 more in 18 matches "may not have played" and are left out of averages.
-- **Not on the site:** 110 of 2,171 official matches (57 in Houston, 51 in Ontario, 2 in California).
+- **Names:** over the 2,152 matches with grades 80 / 8 / 11% of named time is confirmed, probable and unknown.
+  318 matches are flagged for a check of the names.
+- **Robots that did not play:** 121 in 114 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 118, by the owner 1). 24 more in 18 matches "may not have played" and are left out of averages.
+- **Not on the site:** 110 of 2,262 official matches (57 in Houston, 51 in Ontario, 2 in California).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
