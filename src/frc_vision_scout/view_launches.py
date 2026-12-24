@@ -31,7 +31,8 @@ Method (classical; no training; the constants were chosen on simulated matches, 
      places are learned from the match's own well-fitted flights (Picture.learn_blind), and a ball missing there is no
      evidence against a flight that is strong otherwise and comes down in the robot's own hub (experiment 102).
   6. A field-camera launch with no partner counts alone only where the shooter's own picture could not have shown it.
-A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule). In the split
+A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule). Where the
+tracker had lost the robot and its carried position lies near that line, the flight decides: into the own hub or not. In the split
 layout the passes come from view_passes.py: the field camera and both views together.
 Two balls fired side by side may never separate in the picture. How much yellow a flight shows against one ball's, and how
 often this robot's flights are that large, give the chance that it stands for one ball more; per robot as many flights
@@ -87,6 +88,7 @@ LINK = dict(big=10.0, sbig=0.20, seed_big=0.30, vmin=1.2, vmax=85.0, seed_a=3.0,
 # launch point (m): spread across the floor, height, its spread; and the same for people and for balls leaving a hub
 ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
+HOME_SD = 2.0                                     # a carried position this many spreads outside the own side may still be inside
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
 PASS_TO, PASS_S, PASS_MAX = 2.5, 1.15, 9.0         # a pass comes down this far from the own wall (m), after s, m/s at most
 PASS_SD = (2.5, 2.0, 1.3)                          # m/s: along the field, across, up
@@ -527,12 +529,14 @@ class Sources:
         self.xy, self.f0 = xy, f0
         self.expected = toward_hub if homeward else partial(toward_hub, homeward=False)      # velocity prior
         self.loose = np.full(xy.shape[:2], ROBOT[0])          # m, spread of the launch point across the floor
+        self.carried = np.zeros(xy.shape[:2], bool)           # the tracker had lost the robot and only carried its position on
         if seen is not None:
             n = np.arange(len(seen))[:, None]
             last = np.maximum.accumulate(np.where(seen, n, -9999), 0)
             following = np.minimum.accumulate(np.where(seen, n, 9999 + len(seen))[::-1], 0)[::-1]
             unseen = np.minimum(n - last, following - n)       # frames to the nearest detection
             self.loose = np.minimum(np.hypot(ROBOT[0], CARRIED * np.maximum(unseen - CARRIED_FREE, 0)), CARRIED_MAX)
+            self.carried = unseen > CARRIED_FREE
         self.fixed = np.array([[*HP_XY["HP_red"], PERSON[1]], [*HP_XY["HP_blue"], PERSON[1]],
                                [*GEO.HUB_RED, HUB_OUT[1]], [*GEO.HUB_BLUE, HUB_OUT[1]]])
         self.sd = np.array([[s[0], s[0], s[2]] for s in [ROBOT] * 6 + [PERSON] * 2 + [HUB_OUT] * 2])
@@ -565,6 +569,19 @@ class Sources:
     def own_side(self, k: int, f: float) -> bool:
         x = self.at(np.array([f]))[0, k, 0]
         return bool(x >= OWN_X[0] if k < 3 else x <= OWN_X[1])
+
+    def maybe_home(self, k: int, f: float) -> bool:
+        """Outside its own side by a position that was only carried on, and near enough that it may well have stood inside."""
+        q = min(max(int(np.round(f)) - self.f0, 0), len(self.xy) - 1)
+        if not self.carried[q, k] or self.own_side(k, f):
+            return False
+        x = self.xy[q, k, 0]
+        return bool((OWN_X[0] - x if k < 3 else x - OWN_X[1]) <= HOME_SD * self.loose[q, k])
+
+    def scoring(self, k: int, f: float, A, V) -> bool:
+        """Is this launch of robot k one at its own hub? From its own side always, from outside never (the owner's rule). Where the tracker does not
+        know which side of the line it stood on, the flight says it: down in the own hub, or not (experiment 109)."""
+        return self.own_side(k, f) or (self.maybe_home(k, f) and _into_hub(A, V, HUBS[k // 3]))
 
 
 def shots_version() -> int:
@@ -720,7 +737,7 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
         if only is None and z < HUMAN and (1 - z // 3) in cam.ends and _into_hub(out["A"][z], out["V"][z], HUBS[1 - z // 3]):
             out["chi"][z] += NOT_THEIRS
         elif (only is None and len(cam.ends) == 2 and z < HUMAN and _into_hub(out["A"][z], out["V"][z], HUBS[z // 3])
-              and not src.own_side(z, out["f0"][z])):
+              and not src.own_side(z, out["f0"][z]) and not src.maybe_home(z, out["f0"][z])):
             out["chi"][z] += NOT_THEIRS                      # scores come from the own side only (owner's rule)
         if only is None and chi[i] < best + 35:
             out["chi"][z] += _size_cost(arc, cam, out["A"][z], out["V"][z], out["f0"][z])
@@ -1128,7 +1145,7 @@ class Counter:
             k = r["k"]
             al = k // 3 if k < HUMAN else (k - HUMAN) % 2
             if k < HUMAN:
-                target = "own_hub" if self.src.own_side(k, r["f0"]) else "pass"
+                target = "own_hub" if self.src.scoring(k, r["f0"], r["A"], r["V"]) else "pass"
             else:
                 target = "human_player" if k < OUTFLOW else "hub_exit"
             self.rows.append(dict(f0=r["f0"], i=k if k < HUMAN else -1, al=al, target=target, own=al in pic.ends, how=how,
@@ -1230,7 +1247,7 @@ class Counter:
                     continue
             if any(q["i"] == k and abs(q["f0"] - x["f0"]) <= SAME_DT for q in got):
                 continue
-            target = "own_hub" if self.src.own_side(k, x["f0"]) else "pass"
+            target = "own_hub" if self.src.scoring(k, x["f0"], x["A"], x["V"]) else "pass"
             got.append(dict(f0=x["f0"], i=k, al=al, target=target, own=True, how="field camera alone", view=-1,
                             evidence=0.8, new=0, n=x["n"], flight=None, pic=None))
         self.rows += got
