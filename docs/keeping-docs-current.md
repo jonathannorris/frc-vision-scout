@@ -50,12 +50,12 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 3. Add a `RUNS` entry in `architecture/index.html` and set `META.updated`.
 4. The homepage: `python3 dashboard/landing_bake.py`, commit, and have the site code deployed (after a new run of
    `2026onnob_sf7m1` run `dashboard/landing_clip.py` first).
-5. While the re-match runs: `detector` and `scoring` become `v4` (or `houston`) and `two-way` for every event that was
-   run again. When the last one is live, drop the sentences about older tracks and fuel (page "The season is being run
-   again", README "Status and limits").
+5. The comparison "What the re-match brought" in the README and "Where things stand" in architecture.md stand for the re-match of
+   23 Dec 2026 (2,037 matches). They are measured, not generated: leave them dated, or measure again
+   (`experiments/split_check/`) after a change of the fuel stage.
 6. Look for limits the new run has lifted: `git grep -n <event name> -- README.md docs dashboard/README.md`, leaving `RUNS` alone.
-   Known ones: the missing shift readings at Cabarrus (page `GAPS`, architecture.md "Fuel"), 447 low-camera matches in
-   Houston, passes for 666 and dead time for 727 matches, no passes in events that were run again.
+   Known ones: no attempts at Cabarrus, no robot passes anywhere, the lower share of names at Curie until its second version is
+   live, time defended without a check against video.
 
 ## The public pages
 

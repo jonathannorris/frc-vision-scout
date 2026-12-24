@@ -84,11 +84,18 @@ class SiteCounts(unittest.TestCase):
         self.assertIn("| Beta | 1 of 3 |", readme)
         self.assertIn("| Houston weights | old | none | none | none | not graded | 50.0% |", readme)
         self.assertIn("2 of 4 official matches (2 in Houston)", readme)
-        self.assertIn("Made with detector version 4: Alpha.", page)
+        self.assertIn("Made with detector version 4: Alpha; the weights for Houston's screen layout: Beta. Read with", page)
         self.assertIn("  { kept: 1 }\n];\n", page)
         self.assertNotIn("  old\n", page)
         self.assertEqual(self.write().count("unchanged"), 3)
         self.assertEqual(self.texts(), (readme, page))
+
+    def test_which_shortens_long_lists(self):
+        every = ["A", "B", "C", "D", "E"]
+        self.assertEqual(SC.which(every, every), "every event")
+        self.assertEqual(SC.which(every[1:], every), "every event but A")
+        self.assertEqual(SC.which(["A", "B"], every), "A and B")
+        self.assertEqual(SC.which([], every), "none yet")
 
     def stops(self):
         before = self.texts()

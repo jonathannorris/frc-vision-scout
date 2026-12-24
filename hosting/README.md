@@ -206,7 +206,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
   published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
   `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 1.9 MB a match that is 3.7 GB for 1,967 matches (22 Dec 2026).
+  At about 2.1 MB a match that is 4.3 GB for 2,061 matches (23 Dec 2026), and 1 GB of ZIPs beside them.
 - Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
 
 ## Roll back
@@ -223,10 +223,10 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-The site's data was 1,967 matches in 7,004 files, 3,767 MB, on 2026-12-22 (3,934 match files, 62 other JSON files and 3,008
-robot photos totalling 20 MB; the bucket also keeps old index copies and 64 unlisted offseason files).
-`python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 1.9 MB a match is reached at roughly
-5,000 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
+The site's data was 2,061 matches in 7,195 files, 4,271 MB, on 2026-12-23, and 5.29 GB with the events' ZIPs (the bucket also keeps
+old index copies and 64 unlisted offseason files).
+`python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 2.6 MB a match, ZIPs included, is reached at roughly
+3,900 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
 page made 14 (index, field, season totals and one results file per event, 11 then, so one more for every event since; not measured again); the event list, team pages and

@@ -91,6 +91,14 @@ def joined(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else "none yet"
 
 
+def which(names: list[str], every: list[str]) -> str:
+    """The names, or "every event" (but the one or two that are missing) where that is shorter."""
+    rest = [x for x in every if x not in names]
+    if len(every) > 1 and not rest:
+        return "every event"
+    return f"every event but {joined(rest)}" if len(rest) <= 2 < len(names) else joined(names)
+
+
 def merge(rows: list[dict], n: dict[str, Counter]) -> list[tuple[dict, Counter]]:
     """The rows of site_versions.json with their counts; an error when an event is in none or in two of them."""
     listed = [e for r in rows for e in r["events"]]
@@ -110,8 +118,11 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
     table, t = merge(rows, n), sum(n.values(), Counter())
     teams, day = len(idx["teams"]), datetime.fromisoformat(idx["generated_at"]).astimezone()
     date = f"{day.day} {day:%b %Y}"
-    named = lambda test: [r["name"] for r, c in table if test(r, c)]  # noqa: E731
+    every = [r["name"] for r, _ in table]
+    named = lambda test: which([r["name"] for r, c in table if test(r, c)], every)  # noqa: E731
     v4, two = named(lambda r, c: r["detector"] == "v4"), named(lambda r, c: r["scoring"] == "two-way")
+    layout = [r["name"] for r, _ in table if r["detector"] == "houston"]
+    made = f"detector version 4: {v4}" + (f"; the weights for Houston's screen layout: {joined(layout)}" if layout else "")
     counted = named(lambda r, c: c["counted"])
     graded, plain = named(lambda r, c: c["graded"]), named(lambda r, c: not c["graded"])
 
@@ -132,14 +143,14 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
     for r, c in table:
         missing[r["region"]] += c["official"] - c["on"]
     gone = ", ".join(f"{k} in {reg}" for reg, k in missing.most_common() if k)
-    md += ["", f"- **Newest versions:** made with detector version 4: {joined(v4)}. Read with the two-way bumper scoring: {joined(two)}.",
-           f"  Fuel split by counted scoring attempts: {joined(counted)}.",
-           f"- **Names:** over the {t['graded']} matches with grades {shares(t)}% of named time is confirmed, probable and "
+    md += ["", f"- **Newest versions:** made with {made}. Read with the two-way bumper scoring: {two}.",
+           f"  Fuel split by counted scoring attempts: {counted}.",
+           f"- **Names:** over the {t['graded']:,} matches with grades {shares(t)}% of named time is confirmed, probable and "
            f"unknown.",
            f"  {t['flagged']} matches are flagged for a check of the names.",
            f"- **Robots that did not play:** {t['absent']} in {t['absent_m']} matches have no track or stats (found by the "
-           f"software {t['absent_software']}, by a Claude",
-           f"  agent on the video {t['absent_agent']}, by the owner {t['absent_owner']}). {t['doubt']} more in "
+           f"software {t['absent_software']}, by Claude",
+           f"  agents on the video {t['absent_agent']}, by the owner {t['absent_owner']}). {t['doubt']} more in "
            f"{t['doubt_m']} matches \"may not have played\" and are left out of averages.",
            f"- **Not on the site:** {t['official'] - t['on']} of {t['official']:,} official matches ({gone})."]
 
@@ -151,24 +162,25 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
             + (", the provincials among them" if k == "Ontario" else "") for k in order]
     if "Houston" in region:
         bits.insert(1, f"{region['Houston']['on']:,} from the {region['Houston']['events']} fields of the championship in Houston")
+    new = which([r["name"] for r, _ in table if r["detector"] != "v3"], every)
     facts = [["On the site", f"{t['on']:,} matches in {len(n)} events"], ["Teams", f"{teams}"],
-             ["With graded names", f"{t['graded']} matches"], ["Processed with detector version 4", joined(v4)]]
+             ["With graded names", f"{t['graded']:,} matches"], ["Detector version 4, or Houston's weights", new]]
     status = [
         {"state": "done", "title": f"On the site: {t['on']:,} matches, {len(n)} events, {teams} teams ({date})",
          "text": "Matches: " + "; ".join(bits) + f". {t['official'] - t['on']} more official matches of these events are not on "
          f"the site. Every robot has a team number, given by software, and no person has confirmed them. {t['flagged']} matches "
          f"carry a flag that asks for a check of the names. {t['absent']} robots that never took the field are marked as absent: "
-         f"the software found {t['absent_software']}, a Claude agent {t['absent_agent']} on the video, and the project's owner "
+         f"the software found {t['absent_software']}, Claude agents {t['absent_agent']} on the video, and the project's owner "
          f"{t['absent_owner']}."},
         {"state": "done", "title": "Which versions made them",
-         "text": f"A match keeps the versions that made it until it is run again. Made with detector version 4: {joined(v4)}. Read "
-         f"with the two-way bumper scoring: {joined(two)}. Fuel split by counted scoring attempts: {joined(counted)}. With name grades, and named by the bumper reader and the visual matcher "
-         f"together where that was possible: {joined(graded)}. Named by the bumper reader alone, with no grades: {joined(plain)}."}]
+         "text": f"A match keeps the versions that made it until it is run again. Made with {made}. Read "
+         f"with the two-way bumper scoring: {two}. Fuel split by counted scoring attempts: {counted}. With name grades, and named by the bumper reader and the visual matcher "
+         f"together where that was possible: {graded}." + ("" if plain == "none yet" else f" Named by the bumper reader alone, with no grades: {plain}.")}]
     best = sorted((c["s_C"] / (c["s_C"] + c["s_P"] + c["s_U"]), r["name"]) for r, c in table if c["graded"])
     if best:
         a, b, u = (f"{100 * t[k] / (t['s_C'] + t['s_P'] + t['s_U']):.0f}%" for k in ("s_C", "s_P", "s_U"))
         status.append({"state": "open", "title": "Team names", "text":
-                       f"Still the weakest part. Over the {t['graded']} graded matches {a} of named time is confirmed, {b} probable "
+                       f"Still the weakest part. Over the {t['graded']:,} graded matches {a} of named time is confirmed, {b} probable "
                        f"and {u} unknown, from {100 * best[-1][0]:.0f}% confirmed at {best[-1][1]} to {100 * best[0][0]:.0f}% at "
                        f"{best[0][1]}. A new event starts badly, until its photo library has grown. Per-team statistics still count "
                        f"a robot's whole track under one name."})
