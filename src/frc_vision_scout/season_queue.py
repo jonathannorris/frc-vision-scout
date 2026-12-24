@@ -1473,6 +1473,7 @@ class Queue:
                 self.wait_clear()
                 self.pack_poll()
                 self.sleep(POLL_S)
+            self.send_packs()
             why = "all events finished"
         except Stop:
             why = "stopped on request"
