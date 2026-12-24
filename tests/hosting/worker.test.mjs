@@ -57,10 +57,10 @@ test("only the site's own kinds of files are served, whatever else is in the buc
   assert.deepEqual(asked, []);   // refused by name: the bucket is not even asked
 });
 
-test("nothing under frc-2026/ is served: any type, any spelling, with or without a version", async () => {
+for (const year of [2024, 2025, 2026]) test(`nothing under frc-${year}/ is served: any type, any spelling, with or without a version`, async () => {
   const names = ["season/jobs.json", "season/jobs.csv", "2026aa/2026aa_qm1.mp4", "2026aa/2026aa_qm1.webm", "2026aa/2026aa_qm1.mkv", "x.jpg", "2026aa.zip", "index.json", ""];
-  const paths = names.flatMap((n) => [`frc-2026/${n}`, `frc-2026%2F${n.replaceAll("/", "%2F")}`, `frc-2026%2f${n}`, `FRC-2026/${n}`, `%66rc-2026/${n}`, `frc%2D2026/${n}`, `/frc-2026/${n}`, `./frc-2026/${n}`, `library/%2e%2e/frc-2026/${n}`]);
-  for (const n of names) for (const p of ["frc-2026/", "FRC-2026/", "/frc-2026/"]) store[p + n] = "{}";
+  const paths = names.flatMap((n) => [`frc-${year}/${n}`, `frc-${year}%2F${n.replaceAll("/", "%2F")}`, `frc-${year}%2f${n}`, `FRC-${year}/${n}`, `%66rc-${year}/${n}`, `frc%2D${year}/${n}`, `/frc-${year}/${n}`, `./frc-${year}/${n}`, `library/%2e%2e/frc-${year}/${n}`]);
+  for (const n of names) for (const p of [`frc-${year}/`, `FRC-${year}/`, `/frc-${year}/`]) store[p + n] = "{}";
   for (const p of paths) for (const q of ["", "?v=1"]) for (const method of ["GET", "HEAD"]) assert.equal((await ask(`/data/${p}${q}`, { method })).status, 404, p);
   assert.deepEqual([asked, cached], [[], []]);
 });

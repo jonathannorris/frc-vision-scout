@@ -26,9 +26,9 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 | Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
-The bucket also holds the user's video downloader's files under `frc-2026/`. They are not the site's: the Worker serves only the
+The bucket also holds the user's video downloader's files, one folder per season (`frc-2024/`, `frc-2025/`, `frc-2026/`, ...). They are not the site's: the Worker serves only the
 site's own kinds of files (`KEY_RE`, `PHOTO_RE`, `ZIP_RE` in `src/worker.js`, the same in `sync.py`), and `sync.py` never writes,
-deletes or counts anything under that prefix. Never touch them by hand either.
+deletes or counts anything under `frc-<four digits>/`. Never touch them by hand either.
 
 There is no `*.workers.dev` address and no preview address; the two custom domains are the only way in.
 
