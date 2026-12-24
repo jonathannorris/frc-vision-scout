@@ -60,14 +60,14 @@ def geometry(match_id: str) -> dict:
     side views), side: cmp2026's side views (side_views.py), whose cameras move, else the split layout's end views, open: end
     views with the bar along the top of the frame instead of over them (layout.open_end_views)."""
     from . import side_views as SV
-    from .layout import SIDE_VIEW_ROWS, STANDARD, match_spec, open_end_views
+    from .layout import SIDE_VIEW_ROWS, STANDARD, match_spec, open_end_views, over_views
 
     spec = match_spec(match_id)
     if spec != STANDARD and not spec.end_views:
         return {"views": SV.RECTS, "rows": SIDE_VIEW_ROWS, "pad": 8, "split": (SV.RECTS["blue"][2], SV.RECTS["red"][0]),
                 "hidden": None, "side": True, "open": False}
     free = open_end_views(spec)
-    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": None if free else OVERLAY,
+    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": next(iter(over_views(spec)), None) if free else OVERLAY,
             "side": False, "open": free}
 
 
