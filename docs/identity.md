@@ -873,8 +873,12 @@ check of lone reads came out of `2026oncmp2_qm81`, one of the 66, and most of wh
 
 `1:12:8:3:4` without that check also ran in the real pipeline on the home PC's graphics card, on six matches of three events (Ontario
 provincials qm81 and qm82, Utah qm20 and qm21, San Francisco qm20 and qm21): the model's time fell from 56 to 26 seconds a match, and
-the whole reading stage from 70 to 41 seconds; every name stayed the same except in qm81. The card time of `1:12:5:3:5` was not
-measured: from the slices it reads, expect somewhat less saved.
+the whole reading stage from 70 to 41 seconds; every name stayed the same except in qm81.
+
+In use, `1:12:5:3:5` takes 43.0 seconds a match for the whole reading stage on the home PC (mean of 20 matches, `2026mrcmp` qm11 to
+qm30, 65 % of the slices read): 12.3 seconds cutting out the crops and 29.5 scoring them. That is about 32 seconds with the card to
+itself and 47 beside a second job. The full reading took 45 to 50 and 66 seconds at `2026micmp3`: another event with another
+picture, so no exact before and after. A group of ten matches takes 700 seconds instead of 940, about 51 matches named an hour instead of 38.
 
 ## Summary: live against experiment
 
