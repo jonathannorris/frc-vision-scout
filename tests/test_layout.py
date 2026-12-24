@@ -4,6 +4,7 @@ reads them, swapped alliances, and the batch precheck's layout recognition on sy
 Run: python -m pytest tests"""
 import json
 
+import cv2
 import numpy as np
 import pytest
 
@@ -168,6 +169,9 @@ def test_iter_frames_applies_the_match_layout(monkeypatch, tmp_path):
 
         def __init__(self, *_):
             self.n = 0
+
+        def get(self, prop):
+            return {cv2.CAP_PROP_FRAME_WIDTH: 1920, cv2.CAP_PROP_FRAME_HEIGHT: 1080}.get(prop, 0)
 
         def set(self, *_):
             pass
