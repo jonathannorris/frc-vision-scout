@@ -30,6 +30,15 @@ Two more fixed layouts came with the first events outside Ontario (experiment 91
     top (rows 0-255: the large bar's elements exactly LARGE_ROWS[0] rows higher), red on the left. Field window rows
     256-795.
 
+Two state championships (experiment 109) show a field picture of fewer than 540 rows, with other pictures above or below it inside the field window: "field_rows" names the
+rows that hold it, the rest of the window is blacked out. Their bars are known ones:
+
+  * "large_low_strip" (2026wicmp Wisconsin): two side views and a logo on top, a stone strip, the field in rows 412-824, the large bar at the bottom, red on the left;
+  * "large_top_short" (2026incmp Indiana): the large bar at full size at the top with blue on the left, the field in rows 256-735, two side views and a logo below.
+
+Such a layout is told by its bar AND by the coloured strip that borders the field picture (STRIPS), so another event with the same bar over a whole picture is not taken for it. A new
+one of this kind is one line in COMPOSITES and one in STRIPS. Its side views are not used (side_views false).
+
 normalise() turns a frame of such a layout into a canonical frame: rows 0-539 are the field window, every score-bar
 element (fuel counters, scores, timer, shift, team numbers, hub arrows, the colour patches bar_visible tests) is resized
 from where this layout draws it into the rectangle the small bar uses, and rows the bar covers in the source are
@@ -135,6 +144,7 @@ class Spec:
     bar_swap: bool = False
     end_views: bool = True
     side_views: bool = True      # False: a composite whose side views are switched off (written out only then)
+    field_rows: tuple[int, int] | None = None     # frame rows of the field picture when they do not fill the window
 
     @property
     def standard(self) -> bool:
@@ -142,7 +152,7 @@ class Spec:
 
     def as_dict(self) -> dict:
         return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views,
-                **({} if self.side_views else {"side_views": False})}
+                **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {})}
 
 
 STANDARD = Spec()
@@ -159,9 +169,13 @@ def spec_from(d: dict | None) -> Spec:
         raise ValueError(f"broadcast.bar {bar!r}: expected one of {BAR_STYLES}")
     if not 0 <= y0 <= 1080 - FIELD_ROWS:
         raise ValueError(f"broadcast.field_y0 {y0}: expected 0..{1080 - FIELD_ROWS}")
-    ev = d.get("end_views")
+    ev, fr = d.get("end_views"), d.get("field_rows")
+    if fr is not None:
+        fr = (int(fr[0]), int(fr[1]))
+        if not y0 <= fr[0] < fr[1] <= y0 + FIELD_ROWS:
+            raise ValueError(f"broadcast.field_rows {fr}: expected rows inside the field window {y0}..{y0 + FIELD_ROWS}")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
-                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)))
+                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr)
 
 
 def match_spec(match_id: str) -> Spec:
@@ -264,6 +278,9 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
         a, b = max(rows[0] - y0, 0), min(rows[1] - y0, FIELD_ROWS)
         if a < b:
             out[a:b] = 0
+    if spec.field_rows:    # other pictures inside the window
+        out[:spec.field_rows[0] - y0] = 0
+        out[spec.field_rows[1] - y0:FIELD_ROWS] = 0
     geo = source_geometry(spec)
     if geo is not None:
         for k in PASTE_ORDER:
@@ -360,7 +377,11 @@ COMPOSITES = {
     "cmp2026": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
     "cmp2026_full": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False, side_views=False),
     "large_full_top": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False),
+    "large_low_strip": Spec(field_y0=285, bar="large", end_views=False, side_views=False, field_rows=(412, 825)),
+    "large_top_short": Spec(field_y0=256, bar="large_full_top", bar_swap=True, end_views=False, side_views=False, field_rows=(256, 736)),
 }
+# name -> (frame rows, lowest and highest hue 0-179, least saturation, least value) of the strip that borders the field picture, measured on qm10 of each event
+STRIPS = {"large_low_strip": ((368, 398), 8, 30, 40, 60), "large_top_short": ((739, 747), 92, 106, 120, 80)}
 STRIP_ROWS = (708, 742)      # inside cmp2026's stone strip (rows 703-751)
 STRIP_SHARE_MIN = 0.5        # share of sandstone-coloured pixels there: 0.91-0.99 with the side views, 0.00-0.01 without
 
@@ -371,3 +392,14 @@ def side_views_shown(frame: np.ndarray) -> bool:
 
     h, s, v = cv2.split(cv2.cvtColor(frame[STRIP_ROWS[0]:STRIP_ROWS[1]], cv2.COLOR_BGR2HSV))
     return float(((h > 8) & (h < 30) & (s > 40) & (v > 60)).mean()) >= STRIP_SHARE_MIN
+
+
+def strip_shown(frame: np.ndarray, name: str) -> bool:
+    """Whether a raw frame shows the strip of the fixed layout `name` (True for a layout without one)."""
+    import cv2
+
+    if name not in STRIPS:
+        return True
+    (a, b), h0, h1, s0, v0 = STRIPS[name]
+    h, s, v = cv2.split(cv2.cvtColor(frame[a:b], cv2.COLOR_BGR2HSV))
+    return float(((h >= h0) & (h <= h1) & (s > s0) & (v > v0)).mean()) >= STRIP_SHARE_MIN
