@@ -46,3 +46,13 @@ test("JSON files are cached as before", async () => {
   assert.deepEqual([r.status, r.headers.get("content-type"), cached.length], [200, "application/json", 1]);
   assert.equal((await ask("/data/downloads/index.json")).headers.get("cache-control"), "public, max-age=300");
 });
+
+test("only the site's own kinds of files are served, whatever else is in the bucket", async () => {
+  const mine = ["index.json", "field.json", "season.json", "season_matches.json", "2026aa_qm1/meta.json", "2026aa_qm1/frames.json", "tba/2026aa.json", "statbotics/2026aa.json", "statbotics/season_2026.json", "library/index.json", "library/2026aa.json", "replay3d/team_types.json", "downloads/index.json"];
+  const other = ["frc-2026/season/jobs.json", "frc-2026%2Fseason%2Fjobs.json", "frc-2026/index.json", "frc-2026/2026aa_qm1/meta.json", "frc-2026/2026aa/2026aa_qm1.mp4", "tba/../frc-2026/season/jobs.json", "tba/%2e%2e/frc-2026/season/jobs.json", "jobs.json", "2026aa_qm1/other.json", "library/x/2026aa.json", "_sync/manifest.json", "_history/index.20261223T000000Z.json"];
+  for (const k of [...mine, ...other.map(decodeURIComponent)]) store[k] = "{}";
+  for (const k of mine) assert.equal((await ask(`/data/${k}`)).status, 200, k);
+  asked = [];
+  for (const k of other) for (const q of ["", "?v=1"]) assert.equal((await ask(`/data/${k}${q}`)).status, 404, k);
+  assert.deepEqual(asked, []);   // refused by name: the bucket is not even asked
+});

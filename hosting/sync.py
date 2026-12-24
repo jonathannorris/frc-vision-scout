@@ -60,7 +60,10 @@ MANIFEST_KEY = "_sync/manifest.json"
 HASHED = ("season", "season_matches", "library", "team_types")
 LIBRARY = "library/"                    # the robot photo library (#/training): library/index.json, <event>.json, photos
 HISTORY_PREFIX = "_history/"
-KEY_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*\.json$")  # as in src/worker.js
+KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
+                    r"|(?:tba|statbotics|library)/\d{4}[a-z0-9]{2,12}\.json|statbotics/season_\d{4}\.json|library/index\.json"
+                    r"|replay3d/team_types\.json|downloads/index\.json)$")  # the site's own files, as in src/worker.js
+NOT_OURS = ("frc-2026/",)               # in the same bucket but not the site's (the video downloader's): never written, never deleted
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
 DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
 ZIP_LIST = DOWNLOADS + "index.json"
@@ -208,7 +211,7 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
         if p.is_symlink() or not p.is_file() or any(part.startswith((".", "_")) for part in rel.split("/")):
             continue
         if not KEY_RE.match(rel):
-            sys.exit(f"error: {rel}: the hosted site cannot serve this file name (letters, digits, _ . - only)")
+            sys.exit(f"error: {rel}: not a file the hosted site serves (KEY_RE here and in src/worker.js)")
         files[rel] = p
     # the robot photos: the only files that are not JSON, and only where the Worker serves them
     for p in sorted((DATA_DIR / "library").rglob("*.jpg")) if (DATA_DIR / "library").is_dir() else []:
@@ -425,7 +428,14 @@ def content_type(key: str) -> str:
     return "image/jpeg" if key.endswith(".jpg") else "application/zip" if key.endswith(".zip") else "application/json"
 
 
+def ours_only(key: str) -> None:
+    """stops before anything of somebody else's in the bucket is written or deleted"""
+    if key.startswith(NOT_OURS):
+        sys.exit(f"error: {key} is not the site's own file; nothing here may change it")
+
+
 def r2_put(bucket: str, key: str, data: bytes) -> None:
+    ours_only(key)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "object"
         src.write_bytes(data)
@@ -455,6 +465,7 @@ def r2_put_photos(bucket: str, photos: dict[str, bytes]) -> None:
 
 
 def r2_delete(bucket: str, key: str) -> None:
+    ours_only(key)
     r = wrangler("r2", "object", "delete", f"{bucket}/{key}", "--remote")
     if r.returncode != 0:
         sys.exit(f"error: delete of {key} failed:\n{r.stderr.decode(errors='replace').strip()[-600:]}")
@@ -642,12 +653,12 @@ def main(argv=None) -> int:
     # photos first, then the rest, the ZIPs, the list of the ZIPs, and index.json last
     todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 4 if k == "index.json" else 3 if k == ZIP_LIST
                              else 2 if k.endswith(".zip") else 1, k))
-    stale = sorted(k for k in known if k not in files)
+    stale = sorted(k for k in known if k not in files and not k.startswith(NOT_OURS))
 
     print(f"bucket {bucket}: {len(known)} files recorded; {len(todo)} to upload"
           + (f"; {len(stale)} no longer in data/dashboard" if stale else ""))
     stored = (sum(files.size(k) for k in files) + sum(known[k].get("bytes", 0) for k in stale)) / 1e9
-    print(f"the bucket will hold {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies not counted"
+    print(f"the site's own files will take {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies and {NOT_OURS[0]} not counted"
           + (f"  <-- MORE THAN {WARN_GB} GB: tell the owner" if stored > WARN_GB else ""))
     if ZIP_LIST in known and ZIP_LIST not in files and not held:
         sys.exit("error: the site offers a ZIP per event but data/dashboard/downloads/ has none, so they would go out of "
