@@ -3,6 +3,7 @@
   "rows": [
     {"name": "Pinnacles", "region": "California", "events": ["2026capin"], "detector": "houston", "scoring": "two-way"},
     {"name": "Half Moon Bay", "region": "California", "events": ["2026cahal"], "detector": "houston", "scoring": "two-way"},
+    {"name": "Central Valley", "region": "California", "events": ["2026caclv"], "detector": "houston", "scoring": "two-way"},
     {"name": "Sacramento", "region": "California", "events": ["2026casac"], "detector": "houston", "scoring": "two-way"},
     {"name": "UNC Asheville", "region": "North Carolina", "events": ["2026ncash"], "detector": "v4", "scoring": "two-way"},
     {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
