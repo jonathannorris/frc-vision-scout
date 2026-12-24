@@ -1940,6 +1940,53 @@ venue, one camera. Larger checks over the site's matches are on the [architectur
   given to the true shooter 0.984 pooled (lowest window 0.83). Two-shooter windows judged by eye from long-exposure
   composites: mean absolute difference 0.054 in share, largest 0.11.
 
+## Known limits: human players' throws that the camera does not show (23 Dec 2026)
+
+A ball goes to a human player when its flight in the field camera fits a release behind the alliance wall at the outpost opening, about 1.9 m up (`shots.py`, `HP_XY`). A rise of the bar that no launch explains goes to
+nobody. Where the picture ends just above the far guardrail, most of a throw's flight lies outside it, and the throws are not found. `experiments/pc_rematch/human_throws.py` measures it without a video: 240 typical throws
+(from Sacramento, where they are seen) are put into every match's camera. A throw needs at least 8 frames in the picture to be fitted.
+
+| Event | Flight in the picture, quals, red / blue % | Playoffs | Fuel a match to human players / nobody, quals | Playoffs |
+|---|---|---|---|---|
+| Curie | 7 / 4 | 3 / 2 | 9 / 24 | 1 / 39 |
+| Hopper | 5 / 3 | 2 / 2 | 16 / 14 | 2 / 18 |
+| Half Moon Bay | 5 / 3 | 52 / 33 | 2 / 23 | 19 / 11 |
+| Milstein | 5 / 4 | 5 / 4 | 20 / 13 | 1 / 18 |
+| Archimedes | 16 / 30 | 6 / 5 | 15 / 13 | 3 / 15 |
+| Johnson | 9 / 5 | 9 / 6 | 12 / 14 | 6 / 13 |
+| Newton | 16 / 17 | 6 / 6 | 10 / 13 | 4 / 20 |
+| Einstein | – | 9 / 8 | – | 7 / 24 |
+| Galileo | 17 / 16 | 9 / 8 | 12 / 12 | 15 / 12 |
+| Daly | 49 / 57 | 18 / 9 | 21 / 9 | 14 / 4 |
+| Durham, 37 | 100 / 100 | 90 / 16 | 29 / 7 | 24 / 13 |
+| North Bay | 98 / 26 | 98 / 26 | 12 / 14 | 15 / 10 |
+| Sacramento | 66 / 33 | 64 / 33 | 32 / 4 | 41 / 2 |
+| Provincials, Technology | 61 / 34 | 60 / 34 | 2 / 11 | 4 / 7 |
+| Pinnacles | 81 / 37 | 86 / 41 | 39 / 4 | 30 / 3 |
+| San Francisco | 99 / 67 | 99 / 68 | – | – |
+| Niagara | 93 / 70 | 93 / 70 | 40 / 3 | 38 / 2 |
+| Windsor | 99 / 100 | 98 / 77 | 33 / 9 | 18 / 11 |
+| Humber | 79 / 99 | 79 / 99 | 28 / 7 | 30 / 3 |
+| Humber, 3 further | 79 / 99 | – | – | – |
+| Georgian | 84 / 100 | 83 / 100 | 37 / 2 | 44 / 1 |
+| McMaster | 96 / 87 | – | 26 / 6 | – |
+| Provincials, finals | – | 91 / 90 | – | 25 / 1 |
+| Provincials, Science | 91 / 90 | 91 / 90 | 26 / 3 | 25 / 2 |
+| Waterloo | 96 / 100 | 99 / 100 | 37 / 4 | 37 / 1 |
+| Central Valley | 99 / 98 | 100 / 97 | – | – |
+| UNC Asheville | 98 / 100 | 98 / 100 | – | – |
+| Cabarrus | 98 / 100 | 98 / 100 | 31 / 5 | 44 / 3 |
+| Israel, 3 matches | 99 / 100 | – | – | – |
+| Durham, 24 further | 100 / 100 | – | 39 / 7 | – |
+
+Medians over the matches; the camera was re-aimed during some events (Half Moon Bay: 36 of 52 qualification matches show less than a fifth, Daly 56 of 118), so a single match can differ.
+
+- **Real throws, at Sacramento:** looked at in three matches (a Claude agent, not a person). Human players get 16 to 18 per alliance whether it scores 53 or 366, so robots' fuel does not leak to them. Most of it is in autonomous.
+- **Hardly shown:** Half Moon Bay's qualifications, Einstein, and most matches of the Houston divisions. The same counter ran everywhere, so newer code does not change this.
+- **What it does to the figures (an estimate, not measured):** at Half Moon Bay some 5 to 15 fuel a match may be credited to robots although human players threw it, mostly in autonomous; the rest is with nobody. The Houston
+  divisions have the same gap in kind. No figure has been changed for it.
+- **Not explained:** at the provincials' Technology division the camera shows the throws, but human players get 3 fuel a match, against 26 at Science.
+
 ## Known limits
 
 - Robots near the near guardrail are often hidden behind people at the field edge; their positions are then
