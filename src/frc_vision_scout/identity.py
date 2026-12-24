@@ -87,6 +87,8 @@ pieces, on the same encoder states, and a crop is a read when either margin reac
 scoring is bit for bit the old one, so in the field view no old read disappears. "own" = only the old scoring, as before
 (byte-identical outputs); "all" = only the summed one (tested first, failed its pass rule). About 16 % more model time.
 auto_read_scores.csv gets the column by_splits, window_scores.npz and end_scores.npz the array scores_splits.
+Fewer slices (experiment 106, 24 Dec 2026; FRC_IDENTITY_SHORT, off): see identity_short.py. About half the model time; the
+scores of the slices that are read are the same, a few crops fewer are reads. Timing key "short", settings key "short".
 PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
 (`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
 (apply_pipeline_defaults). Set a variable explicitly to keep an old value, e.g. FRC_IDENTITY_STEP=10.
@@ -114,7 +116,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
-            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "either"}
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "either", "short": ""}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
 # code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
 # on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner
@@ -140,6 +142,7 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float),
         "merge_adapter": ("FRC_IDENTITY_MERGE_ADAPTER", _flag), "end_tied": ("FRC_IDENTITY_END_TIED", _flag),
         "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str),
+        "short": ("FRC_IDENTITY_SHORT", str),
         "splits": ("FRC_IDENTITY_SPLITS", lambda v: v.strip().lower()),
         "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
@@ -186,6 +189,10 @@ def settings(**over) -> dict:
         raise ValueError(f"windows must be one of {sorted(WINDOW_SETS)}, not {s['windows']!r}")
     if s["splits"] not in SPLITS:
         raise ValueError(f"FRC_IDENTITY_SPLITS must be one of {SPLITS}, not {s['splits']!r}")
+    from .identity_short import parse
+    s["short"] = parse(s["short"])
+    if s["short"] and (s["windows"] != "few4" or s["cascade"]):
+        raise ValueError("FRC_IDENTITY_SHORT needs FRC_IDENTITY_WINDOWS=few4 and no FRC_IDENTITY_CASCADE")
     if s["cascade"]:
         ps, t = cascade_params(s)
         if ps % int(s["step"]) or ps <= int(s["step"]):
@@ -703,9 +710,13 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
                       "preprocess_cpu_s": round(t_prep[0], 1)}
 
 
-def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_names: list | None = None) -> pd.DataFrame:
+def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_names: list | None = None,
+              short: str = "") -> pd.DataFrame:
     """Per crop: PMI scores (raw minus the per-team median over all windows used), best over windows, the
-    alliance's three candidates, pred / margin. window_names restricts to a subset of windows (studies)."""
+    alliance's three candidates, pred / margin. window_names restricts to a subset of windows (studies). short
+    (FRC_IDENTITY_SHORT): the medians of the wide slices (identity_short.medians)."""
+    from .identity_short import medians
+
     six = teams["red"] + teams["blue"]
     W = pd.DataFrame(S, columns=[f"s{t}" for t in six])
     W["i"] = [j for j, _ in items]
@@ -713,7 +724,7 @@ def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_n
     if window_names is not None:
         W = W[W.window.isin(window_names)]
     cols = [f"s{t}" for t in six]
-    W[cols] = W[cols] - W[cols].median()
+    W[cols] = W[cols] - (medians(S, items, short) if short else W[cols].median())
     best = W.groupby("i")[cols].max()
     out = d.loc[best.index].copy()
     out["n_windows"] = W.groupby("i").size().loc[best.index].to_numpy()
@@ -738,7 +749,8 @@ def score_arrays(S: np.ndarray) -> dict:
     return {"scores": S} if S.shape[1] <= 6 else {"scores": S[:, :6], "scores_splits": S[:, 6:]}
 
 
-def read_scores(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, read_margin: float = 10.0) -> pd.DataFrame:
+def read_scores(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, read_margin: float = 10.0,
+                short: str = "") -> pd.DataFrame:
     """summarise(), and with FRC_IDENTITY_SPLITS=either (two sets of columns in S, Reader.set_candidates) the two
     scorings of each crop put together: each has its own medians, and the crop's row is that of the scoring with the
     larger margin (column by_splits: 1 = all splits), so a crop is a read when either margin reaches the threshold.
@@ -746,8 +758,9 @@ def read_scores(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, read_m
     stays and is marked (contradicted; mark_contradicted makes it a doubted read)."""
     six = teams["red"] + teams["blue"]
     if S.shape[1] == len(six):
-        return summarise(d, S, items, teams)
-    a, b = summarise(d, S[:, :len(six)], items, teams), summarise(d, S[:, len(six):], items, teams)
+        return summarise(d, S, items, teams, short=short)
+    a = summarise(d, S[:, :len(six)], items, teams, short=short)
+    b = summarise(d, S[:, len(six):], items, teams, short=short)
     against = (a.margin >= read_margin) & (b.margin >= read_margin) & (a.pred != b.pred)
     new = (b.margin > a.margin) & ~against
     out = a.copy()
@@ -796,10 +809,13 @@ def bumper_colour(c: np.ndarray, r, window: str) -> tuple[float, float]:
     return float(np.convolve(rows, np.ones(k) / k, "valid").max()), float((hsv[..., 2] < 60).mean())
 
 
-def mark_doubt(sc: pd.DataFrame, crops: list, S: np.ndarray, items: list, teams: dict, min_margin: float) -> pd.DataFrame:
+def mark_doubt(sc: pd.DataFrame, crops: list, S: np.ndarray, items: list, teams: dict, min_margin: float,
+               short: str = "") -> pd.DataFrame:
     """Adds strip, dark and doubt to summarise()'s rows with margin >= min_margin (sc.index = crop rows)."""
+    from .identity_short import medians
+
     six = teams["red"] + teams["blue"]
-    A = S - np.median(S, axis=0)
+    A = S - medians(S, items, short)
     best: dict = {}
     want = sc[sc.margin >= min_margin]
     side = want.by_splits if "by_splits" in want else [0] * len(want)   # the scoring this row came from (read_scores)
@@ -842,6 +858,8 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     st = {k: s[k] for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin", "fill_margin")}
     if s.get("splits", "own") != "own":
         st["splits"] = s["splits"]
+    if s.get("short"):
+        st["short"] = s["short"]
     if s.get("endview"):
         st.update(read_margin=min(float(s["read_margin"]), float(s["end_margin"])),
                   field_read_margin=float(s["read_margin"]), end_read_margin=float(s["end_margin"]))
@@ -912,6 +930,12 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
         timing = {k: round(tm1[k] + tm2[k], 1) for k in tm1}
         casc = {"pass1_step": ps, "pass1_margin": ct, "iou": float(s["cascade_iou"]), "pass1_crops": int(len(i1)),
                 "pass2_crops": int(len(i2)), "skipped_crops": int(len(d) - len(i1) - len(i2))}
+    elif s["short"]:
+        from . import identity_short as SH
+        from .identity_match import pass_tracks_path
+
+        gr = SH.track_groups(d, pass_tracks_path(match_id, "track_noreads"), cfg.FPS, float(s["short"].split(":")[2]))
+        S, items, timing = SH.score(reader, d, crops, wset, int(s["batch"]), gr, s["short"])
     else:
         S, items, timing = score_windows(reader, d, crops, wset, int(s["batch"]))
     np.savez_compressed(work_dir(match_id, "identity") / "window_scores.npz", **score_arrays(S),
@@ -919,9 +943,9 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
                         teams=np.array(teams["red"] + teams["blue"]), frame=d.frame.to_numpy(),
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
                         alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
-    sc = read_scores(d, S, items, teams, float(s["read_margin"])) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
+    sc = read_scores(d, S, items, teams, float(s["read_margin"]), s["short"]) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
     if s["doubt"] and len(items):
-        sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])))
+        sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])), s["short"])
     sc = mark_contradicted(sc)
     end_reads, end_meta, pre = None, None, None
     if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)
