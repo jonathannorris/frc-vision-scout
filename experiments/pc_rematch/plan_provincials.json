@@ -69,6 +69,17 @@
    "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
   },
   {
+   "event": "2026iscmp",
+   "run": "2026iscmp-try",
+   "keep_folders": true,
+   "overlap_group": 3,
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_NAS_DIR": "/home/deck/nas/Backup/FRC Match Tracker Data/videos_r2_2026"
+   },
+   "note": "trial: qm43 in 1080p, qm10 and qm30 in 720p (the best YouTube has for 57 of the 60): do the detector and the bumper reader manage?"
+  },
+  {
    "event": "2026ncash",
    "keep_folders": true,
    "overlap_group": 10,
@@ -100,6 +111,17 @@
     "FRC_MATCHER_WHOLE_EVENT": 1
    },
    "note": "qm7, qm9 and qm11 of Humber (one camera), never on the site; named with the photos of the re-match's other 70 matches, as Humber's first matches were"
+  },
+  {
+   "event": "2026casnf",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_after_2026caclv",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026caclv"
+   },
+   "note": "new event, not on the site; with the photos of Half Moon Bay, Cabarrus, Sacramento (stores/) and Central Valley"
   }
  ],
  "queue": {

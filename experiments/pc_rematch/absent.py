@@ -1,5 +1,5 @@
 """absent.py <lane folder> <entries.json>: enters robots that did not play and runs those matches again from the tracker on, with the queue's own settings (docs/pipeline.md, "Checking a possible no-show on stills", steps 5 and 6).
-entries.json: {match: {one entry of "absent"}}. Works in <lane>/absent/work/<match>; the version before stays whole in <lane>/absent/before/<match>. No video, no graphics card. A match that fails keeps what it had."""
+entries.json: {match: one entry of "absent", or a list of them}. Works in <lane>/absent/work/<match>; the version before stays whole in <lane>/absent/before/<match>. No video, no graphics card. A match that fails keeps what it had."""
 import csv, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 CODE = Path.home() / "frc-rematch/code_first"      # the code of the second pass (first.sh)
@@ -20,7 +20,7 @@ for m, x in E.items():
     shutil.rmtree(t, ignore_errors=True); (t / "tmp").mkdir(parents=True)
     for d in ("out", "work"): shutil.copytree(data / d / m, t / d / m, symlinks=True)
     (t / "work/models").symlink_to((data / "work/models").resolve()); shutil.copytree(data / "work/library_match" / ev, t / "library" / ev)
-    f = t / "out" / m / "no_show_checks.json"; c = json.loads(f.read_text()) if f.exists() else {"_doc": DOC}; c["absent"] = [a for a in c.get("absent", []) if a["team"] != x["team"]] + [x]; f.write_text(json.dumps(c, indent=1) + "\n")
+    f = t / "out" / m / "no_show_checks.json"; c = json.loads(f.read_text()) if f.exists() else {"_doc": DOC}; x = x if isinstance(x, list) else [x]; c["absent"] = [a for a in c.get("absent", []) if a["team"] not in [y["team"] for y in x]] + x; f.write_text(json.dumps(c, indent=1) + "\n")
     env = F.env_for(q, entry, t, ev, None, False); env.pop("FRC_MATCHER_WHOLE_EVENT")
     room()
     with open(t / "log.txt", "w") as fh: r = subprocess.run([q["python"], "-m", "frc_vision_scout.batch", "run", "--identity", "--from", "track", "--workers", "1", "--threads-per-worker", "2", "--matches", m], env=env, cwd=t, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
