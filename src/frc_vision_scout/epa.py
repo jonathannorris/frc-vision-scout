@@ -8,7 +8,7 @@
 Why: statbotics.io has answered HTTP 500 for most events since 14 Dec 2026, so most events had no ratings.
 
 The method is Statbotics' own, rewritten from its public code (github.com/avgupta456/statbotics, backend/src/models/epa and
-backend/src/data, read 24 Dec 2026). That code is under the MIT License, Copyright (c) 2020 Abhijit Gupta.
+backend/src/data, read 24 Dec 2026). That code is under the MIT License, Copyright (c) 2020 Abhijit Gupta (THIRD_PARTY.md).
 In short: a rating is the points a team adds to its alliance's score, without the opponents' fouls. It starts from the
 team's two last seasons (70% and 30%, then 40% of the way back to just below the average), on the scale of the season's
 first week. After each match every robot of an alliance gets a third of the difference between the alliance's points and the

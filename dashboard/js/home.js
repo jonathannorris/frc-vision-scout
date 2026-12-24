@@ -93,7 +93,7 @@ const COLS = [
   // EPA, Statbotics' rating, worked out by frc_vision_scout.epa (older builds: fetched from statbotics.io), in season.json as "sb":
   // one event = the team's EPA at the end of that event; all events = its season EPA (after its last match of the year)
   { id: "sepa", label: "EPA", title: "total EPA (Statbotics' rating): points per match the team adds to its alliance's official score (includes tower / climb points, which have no column here). One event: EPA at the end of that event; all events: the team's season EPA after its last match of the year", get: (r) => sbv(r, "epa"), grp: "sb" },
-  { id: "srank", label: "EPA rank", title: "rank by total EPA. One event: among the event's teams (1 = highest); all events: world rank of the season EPA (tooltip on the number: Ontario district rank)", get: (r) => sbv(r, r.ek ? "rank" : "rank_w"), grp: "sb", asc: true },
+  { id: "srank", label: "EPA rank", title: "rank by total EPA. One event: among the event's teams (1 = highest); all events: world rank of the season EPA (tooltip on the number: district rank)", get: (r) => sbv(r, r.ek ? "rank" : "rank_w"), grp: "sb", asc: true },
   { id: "sfuel", label: "Fuel EPA", title: "EPA of fuel points only (auto + teleop; 1 point per fuel in an active hub), comparable with Fuel / match and Fuel OPR", get: (r) => sbv(r, "fuel"), grp: "sb" },
   { id: "sauto", label: "Auto fuel", title: "EPA of auto fuel points (no tower points)", get: (r) => sbv(r, "auto"), grp: "sb" },
   { id: "stele", label: "Teleop fuel", title: "EPA of teleop fuel points: transition, the four shifts and the endgame period (no tower points)", get: (r) => sbv(r, "tele"), grp: "sb" },

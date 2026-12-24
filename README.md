@@ -322,6 +322,7 @@ Not ours, so not covered by the MIT licence:
 - **Pictures and clips from broadcasts** (`docs/images/`, `dashboard/img/landing/`, `experiments/synthetic/images/`) belong to the
   event broadcasters.
 - **Team icons** (`dashboard/img/teams/avatars.png`) belong to the teams. They come from The Blue Alliance.
+- **`src/frc_vision_scout/epa.py`** follows the code of [Statbotics](https://github.com/avgupta456/statbotics) (MIT, Copyright (c) 2020 Abhijit Gupta): its licence is in [THIRD_PARTY.md](THIRD_PARTY.md).
 - **`experiments/synthetic/baku_hip.diff`** changes files of [Baku](https://github.com/anomalyco/baku) and is under its licence, GPL-3.0-or-later.
 
 The trained models are not in this repository and have licences of their own. The scouting data is not covered by the
