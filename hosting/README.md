@@ -22,7 +22,7 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
-| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 23 files, 0.93 GB, the largest 68 MB (23 Dec 2026). |
+| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 24 files, 1.0 GB, the largest 68 MB (23 Dec 2026). |
 | Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
@@ -210,7 +210,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
   published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
   `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2.1 MB a match that is 4.3 GB for 2,061 matches (23 Dec 2026), and 1 GB of ZIPs beside them.
+  At about 2.1 MB a match that is 4.5 GB for 2,152 matches (23 Dec 2026), and 1 GB of ZIPs beside them.
 - Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
 
 ## Roll back
@@ -227,7 +227,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-The site's data was 2,061 matches in 7,195 files, 4,271 MB, on 2026-12-23, and 5.29 GB with the events' ZIPs (the bucket also keeps
+The site's data was 2,152 matches in 7,379 files, 4,452 MB, on 2026-12-23, and 5.45 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
 `python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 2.6 MB a match, ZIPs included, is reached at roughly
 3,900 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
