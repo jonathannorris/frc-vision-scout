@@ -50,7 +50,9 @@ KEEP_MED_M, KEEP_PAIRED = 0.05, 0.05
 ACROSS_MAX_M = 0.35                              # known_lens cameras (side_views.py): median error across the line of sight
 FOLDS = "lens folds inside the view"
 CORNERS = ("tl", "tr", "br", "bl")
-LIBRARY = Path(__file__).with_name(game.VIEW_CAMERAS or "none")
+LIBRARY = Path(__file__).parent / (game.VIEW_CAMERAS or "none")
+# a season whose views cannot be measured that well says so beside its cameras: max_rms_px, max_worst_px, min_reads, tags (the only ones used)
+LIMITS = {k: v for k, v in (json.loads(LIBRARY.read_text()) if LIBRARY.exists() else {}).items() if k != "cameras" and not k.startswith("_")}
 SIGMA_PX = 1.0                                   # corner noise of a tag's median corners
 SIGMA_F, SIGMA_K1, SIGMA_K2 = 20.0, 0.02, 0.02   # spread allowed around the other events' focal and lens
 
@@ -122,7 +124,7 @@ def usable(tags: dict) -> dict[int, np.ndarray]:
     from . import field_geometry as G
 
     return {int(i): np.array([t[k] for k in CORNERS], float) for i, t in sorted(tags.items())
-            if int(i) in G.TAGS and t["n_detections"] >= MIN_READS}
+            if int(i) in LIMITS.get("tags", G.TAGS) and t["n_detections"] >= LIMITS.get("min_reads", MIN_READS)}
 
 
 # ------------------------------------------------------------------------------------------------ cameras of other events
@@ -288,7 +290,8 @@ def check(fit: dict | None, lib: list[dict], size=(956, 540)) -> str | None:
         return "no fit"
     if len(fit["tags"]) < MIN_TAGS:
         return f"{len(fit['tags'])} tags"
-    if fit["rms_px"] > MAX_RMS_PX or fit["worst_tag_px"] > MAX_WORST_PX:
+    lim = LIMITS
+    if fit["rms_px"] > lim.get("max_rms_px", MAX_RMS_PX) or fit["worst_tag_px"] > lim.get("max_worst_px", MAX_WORST_PX):
         return f"tags off their place: rms {fit['rms_px']} px, worst corner {fit['worst_tag_px']} px"
     d = min(float(np.linalg.norm(np.subtract(fit["camera_xyz_m"], c["camera_xyz_m"]))) for c in lib)
     if d > MAX_PLACE_M:

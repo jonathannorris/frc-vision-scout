@@ -1,0 +1,91 @@
+{
+ "_doc": "Alliance-view cameras of the 2025 Ontario provincials (they hang at the barge), fitted by a Claude agent from the tags of 42 frames of two matches (experiment 110). The picture's true place in the frame is not known (its upper part is covered), so the tags are 2 px off at best: max_rms_px, max_worst_px.",
+ "max_rms_px": 3.0,
+ "max_worst_px": 5.5,
+ "min_reads": 4,
+ "tags": [
+  1,
+  2,
+  10,
+  12,
+  13,
+  21
+ ],
+ "cameras": [
+  {
+   "event": "2025seed",
+   "match": "2025oncmp1_qm83",
+   "view": "red",
+   "n_tags": 6,
+   "rms_px": 2.18,
+   "focal_px": 829.3510416476832,
+   "k1": -0.38008017757018037,
+   "k2": 0.09997920471463308,
+   "rvec": [
+    1.349352036935095,
+    -1.3557961159694216,
+    1.0931191171958201
+   ],
+   "tvec": [
+    4.020319843849364,
+    3.4874883103424676,
+    -7.353544312017545
+   ],
+   "camera_xyz_m": [
+    7.88,
+    4.04,
+    2.0
+   ]
+  },
+  {
+   "event": "2025seed",
+   "match": "2025oncmp1_qm83",
+   "view": "blue",
+   "n_tags": 6,
+   "rms_px": 2.13,
+   "focal_px": 836.6800002670257,
+   "k1": -0.3800759153081407,
+   "k2": 0.09998108502091892,
+   "rvec": [
+    1.3499663709945204,
+    1.3516189009150323,
+    -1.133209641290467
+   ],
+   "tvec": [
+    -3.8794684082101276,
+    0.17632882450929163,
+    10.06784135472096
+   ],
+   "camera_xyz_m": [
+    9.81,
+    4.03,
+    2.01
+   ]
+  },
+  {
+   "event": "2025seed",
+   "match": "2025oncmp2_qm47",
+   "view": "blue",
+   "n_tags": 6,
+   "rms_px": 1.99,
+   "focal_px": 779.2254775343007,
+   "k1": -0.38008480922961013,
+   "k2": 0.09998262665163578,
+   "rvec": [
+    1.3356219033053012,
+    1.3572917325347345,
+    -1.1014508576469
+   ],
+   "tvec": [
+    -4.033025334756815,
+    0.10755726457889755,
+    10.132070798541845
+   ],
+   "camera_xyz_m": [
+    9.92,
+    4.03,
+    2.1
+   ]
+  }
+ ]
+}
