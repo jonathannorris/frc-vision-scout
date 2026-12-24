@@ -107,3 +107,11 @@ test("human player throws no camera shows: the export's sentence with the notes,
   const before = compareNote(m, figs(4)); m.human_throws_not_shown = { red: say };
   assert.equal(throwsNote(m), say); assert.equal(compareNote(m, figs(4)), `${before} ${say}`);
 });
+test("human player throws, older exports: the list in index.json with the sentence from its notes; the match's own field first", () => {
+  const m = meta(), ix = (list, notes = { human_throws_not_shown: "Not shown: {alliance}, so {alliance} is high." }) => ({ notes, matches: [{ id: m.id, human_throws_not_shown: list }] });
+  assert.equal(throwsNote(m, ix(["blue"])), "Not shown: blue, so blue is high.");
+  assert.equal(throwsNote(m, ix(["blue", "red"])), "Not shown: red, so red is high. Not shown: blue, so blue is high.");
+  for (const none of [null, ix(undefined), ix(["green"]), { matches: [] }]) assert.equal(throwsNote(m, none), "");
+  assert.equal(throwsNote(m, { ...ix(["red"]), notes: undefined }), "");
+  m.human_throws_not_shown = { red: "Own words." }; assert.equal(throwsNote(m, ix(["red"])), "Own words.");
+});
