@@ -12,6 +12,10 @@ the 2026 game, REBUILT, and works out where each of the six robots went, which t
 score or passed, and roughly how much fuel each robot scored. It publishes the results to a static website with a match
 player, a field view synced to the video, a 3D replay and season-wide team rankings.
 
+**What you can do with this repository:** read how it works, run the tests, and reuse the code. To run it on
+a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). If you only want
+the data, it is ready to download at [frcscout.app/data](https://frcscout.app/data).
+
 **See it:** the live site, [frcscout.app](https://frcscout.app), then the
 [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW) and the other pages under
 [Where to see it](#where-to-see-it). The explainer is the living, illustrated version, updated after each run; the
@@ -188,43 +192,8 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
   together take 15 to 50 s where they took 41 to 86 s. For a match alone that is an estimated 205 s in Ontario and 200 to 215 s in
   Houston; side by side it saves only a few seconds. The target is about one match length, roughly 160 s.
 
-**What the re-match brought.** The same 2,037 matches, before and after:
-
-| | Before | Now |
-|---|---|---|
-| Names confirmed / probable / unknown, the 631 matches that had grades | 69 / 19 / 11% | 81 / 9 / 11% |
-| Robots not seen for over a second, all matches | 11.7% | 8.3% |
-| Fuel shares against a rating, correlation: the eight Houston divisions | 0.49 to 0.65 | 0.61 to 0.75 |
-| the same: ten Ontario events | 0.75 to 0.92 | 0.83 to 0.93 |
-| Width of a robot's fuel range, average per event: the eight Houston divisions | 100 to 173 | 63 to 83 |
-| the same: ten Ontario events | 26 to 113 | 23 to 33 |
-| Spread of the fuel between partners, 1 is right: Houston | 0.89 | 1.19 (1.08 to 1.29) |
-| the same: Ontario, where a perfect split would show about 1.1 | 0.88 | 1.11 (1.07 to 1.15) |
-| the same: California | 0.77 | 1.01 (0.92 to 1.11) |
-
-- **Unknown names did not fall.** A robot that no camera sees for over a second now counts as unknown, which the older version did
-  not do, so part of the gain is hidden there.
-- **The ratings are not a count by hand.** They are worked out from the official fuel counts of an event's qualification matches, with
-  no video. They are averages, so a single match rightly differs from them, and they carry chance errors, which make a plain comparison like
-  the correlations look worse, and a right split too even. The average distance of a share from the rating hardly changed: clearly better at North
-  Bay, Hopper and Daly, **clearly worse at Durham (10.7, now 12.4 points) and Niagara (9.9, now 11.1)**, within chance elsewhere.
-- **The spread** is measured with those chance errors taken out ([`experiments/split_check/`](experiments/split_check/)). The older split was too
-  even. The new one is about right in Ontario and California and somewhat too spread in Houston, where only 355 of 2,156 alliances
-  could be measured. On simulated matches it is 0.98.
-- **Robots that score little** often come out lower than their ratings: the weakest quarter shows 34 fuel a match, the ratings from official
-  scores say 49. A Claude agent looked at stills of three of the largest cases: two really scored little, one had attempts that were
-  not seen. So it is a difference, not always an error. The strongest quarter is about 3% low (1 to 5%).
-
-What each part measured in its own test beforehand:
-
-| Part | What it measured | What did not work |
-|---|---|---|
-| All cameras together (on by default, Ontario layout) | Robots unseen 23% less on 12 real matches; 46 name changes repaired, 11 broken, none of those to a wrong confirmed name | One rule of nine failed, three held only in part |
-| Side views of the Houston and California broadcasts (on by default) | Confirmed names +12%, unknown -32% on 17 matches | About 30 s a match, over the limit set |
-| Fewer swapped names when partners cross (on by default) | 18 repaired, 1 broken on 43 matches | Wrong bumper reads still win |
-| Scoring counter, version 2, and the fuel split from it (on by default) | Each robot 6.9 fuel off, before 14.0, on eight simulated matches | Worse than the old split on one of the eight; very high lobs are missed |
-| The same counter for Houston and California (on by default) | 77 and 90% of attempts to the right robot, before 32 and 60% | Failed its rules narrowly; used all the same |
-| Robot heading (on by default) | Two cameras within 15 degrees 94% of the time | The front is sure for 13% of robot time in Houston and less elsewhere (8% at best in the Ontario tests) |
+What the re-match changed, in numbers, and what each part measured in its own test:
+[docs/architecture.md](docs/architecture.md#what-the-re-match-brought).
 
 Honest limits:
 
@@ -291,6 +260,16 @@ uv run python -m frc_vision_scout.dashboard_export               # export site d
 python3 dashboard/server.py                                      # site at http://127.0.0.1:8765/
 ```
 
+The tests need no videos, models or keys:
+
+```sh
+uv run python -m pytest tests                                    # the pipeline, about 10 minutes on a laptop
+node --test tests/dashboard/*.mjs tests/hosting/*.mjs            # the website, a second
+```
+
+The scripts in `experiments/pc_rematch/`, `experiments/vast_rematch/` and parts of `experiments/synthetic/` are made for the author's own
+computers (`steammachine` is the home PC) and rented machines. They are here as a record, not as tools for others.
+
 Each step needs inputs that are not in the repository (next section). The full reference (per-match inputs, the
 calibration steps, environment switches, output files, batch verdicts) is [docs/pipeline.md](docs/pipeline.md).
 The site is described in [dashboard/README.md](dashboard/README.md), hosting in [hosting/README.md](hosting/README.md).
@@ -319,9 +298,27 @@ existing TBA cache, but schedules and results cannot be fetched.
 - [docs/season-queue.md](docs/season-queue.md): whole events as a background job.
 - [docs/seasons.md](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
-Related work: Team 2102's Parallax is an open-source vision scouting project in the same space.
-
 ## License
 
-MIT. See [LICENSE](LICENSE). The robot detector depends on the Ultralytics library, which is licensed under
-AGPL-3.0, so running or redistributing the pipeline with it carries that library's terms.
+The code written for this project is MIT: see [LICENSE](LICENSE). You may reuse any of our own files under it.
+
+**The program as a whole is under AGPL-3.0.** It finds robots with [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO, which is
+AGPL-3.0, and so are the robot detectors trained with it. If you share the whole program, or something built on it with
+the detector in it, or let people use a changed version over a network, AGPL-3.0 applies: offer the complete source under
+that licence. Ultralytics' [licence page](https://www.ultralytics.com/license) goes further and asks for your entire project under AGPL-3.0, or its
+paid Enterprise licence. Read it before you use the detector in your own project.
+
+Only `src/frc_vision_scout/detect.py`, `src/frc_vision_scout/detect_train.py` and `experiments/orientation/detcpu95.py`
+use Ultralytics. The website does not run it.
+
+Not ours, so not covered by the MIT licence:
+
+- **Pictures and clips from broadcasts** (`docs/images/`, `dashboard/img/landing/`, `experiments/synthetic/images/`) belong to the
+  event broadcasters.
+- **Team icons** (`dashboard/img/teams/avatars.png`) belong to the teams. They come from The Blue Alliance.
+- **`experiments/synthetic/baku_hip.diff`** changes files of [Baku](https://github.com/anomalyco/baku) and is under its licence, GPL-3.0-or-later.
+
+The trained models are not in this repository and have licences of their own. The scouting data is not covered by the
+code's licence.
+
+This is not an official FIRST project.
