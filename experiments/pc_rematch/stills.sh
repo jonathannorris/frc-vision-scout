@@ -5,7 +5,7 @@ for x in $2; do m=${E}_${x%%:*}; for c in blue red; do nice -n 19 $PY -m frc_vis
 nice -n 19 $PY - "$E" $2 <<P
 import cv2,glob,json,sys,numpy as np
 from pathlib import Path
-E=sys.argv[1]; V=next((Path.home()/"nas/Backup/FRC 2026 Match Videos").glob(E+" -*"))
+E=sys.argv[1]; V=next(d for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for d in (Path.home() / "nas/Backup" / r).glob(E + " -*"))
 for x in sys.argv[2:]:
     q,c=x.split(":"); m=f"{E}_{q}"; f=sorted(glob.glob(f"noshow/{m}/*_{c}_[0-9]_*.jpg"))
     for i in range(0,len(f),2): cv2.imwrite(f"noshow/pair_{E}_{q}_{c}_{i//2+1}.jpg",np.vstack([cv2.imread(z) for z in f[i:i+2]]),[1,85])
