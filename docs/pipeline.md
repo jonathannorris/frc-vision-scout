@@ -301,6 +301,39 @@ the true value inside the range from 80% to 97% and from 58% to 95%. It happened
 Waterloo and 4 of 37 at Durham, and at none of nine other events, Half Moon Bay, Pinnacles and the Galileo division of Houston among them. `python -m frc_vision_scout.standstill <match> ...`
 names the matches.
 
+### The results screen (`FRC_RESULTS_SCREEN`, on by default since Dec 2026)
+
+The score bar stops at 0:00, but fuel on its way still counts: about 9 an alliance on average, up to 47 at Houston. From 12 to 25 s after the buzzer the
+broadcast shows the results with AUTO FUEL and TELEOP FUEL; their sum is the count that stands (experiment 108). `results_screen.py` reads it at the end of
+the overlay stage from the last part of the video, as broadcast, five pictures a second until two in a row say the same, into `results_screen.json`.
+
+A screen counts only when it is fully shown, both columns add up to the big score, the line at the top names this match, its auto fuel is within 5 of the
+bar's and its total is not below the bar's. Otherwise the match stays as it is and `fuel_report.json` / `meta.json` `results_screen` say why.
+
+The fuel stage adds what is missing in the 3 s after the end, where the attempts made before the buzzer should have counted by the usual delay, so the
+split between robots treats it like any other fuel. Nothing after the buzzer enters tracks, times or attempts; the page shows the addition in the closing
+step. When the bar was lost earlier (it hung to the end, or the number could not be read) the time from there on is filled the same way. More than 60 fuel
+without such a loss is not taken. When the bar stood still across the end of auto, the screen's auto fuel says how much of the catch-up was auto.
+
+On 2,025 matches of 23 events 1,898 show the screen (Windsor's videos end too early: 8 of 81). Of the 3,778 sums read from matches that were not replayed
+3,777 are exactly the official count. Bar and official count were 8.6 fuel apart per alliance and are 0.5 now; more than 30 apart were 139 alliances, now 6
+without a screen. No total got worse. On 21 simulated matches that end early, the error in how a robot's tail was given out is 0.16 fuel, against 0.74 when it is
+shared by each robot's total.
+
+When the scoreboard itself falls back and stays there (2026oncmp1_qm1: 68 and 80 fuel, then 0 to the end) and no results screen helps, the match has no
+final fuel: `meta.final` is null for the alliance, and its robots' fuel is left out of the tables (`"fuel_not_known": true`), but for auto when that was over
+before. Attempts, distance and the rest stay. So it enters no average.
+
+`python -m frc_vision_scout.results_screen <match> ...` reads it again from the video. Finished matches need no video when the screens were read beforehand:
+`refuel.py --screens <folder>`.
+
+### The video of a replayed play (`right_play.py`)
+
+A match that was played again has the official result of one play; the video may show the other. The bar then differs from the official count from auto on,
+and the results screen in the video fits the bar. The rule: auto fuel more than 10 off, or the total more than 60. `check_event.py` names such matches for
+a look (as does `experiments/pc_rematch/right_play.py` before an event runs). The ones looked at are in `replayed_plays.json` with the video concerned; the
+export marks them `"video_of_replayed_play": true` until another video is used. The official count is only ever used for this note, never for our numbers.
+
 ### Stitching solve (`FRC_MILP_FAST`)
 
 Step 3 first solves the integer program's LP relaxation, with robots of one alliance that have no read and the same

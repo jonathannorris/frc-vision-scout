@@ -139,3 +139,13 @@ def test_switch(monkeypatch):
     assert SS.enabled()
     monkeypatch.setenv("FRC_BAR_STANDSTILL", "0")
     assert not SS.enabled()
+
+
+def test_the_results_screen_settles_how_much_was_auto():
+    inc = np.zeros(1000, int)
+    inc[100], inc[700] = 30, 36                                 # held from 200 to 700, 36 caught up; teleop starts at 450
+    at, arrow, s = np.zeros(1000), np.ones(1000, bool), [{"from": 200, "to": 700}]
+    at[210:300], at[500:560] = 1.0, 1.0
+    out = SS.by_attempts(inc, inc, 0, at, arrow, F, s, 450, 50)
+    assert out[:450].sum() == 50 and out.sum() == 66 and out[450:].sum() == 16
+    assert SS.by_attempts(inc, inc, 0, at, arrow, F, s)[:450].sum() != 50                    # without it the attempts alone say

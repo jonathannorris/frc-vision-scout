@@ -80,3 +80,18 @@ def test_named_matches_only(root, monkeypatch, capsys):
     assert R.main() == 0
     said = capsys.readouterr().out
     assert M in said and "qm2" not in said and "1 matches to do" in said
+
+
+def test_only_matches_whose_results_screen_adds_fuel(root, tmp_path):
+    p, _ = root
+    out, scr = p / "data/out" / M, p / "screens"
+    scr.mkdir()
+    (out / "fuel_report.json").write_text(json.dumps({"bar_vs_official": {"red": {"bar_total": 90}, "blue": {"bar_total": 40}, "note": ""}}))
+    assert R.screen_adds(scr, M, out) is None
+    side = lambda a, t: {"auto_fuel": a, "teleop_fuel": t}      # noqa: E731
+    (scr / f"{M}.json").write_text(json.dumps({"red": side(20, 81), "blue": side(5, 35), "named": True}))
+    assert R.screen_adds(scr, M, out) == 11
+    assert ": ok" in R.again(p, {"python": "py"}, {"event": "2026onxyz"}, M, False, R.models_of(p, p / "x/src", None), scr)
+    assert json.loads((out / "results_screen.json").read_text())["named"]
+    (scr / f"{M}.json").write_text(json.dumps({"red": side(20, 81), "blue": side(5, 35), "named": False}))
+    assert R.screen_adds(scr, M, out) is None

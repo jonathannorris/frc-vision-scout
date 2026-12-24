@@ -119,6 +119,7 @@ from scipy.stats import gamma as gamma_dist
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import config as cfg
 from . import fuel_range as FR
+from . import results_screen as RS
 from . import standstill as SS
 from . import fuel_views as FV
 from .units import ft
@@ -339,16 +340,42 @@ def load_inputs(match_id: str) -> Inputs:
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps))
+    screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
+    end, tele = int(ev["match_end"]) - f0, int(ev["teleop_start"]) if ev.get("teleop_start") is not None else None
+    tried = None
+    if stood or screen:
+        C = contributions(inp, Config())
+        tried = {al: np.where(np.arange(len(frames)) < end, evidence(inp, C, al).sum(0), 0.0) for al in ALLIANCES}
+    if screen and tele is not None:
+        across = {al: any(s["from"] < tele <= s["to"] and SS.catch_up(shown_inc[al], f0, s, cfg.FPS) for s in stood) for al in ALLIANCES}
+        why = RS.agrees(screen, {al: (screen[al]["auto_fuel"] if across[al] and al in screen else int(inc[al][:tele - f0].sum()), int(inc[al].sum()))
+                                 for al in ALLIANCES})
+        inp.extra["screen"] = {"why": why} if why else {al: dict(screen[al], bar=int(inc[al].sum())) for al in ALLIANCES}
+    fits = "red" in inp.extra.get("screen", {})
     if stood:                     # what the bar caught up goes where the attempts of the stretch would have counted
-        C, moved = contributions(inp, Config()), {}
+        moved = {}
         for al in ALLIANCES:
-            inp.inc[al] = SS.by_attempts(inc[al], shown_inc[al], f0, evidence(inp, C, al).sum(0), arrow[al], cfg.FPS, stood)
+            inp.inc[al] = SS.by_attempts(inc[al], shown_inc[al], f0, tried[al], arrow[al], cfg.FPS, stood, tele, screen[al]["auto_fuel"] if fits else None)
             inp.counter[al] = np.cumsum(inp.inc[al]).astype(float)
             moved[al] = sum(c[2] for s in stood if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS)))
         for s in stood:
             ends = [f0 + c[1] for al in ALLIANCES if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS))]
             s["last"] = max([s["to"] - 1, *ends])
         inp.extra["bar"] = dict(ov=ov, changes=summ["shift_changes"], stretches=stood, moved=moved)
+    seen = {c: shown[c].reindex(frames).to_numpy(float) for c in ("timer_s", "red_fuel", "blue_fuel") if c in shown}
+    fell = {al: k for al in ALLIANCES if (k := RS.fell_back(seen[f"{al}_fuel"], end, cfg.FPS)) is not None}
+    if fits:
+        for al in ALLIANCES:
+            x = inp.extra["screen"][al]
+            inp.inc[al], x["added"], no = RS.tail(x["auto_fuel"] + x["teleop_fuel"], inp.inc[al], SS.expected(tried[al], arrow[al], cfg.FPS),
+                                                  RS.bar_lost(seen["timer_s"], seen[f"{al}_fuel"], end, cfg.FPS), end, cfg.FPS, BAR_SLACK)
+            if no:
+                x["why"] = no
+            inp.counter[al] = np.cumsum(inp.inc[al]).astype(float)
+            if not no:
+                fell.pop(al, None)
+    if fell:                      # what was scored from there on is not known, and nothing else in the video says it
+        inp.extra["bar_fell"] = {al: dict(frame=f0 + k, had=int(np.nanmax(seen[f"{al}_fuel"][:k])), auto_ok=tele is not None and f0 + k > tele) for al, k in fell.items()}
     return inp
 
 
@@ -1433,6 +1460,11 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         rep["bar_standstill"] = dict(balls_moved=bar["moved"], stretches=[
             dict(seconds=round((s["to"] - s["from"]) / cfg.FPS, 1), clock=s["clock"], frames=[int(to_video(s["from"])), int(to_video(s["to"]))])
             for s in bar["stretches"]])
+    if "bar_fell" in inp.extra:
+        to_v = (lambda f: f) if inp.extra["fm"].empty else inp.extra["fm"].to_v
+        rep["bar_fell_back"] = {al: {**x, "frame": int(to_v(x["frame"]))} for al, x in inp.extra["bar_fell"].items()}
+    if "screen" in inp.extra:
+        rep["results_screen"] = inp.extra["screen"]
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
     ua = {}

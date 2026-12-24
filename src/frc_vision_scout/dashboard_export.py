@@ -700,9 +700,17 @@ def bar_period_counts(ovd: dict, ev: dict, shift_changes, fps: float, warnings: 
     return out
 
 
+def screen_note(x: dict) -> dict:
+    """fuel_report.json's results_screen for meta.json: per alliance {"auto", "teleop", "bar", "added"} and "why" it was not added, or {"why"}"""
+    if "red" not in x:
+        return {"why": x.get("why")}
+    return {al: {"auto": x[al]["auto_fuel"], "teleop": x[al]["teleop_fuel"], "bar": x[al]["bar"], "added": x[al]["added"],
+                 **({"why": x[al]["why"]} if x[al].get("why") else {})} for al in ("red", "blue")}
+
+
 def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dict, osum: dict, fps: float,
                 tables: dict, team_of: dict, warnings: list[str],
-                fm=None) -> tuple[str | None, str | None, dict | None, str]:
+                fm=None, screen: dict | None = None) -> tuple[str | None, str | None, dict | None, str]:
     """(event_key, tba_match_key, meta["tba"] or None, status text). Cross-checks go to warnings."""
     ek = minfo.get("event_key") if isinstance(minfo.get("event_key"), str) else None
     if ek and not TBA.EVENT_KEY_RE.match(ek):
@@ -720,6 +728,10 @@ def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dic
         return ek, mk, None, (status if not raw or not raw.get("matches") else f"{mk} not in TBA's match list")
     d = TBA.match_detail(m)
     bar = bar_period_counts(ovd, ev, osum.get("shift_changes"), fps, warnings, fm)
+    for al, d6 in (bar or {}).items():       # the fuel the results screen shows and the bar did not any more counts in the last shift
+        x = (screen or {}).get(al)
+        if x and x.get("added"):
+            d6["shift6"], d6["total"] = d6["shift6"] + x["added"], d6["total"] + x["added"]
     launch = {}
     for r in tables.get("alliance_fuel", []):
         if r.get("alliance") in ("red", "blue") and r.get("period"):
@@ -1089,6 +1101,15 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         if fuel is not None:
             fuel = {s: (steps([None] * n) if s in doubt else v) for s, v in fuel.items()}
 
+    fell = rep.get("bar_fell_back") or {}      # the scoreboard fell back and stayed there: no final fuel, and no robot's fuel of a part of the match
+    if fell:
+        tables = without_fuel(tables, fell)
+        if fuel is not None:
+            fuel = {s: (steps([None] * n) if alliance[s] in fell else v) for s, v in fuel.items()}
+        osum = {**osum, "final": {**(osum.get("final") or {}), **{f"{al}_fuel": None for al in fell}}}
+        warnings.append("the score bar's fuel fell back and stayed there (" + ", ".join(f"{al} had {x['had']}" for al, x in fell.items())
+                        + "): no final fuel, and the robots' fuel is left out")
+
     false_slots = (rep.get("low_precision_slots", [])
                    if "lowprec=false" in str(rep.get("estimate_config", "")) else [])
     auto = auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
@@ -1107,7 +1128,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     if not fm.empty:   # shift changes read in a cut (the replay's score bar) are left out
         osum = {**osum, "shift_changes": ST.clean_shift_changes(osum.get("shift_changes"), fm)}
     event_key, tba_match_key, tba, tba_status = tba_section(match_id, minfo, tba_events or {}, ovd, ev, osum, fps,
-                                                            tables, team_of, warnings, fm)
+                                                            tables, team_of, warnings, fm, rep.get("results_screen"))
     youtube = youtube_section(minfo, tba, yt, warnings)
 
     meta = {
@@ -1125,6 +1146,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "shift_changes": osum.get("shift_changes"),
         # stretches in which the broadcast's score bar stood still (standstill.py), only in matches with one
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
+        # the results screen after the match (results_screen.py): per alliance its fuel, what the bar showed and how much was added; or why it was not used
+        **({"results_screen": screen_note(rep["results_screen"])} if rep.get("results_screen") else {}),
         # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)
         **({"video_of_replayed_play": True} if right_play.known(match_id, (youtube or {}).get("id")) else {}),
         **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),
@@ -1325,6 +1348,24 @@ def withhold_doubtful(tables: dict, doubt: dict) -> dict:
         out["alliance_fuel"] = [(r | {"robots_in_doubt": in_doubt.get((r.get("alliance"), r.get("period")), 0)})
                                 if r.get("alliance") in als else r for r in tables["alliance_fuel"]]
     return out
+
+
+def without_fuel(tables: dict, fell: dict) -> dict:
+    """The match tables without the fuel of the alliances whose score bar was lost for good during the match (fuel_report.json bar_fell_back):
+    {alliance: {"frame", "had", "auto_ok"}}. The auto numbers stay when it happened later. Attempts, distance and the like stay."""
+    keep = ("fuel_range_method",)
+
+    def bare(r: dict, name: str) -> dict:
+        x = fell.get(r.get("alliance"))
+        if not x or r.get("absent") or r.get("withheld") or (r.get("period") == "auto" and x["auto_ok"]):
+            return r
+        gone = [k for k in r if k not in keep and ("fuel" in k or k.startswith("share") or k in ("confidence", "confidence_reason", "counter_balls", "alliance_counted",
+                                                   "robots_est", "robots_in_doubt") or k.startswith(("human_player", "unattributed")))]
+        if name == "scouting_summary" and x["auto_ok"]:
+            gone = [k for k in gone if not k.startswith("auto_")]
+        return {**r, **{k: None for k in gone}, "fuel_not_known": True}
+
+    return {**tables, **{t: [bare(r, t) for r in tables[t]] for t in ("robot_fuel", "scouting_summary", "alliance_fuel") if t in tables}}
 
 
 # ============================================================================ autonomous period
