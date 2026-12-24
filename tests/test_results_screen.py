@@ -31,8 +31,23 @@ def _write(img, kind, text, x, y0, y1, dark, gap=4):
     return x
 
 
-def screen(left, right, head=("20", "50"), swap=False, words=1):
-    """a results screen. left, right: (score, auto fuel, auto tower, teleop fuel, teleop tower, penalty); words: other words before the numbers"""
+def _letters(img, n, x):
+    """n letters that are no digits, close together"""
+    for _ in range(n):
+        cv2.putText(img, "K", (x, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+        x += 22
+    return x
+
+
+def head(img, *parts, x=700):
+    """the line that names the match: words of so many letters (int) and numbers (text), 14 px apart"""
+    for p in parts:
+        x = (_letters(img, p, x) if isinstance(p, int) else _write(img, "head", p, x, *RS.HEAD[:2], dark=False)) + 14
+    return img
+
+
+def screen(left, right, swap=False, line=(8, "20", 2, "50")):
+    """a results screen. left, right: (score, auto fuel, auto tower, teleop fuel, teleop tower, penalty)"""
     f = np.zeros((1080, 1920, 3), np.uint8)
     f[:74] = 25
     f[74:314, 600:960], f[74:314, 960:1320] = (BLUE, RED) if swap else (RED, BLUE)
@@ -43,15 +58,7 @@ def screen(left, right, head=("20", "50"), swap=False, words=1):
         _write(f, "score", str(v[0]), x0 + 90, *RS.SCORE, dark=False)
         for (y0, y1), n in zip(ROWS, v[1:]):
             _write(f, "cell", str(n), cell[0] + 25, y0, y1, dark=True)
-    x = 700
-    for _ in range(words):
-        cv2.putText(f, "HMMH", (x, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
-        x += 130
-    x = _write(f, "head", head[0], x, *RS.HEAD[:2], dark=False) + 14 if head else x
-    if len(head) > 1:
-        cv2.putText(f, "HMMH", (x, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
-        _write(f, "head", head[1], x + 130, *RS.HEAD[:2], dark=False)
-    return f
+    return head(f, *line)
 
 
 L, R = (306, 51, 0, 255, 0, 0), (172, 19, 0, 138, 0, 15)
@@ -78,12 +85,15 @@ def test_the_screen_of_another_match_does_not_count():
     assert RS.agrees(r, {"red": (51, 300), "blue": (19, 150)}) == "the results screen does not name this match"
 
 
-@pytest.mark.parametrize("numbers, words, match, right", [
-    ([20, 50], 4, "2026onxyz_qm20", True), ([20], 4, "2026onxyz_qm20", False), ([20, 50], 4, "2026onxyz_sf20m1", False),
-    ([1, 2], 8, "2026onxyz_sf2m1", True), ([1, 2], 8, "2026onxyz_sf1m1", False), ([1], 2, "2026onxyz_f1m1", True),
-    ([2], 2, "2026onxyz_f1m1", False), ([], 2, "2026onxyz_f1m3", True), ([], 2, "2026onxyz_f1m2", False)])
-def test_names(numbers, words, match, right):
-    assert RS.names(numbers, words, match) is right
+@pytest.mark.parametrize("line, match, right", [
+    ((8, "20", 2, "50"), "2026onxyz_qm20", True), ((8, "20", 2, "50"), "2026onxyz_qm2", False), ((8, "11", 2, "50"), "2026onxyz_qm1", False),
+    ((8, "112", 2, "125"), "2026onxyz_qm112", True), ((8, "112", 2, "125"), "2026onxyz_qm12", False), ((8, "1", 2, "125"), "2026onxyz_qm1", True),
+    ((8, "20", 2, "50"), "2026onxyz_sf20m1", False),
+    ((5, 7, 1, 5, "1", 1, 5, "2"), "2026onxyz_sf2m1", True), ((5, 7, 1, 5, "1", 1, 5, "2"), "2026onxyz_sf1m1", False), ((5, 7, 1, 5, "5", 1, 5, "13"), "2026onxyz_sf3m1", False),
+    ((5, "1"), "2026onxyz_f1m1", True), ((5, "2"), "2026onxyz_f1m1", False), ((5, 9), "2026onxyz_f1m3", True), ((5, 9), "2026onxyz_f1m2", False)])
+def test_names(line, match, right):
+    y0, y1, x0, x1 = RS.HEAD
+    assert RS.names(head(np.full((1080, 1920, 3), 25, np.uint8), *line)[y0:y1, x0:x1], match) is right
 
 
 def test_agrees_with_the_bar():

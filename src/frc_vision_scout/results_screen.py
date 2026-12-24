@@ -87,42 +87,47 @@ def number(img: np.ndarray, mode: str, kind: str) -> int | None:
     return int(s) if worst <= REJECT else None
 
 
-def head_words(img: np.ndarray) -> list[list]:
-    """the glyphs of the line that names the match, word by word. The championship's line has sponsors on the left, up to a white rule."""
+def head_glyphs(img: np.ndarray) -> tuple[list, list[int]]:
+    """(glyphs, gaps in px between them) of the line that names the match. The championship's line has sponsors on the left, up to a white rule."""
     m = text_mask(img, "w")
     rule = np.flatnonzero((m > 0.5).mean(0) > 0.97)
     m = m[:, rule[-1] + 3:] if len(rule) and rule[-1] < 0.6 * m.shape[1] else m
-    words: list[list] = []
-    for g in segment(m, min_mass=3.0):
-        if words and g[0] - words[-1][-1][1] < 12:
-            words[-1].append(g)
+    g: list = []
+    for x in segment(m, min_mass=3.0):          # a round small letter is cut in two when it is as wide as high: put together again
+        if g and x[0] <= g[-1][1] and max(x[3] - x[2], g[-1][3] - g[-1][2]) < 0.5 * m.shape[0]:
+            y0, y1 = min(x[2], g[-1][2]), max(x[3], g[-1][3])
+            g[-1] = (g[-1][0], x[1], y0, y1, m[y0:y1, g[-1][0]:x[1]])
         else:
-            words.append([g])
-    return words
+            g.append(x)
+    return g, [int(b[0] - a[1]) for a, b in zip(g, g[1:])]
 
 
-def head_numbers(img: np.ndarray) -> list[int]:
-    """the numbers among those words: 'Qualification 20 of 50' [20, 50], 'Upper Bracket - Round 1 - Match 2' [1, 2], 'Final 1' [1]"""
-    out = []
-    for w in head_words(img):
-        if len(w) <= 3 and all(g[3] - g[2] > 0.3 * img.shape[0] for g in w):
-            s, worst = _digits(w, img.shape[0], "head")
-            if worst <= REJECT:
-                out.append(int(s))
-    return out
-
-
-def names(numbers: list[int], words: int, match_id: str) -> bool:
-    """whether the line names this match"""
+def names(img: np.ndarray, match_id: str) -> bool:
+    """whether the line names this match: "Qualification 20 of 50", "Upper Bracket - Round 1 - Match 2", "Final 1", "Final Tiebreaker". A space is 11 to
+    17 px, two ones stand up to 12 apart: so the glyphs are counted, not cut into words."""
     m = re.fullmatch(r"\d{4}[a-z0-9]+_(qm|sf|f)(\d+)(?:m(\d+))?", match_id)
-    if not m:
+    g, gap = head_glyphs(img)
+    if not m or len(g) < 5:
         return False
-    level, n, k = m[1], int(m[2]), int(m[3] or 0)
-    if level == "qm":                   # Qualification 20 of 50
-        return words == 4 and len(numbers) == 2 and numbers[0] == n and numbers[1] >= n
-    if level == "sf":                   # Upper Bracket - Round 1 - Match 2
-        return words >= 6 and len(numbers) >= 1 and numbers[-1] == n
-    return words == 2 and (numbers == [k] if k <= 2 else numbers == [])      # Final 1, Final Tiebreaker
+    level, k = m[1], len(m[2])
+
+    def says(glyphs: list, text: str) -> bool:
+        s, worst = _digits(glyphs, img.shape[0], "head")
+        return s == text and worst <= REJECT
+
+    wide = [i + 1 for i, w in enumerate(gap) if w >= 13]                       # where a word begins, for certain
+    if level == "qm":
+        a = wide[0] if wide else len(g)
+        rest, w = g[a:], gap[a:]
+        if not k + 4 <= len(rest) <= k + 5 or not says(rest[:k], m[2]) or min(w[k - 1], w[k + 1]) < 11:
+            return False
+        s, worst = _digits(rest[k + 2:], img.shape[0], "head")                 # of how many
+        return worst <= REJECT and int(s) >= int(m[2])
+    if level == "sf":
+        return len(wide) >= 5 and gap[-k] >= 13 and says(g[-k:], m[2])
+    if len(wide) != 1:
+        return False
+    return says(g[wide[0]:], m[3]) if m[3] in ("1", "2") else len(g) - wide[0] > 5
 
 
 def read(frame: np.ndarray, match_id: str) -> dict | None:
@@ -139,8 +144,7 @@ def read(frame: np.ndarray, match_id: str) -> dict | None:
             return None
         out[al] = v
     y0, y1, x0, x1 = HEAD
-    head = frame[y0:y1, x0:x1]
-    out["named"] = names(head_numbers(head), len(head_words(head)), match_id)
+    out["named"] = names(frame[y0:y1, x0:x1], match_id)
     return out
 
 
@@ -226,7 +230,7 @@ def run(match_id: str, match_end: int | None = None) -> dict:
 
 # ---------------------------------------------------------------------------- templates
 def build(pictures: dict[str, tuple[np.ndarray, dict]]) -> list[str]:
-    """TEMPLATE_PATH from screens read by eye. pictures: {name: (1920x1080 picture, {"head": [numbers as text], "left": [score, 5 rows], "right": [...]})}.
+    """TEMPLATE_PATH from screens read by eye. pictures: {name: (1920x1080 picture, {"head": {}, "left": [score, 5 rows], "right": [...]})}; head: {first glyph, from the end: digits}.
     Returns what could not be used."""
     data: dict[str, tuple[list, list]] = {k: ([], []) for k in ("cell", "score", "head")}
     skipped = []
@@ -246,9 +250,9 @@ def build(pictures: dict[str, tuple[np.ndarray, dict]]) -> list[str]:
                 m = text_mask(f[y0:y1, CELL[place][0]:CELL[place][1]], "d")
                 add("cell", [g for g in segment(m) if g[3] - g[2] > 0.4 * m.shape[0]], m.shape[0], str(v), f"{name} {place} {row}")
         y0, y1, x0, x1 = HEAD
-        words = head_words(f[y0:y1, x0:x1])
-        for k, text in lab["head"].items():
-            add("head", words[int(k)] if int(k) < len(words) else [], y1 - y0, text, f"{name} head")
+        glyphs = head_glyphs(f[y0:y1, x0:x1])[0]
+        for k, text in lab["head"].items():                                    # counted from the end
+            add("head", glyphs[int(k):][:len(text)], y1 - y0, text, f"{name} head")
     np.savez_compressed(TEMPLATE_PATH, **{f"{k}_X": np.stack(X).astype(np.float32) for k, (X, _) in data.items()}, **{f"{k}_y": np.array(y) for k, (_, y) in data.items()})
     return skipped
 
