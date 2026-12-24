@@ -51,7 +51,7 @@ ACROSS_MAX_M = 0.35                              # known_lens cameras (side_view
 FOLDS = "lens folds inside the view"
 CORNERS = ("tl", "tr", "br", "bl")
 LIBRARY = Path(__file__).parent / (game.VIEW_CAMERAS or "none")
-# a season whose views cannot be measured that well says so beside its cameras: max_rms_px, max_worst_px, min_reads, tags (the only ones used)
+# a season whose views cannot be measured that well says so beside its cameras: max_rms_px, max_worst_px, min_reads, tags (the only ones used), pp
 LIMITS = {k: v for k, v in (json.loads(LIBRARY.read_text()) if LIBRARY.exists() else {}).items() if k != "cameras" and not k.startswith("_")}
 SIGMA_PX = 1.0                                   # corner noise of a tag's median corners
 SIGMA_F, SIGMA_K1, SIGMA_K2 = 20.0, 0.02, 0.02   # spread allowed around the other events' focal and lens
@@ -149,10 +149,16 @@ def object_points(tag: int) -> np.ndarray:
     return np.array([c[k] for k in CORNERS], float)
 
 
+def middle(size) -> tuple[float, float]:
+    """Where the lens looks straight ahead, in view pixels: the middle of the view, or the season's "pp" for views that show a part of the camera's picture."""
+    return tuple(LIMITS.get("pp") or (size[0] / 2, size[1] / 2))
+
+
 def _project(p: np.ndarray, X: np.ndarray, size) -> np.ndarray:
     import cv2
 
-    K = np.array([[p[0], 0, size[0] / 2], [0, p[0], size[1] / 2], [0, 0, 1]])
+    cx, cy = middle(size)
+    K = np.array([[p[0], 0, cx], [0, p[0], cy], [0, 0, 1]])
     return cv2.projectPoints(X, p[3:6], p[6:9], K, np.array([p[1], p[2], 0, 0, 0]))[0].reshape(-1, 2)
 
 
@@ -190,7 +196,7 @@ def as_fit(p: np.ndarray, quads: dict, size) -> dict:
     cam = (-R.T @ p[6:9]).ravel()
     e = {t: np.linalg.norm(_project(p, object_points(t), size) - q, axis=1) for t, q in quads.items()}
     rms = float(np.sqrt(np.mean(np.concatenate(list(e.values())) ** 2)))
-    return {"rms_px": round(rms, 2), "K": [[float(p[0]), 0.0, size[0] / 2], [0.0, float(p[0]), size[1] / 2], [0.0, 0.0, 1.0]],
+    return {"rms_px": round(rms, 2), "K": [[float(p[0]), 0.0, middle(size)[0]], [0.0, float(p[0]), middle(size)[1]], [0.0, 0.0, 1.0]],
             "dist": [float(p[1]), float(p[2]), 0.0, 0.0, 0.0], "rvec": p[3:6].tolist(), "tvec": p[6:9].tolist(),
             "camera_xyz_m": cam.round(2).tolist(), "focal_px": round(float(p[0]), 1), "tags": list(quads),
             "n_points": 4 * len(quads), "worst_tag_px": round(float(max(x.max() for x in e.values())), 2)}
@@ -367,7 +373,7 @@ def decide(normal: dict, reads: list, squares: list, match_id: str, solve, layou
     fit, why = fit_quads(quads, lib, size)
     if why:
         return {**normal, "method": "normal", "tried": f"{method}: {why}"}
-    out = {"ok": True, **fit, "method": method, **info, "pp": [size[0] / 2, size[1] / 2], "free_pp": False,
+    out = {"ok": True, **fit, "method": method, **info, "pp": list(middle(size)), "free_pp": False,
            "dist_mode": "other_events", "dist_ok": True}
     if normal.get("ok"):
         out["normal_fit"] = normal
