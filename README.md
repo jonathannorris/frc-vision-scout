@@ -188,7 +188,7 @@ As of 24 Dec 2026 the site has 2,566 matches, 893 teams and 29 official in-seaso
   whole site. Its human players get too little fuel, 1.6%: the camera hardly shows red's throws, and blue's are missed. So its robots'
   autonomous fuel is probably too high.
 - **Hemlock** (a division of Michigan's state championship): 91% of its names are confirmed. One camera, so no scoring attempts are
-  counted. Fuel per robot fits the official ratings less well than elsewhere (correlation 0.87), because few scoring attempts are seen
+  counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.87), because few scoring attempts are seen
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
   are 4 to 17 fuel too low. Qualification 35 is left out: its video skips 43 seconds of the match. A Claude agent entered team 33's
   number in three matches; no person confirmed it.
