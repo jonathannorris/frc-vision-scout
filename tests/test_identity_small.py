@@ -40,6 +40,23 @@ def test_five_digits_and_repeated_ones():
     assert s.argmax() == 0 and s[0] > -1e-6 and s[1:].max() < -10
 
 
+def test_folding_the_batch_norms_changes_nothing():
+    import torch
+
+    torch.manual_seed(0)
+    net = SM._net(8, 32, 1).eval()
+    for m in net.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.normal_()
+            m.running_var.uniform_(.5, 2)
+    x = torch.randn(2, 3, SM.H, SM.W)
+    with torch.inference_mode():
+        a = net(x)
+        SM._fold(net)
+        assert not any(isinstance(m, torch.nn.BatchNorm2d) for m in net.modules())
+        assert (net(x) - a).abs().max() < 1e-4
+
+
 class _Fake(SM.SmallReader):
     """the class without a network: every strip says 610"""
 

@@ -51,6 +51,20 @@ def _net(w: int, d: int, layers: int):
     return Net()
 
 
+def _fold(net) -> None:
+    """Every batch norm into the convolution before it: the same sums in one step. MIOpen cannot build its batch norm kernels on SteamOS."""
+    from torch import nn
+    from torch.nn.utils.fusion import fuse_conv_bn_eval as fuse
+
+    f, one = net.f, nn.Identity()
+    f[0], f[1] = fuse(f[0], f[1]), one
+    for b in f[3:]:
+        b.c1, b.b1 = fuse(b.c1, b.b1), one
+        b.c2, b.b2 = fuse(b.c2, b.b2), one
+        if isinstance(b.k, nn.Sequential):
+            b.k = fuse(b.k[0], b.k[1])
+
+
 def lattice(teams: list[int]) -> tuple[np.ndarray, np.ndarray]:
     """Team numbers -> their digits with blanks around each (n, 2 * DIGITS + 1), and how much of the row is used."""
     a, n = np.full((len(teams), 2 * DIGITS + 1), BLANK), np.zeros(len(teams), int)
@@ -105,6 +119,7 @@ class SmallReader:
         self.model_name, self.cut = f"small reader, step {q['step']}", float(q["cut"])
         self.net = _net(*q["arch"]).eval()
         self.net.load_state_dict(q["net"])
+        _fold(self.net)
         self.net.to(self.device)
         self.adapter_info = {"file": str(path), "step": int(q["step"]), "cut": self.cut}
         self.candidates, self.load_s = [], round(time.time() - t, 1)
