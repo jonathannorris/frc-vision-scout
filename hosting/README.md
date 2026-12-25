@@ -186,6 +186,17 @@ python3 hosting/sync.py --dry-run                           # privacy check, lis
 python3 hosting/sync.py --verify                            # upload, then compare every file through the site
 ```
 
+Then the homepage's counts and its team search list (since 24 Dec 2026 the hosting session does this itself):
+
+1. After `add_event.py`, run `python3 dashboard/landing_bake.py`.
+2. `git diff --stat` may show only `dashboard/index.html` and `dashboard/img/landing/teams.json`, and in `index.html` only the
+   counts may differ. If anything else changed, for example the bars of the latest events, stop: the website session looks at it.
+3. Run the page tests (`node --test tests/dashboard/*.test.mjs tests/hosting/*.test.mjs`), commit to main as "feat(dashboard):
+   homepage counts with ...", and push: `git fetch` first, fast-forward only.
+4. Release the pages after the data is live and verified, never before.
+
+The event's row and the totals in the docs go on a branch, for the main session to merge.
+
 - `--skip <match id>...` leaves those match folders uncopied (a match held for review, or a live export that must
   not be replaced by the PC's older copy). A skipped folder already on the Mac stays in the index; one that is not
   here stays out.
@@ -210,7 +221,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
 - `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
   for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2.1 MB a match that is 5.3 GB for 2,566 matches (24 Dec 2026), and 1.2 GB of ZIPs beside them.
+  At about 2.1 MB a match that is 5.6 GB for 2,713 matches (24 Dec 2026), and 1.3 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
 ## Roll back
@@ -227,7 +238,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-The site's data was 2,566 matches in 8,216 files, 5,282 MB, on 2026-12-24, and 6.52 GB with the events' ZIPs (the bucket also keeps
+The site's data was 2,713 matches in 8,511 files, 5,575 MB, on 2026-12-24, and 6.88 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
 `python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 2.6 MB a match, ZIPs included, is reached at roughly
 3,900 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
