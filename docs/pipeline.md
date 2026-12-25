@@ -1732,7 +1732,7 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   pictures) and `finish` (writing the parts' files side by side). Always on: boxes turned into rows a batch at a time, the views' band copied once, 40
   instead of 64 frames decoded ahead. A part's `finish()` that may still run the detector has to be named in `Taps.ON_CARD`. The files are the same either
   way; on two matches (one camera; side views) with stored boxes instead of the network its own work fell from 12.6 to 2.4 and
-  from 6.5 to 1.4 s a match on the Mac. On the PC, 2026cascmp, each run twice: detection alone 41.9 -> 33.8 s a match; beside the
+  from 6.5 to 1.4 s a match on the Mac. On the PC, 2026cascmp, two runs each (the old code beside the naming stream: one): detection alone 41.9 -> 33.8 s a match; beside the
   naming stream 76 -> 60 s, that stream 247 -> 239 s for three matches; peak memory of the whole PC no higher; same files, but for the last digit of a few
   confidences, in which two runs of the old code differ as well.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
