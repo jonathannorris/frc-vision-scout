@@ -187,7 +187,9 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 
 ## Settings worth knowing
 
-- **At a change of event the card does not wait.** Matches whose score bar and camera fit are ready are detected before the queue reads more bars, and it reads them two at a time (`bars_group`). The pack of
+- **At a change of event the card does not wait.** Matches whose score bar and camera fit are ready are detected at once; the other score bars are
+  read beside that (`bars_beside`, log `logs/steps_bars.log`), and each detection run takes all that are ready when it starts, because loading the detector costs about ten seconds a run. With
+  `"bars_beside": false` they are read `bars_group` (two) at a time before each run, as they are where the event still fits its cameras. The pack of
   a finished entry with `"keep_folders": true` is made beside the next entry (`pack_beside`, log `logs/pack.log`). The entry counts as finished before that. **Change nothing in its folders until
   it is listed under `packed` in `state.json`**, or the pack fails the comparison and is thrown away; a second pass has to wait for it.
 - **`"FRC_KEEP_CROPS": 1`** under `env`: the reader's crops come from the detector's pass (about 5 of 92 seconds a match saved, 24 Dec 2026). They lie on the disk until the match is read, 80 to 130 MB each.

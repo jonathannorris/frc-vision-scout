@@ -94,6 +94,7 @@ DEFAULTS = {
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
     "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 1,
     "crops_max": 60,          # with FRC_KEEP_CROPS=1 under "env": matches whose crops (80 to 130 MB) may lie between detection and reading; past that a group is detected without keeping them
+    "bars_beside": True,      # an event whose camera fits are done: its score bars are read beside the detections (bars_start()) instead of bars_group at a time before them
     "pack_beside": True,      # the pack of a finished entry with "keep_folders" is made beside the next entry (pack_poll()) instead of before it
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
@@ -296,6 +297,8 @@ class Queue:
         self.two: dict | None = None                  # the second process: {"p", "ev", "ms", "at", "t0", "fh"}
         self.packing: dict | None = None              # the pack being made beside the work: {"p", "ev", "t0"}
         self.pack_wait = 0.0
+        self.bars: dict | None = None                 # the score bars being read beside the card's work: {"p", "ms", "t0", "fh"}
+        self.bars_wait = 0.0
         self.two_on = False                           # both() allows it while its own steps run
         self.two_tried: set = set()                   # matches it did not finish are left to the usual detect step
         self.naming: list = []                        # the group both() is at
@@ -414,6 +417,7 @@ class Queue:
                 return
             self.beside_end(b[1])
             self.pack_end(b[1])
+            self.bars_end(b[1])
             if b[0] != (said or "").split(":")[0]:
                 said, said_at = f"{b[0]}: {b[1]}", 0.0
                 self.log(f"paused, {said}")
@@ -452,14 +456,14 @@ class Queue:
         """At start: the daemon was killed in the middle of a step. After a kill the files are as the step left them, so
         what it had recorded counts. After a reboot (power cut) a file can be missing although its stage was recorded:
         that step's stages are done again."""
-        b = self.state.get("open_beside")
-        if b and b["boot"] != boot_id():              # the second process, cut off by a reboot: as below
-            for m, had in b["done"].items():
-                st = read_json(self.out / m / "status.json")
-                if st is not None:
-                    st["stages"] = {s: r for s, r in st["stages"].items() if s in had}
-                    write_json(self.out / m / "status.json", st)
-        self.save(open_beside=None)
+        for b in (self.state.get("open_beside"), self.state.get("open_bars")):
+            if b and b["boot"] != boot_id():          # a process beside the steps, cut off by a reboot: as below
+                for m, had in b["done"].items():
+                    st = read_json(self.out / m / "status.json")
+                    if st is not None:
+                        st["stages"] = {s: r for s, r in st["stages"].items() if s in had}
+                        write_json(self.out / m / "status.json", st)
+        self.save(open_beside=None, open_bars=None)
         o = self.state.get("open_step")
         if not o:
             return
@@ -576,10 +580,12 @@ class Queue:
                 if why:
                     self.beside_end(why[1], quick=True)
                     self.pack_end(why[1])
+                    self.bars_end(why[1])
                     self.kill_child()
                     break
                 self.beside_poll()
                 self.pack_poll()
+                self.bars_poll()
                 hot = hot + 1 if busy and self.two is None and self.strained() else 0
                 if hot > 5:                           # about ten seconds in a row
                     why = ("strain", self.strained() or "strain")
@@ -894,13 +900,26 @@ class Queue:
             for m in todo():
                 if not (self.out / m / "match.json").exists():
                     self.leave_out(m, "no video on the NAS")
-        def detect():                                 # every match whose score bar and camera fit are there
+        def detect(once=False):                       # every match whose score bar and camera fit are there
             while [m for m in todo("detect") if self.ok(m, "overlay", "calibration")]:
                 self.same_detector()
                 ms = [m for m in todo("detect") if self.ok(m, "overlay", "calibration")][:self.cfg["detect_group"]]
                 self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0", **self.crops_env(len(ms))}, ("detect",))
+                if once:
+                    break
 
-        detect()                                      # what bars_ahead or an earlier run has left ready goes to the card first
+        fits = lambda ms: all((self.out / m / "calibration.json").exists() for m in ms)      # noqa: E731
+        ready = lambda: [m for m in todo("detect") if self.ok(m, "overlay", "calibration")]      # noqa: E731
+        while self.cfg["bars_beside"] and (ms := todo("overlay", "calibration")) and fits(ms):
+            # the bars are read beside the card's work, and each detection run takes all that are ready when it starts: loading the detector costs about ten seconds a run
+            self.wait_clear()
+            self.bars_start(ms)
+            if ready():
+                detect(once=True)
+            else:
+                self.sleep(POLL_S)
+                self.bars_poll()
+        detect()
         while todo("overlay", "calibration"):
             ms = todo("overlay", "calibration")
             fitted = all((self.out / m / "calibration.json").exists() for m in ms)
@@ -913,13 +932,7 @@ class Queue:
                     False, self.cfg["step_timeout_s"])
             except Yield:
                 continue
-            for m in ms:
-                if not self.ok(m, "overlay", "calibration"):
-                    v = (read_json(self.out / m / "status.json") or {}).get("verdict")
-                    if v in ("layout_unsupported", "no_bar", "needs_calibration"):
-                        self.leave_out(m, v)
-                    else:
-                        self.failed(m, "calibration", str(v))
+            self.no_bar([m for m in ms if not self.ok(m, "overlay", "calibration")])
             if fitted:
                 detect()
         detect()
@@ -1175,6 +1188,54 @@ class Queue:
                 return
             except Yield:
                 continue
+
+    def bars_start(self, ms: list[str]) -> None:
+        """Read the score bars of these matches in a process beside the steps, unless one runs or had to stop a minute ago."""
+        if self.bars is not None or time.time() < self.bars_wait:
+            return
+        fh = open(self.root / "logs" / "steps_bars.log", "ab")
+        fh.write(f"\n===== {now()} score bars beside {ms[0]}..{len(ms)}\n".encode())
+        fh.flush()
+        self.save(open_bars={"boot": boot_id(), "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}})
+        p = subprocess.Popen(["nice", "-n", "12", *self.batch("run", "--identity", "--until", "calibration", *self.cpu_args(), "--matches", *ms)], stdout=fh, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, env=self.env(False), cwd=self.root, start_new_session=True)
+        self.bars = {"p": p, "ms": list(ms), "t0": time.time(), "fh": fh}
+        self.log(f"score bars beside: {ms[0]}..{len(ms)}")
+
+    def bars_poll(self) -> None:
+        """When it has ended by itself: what lacks its bar then has failed, or is left out with the reason the batch gives."""
+        if self.bars is None:
+            return
+        if self.bars["p"].poll() is None:
+            if (mb := mem_available_gb() * 1024) < self.cfg["beside_min_mb"]:
+                self.bars_end(f"{mb:.0f} MB of memory available")
+            return
+        k, self.bars = self.bars, None
+        k["fh"].close()
+        os.sync()
+        self.save(open_bars=None)
+        self.no_bar([m for m in k["ms"] if not self.ok(m, "overlay", "calibration")])
+        self.log(f"score bars beside: {sum(self.ok(m, 'overlay', 'calibration') for m in k['ms'])} of {len(k['ms'])} read in {time.time() - k['t0']:.0f} s")
+
+    def bars_end(self, why: str) -> None:
+        """Stop it: the bars it was at are read again later."""
+        if self.bars is None:
+            return
+        k, self.bars = self.bars, None
+        self.end_group(k["p"])
+        k["fh"].close()
+        os.sync()
+        self.save(open_bars=None)
+        self.bars_wait = time.time() + 60
+        self.log(f"score bars beside: stopped, {why}")
+
+    def no_bar(self, ms: list[str]) -> None:
+        for m in ms:
+            v = (read_json(self.out / m / "status.json") or {}).get("verdict")
+            if v in ("layout_unsupported", "no_bar", "needs_calibration"):
+                self.leave_out(m, v)
+            else:
+                self.failed(m, "calibration", str(v))
 
     def crops_env(self, n: int) -> dict:
         """For a group of n matches about to be detected: FRC_KEEP_CROPS=0 when their crops would be too many on the disk. The reader then takes them from the video, as without the switch."""
@@ -1488,6 +1549,7 @@ class Queue:
         finally:
             self.beside_end("the queue ends")
             self.pack_end("the queue ends")
+            self.bars_end("the queue ends")
             if self.child is not None:
                 self.kill_child()
             self.lock.give()

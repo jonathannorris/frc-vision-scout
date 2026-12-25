@@ -38,7 +38,7 @@ if a[1].endswith("views"):
 ms = a[a.index("--matches") + 1:]
 until = a[a.index("--until") + 1] if "--until" in a else "trim"
 order = ["identify"] if until == "identify" else ["track_noreads", "match"] if until == "match" else \
-        ["detect"] if until == "detect" else \
+        ["detect"] if until == "detect" else ["precheck", "overlay"] if until == "calibration" else \
         ["match_decide", "identify", "track", "shots", "fuel", "figures", "export", "trim"]
 for m in ms:
     p = out / m / "status.json"
@@ -571,11 +571,34 @@ def test_kept_crops_are_limited(tmp_path):
     assert q.crops_env(99) == {}
 
 
+def test_score_bars_are_read_beside_the_detections(tmp_path):
+    """The real processes: an event that starts from its camera fits; a pause stops the reading, and it goes on afterwards."""
+    root = setup(tmp_path, env={"FAKE_S": 0.3})
+    c = json.loads((root / "queue.json").read_text())
+    c["events"][0]["seed_until"] = "cameras"
+    (root / "queue.json").write_text(json.dumps(c))
+    code = "import sys; from frc_vision_scout import season_queue as S; S.POLL_S = 0.05; S.mem_available_gb = lambda: 9.0; sys.exit(S.main(sys.argv[1:]))"
+    p = subprocess.Popen([sys.executable, "-c", code, "--root", str(root), "run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "PYTHONPATH": str(SRC)})
+    log = lambda: (root / "logs/queue.log").read_text() if (root / "logs/queue.log").exists() else ""      # noqa: E731
+    until(lambda: any(x.startswith(MS[0] + " detect") for x in did(root)))
+    (root / "PAUSE").write_text("a look")
+    until(lambda: "paused" in log())
+    n = len(did(root))
+    time.sleep(0.8)
+    assert len(did(root)) == n                                  # nothing goes on beside a pause
+    (root / "PAUSE").unlink()
+    assert p.wait(90) == 0
+    order = [x.split()[:2] for x in did(root)]
+    assert order.index([MS[0], "detect"]) < order.index([MS[-1], "overlay"])      # the card began before the last bar was read
+    assert "score bars beside" in log() and all((root / "staged/2026test" / m / "meta.json").exists() for m in MS)
+    assert json.loads((root / "state.json").read_text())["open_bars"] is None
+
+
 def test_ready_matches_go_to_the_card_before_more_score_bars():
     """fresh(): what already has its score bar and camera fit is detected before the queue reads the next bars."""
     q = SQ.Queue.__new__(SQ.Queue)
     done, seen = {"a": {"overlay", "calibration"}, "b": {"calibration"}, "c": {"calibration"}}, []
-    q.cfg, q.ev, q.out = {**SQ.DEFAULTS, "bars_group": 1, "env": {}}, {}, Path("/nowhere")
+    q.cfg, q.ev, q.out = {**SQ.DEFAULTS, "bars_group": 1, "bars_beside": False, "env": {}}, {}, Path("/nowhere")
     q.matches, q.left_out, q.ok = lambda ev: list(done), lambda m: False, lambda m, *st: set(st) <= done[m]
     q.wait_clear = q.same_detector = lambda: None
     q.cpu_args, q.batch = lambda: [], lambda *a: list(a)
