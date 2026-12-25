@@ -24,7 +24,8 @@ from . import config as cfg
 from . import layout as LY
 
 ROWS = (952, 1072)          # canonical rows that hold everything overlay.py looks at
-CHECK = 6                   # frames compared with OpenCV's before any is used
+CHECK, CHECK_MOST = 6, 300  # frames compared with OpenCV's: so many, and on until one has a picture in it (a black start proves nothing)
+PICTURE = 20.0              # spread of the values from which a frame counts as a picture
 THREADS = 4                 # of the decoder on the processor, as video.open_video
 
 
@@ -75,10 +76,17 @@ def frames(match_id: str):
     try:
         if size != (1920, 1080):
             raise Unusable(f"a video of {size[0]} x {size[1]}")
-        for i in range(CHECK * k):
+        i, shown = 0, False
+        while i < CHECK_MOST * k and not (shown and len(first) >= CHECK):
             ok, fr = cap.read()
-            if ok and i % k == 0:
+            if not ok:
+                break
+            if i % k == 0:
                 first.append(fr[y0:y1].copy())
+                shown = shown or bool(all(first[-1][::4, ::8, c].std() > PICTURE for c in range(3)))
+            i += 1
+        if not shown:
+            raise Unusable("no picture at the start to compare with OpenCV's")
     finally:
         cap.release()
     picture = np.zeros((1080, 1920, 3), np.uint8)

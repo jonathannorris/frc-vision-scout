@@ -113,6 +113,26 @@ def test_rows_from_ffmpeg_equal_opencv(match):
     assert all(np.array_equal(f, want[2 * i][BV.ROWS[0]:BV.ROWS[1]]) for i, f in got)
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg here")
+def test_a_black_start_is_not_enough_of_a_check(tmp_path, match, monkeypatch):
+    def video(p, black, pictures):
+        w = cv2.VideoWriter(str(p), cv2.VideoWriter_fourcc(*"mp4v"), 30, (1920, 1080))
+        for i in range(black + pictures):
+            w.write(np.zeros((1080, 1920, 3), np.uint8) if i < black else cv2.resize(np.random.default_rng(i).integers(0, 255, (27, 48, 3), np.uint8), (1920, 1080)))
+        w.release()
+
+    video(match, 30, 6)
+    real = BV.command
+    assert len(list(BV.frames("m"))) == 18
+    monkeypatch.setattr(BV, "command", lambda *a: [x.replace("format=bgr24", "format=rgb24") for x in real(*a)])      # another conversion
+    with pytest.raises(BV.Unusable, match="not the picture"):
+        list(BV.frames("m"))
+    monkeypatch.setattr(BV, "command", real)
+    video(match, 20, 0)
+    with pytest.raises(BV.Unusable, match="no picture"):
+        list(BV.frames("m"))
+
+
 @pytest.mark.parametrize("what", ["missing", "ends early", "other pixels"])
 def test_what_cannot_be_promised_is_said(match, monkeypatch, what):
     n = 1920 * 120 * 3

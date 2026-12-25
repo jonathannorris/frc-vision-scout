@@ -1431,8 +1431,13 @@ Measured on the batch PC (experiment 26), stage seconds per match (CPU-seconds i
 
 **The bar's rows alone, read in Blood** (experiment 106, 24 Dec 2026; the default). `ffmpeg` decodes the video and converts only the rows of
 the bar (`bar_video.py`), and one Blood kernel reads all fields of a frame (`native.read_bar`). A field where two digits, or the limit for
-"unreadable", are too close to call goes back to the Python reader (about 1 in 80). The first six frames are compared with OpenCV's, and with no `ffmpeg`, other
-pixels, an error, missing frames or a video that is not stored at 1920 x 1080 the stage reads whole frames as before.
+"unreadable", are too close to call goes back to the Python reader (about 1 in 80).
+
+Any computer may lack `ffmpeg` or have another version (the Mac, a rented machine), so every match is checked. The first frames, at least six and on until one has
+a picture in it, must equal OpenCV's to the byte; the end must come without an error and with the number of frames the file promises. Otherwise everything
+read so far is thrown away, the log says "the bar's rows alone cannot be used" with the reason, and the stage reads whole frames through OpenCV as before.
+That also happens without `ffmpeg`, with one older than 5.1 (it does not know `-fps_mode`) and for a video that is not stored at 1920 x 1080. Without a fitting Blood library Python
+reads the bar. Used so far: ffmpeg 8.1.2 on the home PC (SteamOS) and 9.1 on the Mac; no rented machine yet.
 
 On the home PC, 14 matches of 13 kinds of layout and video, all `overlay.csv` equal to the byte to the season's own files:
 
@@ -1443,7 +1448,7 @@ On the home PC, 14 matches of 13 kinds of layout and video, all `overlay.csv` eq
 | The same, decoded on the video chip | 11.0 to 19.9 s | 100.5 s |
 
 Most of what is left is the decoding itself. The video chip gives the same files and takes the least processor time (9 s against 20 for `2026oncmp2_qm81`), but
-copying the pictures back makes it slower, and it was not tried beside the models: it stays an option.
+copying the pictures back makes it slower, and it was never tried beside ROCm, that is while the models run on the same card: it stays an unused option.
 
 ## Automatic team identification
 
