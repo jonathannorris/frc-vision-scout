@@ -1880,8 +1880,8 @@ tracker). Run by Claude on three rented RTX 4090s, five workers each (four for H
 - **Robot models.** 188, 8729 and 7407 shoot over the intake side, not over the back (`bearing_note` in their profiles says who saw what; 9562 is
   open). Corrected after these renders, so Durham, North Bay and Einstein still show the old side. Rebuild them from the commit before this one.
 
-**Three new matches.** They are the tracking session's held-back test, so which matches, robots and results they have is written here only
-after that test. What made a new match of a known event quick (about an hour of preparation for all three):
+**Three new matches:** McMaster qualification 59, provincials Science semifinal 1 and Niagara semifinal 11. They were the tracker's held-back test, which is over; nothing
+is tuned on them. Their videos are in `VIDEOS.md`, their exact data on the website's Data page. What made a new match of a known event quick (about an hour of preparation for all three):
 
 1. The event's camera fits and venue were there. The wide cameras had not moved since the old match. The end cameras had, by up to 17 degrees: each
    was turned to its new place from points matched between the old and the new video (left over: 0.2 to 0.9 px at the median).

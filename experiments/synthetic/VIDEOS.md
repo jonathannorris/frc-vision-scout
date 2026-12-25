@@ -18,6 +18,9 @@ Names: `sim_<match>_<render or test>_<what>_<size>.mp4` for simulated video, `ov
 recorded data drawn on a real match video. Never reuse a name (a link someone already has must keep showing the same
 video).
 
+**The exact data of a simulated match** goes up beside its video as `sim_<match>_data.zip`, made by `dashboard/sim_matches.py`. The website's Data page (`/data`) lists every
+match in that script (19 on 25 December). A new simulated match gets a row in its `MATCHES`; then run it and upload the ZIP. The website is released separately.
+
 Until 15 December only purely simulated video went here, and anything showing the real broadcast picture stayed on
 the NAS. That day the owner asked for the overlay videos to go up as well, so videos with the real broadcast picture are now on the
 bucket too. The same list, with links, is on the explainer page, and the overlay videos have a page of their own.
@@ -25,13 +28,20 @@ bucket too. The same list, with links, is on the explainer page, and the overlay
 Overlay videos are 1080p only from 15 December (the owner's choice). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
 
-## The twelve matches in the new look (22 December)
+## The fifteen matches in the new look (22 December)
 
-One match for every Ontario district event, two of the Ontario provincials and two of Houston, drawn again with modelled people, the third realism
-pass and robots steadied in all three cameras. Whole broadcast frame, whole match, exact truth. Qualification 75 in the same look is render 8 below.
+Twelve matches drawn again (one for every Ontario district event, two of the Ontario provincials and two of Houston) and three new ones (the first
+three rows), with modelled people, the third realism pass and robots steadied in all three cameras. Whole broadcast frame, whole match, exact truth. Qualification 75 in the same look is render 8 below.
+
+The exact data of these fifteen matches and of four older ones (qualification 75, provincials Technology qualification 3, McMaster qualification 22, North Bay
+qualification 18) is public too, one small ZIP a match: every robot's place in every frame, every piece of fuel sent, and the totals. It sits beside the videos, for example
+[sim_2026onham_qm59_data.zip](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm59_data.zip).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
+| 22 Dec | Niagara, semifinal 11 | 1920 x 1080 | [sim_2026onwel_sf11m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_sf11m1_dec22_broadcast_1080p.mp4) | 43.0 |
+| 22 Dec | McMaster, qualification 59 | 1920 x 1080 | [sim_2026onham_qm59_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm59_dec22_broadcast_1080p.mp4) | 58.4 |
+| 22 Dec | Ontario provincials, Science division, semifinal 1 | 1920 x 1080 | [sim_2026oncmp1_sf1m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf1m1_dec22_broadcast_1080p.mp4) | 70.0 |
 | 22 Dec | McMaster, qualification 47 | 1920 x 1080 | [sim_2026onham_qm47_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_dec22_broadcast_1080p.mp4) | 53.5 |
 | 22 Dec | North Bay, qualification 2 | 1920 x 1080 | [sim_2026onnob_qm2_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_dec22_broadcast_1080p.mp4) | 42.1 |
 | 22 Dec | Humber, qualification 48 | 1920 x 1080 | [sim_2026ontor_qm48_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_dec22_broadcast_1080p.mp4) | 51.6 |
