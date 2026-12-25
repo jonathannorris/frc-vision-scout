@@ -186,6 +186,17 @@ python3 hosting/sync.py --dry-run                           # privacy check, lis
 python3 hosting/sync.py --verify                            # upload, then compare every file through the site
 ```
 
+Then the homepage's counts and its team search list (since 24 Dec 2026 the hosting session does this itself):
+
+1. After `add_event.py`, run `python3 dashboard/landing_bake.py`.
+2. `git diff --stat` may show only `dashboard/index.html` and `dashboard/img/landing/teams.json`, and in `index.html` only the
+   counts may differ. If anything else changed, for example the bars of the latest events, stop: the website session looks at it.
+3. Run the page tests (`node --test tests/dashboard/*.test.mjs tests/hosting/*.test.mjs`), commit to main as "feat(dashboard):
+   homepage counts with ...", and push: `git fetch` first, fast-forward only.
+4. Release the pages after the data is live and verified, never before.
+
+The event's row and the totals in the docs go on a branch, for the main session to merge.
+
 - `--skip <match id>...` leaves those match folders uncopied (a match held for review, or a live export that must
   not be replaced by the PC's older copy). A skipped folder already on the Mac stays in the index; one that is not
   here stays out.
