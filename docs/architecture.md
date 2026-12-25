@@ -392,7 +392,7 @@ As of 23 Dec 2026:
   of the largest cases two really scored little and one had attempts that were not seen (a Claude agent's look at stills).
 - **The fuel count** comes from the results screen since 24 Dec 2026 ([pipeline.md](pipeline.md#the-results-screen-frc_results_screen-on-by-default-since-dec-2026));
   1,821 matches changed. Of 4,750 alliances 95% now have exactly the official count, before 30% (Houston 99%, California 99%, North Carolina 97%, Ontario 87%:
-  most of Windsor's videos end before the screen). 6 are off by more than 30, before 138. The checks of the split below and above were made before this change.
+  most of Windsor's videos end before the screen). 6 are off by more than 30, before 138 (not counted: the 10 matches whose video shows a play that was later repeated, and 2026oncmp1_qm1, whose scoreboard broke). The checks of the split below and above were made before this change.
 - **Fuel that no robot gets:** 6.0% of the official count: human players 4.4%, no source 1.4%, not read 0.2%. At Cabarrus 25%.
 - **Human players' throws** (24 Dec 2026): 450 matches of 24 events were counted again with the throws an alliance view shows, where the field camera
   misses them ([pipeline.md](pipeline.md)). The totals above hardly moved; 610's average at North Bay rose from 161 to 168. In 1,107 matches, most of them in Houston, no
