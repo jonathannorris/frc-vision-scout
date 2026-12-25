@@ -16,6 +16,7 @@ video as before. Only a full card (gpu_share) stops the pass: the whole stage is
 from __future__ import annotations
 
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -26,6 +27,35 @@ ENV = "FRC_ONE_PASS"
 
 def enabled() -> bool:
     return os.environ.get(ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+class Behind:
+    """One helper thread behind the detector. At most WAIT batches wait for it; then give() waits, and the detector with it. What is given must own
+    its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory."""
+
+    WAIT = 32
+
+    def __init__(self):
+        self.pool, self.jobs, self.room = ThreadPoolExecutor(1), [], threading.Semaphore(self.WAIT)
+
+    def give(self, fn, *a):
+        self.room.acquire()
+        try:
+            j = self.pool.submit(fn, *a)
+        except BaseException:
+            self.room.release()
+            raise
+        j.add_done_callback(lambda _: self.room.release())
+        self.jobs.append(j)
+
+    def results(self) -> list:
+        try:
+            return [j.result() for j in self.jobs]
+        finally:
+            self.pool.shutdown()
+
+    def drop(self):
+        self.pool.shutdown(wait=False, cancel_futures=True)
 
 
 class Views:
@@ -81,30 +111,29 @@ class Colours:
 
         self.m, self.step = m, APP_STEP
         self.lo, self.hi, _ = track_window(load_summary(m)["events"], video_frames(m))
-        self.pool, self.jobs = ThreadPoolExecutor(1), []
+        self.work = Behind()
 
     def add(self, i, fr):
         pass
 
     def flushed(self, idx, frames, rows):
         from .detect import table
-        from .track_appearance import APP_CONF, features_of
+        from .track_appearance import APP_CONF, features_of_parts, parts_of
 
         d = table(rows)
         d = d[(d.conf >= APP_CONF) & (d.frame >= self.lo) & (d.frame <= self.hi) & ((d.frame - self.lo) % self.step == 0)]
         if len(d):
-            self.jobs.append(self.pool.submit(features_of, list(zip(idx, frames)), d))
+            self.work.give(features_of_parts, [(k, (up.copy(), lo.copy())) for k, (up, lo) in parts_of(zip(idx, frames), d)])
 
     def finish(self):
         from .track_appearance import save_features
 
-        got = [j.result() for j in self.jobs]
-        self.pool.shutdown()
+        got = self.work.results()
         save_features(self.m, [k for g in got for k in g[0]], [f for g in got for f in g[1]], self.lo, self.hi)
         return "ok"
 
     def drop(self):
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.work.drop()
 
 
 class Balls:

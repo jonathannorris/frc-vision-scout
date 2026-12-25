@@ -237,3 +237,56 @@ def test_another_cameras_frames_reach_no_part_of_the_pass(tmp_path, monkeypatch)
     rows = []
     d = pd.read_csv(detect.run("m", det=_Det(), taps=types.SimpleNamespace(add=lambda i, fr: None, flushed=lambda idx, fr, r: rows.extend(r))))
     assert not d.frame.isin([4, 5, 6]).any() and len(d) == 29 and [r["frame"] for r in rows] == d.frame.tolist()
+
+
+def test_the_helper_holds_cut_outs_and_no_more_than_its_bound(monkeypatch):
+    """What waits behind the detector owns its pixels (a view would keep the whole frame), and the detector waits when WAIT batches are behind."""
+    import threading
+    import time
+
+    from frc_vision_scout import one_pass as OP
+
+    monkeypatch.setattr(OP.Behind, "WAIT", 3)
+    go, w = threading.Event(), OP.Behind()
+    given = []
+
+    def feed():
+        for i in range(8):
+            w.give(lambda i=i: (go.wait(10), i)[1])
+            given.append(i)
+
+    t = threading.Thread(target=feed)
+    t.start()
+    time.sleep(.3)
+    assert len(given) == 3                  # one at work and two waiting; the fourth is held back
+    go.set()
+    t.join(10)
+    assert w.results() == list(range(8))
+    w = OP.Behind()
+    w.give(lambda: 1 / 0)                   # an error gives its place back and comes out at the end
+    for _ in range(6):
+        w.give(int)
+    try:
+        w.results()
+        raise AssertionError("no error")
+    except ZeroDivisionError:
+        pass
+
+
+def test_the_parts_hand_on_no_view_of_a_frame(monkeypatch, tmp_path):
+    from frc_vision_scout import identity_match_model as MM, one_pass as OP, track_appearance as TA
+
+    fr = np.random.default_rng(5).integers(0, 255, (1080, 1920, 3), np.uint8)
+    col, held = object.__new__(OP.Colours), []
+    col.lo, col.hi, col.step = 0, 100, 1
+    col.work = types.SimpleNamespace(give=lambda fn, parts: held.append((fn, parts)))
+    boxes = [(100., 200., 180., 260.), (-6.4, -3.2, 40.5, 44.1), (1880.2, 500.3, 1931., 548.8), (50., 60., 58., 90.)]
+    rows = [dict(frame=7, conf=.9, x0=a, y0=b, x1=c, y1=d, bx=a, by=d) for a, b, c, d in boxes]
+    monkeypatch.setattr("frc_vision_scout.detect.table", pd.DataFrame)
+    col.flushed([7], [fr], rows)
+    (fn, parts), = held
+    assert len(parts) == 3 and all(p.base is None and p.flags.owndata for _, two in parts for p in two)
+    k, f = fn(parts)
+    want = [TA.crop_feature(fr, *b) for b in boxes[:3]]
+    assert len(f) == 3 and all(a.tobytes() == b.tobytes() for a, b in zip(f, want))
+    assert all(not np.shares_memory(MM.cut_square(fr, b)[0], fr) for b in boxes)
