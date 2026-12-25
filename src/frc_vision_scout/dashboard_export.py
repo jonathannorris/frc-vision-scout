@@ -1718,8 +1718,8 @@ def write_index() -> dict:
                         "teams": {s: r.get("team") for s, r in robots.items()},
                         "event_key": m.get("event_key"), "tba_match_key": m.get("tba_match_key"),
                         "tba_label": tba.get("label"),
-                        # the match's own word, else the table's; the sentence stands once, in "notes"
-                        **({"human_throws_not_shown": t} if (t := list(m.get("human_throws_not_shown") or not_shown(m["id"], dark))) else {})})
+                        # the match's own word, else the table's (not for an alliance whose throws the match says are shown in part); the sentence stands once, in "notes"
+                        **({"human_throws_not_shown": t} if (t := list(m.get("human_throws_not_shown") or [x for x in not_shown(m["id"], dark) if x not in m.get("human_throws_partly_shown", {})])) else {})})
         if m.get("event_key"):
             eks.add(m["event_key"])
         for s, r in robots.items():

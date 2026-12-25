@@ -103,12 +103,13 @@ def test_the_index_says_where_no_camera_shows_a_human_players_throws(tmp_path, m
     monkeypatch.setattr(D, "DASH_DIR", tmp_path)
     monkeypatch.setattr(D, "TBA_DASH_DIR", tmp_path / "tba")
     own = {"red": "No camera shows ..."}
-    for m, extra in (("2026dal_qm1", {}), ("2026joh_qm1", {}), ("2026onnew_qm1", {"human_throws_not_shown": own}), ("2026onwat_qm1", {})):      # Houston: the table; a new one: its own word
+    for m, extra in (("2026dal_qm1", {}), ("2026joh_qm1", {}), ("2026onnew_qm1", {"human_throws_not_shown": own}), ("2026onwat_qm1", {}), ("2026utwv_qm1", {}), ("2026utwv_qm2", {"human_throws_partly_shown": {"red": "The camera shows only part ..."}})):      # Houston, Utah: the table; a new one: its own word
         (tmp_path / m).mkdir()
         (tmp_path / m / "meta.json").write_text(json.dumps({"id": m, "event_key": m.split("_")[0], "robots": {}, **extra}))
     idx = D.write_index()
     got = {x["id"]: x.get("human_throws_not_shown") for x in idx["matches"]}
     assert got["2026joh_qm1"] and set(got["2026joh_qm1"]) <= {"red", "blue"} and got["2026onnew_qm1"] == ["red"] and got["2026onwat_qm1"] is None
+    assert got["2026utwv_qm1"] == ["red"] and got["2026utwv_qm2"] is None      # its own word on part of the throws goes before the table
     assert idx["notes"]["human_throws_not_shown"].replace("{alliance}", "red").startswith("No camera shows the red human player's throws here")
 
 

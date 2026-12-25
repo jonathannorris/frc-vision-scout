@@ -201,6 +201,8 @@ def main() -> int:
             if {str(x.get("team")) for x in om["robots"].values()} != {str(x.get("team")) for x in meta["robots"].values()}:
                 n.append(f"FAULT other teams than {other}")
             miss = [x for x in T.lacking(p / m, d) if x.rsplit(".", 1)[-1] not in ("withheld", "doubtful", "robots_in_doubt")]      # marks of a robot that may be absent: gone when it is settled
+            if meta.get("human_throws_partly_shown"):      # another sentence in place of the old one
+                miss = [x for x in miss if not x.startswith("meta.json: human_throws_not_shown")]
             n += [f"FAULT lacks {x}" for x in miss[:5]]
             if abs(oq["match_s"] - q["match_s"]) > 1.5:
                 n.append(f"look match length {q['match_s']} s, {other} {oq['match_s']}")
