@@ -2974,3 +2974,24 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 #   bar_check.py --job $J --video $J/<render name>/final/broadcast.mp4 --step 10
 # The video list on the explainer page, from VIDEOS.md: uv run python experiments/synthetic/videos_html.py
 ```
+
+### Earlier seasons: the 2025 Ontario provincial final, first stills (25 December)
+
+The code for 2025 (REEFSCAPE) is in `y2025/`; the renderer is the same one, with two small additions for a job's extra
+cameras (`clip_start` and `hide`, a pattern of object names a camera does not draw). Jobs that set neither are unchanged.
+
+- `cad25.py` turns FIRST's 2025 field CAD into a small file with a surface per part, and takes out the six cages, which hang and
+  swing. The CAD and what is made from it stay out of the repository.
+- `field25.py` adds what the CAD lacks: carpet, tags, displays, barge prints, coral, algae and where each piece sits.
+  `venue25.py` is the hall, `robots25.py` the six robots with moving lifts, arms and intakes, built by hand from the broadcast.
+- `layout25.py` draws that broadcast's screen (it is not this season's), and `finish25.py` puts the pictures into it.
+- `build25.py` makes a job from a list of moments. For now it makes stills only: `stills_2025oncmp_f1m1.json` has four, with
+  robots and pieces placed by Claude from the video.
+
+Cameras were fitted for this match by Claude: 2.5 px for the field camera, 0.8 and 1.1 px for the end cameras, 4.7 and 2.0 px for the
+two cage cameras that replace them in the last 20 seconds. In a full-size still, reef tags 10 and 21 decode in the end views at the
+same pixel as in the real broadcast. Colours follow a curve per camera measured on the four real frames; of twelve
+patches of carpet, wall and floor checked, most end within 15 levels (of 255); the station wall and one carpet patch are 25 to 35 off. One card (RTX 4090, OptiX) drew the stills.
+
+Not done: robots that move from tracks, truth files for a whole match, clips. Known differences: people do not stand where the
+real ones stood, the far crowd is less dense, and robots carry no sponsor boards.

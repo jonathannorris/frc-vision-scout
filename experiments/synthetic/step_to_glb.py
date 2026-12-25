@@ -25,7 +25,7 @@ from OCP.collections import Sequence_TDF_Label
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Message import Message_ProgressRange
 from OCP.RWGltf import RWGltf_CafWriter
-from OCP.RWMesh import RWMesh_CoordinateSystem
+from OCP.RWMesh import RWMesh_CoordinateSystem, RWMesh_NameFormat
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.TCollection import TCollection_AsciiString, TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
@@ -83,6 +83,8 @@ def main():
     ap.add_argument("--deflection-mm", type=float, default=1.5, help="how far a triangle may stray from the true surface")
     ap.add_argument("--drop", default=DROP, help="regular expression of part names to leave out; '' keeps everything")
     ap.add_argument("--angle", type=float, default=0.5, help="largest turn between neighbouring triangles on a curve, radians")
+    ap.add_argument("--product-names", action="store_true",
+                    help="name the parts after their product, not their place in the assembly (2025's file has only numbers there)")
     a = ap.parse_args()
 
     t0 = time.time()
@@ -125,6 +127,8 @@ def main():
     writer = RWGltf_CafWriter(TCollection_AsciiString(a.glb), True)
     writer.SetMergeFaces(True)            # one mesh per part and colour instead of one per surface
     writer.SetSplitIndices16(False)
+    if a.product_names:
+        writer.SetNodeNameFormat(RWMesh_NameFormat.RWMesh_NameFormat_Product)
     writer.ChangeCoordinateSystemConverter().SetInputCoordinateSystem(RWMesh_CoordinateSystem.RWMesh_CoordinateSystem_Zup)
     if not writer.Perform(doc, StringMap(), Message_ProgressRange()):
         raise SystemExit("could not write the glTF file")
