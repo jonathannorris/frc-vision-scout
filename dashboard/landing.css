@@ -56,7 +56,10 @@ h2 { font-size: 26px; line-height: 1.12; text-wrap: balance; }
 .bar-nav { display: flex; align-items: center; gap: 8px; }
 .bar-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; background: #2b3038; color: #fff; font-size: 15px; font-weight: 700; white-space: nowrap; }
 .bar-nav a:hover { background: #3a414c; }
-@media (max-width: 359px) { .bar .brand { font-size: 17px; gap: 6px; } .bar-nav { gap: 4px; } .bar-nav a { padding: 0 8px; font-size: 14px; } }
+.bar-nav .bar-gh { flex: none; justify-content: center; width: 40px; padding: 0; border: 1px solid #3a414c; border-radius: 50%; background: none; } .bar-nav .bar-gh:hover { background: #2b3038; }
+@media (max-width: 430px) { .bar-nav { gap: 4px; } .bar-nav a { padding: 0 8px; } .bar-nav .bar-gh { width: 38px; min-height: 38px; } }
+@media (max-width: 374px) { .bar .brand { font-size: 17px; gap: 6px; } .bar-nav a { font-size: 14px; } }
+@media (max-width: 339px) { .bar .brand img { display: none; } }   /* the name, both links and the icon on one line */
 
 /* ---------------------------------------------------------------- 1. what this is */
 .say { padding-top: 6px; padding-bottom: 16px; }
