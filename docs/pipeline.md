@@ -683,20 +683,28 @@ number. `track_noshow.py` now checks each alliance after the first stitching:
 
 ```mermaid
 flowchart TD
-  A[First stitching: six chains] --> L{Team listed in<br/>no_show_checks.json?}
+  A[First stitching: six chains] --> L{Team listed as absent in<br/>no_show_checks.json?}
   L -- yes --> C[That team is absent: drop its chain,<br/>stitch the alliance again with two chains]
-  L -- no --> B{Three robots of this colour seen together in under 1.0% of match frames,<br/>two seen in at least 30%,<br/>exactly one team without a bumper read,<br/>and that team's chain detected under 30% of frames?}
-  B -- yes --> C
-  B -- no --> Q{Exactly one team disqualified in the official record,<br/>without a read, three seen in under 4.5%,<br/>two in at least 30%, and a chain without a read<br/>detected under 35% of frames?}
-  Q -- yes --> C
-  Q -- no --> D{Three seen together in under 4.5%<br/>and a chain without a read detected under 35%?}
+  L -- no --> D{Three robots of this colour seen together in under 4.5% of match frames<br/>and a chain without a bumper read detected under 35%?}
   D -- yes --> E[Keep six chains as before,<br/>flag the alliance: possible_no_show;<br/>teams without a read: may not have played,<br/>unless the list says all three played;<br/>robots the list calls doubtful are flagged too]
   D -- no --> F[Nothing changes]
+  E --> G[Someone looks at the pictures<br/>and enters the answer in the list]
+  G --> L
 ```
 
+- **The rule alone never makes a robot absent** (since 25 Dec 2026). Before, it emptied the slot of a robot that was never
+  seen (basis `rule`), and with weaker signs that of a disqualified one (`rule_dq`). A robot that stands behind the hub
+  all match looks the same to the software as one that is not there: 3176 in 2026incmp qm21 and 3309 in 2026cascmp qm25
+  were on the field. A robot on the field can be disqualified as well, so that is a hint in the note, not an answer. The
+  standing picture of the alliance's side view (the median over the match, compared with a neighbouring match) shows a
+  hidden robot. After the look it is entered as `"absent"`, or as `"doubtful"` with `"hidden": true`. The two exported
+  matches where the rule alone decided (2026cur qm68, 11304; 2026joh qm40, 6652) were looked at this way by one Claude
+  agent on 25 Dec 2026, and both robots stay absent.
+- An alliance where nothing of one team was seen while its partners were (three together in under 1.0% of frames, two in
+  at least 30%, one team without a read, its chain under 30%) gets the basis `unseen`: look at those first.
 - "Seen" counts detections with confidence 0.30 or more, split by colour (`p_red`).
-- Two teams without reads do not empty a slot by the detector alone. The rule cannot tell which of them is
-  missing, so it flags the alliance. The official record or the checked list can settle it (below).
+- With two teams without reads the rule cannot tell which of them is missing, so both are doubtful. The checked list
+  settles it (below).
 - A flagged alliance (`possible_no_show`) is not left with bad numbers (since 14 Dec 2026). Every team of it without
   a bumper read "may not have played": with one such team, that team; with two or more, all of them, because the
   rule cannot tell which is missing and the chain that is a real robot carries a number that was not read. The
@@ -708,26 +716,26 @@ flowchart TD
   average or ranking. A wrongly hidden robot costs one match of numbers; a phantom robot with numbers is wrong data.
 - Official record: the cached match list from The Blue Alliance (`data/tba/event__<event>__matches.json`,
   `dq_team_keys`) says which teams were disqualified. `match.json` can override it with `"disqualified":
-  {"red": [...], "blue": [...]}`. A disqualification is strong support but not proof: in the 2026 Ontario
-  events one disqualified robot was on the field, and a whole disqualified playoff alliance played. So it only
-  decides which team is missing when the detector already sees a short alliance; it never empties a slot alone.
+  {"red": [...], "blue": [...]}`. A disqualification is no proof: in the 2026 Ontario
+  events one disqualified robot was on the field, and a whole disqualified playoff alliance played. So a single
+  disqualified team of a flagged alliance is only named in the note and the reason.
 - Checked list: `data/out/<match>/no_show_checks.json` (next to the hand reads) names a team that did not play,
   with who checked it, when and from what. The tracker empties that slot whatever the rule says, and the reason
   also records what the rule alone would have decided. Format: `{"absent": [{"team", "alliance", "checked_by",
   "date", "method", "confirmation", "page_note", "note"}]}`; only `team` is required. Unless `confirmation` says
   otherwise, the page and `identity.json` say the entry is not confirmed by a person.
   The list may name two robots of one alliance (2026cahal qm14: one red robot played); both slots are emptied and
-  `identity.json` gets `absent_teams` with a reason for each. The rule by itself never empties more than one.
+  `identity.json` gets `absent_teams` with a reason for each.
 - The checked list can also clear a flag: `"played": [{"alliance", "checked_by", "date", "method", "confirmation",
   "note"}]` says that someone looked at the video and saw all three robots of that colour. The alliance then gets
-  no flag and no doubtful robot (it also overrides an emptying by the rule alone; a team listed as absent wins).
+  no flag and no doubtful robot (a team listed as absent wins).
 - And it can keep a case open: `"doubtful": [{"team", "alliance", ...}]` (same fields as `"absent"`, since 24 Dec 2026) is
   for a look that could not settle whether a robot played, or that found it standing hidden all match. Exactly the
   named robots are doubtful, whatever the rule says: their numbers stay out, those of their partners stay in. An
   absence wins over it, and it wins over `"played"`. First used at Asheville (2026ncash), where a robot can stand
   unseen on the far side of its own hub (qm21: a bumper corner in the same place all match).
-- Each emptied slot carries a basis: `rule` (detector only), `rule_dq` (detector plus the official record) or
-  `checked_list`, a short note for the page and the long reason with the shares and percentages.
+- Each emptied slot carries a basis: `checked_list`, or in exports before 25 Dec 2026 also `rule` (detector only) and
+  `rule_dq` (detector plus the official record), a short note for the page and the long reason with the shares and percentages.
 - An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no
   position, speed, box or zone. Every team keeps the slot the first stitching gave it (or the one `match.json`
   `slot_teams` pins), so slot-keyed inputs and analyses stay with the right team. The other alliance keeps its
@@ -776,7 +784,7 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
      played are identified (numbers read on the stills, or software reads on boxes the stills show on those
      robots), so the missing team is the third.
    - **unclear** otherwise: write nothing if the alliance is only flagged; its doubtful robots stay withheld. If the
-     rule alone emptied the slot, or doubts a partner whose number was read, list the robot under `"doubtful"`. A robot
+     rule doubts a partner whose number was read, list the robot under `"doubtful"`. A robot
      standing on the far side of its own hub can be completely hidden, so two robots followed all match do not prove
      that the third is missing: look for a drive through that place, or a bumper corner that never moves
      (`experiments/pc_rematch/hub_look.py` makes the pictures).

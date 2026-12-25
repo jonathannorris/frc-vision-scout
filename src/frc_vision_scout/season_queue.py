@@ -93,7 +93,7 @@ DEFAULTS = {
     # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
     "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 1,
-    "crops_max": 60,          # with FRC_KEEP_CROPS=1 under "env": matches whose crops (80 to 130 MB) may lie between detection and reading; past that a group is detected without keeping them
+    "crops_max": 60,          # with FRC_KEEP_CROPS=1 under "env": matches whose crops (80 to 130 MB) may lie between detection and reading; past that no group is detected beside the names until enough are read, and one whose turn has come is detected without keeping them
     "bars_beside": True,      # an event whose camera fits are done: its score bars are read beside the detections (bars_start()) instead of bars_group at a time before them
     "pack_beside": True,      # the pack of a finished entry with "keep_folders" is made beside the next entry (pack_poll()) instead of before it
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
@@ -297,6 +297,7 @@ class Queue:
         self.two: dict | None = None                  # the second process: {"p", "ev", "ms", "at", "t0", "fh"}
         self.packing: dict | None = None              # the pack being made beside the work: {"p", "ev", "t0"}
         self.pack_wait = 0.0
+        self.tuned: dict | None = None                # the tune.json this process has taken; the one in the state is for the reader
         self.bars: dict | None = None                 # the score bars being read beside the card's work: {"p", "ms", "t0", "fh"}
         self.bars_wait = 0.0
         self.two_on = False                           # both() allows it while its own steps run
@@ -673,6 +674,11 @@ class Queue:
         return (self.ev, ms[:self.cfg["beside_group"]], "identify") if len(ms) >= self.cfg["beside_read"] else None
 
     def beside_detect(self) -> tuple[dict, list[str], str] | None:
+        """detect_next(), held while its crops would be more than "crops_max": without kept crops the names take longer than a detector that waits costs."""
+        d = self.detect_next()
+        return None if d and self.crops_env(len(d[1])) else d
+
+    def detect_next(self) -> tuple[dict, list[str], str] | None:
         """(entry, matches, "detect"): the rest of the entry being run when it goes group by group ("one_camera"), else the
         first entry behind it that may start and whose camera fits are looked at. None: nothing to do."""
         def todo(ev):
@@ -777,12 +783,14 @@ class Queue:
             self.beside_poll()
 
     def tune(self) -> None:
-        """<root>/tune.json: settings changed between two groups, without a restart (workers, threads_per_worker, beside, ...; "env" is merged)."""
+        """<root>/tune.json: settings changed between two groups, without a restart (workers, threads_per_worker, beside, ...; "env" is merged). A queue that
+        starts again reads queue.json afresh, so it takes an unchanged tune.json too."""
         t = read_json(self.root / "tune.json")
-        if not isinstance(t, dict) or t == self.state.get("tuned"):
+        if not isinstance(t, dict) or t == self.tuned:
             return
         env = {**self.cfg["env"], **(t.get("env") or {})}
         self.cfg.update({k: v for k, v in t.items() if k in DEFAULTS and k not in ("events", "env", "python", "lock")}, env=env)
+        self.tuned = t
         self.save(tuned=t)
         self.log(f"tune.json: {json.dumps(t)}")
 
