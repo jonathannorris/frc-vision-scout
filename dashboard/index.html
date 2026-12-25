@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FRC Vision Scout: open scouting data from FRC match videos</title>
-<meta name="description" content="AI models and code watch broadcasts of FIRST Robotics Competition matches, find every robot, and trace where it drives and what it scores. The result is an open scouting dataset that anyone can use.">
+<meta name="description" content="Vision models and code watch broadcasts of FIRST Robotics Competition matches, find every robot, and trace where it drives and what it scores. The result is an open scouting dataset that anyone can use.">
 <meta name="theme-color" content="#121316">
 <script src="js/front-door.js"></script>
 <link rel="icon" href="img/landing/mark.svg" type="image/svg+xml">
@@ -61,7 +61,7 @@
   <!-- ============================================================ 1. what this is -->
   <section class="say wrap">
     <h1>We turn FRC match videos into open scouting data.</h1>
-    <p class="lead">AI models and code find each robot in the broadcast, then trace where it drives and what it scores. Anyone can use the data:
+    <p class="lead">Vision models and code find each robot in the broadcast, then trace where it drives and what it scores. Anyone can use the data:
       <b id="nMatches">3,063</b> matches and <b id="nTeams">1,063</b> teams so far.</p>
   </section>
 
@@ -253,7 +253,7 @@
   <section class="how wrap" id="how">
     <div class="how-say">
       <h2>How it works</h2>
-      <p><b>Three AI models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
+      <p><b>Three vision models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
         on its bumper, the other compares how it looks with photos of that team's robot.</p>
       <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored the fuel, and reads
         clock, score and fuel off the score bar.</p>
