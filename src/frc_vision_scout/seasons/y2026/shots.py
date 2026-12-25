@@ -1030,13 +1030,18 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
 
 def drop_stall_launches(match_id: str, L: pd.DataFrame, stats: dict) -> pd.DataFrame:
     """Launches whose launch frame lies in a broadcast stall's cut (stalls.py) are dropped: the frozen picture shows
-    no flight and the replay shows flights already counted before the freeze. Recorded in stats["broadcast_stalls"]."""
+    no flight and the replay shows flights already counted before the freeze. So are those in a stretch without a usable picture
+    (match.json no_picture). Recorded in stats["broadcast_stalls"]."""
     from ... import stalls as ST
 
     fm = ST.frame_map(match_id)
     if fm.empty or not len(L):
         return L
-    gone = fm.in_cut(L.launch_frame.to_numpy(int))
+    f = L.launch_frame.to_numpy(int)
+    gone = fm.in_cut(f)
+    for x in ST.for_match(match_id)["stalls"]:             # entered by hand: the camera's fit does not hold there
+        if x["kind"] == "no_picture":
+            gone |= (f >= x["unseen"][0]) & (f < x["unseen"][1])
     stats["broadcast_stalls"] = {"rule": ST.RULE, "cuts": [list(c) for c in fm.cuts],
                                  "launches_in_cuts_dropped": int(gone.sum()),
                                  "attributed_dropped": int((gone & (L.slot.fillna("") != "")).sum())}
