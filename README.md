@@ -185,9 +185,9 @@ As of 24 Dec 2026 the site has 2,713 matches, 936 teams and 30 official in-seaso
 - **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
   broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
   robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
-- **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. 4.1% of its fuel has no source, against 1.6% over the
-  whole site. Its human players get too little fuel, 1.6%: the camera hardly shows red's throws, and blue's are missed. So its robots'
-  autonomous fuel is probably too high.
+- **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. Its human players get 4.2% of the fuel and 1.4% has no
+  source, since the split was made again on the evening of 24 Dec 2026 (before 1.6% and 4.1%). The camera shows only part of red's throws,
+  so red robots' autonomous fuel may be a little too high.
 - **Hemlock** (a division of Michigan's state championship): 91% of its names are confirmed. One camera, so no scoring attempts are
   counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.87), because few scoring attempts are seen
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
@@ -230,8 +230,8 @@ Honest limits:
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
   it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
   video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.4% of the official
-  count goes to no robot: human players get 3.6%, 1.6% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
-  In 1,174 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
+  count goes to no robot: human players get 4.0%, 1.5% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
+  In 1,097 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
   there, often by 2 to 3 each; the match and team pages say so.
   One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
 - **Time defended** (new) comes from the same rule as close defence, which was checked on 24 stretches of video; the time
