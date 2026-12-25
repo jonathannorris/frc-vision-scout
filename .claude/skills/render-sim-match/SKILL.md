@@ -25,7 +25,8 @@ since, so read each one before using it.
   else heavy meanwhile.
 - **Nothing large in the repo.** Jobs, pictures, videos and truth files go under `data/work/synth_20261212/` (git-ignored)
   and on the NAS. FIRST's field CAD, logo pack and photos have no licence shown: read them from the NAS, never commit
-  them or pictures made with them.
+  them or the textures made from them. Of the pictures made with them only small stills of finished matches are in the repo:
+  `experiments/synthetic/sim_matches_images/` for the video page, `dashboard/img/landing/sim_*.jpg` for the site's Data page.
 - **Ask before downloading or installing** software or assets (name, source, size).
 - Report counts, what was not checked, speeds in ft/s. A check made by an agent is "checked by Claude", never by the owner.
 
