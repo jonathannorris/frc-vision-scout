@@ -224,7 +224,8 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
   what it needs and changes nothing; `js/data.js` keeps only the last loaded `frames.json`, for any other match the
   replay gets the file's versioned URL), `field.json`, and `replay3d/team_types.json?v=<version>` (season robot types,
   tall or low; below). Without the team types every robot is drawn tall.
-- The page drives time. The replay is mounted with `clock: "host"` (it never advances time itself, and no call the
+- The page drives time. The replay is mounted with `clock: "host"` (while playing it runs on between the frames the page sends
+  and steers to them, so the picture moves at the screen's rate, not at 30 frames a second; paused it shows exactly the frame sent; no call the
   page makes on it fires a callback, so nothing echoes), `keyboard: "none"` (the page's keys work everywhere, also in
   full screen) and `ui: {scoreBar: "fullscreen", timeline: "fullscreen", chips: "fullscreen"}`: its own score bar,
   play / scrub / speed row and team chips are hidden in the page (which has its own score strip, transport, timeline
@@ -233,7 +234,8 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
   - Page to replay, on every render of Playback (each frame change, and each play / pause / speed change of the
     page's player, which re-renders): `seek(sec)` to the frame shown, in seconds from the match start (`meta.json`
     `events.match_start`, else the first tracked frame, as the replay counts), and `play()` / `pause()` / `setRate(x)`
-    when the player's state differs from what was last given, so its full-screen controls show the truth.
+    when the player's state differs from what was last given: they start, stop and pace the replay's time between
+    frames, and its full-screen controls show the truth.
   - Replay to page: its controls only ask. `onRequestPlay` / `onRequestPause` play or pause the page's player;
     `onRequestSeek(sec)` seeks the page to that frame (light "scrub" seeks while asked repeatedly, one full seek
     200 ms after the last, then the frame is sent back, because the replay ignores `seek()` while its bar is dragged);

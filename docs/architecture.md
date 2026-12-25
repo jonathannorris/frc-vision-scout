@@ -267,7 +267,9 @@ simulation was fitted to (fuel, carpet, paint), shading between pieces of fuel, 
 the robots, and the fuel simulation was made about three times faster in Chrome with the same result to the last bit.
 An experiment with the simulation in Blood (WebAssembly) was a little faster still, but most of the gain was in
 the data layout, so the replay stays plain JavaScript. The self-test passes in Chrome, Firefox and Safari's engine on a
-Mac; no real phone was tested. The picture below is older.
+Mac; no real phone was tested. The page sends the replay whole video frames, 30 a second; since 25 Dec 2026 the replay
+runs its own time on between them and draws the robots on a lightly smoothed path (positions are saved to the
+centimetre), because a followed robot shook: it stood still in every other picture. The picture below is older.
 
 ![The 3D replay seen from a red driver station, Waterloo qualification 27](../experiments/replay3d/screenshots/52_station_red2_1280x720_qm27.png)
 
