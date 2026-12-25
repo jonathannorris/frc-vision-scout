@@ -909,6 +909,9 @@ chance. What helped was a random number painted on a bumper over the real strip,
 | Southern California (`2026cascmp`) | 24 | big, short reading, as in the season run | 83.3 % | 12.9 % | 3.9 % |
 | | | small | 86.1 % | 9.9 % | 4.0 % |
 
+**Passing unsure strips on to the big reader** (margins of 2 to 10 on the pipeline's scale) was replayed as well and is not built: confirmed 97.1 % at Hemlock, 97.7 % in Utah, 86.2 % in
+Southern California, the same names changed for the same time, and 1,200 to 1,800 slices a match for the big reader on top.
+
 The cut (a margin of 7 counts as a read) was chosen on the first two events with an earlier state of the network; Southern California took no part in any choice.
 
 **Names that changed:** 0.02 % of the time in the first two events, 0.13 % in Southern California. In no place are both names confirmed. A Claude agent looked at all 21
