@@ -146,7 +146,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 25 Dec 2026 the site has 3,189 matches, 1,097 teams and 35 official in-season events:
+As of 25 Dec 2026 the site has 3,321 matches, 1,105 teams and 36 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -157,6 +157,7 @@ As of 25 Dec 2026 the site has 3,189 matches, 1,097 teams and 35 official in-sea
 | Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
 | Southern California State Championship (California) | 126 of 135 | Houston weights | two-way | 126 | 126 | 126 | 72 / 12 / 16% | 12.0% |
+| Northern California State Championship (California) | 132 of 136 | Houston weights | two-way | 132 | 131 | 131 | 80 / 11 / 9% | 6.4% |
 | Indiana State Championship (Indiana) | 90 of 92 | Version 4 | two-way | 90 | none | none | 75 / 15 / 10% | 7.7% |
 | Chesapeake District Championship (Chesapeake) | 121 of 123 | Version 4 | two-way | 121 | 118 | 121 | 76 / 13 / 11% | 7.8% |
 | Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 77 / 16 / 7% | 4.4% |
@@ -176,13 +177,13 @@ As of 25 Dec 2026 the site has 3,189 matches, 1,097 teams and 35 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 3,189 matches with grades 81 / 9 / 11% of named time is confirmed, probable and unknown.
-  658 matches are flagged for a check of the names.
-- **Robots that did not play:** 184 in 171 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 181, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
-- **Not on the site:** 144 of 3,333 official matches (57 in Houston, 48 in Ontario, 17 in Israel, 13 in California, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Michigan).
+- **Names:** over the 3,321 matches with grades 81 / 9 / 11% of named time is confirmed, probable and unknown.
+  669 matches are flagged for a check of the names.
+- **Robots that did not play:** 186 in 173 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 183, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
+- **Not on the site:** 148 of 3,469 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Michigan).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -211,6 +212,13 @@ As of 25 Dec 2026 the site has 3,189 matches, 1,097 teams and 35 official in-sea
   no person confirmed them. Two short wrong names remain: in qualification 6 7415 is shown as 696 for three seconds, in 44 9452 briefly as 4322. That 1160
   (qualification 43) and 2658 (46) were absent was judged by Claude agents; the first of three answers on 2658 differed. 3309 stood hidden behind the hub all through
   qualification 25, so its numbers are left out.
+- **Northern California State Championship:** 132 of 136 matches. Qualification 26 has no video, and in 63, 71 and 81 the camera view does not fit.
+  Fuel per robot fits the official ratings well (correlation 0.95 over the qualification matches). 262 of 264 alliance totals are exactly the official ones; both alliances of
+  qualification 58 are 6 and 14 too low, because its video shows no results screen. Human players get 5.8% of the fuel, 0.1% has no source. Robots are out of sight for an
+  eighth of the time with the short gaps counted, mostly behind the referees at the near edge; 4990 most (23%), 1671, 3501, 4135 and 846 least (7%). 80% of the names are
+  confirmed, no match below 60%. Team 8 is the weakest, because only a small 8 stands at the corners of its bumper. Qualification 74 was
+  broadcast without the side cameras, so it has no counted scoring attempts. In qualification 41 the video jumps twice by three seconds. That 5817 (qualification 23) and 581 (97) were absent was judged by
+  Claude agents, two each; no person confirmed it.
 - **Indiana State Championship:** 90 of 92 matches; qualification 57 has no video, and in 4 the camera view does not fit. One camera, so no scoring
   attempts are counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.93). 175 of 180 alliance totals are exactly the
   official ones; the other five (qualification 42, playoff 9 and final 3) are 4 to 12 fuel too low, because the results screen could not be used.
