@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from .config import DEFAULT_MATCH_ID, out_dir
+from . import bar_video
 from . import config as cfg
 from .seasons import game
 from .video import iter_frames
@@ -185,6 +186,17 @@ class GlyphClassifier:
                     self.kinds[kind] = (z[k], z[kind + "_y"])
         self.memo_on = fast_enabled()
         self.memo: dict = {}
+        self.bar = None                 # native.BarReader, made at the first frame
+
+    def quick(self, frame: np.ndarray):
+        """native.read_bar's answer for a whole frame (experiment 106); None without the kernel or with FRC_OVERLAY_FAST=0."""
+        from . import native
+
+        if not self.memo_on or not native.enabled():
+            return None
+        if self.bar is None:
+            self.bar = native.use("BarReader", self) or False
+        return native.use("read_bar", self.bar, frame) if self.bar else None
 
     def read(self, img: np.ndarray, mode: str, kind: str) -> tuple[str | None, float]:
         """Return (string, worst glyph distance); string None if nothing or unreadable.
@@ -291,15 +303,21 @@ def parse(kind: str, s: str | None):
 
 def read_frame_values(frame: np.ndarray, clf: GlyphClassifier) -> dict:
     row: dict = {k: np.nan for k in VALUE_COLS}
-    row["bar"] = bar_visible(frame)
-    row["red_arrow_score"] = arrow_score(frame, "red")
-    row["blue_arrow_score"] = arrow_score(frame, "blue")
+    quick = clf.quick(frame)
+    if quick:
+        row["bar"], (row["red_arrow_score"], row["blue_arrow_score"]), said = quick
+    else:
+        row["bar"], said = bar_visible(frame), {}
+        row["red_arrow_score"] = arrow_score(frame, "red")
+        row["blue_arrow_score"] = arrow_score(frame, "blue")
     row["read_ok"] = {}
     if not row["bar"]:
         return row
     for name, (rect, mode, kind) in REGIONS.items():
         x0, y0, x1, y1 = rect
-        s, _ = clf.read(frame[y0:y1, x0:x1], mode, kind)
+        s = said.get(name, ...)
+        if s is ...:                    # no kernel, or it was too close to call
+            s, _ = clf.read(frame[y0:y1, x0:x1], mode, kind)
         v = parse(kind, s)
         if name == "timer" and v:
             row["timer_s"] = v[0]
@@ -612,8 +630,6 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -> pd.DataFrame:
     cfg.use_match(match_id)
     clf = GlyphClassifier()
-    rows = []
-    team_reads: list[dict] = []
     n_cv, n_prev = cv_threads(), cv2.getNumThreads()
     if n_cv > 0:
         cv2.setNumThreads(n_cv)
@@ -625,9 +641,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
         if shots_detect.shared_enabled():   # FRC_SHARE_BLOBS: shots blobs from this video pass
             share = shots_detect.BlobCollector(match_id)
     complete = False
-    try:
-        frames = iter_frames(match_id, step=step, as_broadcast=True)      # the bar is drawn over the picture: no stripes in it
-        for i, frame in (share.tee(frames) if share else frames):
+
+    def read(frames):
+        rows, team_reads = [], []
+        for i, frame in frames:
             r = read_frame_values(frame, clf)
             r["frame"] = i
             r.pop("read_ok", None)
@@ -636,6 +653,19 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
                 team_reads.append(read_teams(frame, clf))
             if verbose and i % 1000 == 0:
                 print(f"frame {i}  {time.time() - t0:.1f}s", flush=True)
+        return rows, team_reads
+
+    try:
+        got = None
+        if step == 1 and share is None and fast_enabled() and bar_video.enabled():      # only the bar's rows of the video
+            try:
+                got = read(bar_video.frames(match_id))
+            except bar_video.Unusable as e:
+                print(f"the bar's rows alone cannot be used ({e}): whole frames", flush=True)
+        if got is None:
+            frames = iter_frames(match_id, step=step, as_broadcast=True)      # the bar is drawn over the picture: no stripes in it
+            got = read(share.tee(frames) if share else frames)
+        rows, team_reads = got
         complete = True
     finally:
         if share is not None:
