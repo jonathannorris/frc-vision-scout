@@ -1761,7 +1761,8 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   after the paths, and names, checks and files are made once. The pass without views is left out when the views showed nothing. Counting the
   reader's votes, the ties between views and field and the export's name grades use arrays instead of a small table per row. All stage files of
   seven matches of six events were equal to the byte (Mac), with one difference: `work/<match>/track/view_tracklets.csv` is no longer left over from
-  an earlier pass when the result uses no view. Nothing reads that file.
+  an earlier pass when the result uses no view. Nothing reads that file. On the PC (three matches of 2026cascmp, both streams, two runs
+  each) every result file was equal as well; first tracking 5.2 -> 3.7 s, final tracking 8.7 -> 6.1 s, export 3.5 -> 2.4 s a match.
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
