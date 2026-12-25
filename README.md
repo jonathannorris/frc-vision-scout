@@ -145,7 +145,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,794 matches, 974 teams and 31 official in-season events:
+As of 25 Dec 2026 the site has 2,852 matches, 1,003 teams and 32 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -155,6 +155,7 @@ As of 24 Dec 2026 the site has 2,794 matches, 974 teams and 31 official in-seaso
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
 | Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
+| Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 73 / 18 / 9% | 4.7% |
 | Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | Hemlock (Michigan) | 96 of 97 | Version 4 | two-way | 96 | none | none | 91 / 5 / 5% | 3.7% |
@@ -171,13 +172,13 @@ As of 24 Dec 2026 the site has 2,794 matches, 974 teams and 31 official in-seaso
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 2,794 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
-  519 matches are flagged for a check of the names.
-- **Robots that did not play:** 175 in 162 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 172, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
-- **Not on the site:** 114 of 2,908 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah, 2 in Florida, 1 in Michigan).
+- **Names:** over the 2,852 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
+  569 matches are flagged for a check of the names.
+- **Robots that did not play:** 178 in 165 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 175, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
+- **Not on the site:** 131 of 2,983 official matches (57 in Houston, 48 in Ontario, 17 in Israel, 4 in California, 2 in Utah, 2 in Florida, 1 in Michigan).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -196,6 +197,12 @@ As of 24 Dec 2026 the site has 2,794 matches, 974 teams and 31 official in-seaso
   Where 2992 and 6647 play together (qualification 41, playoffs 1, 7 and 11, both finals), 2992 probably gets too little fuel and 6647 too
   much: 2992 scores from behind in a high arc, and the software mostly sees the robot in front. 2992 averages 99 fuel in those six matches
   and 199 with other partners. Found with the official ratings and a Claude agent's look at one of the matches.
+- **Israel District Championship** (July 2026): 58 of 75 matches, with every alliance total exactly the official one, and fuel per robot
+  that fits the official ratings very well (correlation 0.98). Qualifications 1 and 2 and the 13 playoff matches before the finals have no
+  video on The Blue Alliance; the two finals are left out because red glass spoils their pictures. The videos are small (1280 x 720, but for qualification 43),
+  so the names are weaker: 73% confirmed. The numbers of 8 teams were read by eye by Claude agents, and no person confirmed them.
+  4744 has no confirmed name at all and is unknown for 42% of its time; 5614 and 11480 are weak too. The side cameras are used in one match only.
+  The red wall in the camera fit is off by 3 to 4 inches. Robots are out of sight for 8.5% of the time with the short gaps counted.
 - **Hemlock** (a division of Michigan's state championship): 91% of its names are confirmed. One camera, so no scoring attempts are
   counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.87), because few scoring attempts are seen
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
