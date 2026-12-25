@@ -1083,7 +1083,22 @@ Known limits:
 - **Too few attempts, and the older source knows still less.** Where the counter finds less than 0.8 attempts a fuel, the split falls back to the field camera's older launches. It now
   keeps the counter if those leave more of the bar's fuel without a launch 1.7 to 3.7 s before (`fuel_views.still_better`; only for the field camera's counts).
   `2026flta_qm1` blue: the older source left 120 of 161 fuel without a source and gave the main scorer 9%; seen in the video it has 78%, with the counter 73%. The attempts stay marked
-  `attempts_low`, the grade is B at best. No simulated match shows this case: with
+  `attempts_low`, the grade is B at best.
+  - Checked against the video in seven alliances, the counter's split is nearer in **six of seven**. Besides `2026flta_qm1`, readers who knew none of our numbers looked at 20 moments
+    of each when the bar goes up (`bar_moments.py`, 24 Dec 2026). Distance = half the sum of the differences between the shares of the three robots, people and nobody, in points:
+
+    | Alliance | Older source | Counter |
+    |---|---|---|
+    | `2026utwv_qm21` blue | 40.7 | **17.5** |
+    | `2026utwv_qm28` blue | 41.0 | **23.5** |
+    | `2026utwv_qm38` red | 70.9 | **11.2** |
+    | `2026utwv_sf11m1` blue | 40.1 | **16.2** |
+    | `2026flta_qm61` blue (25 fuel) | 85.8 | **41.8** |
+    | `2026flta_sf11m1` red | **23.4** | 32.5 |
+
+  - What stays wrong: in four of the six the strongest scorer gets 16 to 27 points too little. In `2026flta_sf11m1` that is 2992, which scores from the far side of the field beside
+    the red tower, in a high arc. The counter finds few of those flights, and where 6647 scores in front of it at the same time, it finds 6647's.
+  - No simulated match shows this case: with
   nearly half of the attempts taken out the older source was the better one there, and the rule fell back in 42 of 42 cases as before.
 - What the two rules change elsewhere: in 44 matches of Sacramento, San Francisco, Pinnacles, Half Moon Bay, Daly, North Bay and Humber no robot's fuel, range or grade; at the
   field camera's events 1 to 2% of the fuel goes from nobody to the human players, in Ontario nothing. At Tallahassee's first ten matches nobody's share falls from 13.9 to 6.8%.
