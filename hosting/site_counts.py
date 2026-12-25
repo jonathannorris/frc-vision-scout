@@ -127,7 +127,7 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
     graded, plain = named(lambda r, c: c["graded"]), named(lambda r, c: not c["graded"])
 
     part = lambda k, c: str(c[k]) if c[k] else "none"  # noqa: E731
-    md = [f"As of {date} the site has {t['on']:,} matches, {teams} teams and {len(n)} official in-season events:", "",
+    md = [f"As of {date} the site has {t['on']:,} matches, {teams:,} teams and {len(n)} official in-season events:", "",
           "| Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together "
           "| Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown "
           "| Robots not seen |",
@@ -163,10 +163,10 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
     if "Houston" in region:
         bits.insert(1, f"{region['Houston']['on']:,} from the {region['Houston']['events']} fields of the championship in Houston")
     new = which([r["name"] for r, _ in table if r["detector"] != "v3"], every)
-    facts = [["On the site", f"{t['on']:,} matches in {len(n)} events"], ["Teams", f"{teams}"],
+    facts = [["On the site", f"{t['on']:,} matches in {len(n)} events"], ["Teams", f"{teams:,}"],
              ["With graded names", f"{t['graded']:,} matches"], ["Detector version 4, or Houston's weights", new]]
     status = [
-        {"state": "done", "title": f"On the site: {t['on']:,} matches, {len(n)} events, {teams} teams ({date})",
+        {"state": "done", "title": f"On the site: {t['on']:,} matches, {len(n)} events, {teams:,} teams ({date})",
          "text": "Matches: " + "; ".join(bits) + f". {t['official'] - t['on']} more official matches of these events are not on "
          f"the site. Every robot has a team number, given by software, and no person has confirmed them. {t['flagged']} matches "
          f"carry a flag that asks for a check of the names. {t['absent']} robots that never took the field are marked as absent: "
@@ -225,7 +225,7 @@ def write(idx: dict, n: dict[str, Counter], root: Path = ROOT) -> list[str]:
 def show(idx: dict, n: dict[str, Counter], root: Path) -> None:
     t = sum(n.values(), Counter())
     print(f"index.json of {idx['generated_at']}")
-    print(f"{t['on']:,} matches of {t['official']:,} official, {len(idx['teams'])} teams, {len(n)} events")
+    print(f"{t['on']:,} matches of {t['official']:,} official, {len(idx['teams']):,} teams, {len(n)} events")
     print(f"{t['graded']} matches with name grades: confirmed / probable / unknown {shares(t)} % of named time; "
           f"{t['both']} of them named by reader and matcher together")
     print(f"{t['flagged']} matches flagged for a check; {t['absent']} absent robots in {t['absent_m']} matches; "
