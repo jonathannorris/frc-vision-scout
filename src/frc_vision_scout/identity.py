@@ -118,7 +118,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
-            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "either", "short": ""}
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "either", "short": "", "small": ""}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
 # code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
 # on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner
@@ -144,7 +144,7 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float),
         "merge_adapter": ("FRC_IDENTITY_MERGE_ADAPTER", _flag), "end_tied": ("FRC_IDENTITY_END_TIED", _flag),
         "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str),
-        "short": ("FRC_IDENTITY_SHORT", str),
+        "short": ("FRC_IDENTITY_SHORT", str), "small": ("FRC_IDENTITY_SMALL", str),
         "splits": ("FRC_IDENTITY_SPLITS", lambda v: v.strip().lower()),
         "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
@@ -194,6 +194,10 @@ def settings(**over) -> dict:
     if s["splits"] not in SPLITS:
         raise ValueError(f"FRC_IDENTITY_SPLITS must be one of {SPLITS}, not {s['splits']!r}")
     from .identity_short import parse
+    if s["small"]:           # identity_small.py: one look at the whole strip, so no slices to save and no splits to try
+        if not Path(s["small"]).is_file():
+            raise RuntimeError(f"FRC_IDENTITY_SMALL: no such file {s['small']}")
+        s.update(short="", cascade="", splits="own", adapter="", model=f"small bumper reader ({Path(s['small']).name})")
     s["short"] = parse(s["short"])
     if s["short"] and (s["windows"] != "few4" or s["cascade"]):
         raise ValueError("FRC_IDENTITY_SHORT needs FRC_IDENTITY_WINDOWS=few4 and no FRC_IDENTITY_CASCADE")
@@ -662,6 +666,10 @@ _READER: Reader | None = None
 def get_reader(s: dict) -> Reader:
     """One model per process (the batch runner can call run() for many matches)."""
     global _READER
+    if s.get("small"):
+        from . import identity_small
+        _READER = identity_small.get(s["small"], s["device"])
+        return _READER
     merge = bool(s.get("merge_adapter")) and bool(s.get("adapter"))
     if (_READER is None or _READER.model_name != s["model"] or _READER.fast != bool(s["fast"])
             or _READER.adapter != (s.get("adapter") or "") or _READER.merged != merge):
@@ -675,6 +683,8 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
     Preprocessing (cropping, resizing, the processor) runs in a background thread while the GPU scores."""
     from .shots_fastfit import prefetch
 
+    if hasattr(reader, "score_strips"):      # FRC_IDENTITY_SMALL
+        return reader.score_strips(d, crops)
     items = []
     t_prep = [0.0]
 

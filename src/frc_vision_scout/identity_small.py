@@ -1,0 +1,145 @@
+"""A small bumper reader (FRC_IDENTITY_SMALL=<weights file>; experiment 106, 25 Dec 2026; off unless set).
+
+In place of the big text model (identity.Reader, four overlapping slices a crop, a decoder that spells every team number) one small network looks
+once at the whole bumper strip of a crop (48 x 192 pixels) and gives the digits along its width. The score of a team number is the exact probability
+of its digits in that order, with anything between them (CTC), so a team it has never seen is compared like any other, and a number split around a gap
+or a corner needs no rules of its own.
+
+It was trained on strips of finished matches with the names the pipeline gave the robots, and on the same strips with a random number painted on: the
+second half is what makes it read digits. Without it, it knew the training robots by their looks and guessed on others.
+
+What follows is as with the big reader: scores less their medians, margins, doubts, the tie of the end views, weak reads. `cut` in the weights file is
+the margin that counts as a read; scores are scaled so that it lands on 10, the margin the rest of the pipeline knows. The network needs torch only."""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+H, W, BLANK, DIGITS = 48, 192, 10, 5
+WINDOW = "band"          # the name of the whole strip among identity's windows
+BATCH = 256
+
+
+def _net(w: int, d: int, layers: int):
+    import torch
+    from torch import nn
+
+    class Res(nn.Module):
+        def __init__(self, a, b, st=(1, 1)):
+            super().__init__()
+            self.c1, self.b1 = nn.Conv2d(a, b, 3, st, 1, bias=False), nn.BatchNorm2d(b)
+            self.c2, self.b2 = nn.Conv2d(b, b, 3, 1, 1, bias=False), nn.BatchNorm2d(b)
+            self.k = nn.Sequential(nn.Conv2d(a, b, 1, st, bias=False), nn.BatchNorm2d(b)) if a != b or st != (1, 1) else nn.Identity()
+
+        def forward(self, x):
+            return torch.relu(self.k(x) + self.b2(self.c2(torch.relu(self.b1(self.c1(x))))))
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.f = nn.Sequential(nn.Conv2d(3, w, 3, 1, 1, bias=False), nn.BatchNorm2d(w), nn.ReLU(), Res(w, w, (2, 2)), Res(w, w),
+                                   Res(w, 2 * w, (2, 2)), Res(2 * w, 2 * w), Res(2 * w, 4 * w, (2, 1)), Res(4 * w, 4 * w), Res(4 * w, d, (2, 1)), Res(d, d))
+            self.p = nn.Parameter(torch.zeros(1, W // 4, d))
+            self.t = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, 8, 2 * d, .1, batch_first=True, norm_first=True), layers,
+                                           enable_nested_tensor=False)
+            self.o = nn.Linear(d, 11)
+
+        def forward(self, x):
+            return self.o(self.t(self.f(x).mean(2).transpose(1, 2) + self.p)).float().log_softmax(-1)
+
+    return Net()
+
+
+def lattice(teams: list[int]) -> tuple[np.ndarray, np.ndarray]:
+    """Team numbers -> their digits with blanks around each (n, 2 * DIGITS + 1), and how much of the row is used."""
+    a, n = np.full((len(teams), 2 * DIGITS + 1), BLANK), np.zeros(len(teams), int)
+    for i, t in enumerate(teams):
+        s = str(int(t))
+        a[i, 1:2 * len(s):2], n[i] = [int(c) for c in s], 2 * len(s) + 1
+    return a, n
+
+
+def number_scores(lp: np.ndarray, teams: list[int]) -> np.ndarray:
+    """log probability of each number: lp (strips, places, 11) -> (strips, numbers). The forward sum of CTC."""
+    lat, n = lattice(teams)
+    e = lp.astype(np.float64)[:, :, lat]                                  # strips, places, numbers, states
+    skip = np.zeros(lat.shape, bool)                                      # from a digit straight to the next, if they differ
+    skip[:, 3::2] = lat[:, 3::2] != lat[:, 1:-2:2]
+    a = np.full((len(lp), *lat.shape), -np.inf)
+    a[..., :2] = e[:, 0, :, :2]
+    for t in range(1, lp.shape[1]):
+        b = a.copy()
+        b[..., 1:] = np.logaddexp(b[..., 1:], a[..., :-1])
+        b[..., 2:] = np.logaddexp(b[..., 2:], np.where(skip[:, 2:], a[..., :-2], -np.inf))
+        a = b + e[:, t]
+    r = np.arange(len(teams))
+    return np.logaddexp(a[:, r, n - 1], a[:, r, n - 2])
+
+
+def strip(c: np.ndarray, r) -> np.ndarray | None:
+    """The bumper strip of one crop (the band of identity.window_images, whole width) in the network's size, BGR. None: too small."""
+    import cv2
+
+    bx0, by0, bx1, by1 = int(r.x0 - r.cx0), int(r.y0 - r.cy0), int(r.x1 - r.cx0), int(r.y1 - r.cy0)
+    h, w = by1 - by0, bx1 - bx0
+    b = c[max(0, by0 + int(.45 * h)):min(c.shape[0], by1 + int(.08 * h)), max(0, bx0 - int(.05 * w)):bx1 + int(.05 * w)]
+    if b.shape[0] < 4 or b.shape[1] < 8:
+        return None
+    return cv2.resize(b, (W, H), interpolation=cv2.INTER_AREA if b.shape[0] > H else cv2.INTER_CUBIC)
+
+
+class SmallReader:
+    """Stands where identity.Reader does: get_reader() gives it out, score_windows() hands it the crops."""
+
+    fast, merged, adapter, splits = False, False, "", "own"
+
+    def __init__(self, path: str, device: str = "auto"):
+        import torch
+
+        t = time.time()
+        self.torch, self.path = torch, path
+        self.device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu") if device == "auto" else device
+        self.dtype = torch.float32
+        q = torch.load(path, map_location="cpu", weights_only=True)
+        self.model_name, self.cut = f"small reader, step {q['step']}", float(q["cut"])
+        self.net = _net(*q["arch"]).eval()
+        self.net.load_state_dict(q["net"])
+        self.net.to(self.device)
+        self.adapter_info = {"file": str(path), "step": int(q["step"]), "cut": self.cut}
+        self.candidates, self.load_s = [], round(time.time() - t, 1)
+
+    def set_candidates(self, teams: list[int], splits: str = "own") -> None:
+        self.candidates = [int(t) for t in teams]
+
+    def digits(self, x: np.ndarray) -> np.ndarray:
+        """Strips (n, H, W, 3) BGR -> log probabilities (n, places, 11)."""
+        torch = self.torch
+        with torch.inference_mode():
+            v = torch.from_numpy(x).to(self.device).permute(0, 3, 1, 2).float()
+            return self.net((v / 255 - .5) / .25).cpu().numpy()
+
+    def score_strips(self, d, crops: list) -> tuple[np.ndarray, list, dict]:
+        """As identity.score_windows: (scores (n, 6), [(crop row, window)], timing)."""
+        t0, X, items = time.time(), [], []
+        for j, r in enumerate(d.itertuples()):
+            s = strip(crops[j], r)
+            if s is not None:
+                X.append(s)
+                items.append((j, WINDOW))
+        t1 = time.time()
+        lp = [self.digits(np.stack(X[i:i + BATCH])) for i in range(0, len(X), BATCH)]
+        t2 = time.time()
+        S = number_scores(np.concatenate(lp), self.candidates) * (10 / self.cut) if lp else np.zeros((0, len(self.candidates)))
+        return S, items, {"score_wall_s": round(time.time() - t0, 1), "model_calls_s": round(t2 - t1, 1), "preprocess_cpu_s": round(t1 - t0, 1)}
+
+
+_READER: SmallReader | None = None
+
+
+def get(path: str, device: str = "auto") -> SmallReader:
+    """One model per process."""
+    global _READER
+    if _READER is None or _READER.path != path:
+        _READER = SmallReader(path, device)
+    return _READER
