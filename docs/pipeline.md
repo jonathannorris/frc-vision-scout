@@ -570,8 +570,8 @@ When view evidence is doubtful the robot stays "not seen":
   `seen_twice` (counts, dropped pieces, and `partners_elsewhere_tracklets`: kept pieces during which both alliance
   partners are seen by the field camera at least 2 m away, as a note only), and the first views-on pass's measures
   are written to `work/<match>/track/seen_twice_pass1.csv`.
-- Passes: the match is first tracked with the views off, which gives each robot's top speed without views. Each
-  views-on pass then leaves out what the checks refused in earlier passes and, for every robot whose top speed is more
+- Passes: the match is tracked with the views on and once with the views off, which gives each robot's top speed without views
+  (not needed when the views showed nothing: then both are the same). Each views-on pass then leaves out what the checks refused in earlier passes and, for every robot whose top speed is more
   than 0.3 m/s (1 ft/s) above its top speed without views, all of its view observations (if it has none left, all of
   its alliance's: views can re-route joins far from any view frame). The stitching runs again without them, so no
   chain is joined through a refused piece. A pass that refuses nothing is the result; when a robot is still faster
@@ -1747,6 +1747,11 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **Passes of one tracking run share their first steps** (`track._once`): detections, tracklets and the matcher's scores are made once, not in every pass with
   and without the alliance views. With the sheet the final tracking took 5.7 and 10.0 seconds instead of 16.8 and 21.3 on the Mac; on the home PC 3.3 to 3.4
   instead of 5.4 to 5.6 (four matches of Israel; 3.8 instead of 9.5 seconds of processor time), with tracks, identities and robot summary equal to the byte.
+- **Only the resulting pass gets names and files** (`track.Draft`, 25 Dec 2026). Which pass is the result is known only after it, so a pass now stops
+  after the paths, and names, checks and files are made once. The pass without views is left out when the views showed nothing. Counting the
+  reader's votes, the ties between views and field and the export's name grades use arrays instead of a small table per row. All stage files of
+  seven matches of six events were equal to the byte (Mac), with one difference: `work/<match>/track/view_tracklets.csv` is no longer left over from
+  an earlier pass when the result uses no view. Nothing reads that file.
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.

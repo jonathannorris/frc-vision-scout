@@ -185,8 +185,8 @@ def other_colour(T: pd.DataFrame, det: pd.DataFrame | None) -> set:
          zip(det.frame, det.x0, det.y0, det.alliance)}
     seen = (T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)
     reach = np.where(seen, COLOUR_FREE_M, COLOUR_LOST_M)
-    at = {k: g[["x_m", "y_m", "reach"]].to_numpy(float) for k, g in
-          T.assign(reach=reach)[T.x_m.notna()].groupby(["alliance", "frame"])}
+    placed = T.assign(reach=reach)[T.x_m.notna()]
+    at, where, none = placed.groupby(["alliance", "frame"]).indices, placed[["x_m", "y_m", "reach"]].to_numpy(float), np.zeros(0, int)
     out = set()
     for s, g in T[(T.status == "detected") & T.x0.notna()].sort_values("frame").groupby("slot"):
         al = g.alliance.iloc[0]
@@ -201,7 +201,7 @@ def other_colour(T: pd.DataFrame, det: pd.DataFrame | None) -> set:
                 continue
             bad = 0
             for i in run:
-                q = at.get((foe, fr[i]), np.zeros((0, 3)))
+                q = where[at.get((foe, fr[i]), none)]
                 bad += bool((np.hypot(*(q[:, :2] - xy[i]).T) < q[:, 2]).any())
             if bad >= COLOUR_SHARE * len(run):
                 out |= {(s, f) for f in range(int(fr[run[0]]) - 5, int(fr[run[-1]]) + 6)}
@@ -517,11 +517,12 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
     sl, first = T.slot.to_numpy(), (T.seg.to_numpy() < (1000 if r2 and rules() == 3 else 1))
     out = cls.copy()
     sure = ("a", "b", "h", "c") + (("n", "k") if r2 else ())
+    known, row = P.isin(sure).to_numpy(), P.index.get_indexer(fr)
+    partners = {s: [j for j, o in enumerate(P.columns) if o[0] == s[0] and o != s] for s in set(sl)}
     for i in np.where((cls == "") | (cls == "w"))[0]:
-        s, f = sl[i], fr[i]
-        partners = [o for o in P.columns if o[0] == s[0] and o != s]
+        s = sl[i]
         contested = r2 and fills.get(s) == "z"   # the crops of this robot name another team: elimination does not cure that
-        if len(partners) == 2 and not contested and f in P.index and all(P.at[f, o] in sure for o in partners):
+        if len(partners[s]) == 2 and not contested and row[i] >= 0 and all(known[row[i], j] for j in partners[s]):
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
