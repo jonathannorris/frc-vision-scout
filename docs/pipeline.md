@@ -1073,6 +1073,20 @@ Known limits:
 - **A count that cannot be** is not used: more than twice the fuel on the bar plus 100 attempts (`fuel_views.MANY`, `too_many`). The alliance is split
   from the field camera's launches as before the counter, shows no attempts and gets grade B at best; `fuel_report.json` and `meta.json` hold
   `attempts_impossible`: `{alliance: [attempts, fuel]}`. Not for Ontario's alliance views.
+- **Fuel that no attempt explains** (24 Dec 2026, experiment 109). At Tallahassee, a near camera 7 m up, 13.9% of the first ten matches' fuel had no
+  source, elsewhere 0.5 to 4%. Eighty such moments were looked at blind in the video:
+  - **The counter had seen a flight that fits no robot in the time before** (55% of the moments): a person threw it, by share 77%, in a third look at 24 fresh moments
+    92%. Such fuel now goes to the human player (`fuel_views.throws_seen`, `fuel._thrown`). It touches only fuel without a source: no robot gains or loses any. These flights are no
+    evidence beside counted attempts, because that picture shows only pieces of the throws.
+  - **No flight at all before it:** mostly a robot on the far side of its own hub, where the ball rises behind the hub and into the score bar. Giving it to the robots that
+    stand there was tried and dropped: in a fresh look only half of it was a robot's, a third the right robot's. It stays without a source.
+- **Too few attempts, and the older source knows still less.** Where the counter finds less than 0.8 attempts a fuel, the split falls back to the field camera's older launches. It now
+  keeps the counter if those leave more of the bar's fuel without a launch 1.7 to 3.7 s before (`fuel_views.still_better`; only for the field camera's counts).
+  `2026flta_qm1` blue: the older source left 120 of 161 fuel without a source and gave the main scorer 9%; seen in the video it has 78%, with the counter 73%. The attempts stay marked
+  `attempts_low`, the grade is B at best. No simulated match shows this case: with
+  nearly half of the attempts taken out the older source was the better one there, and the rule fell back in 42 of 42 cases as before.
+- What the two rules change elsewhere: in 44 matches of Sacramento, San Francisco, Pinnacles, Half Moon Bay, Daly, North Bay and Humber no robot's fuel, range or grade; at the
+  field camera's events 1 to 2% of the fuel goes from nobody to the human players, in Ontario nothing. At Tallahassee's first ten matches nobody's share falls from 13.9 to 6.8%.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.

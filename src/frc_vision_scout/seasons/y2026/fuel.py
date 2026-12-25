@@ -314,6 +314,8 @@ def load_inputs(match_id: str) -> Inputs:
         views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
         views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
+        views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[hub.best_slot.fillna("").map(lambda s: bool(s) and alliance_of(s) == al)] for al in ALLIANCES}, inc, f0)
+        views["low"] = [al for al in views["low"] if al not in views["few"]]
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
             e = views["events"]
@@ -346,6 +348,8 @@ def load_inputs(match_id: str) -> Inputs:
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps, found=found))
+    if use_views and views["alliances"]:
+        inp.extra["throws_seen"] = FV.throws_seen(match_id, views, fm, f0, len(frames))
     screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
     end, tele = int(ev["match_end"]) - f0, int(ev["teleop_start"]) if ev.get("teleop_start") is not None else None
     tried = None
@@ -754,6 +758,8 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
                              float(p[j]), float(p.max())))
         if al in seen_als:       # the counter's launches: a ball goes to a robot and a period together (_by_period)
             cells[al], rows, inc_int = _by_period(inp, al, E, K, Kt, P, caps, med_lag)
+        if al in (thrown := inp.extra.get("throws_seen", {})):
+            rows, inc_int = _thrown(inp, S, thrown[al], K, rows, inc_int)
         balls[al] = pd.DataFrame(rows, columns=["c", "src", "launch_est", "p", "p_max"])
         cum[al] = np.cumsum(inc_int, axis=1)
         assert (cum[al].sum(0) == np.cumsum(y)).all()
@@ -828,6 +834,20 @@ def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarra
             inc[j, i] += 1
             rows.append((int(f[i]), S[j], int(round(f[i] - Wt[j, q, i] / W[j, q, i])), float(P[j, i]), float(P[:, i].max())))
     return W, rows, inc
+
+
+def _thrown(inp: Inputs, names: list, throws: np.ndarray, K: np.ndarray, rows: list, inc: np.ndarray) -> tuple[list, np.ndarray]:
+    """Fuel that no attempt explains (unattributed) goes to the human player where the counter saw one of its throws in the time that fits (fuel_views.throws_seen).
+    All other fuel stays where it is, so no robot gains or loses any."""
+    near, out, inc = np.convolve(throws, K > 0)[:len(throws)] > 0.5, [], inc.copy()
+    for r in rows:
+        i = r[0] - int(inp.frames[0])
+        if r[1] == "unattributed" and near[i]:
+            inc[len(names), i] -= 1
+            inc[names.index("HP"), i] += 1
+            r = (r[0], "HP", *r[2:])
+        out.append(r)
+    return out, inc
 
 
 def period_of_frame(inp: Inputs, f) -> np.ndarray:
@@ -1087,6 +1107,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     Cest = contributions(inp, est.cfg)
     views = inp.extra.get("views")
     seen_als, caps = views["alliances"] if views else [], _limits_split(inp, est)
+    few = views.get("few", []) if views else []
     low_als, many = views.get("low", []) if views else [], (views.get("many") or {}) if views else {}
     shared = FR.published(inp, est, rb, caps)[0]      # fuel_range.py: robots whose attempts were counted in their view
     bare, lost = FR.bare(inp, est), LOST.ranges(inp, est, rb)
@@ -1133,6 +1154,9 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 if al in many:
                     g = "B" if g == "A" else g
                     why += f"; {many[al][0]} scoring attempts were counted for {many[al][1]} fuel, which cannot be, so split by the field camera"
+                if al in few:
+                    g = "B" if g == "A" else g
+                    why += "; fewer scoring attempts were seen than balls scored"
                 if al in low_als:
                     g = "B" if g == "A" else g
                     why += "; fewer scoring attempts were seen than balls scored, so split by the field camera"

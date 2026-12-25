@@ -520,3 +520,56 @@ def test_a_count_that_cannot_be_is_not_used_and_says_so(match, monkeypatch):
     assert (FV.read(m, None, 0, 10 ** 9, without=["red"])["events"].alliance == "blue").all()
     (od / VL.REPORT_FILE).write_text(json.dumps(dict(source="alliance_view")))                                  # Ontario's views: never
     assert split(m)[0].extra["views"]["many"] == {}
+
+
+def _in_the_field_camera(m, throws=()):
+    """the counts as the field camera's counter leaves them, with flights that fit no robot"""
+    od = cfg.out_dir(m)
+    (od / VL.REPORT_FILE).write_text(json.dumps(dict(source=VL.SOURCE_FIELD)))
+    ev = pd.read_csv(od / VL.EVENTS_FILE, keep_default_na=False)
+    more = events([(f, "R1", "human_player", 0) for f in throws]).assign(slot="", team="")
+    pd.concat([ev, more], ignore_index=True).to_csv(od / VL.EVENTS_FILE, index=False)
+
+
+def test_fuel_without_an_attempt_goes_to_the_human_player_whose_throw_was_seen(match, monkeypatch):
+    """2026flta: 14% of the fuel had no source; the counter had seen people's throws before a good third of it."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    ov = pd.read_csv(cfg.out_dir(m) / "overlay.csv")
+    for f in (700, 702, 850):                                       # three more on the bar, long after the last attempt
+        ov.loc[ov.frame >= f, "red_fuel"] += 1
+    ov.to_csv(cfg.out_dir(m) / "overlay.csv", index=False)
+    robots = ["fuel_est", "fuel_low"]
+    views()
+    _in_the_field_camera(m)
+    _, _, r0, a0 = split(m)
+    assert a0.loc[("red", "total")].unattributed == 3 and a0.loc[("red", "total")].human_player == 0
+    views()
+    _in_the_field_camera(m, throws=[700 - LAG, 150])                 # one before the first two; one while robots fire: they keep their fuel
+    _, _, r1, a1 = split(m)
+    assert a1.loc[("red", "total")].human_player == 2 and a1.loc[("red", "total")].unattributed == 1 and a1.check_sum_ok.all()
+    pd.testing.assert_frame_equal(r0[robots], r1[robots])
+    (cfg.out_dir(m) / VL.REPORT_FILE).write_text(json.dumps(dict(source="alliance_view")))                       # Ontario's views: never
+    assert split(m)[3].loc[("red", "total")].unattributed == 3
+
+
+def test_a_count_of_too_few_is_kept_where_the_older_launches_explain_less(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    b1 = [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)]
+    few = [(100 + 7 * i, "R1", "own_hub", 0) for i in range(35)]     # 35 of 50: too few, but spread over all of the fuel
+    views(few + b1)
+    assert split(m)[0].extra["views"]["low"] == ["red"]              # the alliance views fall back as before
+    L = pd.read_csv(cfg.out_dir(m) / "launches.csv", keep_default_na=False)
+    full, od = L.copy(), cfg.out_dir(m)
+    L[~(L.slot.isin(["R1", "R2"]) & (L.launch_frame > 130))].to_csv(od / "launches.csv", index=False)
+    _in_the_field_camera(m)
+    inp, _, rf, _ = split(m)
+    v = inp.extra["views"]
+    assert v["low"] == [] and v["few"] == ["red"] and v["alliances"] == ["red", "blue"]
+    r = rf.loc[("R1", "total")]
+    assert r.launch_source == VL.SOURCE_FIELD and r.confidence != "A" and "fewer scoring attempts" in r.confidence_reason
+    n = {(x["slot"], x["period"]): x for x in FV.robot_launches(v, inp.periods, inp.teams)}
+    assert n["R1", "total"]["attempts_low"] is True and n["B1", "total"]["attempts_low"] is False
+    full.to_csv(od / "launches.csv", index=False)                    # older launches all over the match: they explain as much
+    assert split(m)[0].extra["views"]["low"] == ["red"]

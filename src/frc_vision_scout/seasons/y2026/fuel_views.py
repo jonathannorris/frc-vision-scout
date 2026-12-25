@@ -47,6 +47,7 @@ SEEN, CLOSE_M = (0.92, 0.79, 0.80), 1.5   # share of launches found: usually, th
 BAD_HIGH = 0.5        # the high of the launches goes up by this share of those seen badly (either of the last two)
 RAISE = True          # more fuel than counted launches in a period: the count goes up to the fuel (False: only its high)
 LOW_RATIO = 0.8       # simulated matches: 0.86 at least, 32 real provincials and Niagara matches: 2 of 60 alliances below
+COUNTED_AFTER = (1.7, 3.7)                   # s from a launch to the bar: the usual window of the fuel stage's fitted lag
 MANY = (2.0, 100)     # times the bar's fuel, and so many more: 137 of 168 alliances at 2026utwv before rolls(), 1 of 2,700 elsewhere in the field camera
 DOUBT_FUEL, DOUBT_RATIO = 100, 2.0   # in Ontario at most 1.74 times the bar on real matches, 1.96 in simulation (experiment 102)
 
@@ -233,7 +234,32 @@ def too_few(views: dict, periods: list, scored: dict) -> list[str]:
     many (pale balls before lamps or a white screen) that its shares say nothing."""
     _, a, b = _with_sums(periods)[-1]
     return [al for al in views["alliances"] if scored[al][0] > 0 and
-            sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) + scored[al][1] < LOW_RATIO * scored[al][0]]
+            _attempts(views, al, a, b) + scored[al][1] < LOW_RATIO * scored[al][0]]
+
+
+def _attempts(views: dict, al: str, a: int, b: int) -> int:
+    return sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al)
+
+
+def still_better(views: dict, low: list, older: dict, bar: dict, f0: int) -> list[str]:
+    """Those of low (too_few) whose split keeps the counter all the same, because the field camera's older launches, to which it would fall back, explain still less:
+    more fuel on the bar has none of them COUNTED_AFTER s before. older: alliance -> their frames; bar: alliance -> fuel counted in each frame from f0 on.
+    2026flta_qm1 blue: 106 attempts for 161 fuel, the older source 13 for robots; it left 120 to nobody. Only for the field camera's counts; the alliance
+    views were measured with the fall back (experiment 103)."""
+    from .view_launches import SOURCE_FIELD
+
+    if views.get("source") != SOURCE_FIELD:
+        return []
+
+    def without(al, frames):
+        y = bar[al]
+        t = np.concatenate([[0], np.cumsum(np.bincount(np.clip(np.asarray(frames, int) - f0, 0, len(y) - 1), minlength=len(y)))])
+        i = np.arange(len(y))
+        a, b = (np.clip(i - int(s * cfg.FPS), 0, len(y)) for s in reversed(COUNTED_AFTER))
+        return y[t[np.clip(b + 1, 0, len(y))] - t[a] == 0].sum()
+
+    e = views["events"]
+    return [al for al in low if without(al, e[(e.alliance == al) & (e.target == "own_hub")].launch_frame) < without(al, older[al])]
 
 
 def too_many(views: dict, periods: list, scored: dict) -> dict:
@@ -246,6 +272,24 @@ def too_many(views: dict, periods: list, scored: dict) -> dict:
     _, a, b = _with_sums(periods)[-1]
     n = {al: sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) for al in views["alliances"]}
     return {al: [int(k), int(scored[al][0])] for al, k in n.items() if scored[al][0] > 0 and k > MANY[0] * scored[al][0] + MANY[1]}
+
+
+def throws_seen(match_id: str, views: dict, fm, f0: int, n: int) -> dict:
+    """alliance -> (n,) throws of its human player that the field camera's counter saw begin at frame f0 + i: flights that fit no robot. They are no evidence beside
+    counted attempts (where the picture shows only pieces of the throws they are too few, and some are none), but they say whose the fuel is that no
+    attempt explains (fuel.py, experiment 109): looked at blind, 88% of such fuel at 2026flta was thrown by people."""
+    from . import view_launches as VL
+
+    if views.get("source") != VL.SOURCE_FIELD or not views["alliances"]:
+        return {}
+    ev = pd.read_csv(out_dir(match_id) / VL.EVENTS_FILE, keep_default_na=False)
+    if fm is not None and not fm.empty and len(ev):
+        ev = fm.to_match_rows(ev, "launch_frame")
+    out = {}
+    for al in views["alliances"]:
+        f = ev[(ev.alliance == al) & (ev.target == "human_player")].launch_frame.to_numpy(int) - f0
+        out[al] = np.bincount(f[(f >= 0) & (f < n)], minlength=n).astype(float)
+    return out
 
 
 def _with_sums(periods: list) -> list[tuple[str, int, int]]:
@@ -294,7 +338,7 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     the bar rose; they raise the high. lost: fuel_lost.attempts(): (slot, period) -> (its attempts made while the tracker had lost it, its
     partners'): the first may be a partner's, the second its own."""
     # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
-    counted, low = views["alliances"] + views.get("low", []), views.get("low", [])
+    counted, low = views["alliances"] + views.get("low", []), views.get("low", []) + views.get("few", [])
     per = _with_sums(periods)
     down = doubtful(views, periods, scored or {})
     rows = []
