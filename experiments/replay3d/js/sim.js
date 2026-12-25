@@ -798,7 +798,7 @@ export function simulate(D, onFrame = null) {
     const S = F.hp ? null : D.robots[F.src].shooter, wide = S && !S.turret && S.lanes.length > 1;
     // which side of the shot the lane is on: the lanes run across the robot, whose firing side faces the hub
     const off = wide ? clamp(S.lanes[F.lane] * (S.back180 ? -1 : 1), -0.26, 0.26) : 0, spread = wide ? 0.1 : 0.3;
-    const cx = F.x1, cy = F.y1, tA = F.lf + F.T, all = arrivals[F.al];
+    const cx = F.x1, cy = F.y1, tA = F.lf + F.T, all = arrivals[F.al], close = all.filter((o) => Math.abs(o[0] - tA) < 4);   // (4 frames)
     let best = null, gap = -1;
     for (let k = 0; k < 120 && gap < 1.12 * 2 * BALL_R; k++) {
       let a = bell() * 0.42, b = off + bell() * (spread + 0.012 * k);      // along the shot, across it (m)
@@ -806,7 +806,7 @@ export function simulate(D, onFrame = null) {
       if (r > 0.40) { a *= 0.40 / r; b *= 0.40 / r; }
       const x = cx + ux * a - uy * b, y = cy + uy * a + ux * b;
       let d = 9;                                               // to the nearest other ball, both near the rim (they fall at about 4 m/s)
-      for (const o of all) { const dt = Math.abs(o[0] - tA); if (dt < 4) d = Math.min(d, Math.hypot(o[1] - x, o[2] - y, (dt / fps) * 4)); }
+      for (const o of close) d = Math.min(d, Math.hypot(o[1] - x, o[2] - y, (Math.abs(o[0] - tA) / fps) * 4));
       if (d > gap) { gap = d; best = [x, y]; }
     }
     [F.x1, F.y1] = best;
@@ -940,7 +940,9 @@ export function simulate(D, onFrame = null) {
     for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) {
       const A = D.tracks[SLOTS[a]], B = D.tracks[SLOTS[b]];
       if (A.ns[i] || A.ns[i - 1] || B.ns[i] || B.ns[i - 1]) continue;   // not seen: no contact with it
-      const d = Math.hypot(A.x[i] - B.x[i], A.y[i] - B.y[i]);
+      const ex = A.x[i] - B.x[i], ey = A.y[i] - B.y[i];
+      if (ex > 1 || ex < -1 || ey > 1 || ey < -1) continue;            // (far apart: most of the time)
+      const d = Math.hypot(ex, ey);
       const dp = Math.hypot(A.x[i - 1] - B.x[i - 1], A.y[i - 1] - B.y[i - 1]);
       if (d < 2 * ROBOT_HALF + 0.03 && dp >= 2 * ROBOT_HALF + 0.03 && (dp - d) * fps > 0.3) {
         const key = a * 6 + b;
@@ -959,13 +961,9 @@ export function simulate(D, onFrame = null) {
   const stock = { red: CHUTE_START, blue: CHUTE_START };
   let corralIn = 0;
   // a ball in the outpost's floor opening (32 in wide) goes to that alliance's outpost (corral)
-  const inOutpostOpening = (x, y) => {
-    for (const al of ["red", "blue"]) {
-      const o = g.outpost[al];
-      if (Math.abs(x - o.x) < 0.16 && Math.abs(y - o.y) < 16 * IN) return al;
-    }
-    return null;
-  };
+  const opR = g.outpost.red, opB = g.outpost.blue;
+  const inOutpostOpening = (x, y) => (Math.abs(x - opR.x) < 0.16 && Math.abs(y - opR.y) < 16 * IN ? "red"
+    : Math.abs(x - opB.x) < 0.16 && Math.abs(y - opB.y) < 16 * IN ? "blue" : null);
   const spawn = (f, x, y, z, vx, vy, vz, extra) => {
     const op = inOutpostOpening(x, y);
     if (op && f > f0 && (z === undefined || z < 0.25)) { stock[op]++; corralIn++; return null; }
@@ -1167,13 +1165,13 @@ export function simulate(D, onFrame = null) {
         rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i] + wrap(T.head[i + 1] - T.head[i]), zTop: spec[s].height,
           fresh: i > 0 && T.ns[i - 1] === 1 });
       });
-      const moved = floor.step(f, rob);
+      const moved = floor.step(f, rob, inOutpostOpening);
       for (const b of moved) {
         if (b.t1 !== Infinity) continue;
         const op = inOutpostOpening(b.x, b.y);
         if (op && b.z < 0.25) { endLife(b, f + 1, 4, -1); stock[op]++; corralIn++; st.absorbed++; }
       }
-    } else floor.step(f, []);
+    } else floor.step(f, [], () => false);
     for (const b of hubs.step(f)) at(f + 1, { k: "exit", b });
     S.chute.red[f] = stock.red; S.chute.blue[f] = stock.blue;
     let hs = 0;

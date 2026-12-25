@@ -262,7 +262,12 @@ The match page's 3D field ([explainer](https://claude.ai/artifact/AghFgbcMYTcJBc
 types (`team_types.json`, tall or low, inferred from trench passes; 698 teams). 67 teams
 are drawn from a description of their robot. Since 22 Dec 2026 others get one of six generic robots, by a kind of scoring
 mechanism that a Claude agent read from match video ([`experiments/robot_types/`](../experiments/robot_types/)); no person confirmed
-those readings, and uncertain robots stay plain. The look was redrawn the same day, so the picture below is older.
+those readings, and uncertain robots stay plain. On 25 Dec 2026 the look was redone with the colours our Blender
+simulation was fitted to (fuel, carpet, paint), shading between pieces of fuel, motion streaks and a slight lean of
+the robots, and the fuel simulation was made about three times faster in Chrome with the same result to the last bit.
+An experiment with the simulation in Blood (WebAssembly) was a little faster still, but most of the gain was in
+the data layout, so the replay stays plain JavaScript. The self-test passes in Chrome, Firefox and Safari's engine on a
+Mac; no real phone was tested. The picture below is older.
 
 ![The 3D replay seen from a red driver station, Waterloo qualification 27](../experiments/replay3d/screenshots/52_station_red2_1280x720_qm27.png)
 

@@ -94,7 +94,9 @@ class Parts {
     for (let i = 0; i < o.count; i++) {
       const j = 3 * i;
       this.p.push(x + k * P[j], y + k * P[j + 1], z + P[j + 2]); this.n.push(k * N[j], k * N[j + 1], N[j + 2]);
-      this.c.push(o.c[j], o.c[j + 1], o.c[j + 2]); this.s.push(o.s[i]); this.m.push(part);
+      // One worn sector breaks the rotational symmetry of the rubber as the roller turns.
+      const f = part >= 3 && o.s[i] < 0.4 && N[j + 2] > 0.85 ? 0.68 : 1;
+      this.c.push(o.c[j] * f, o.c[j + 1] * f, o.c[j + 2] * f); this.s.push(o.s[i]); this.m.push(part);
     }
   }
   quad(a, b, c, d, col, s, two = false) {                 // corners anticlockwise seen from the front
@@ -182,7 +184,7 @@ function solidMaterial(rig) {
       .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n  objectNormal = turn(objectNormal, 0.0);")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\n  transformed = turn(transformed, 1.0); vSurf = surf; vWheel = part > 3.5 ? 1.0 : 0.0;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSurf; varying float vWheel; uniform float uGlow;")
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(0.95, 0.36, vSurf);")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(0.94, 0.30, vSurf);")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor = 0.65 * smoothstep(0.5, 1.0, vSurf);")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vWheel * uGlow * vec3(1.0, 0.64, 0.011);");
   };
@@ -236,7 +238,7 @@ function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
     const at = (i, j) => { const [x, y, nx, ny] = path[i % path.length], [u, w, nu, nw] = prof[j % prof.length]; return [[x + nx * u, y + ny * u, zc + w], [nx * nu, ny * nu, nw]]; };
     for (let i = 0; i < path.length; i++) for (let j = 0; j < prof.length; j++) {
       const A = at(i, j), B = at(i + 1, j), C = at(i + 1, j + 1), D = at(i, j + 1);
-      for (const [q, n] of [A, B, C, A, C, D]) g.v(q, n, col, 0.05);
+      for (const [q, n] of [A, B, C, A, C, D]) g.v(q, n, col, 0.5);  // cloth, roughness 0.62
     }
   }
   // ---- drive base: rails, belly pan, four swerve modules (wheel, drive motors standing up at the back), battery, boards
@@ -474,7 +476,7 @@ function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
 // all robots of a replay (made here when not given)
 export function buildRobot(slot, team, alliance, type = "tall", { shadows = true, fine = true, netMap = null, event = "" } = {}) {
   const hop = HOPPERS[type] || HOPPERS.tall, TOP = ROBOT_TYPES[type].height, H = ROBOT_HALF;
-  const col = lin(alliance === "red" ? 0xc01c28 : 0x1a4cbe);
+  const col = alliance === "red" ? [0.55, 0.018, 0.026] : [0.011, 0.062, 0.29];
   const css = alliance === "red" ? "#c81d2b" : "#1d4fc4";
   const root = new THREE.Group();     // position + heading
   const body = new THREE.Group();     // tilt on bumps
@@ -546,11 +548,10 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   let nameState = null, nameKey = "C";
   return {
     slot, team, alliance, type, root, body, label: lab, ring, flash,
-    // the moving parts: turrets (directions in the robot's own frame, or null), launch wheels and intake roller (turned on
-    // by so much), and how much the wheels glow while it launches
+    // Absolute angles, so a seek and continuous playback give the same picture.
     move(turrets, spin, roll, glow) {
       if (turrets) rig.uTur.value.set(turrets[0], turrets[1] || 0);
-      rig.uSpin.value = (rig.uSpin.value + spin) % (2 * Math.PI); rig.uRoll.value = (rig.uRoll.value + roll) % (2 * Math.PI);
+      rig.uSpin.value = spin % (2 * Math.PI); rig.uRoll.value = roll % (2 * Math.PI);
       rig.uGlow.value = glow;
     },
     flashAt(lane, opacity) {

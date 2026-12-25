@@ -647,10 +647,10 @@ async function namesSuite() {
   };
   const team = (x, s) => String(x.me.robots[s].team ?? s);
   const fmt = (dn) => SL.map((s) => `${s} ${dn[s].state}/${dn[s].text}`).join(", ");
-  let x = await mountSite("2026oncmp2_qm75");
+  let x = await mountSite("2026oncmp2_qm6");
   if (x) {
     const R = shadowOf(x.h);
-    check("names (qm75): status.names true, the About panel's names item shown", x.h.status.names === true && !R.querySelector(".aboutNames").hidden,
+    check("names (qm6): status.names true, the About panel's names item shown", x.h.status.names === true && !R.querySelector(".aboutNames").hidden,
       `status.names ${x.h.status.names}, item hidden ${R.querySelector(".aboutNames").hidden}`);
     // the frame to test: an index into id_state (frame tracks_f0 + index)
     const ids = SL.map((s) => x.fr.tracks[s] && x.fr.tracks[s].id_state), w = Math.round(x.fr.fps);
@@ -661,24 +661,24 @@ async function namesSuite() {
       for (const q of ids) { const c = q[i]; if (c !== "C" && c !== "P" && c !== "U") { ok = false; break; } for (let k = i - w; k <= i + w; k++) if (q[k] !== c) { ok = false; break; } if (!ok) break; set.add(c); }
       if (ok && set.size === 3) { if (i0 < 0) i0 = i; i1 = i; } else if (i0 >= 0) break;
     }
-    if (i0 < 0) check("names (qm75): a frame where all three name states show, each steady for a second either side, is found to test", false, "none found");
+    if (i0 < 0) check("names (qm6): a frame where all three name states show, each steady for a second either side, is found to test", false, "none found");
     else {
       const i = (i0 + i1) >> 1, f = x.fr.tracks_f0 + i, want = {}, by = { C: [], P: [], U: [] };
       SL.forEach((s, k) => { want[s] = ids[k][i]; by[want[s]].push(s); });
-      log(`names (qm75): testing frame ${f} (steady stretch of frames ${x.fr.tracks_f0 + i0} to ${x.fr.tracks_f0 + i1}): confirmed ${by.C.join(" ")}, probable ${by.P.join(" ")}, unknown ${by.U.join(" ")}`);
+      log(`names (qm6): testing frame ${f} (steady stretch of frames ${x.fr.tracks_f0 + i0} to ${x.fr.tracks_f0 + i1}): confirmed ${by.C.join(" ")}, probable ${by.P.join(" ")}, unknown ${by.U.join(" ")}`);
       await seekFrame(x, f);
       const dn = x.h.debugNames(), U = by.U[0], K = by.C[0];
-      check(`names (qm75, frame ${f}): unknown ${by.U.join(", ")}: the label is the slot, no team number`, by.U.every((s) => dn[s].state === "U" && dn[s].text === s), fmt(dn));
-      check(`names (qm75, frame ${f}): the bumper on the model reads the slot for the unknown, the team number for the others`,
+      check(`names (qm6, frame ${f}): unknown ${by.U.join(", ")}: the label is the slot, no team number`, by.U.every((s) => dn[s].state === "U" && dn[s].text === s), fmt(dn));
+      check(`names (qm6, frame ${f}): the bumper on the model reads the slot for the unknown, the team number for the others`,
         SL.every((s) => dn[s].bumper === (want[s] === "U" ? s : team(x, s))), SL.map((s) => `${s} ${dn[s].bumper}`).join(", "));
-      check(`names (qm75, frame ${f}): probable ${by.P.join(", ")}: labelled with the team number`, by.P.every((s) => dn[s].state === "P" && dn[s].text === team(x, s)), fmt(dn));
-      check(`names (qm75, frame ${f}): confirmed ${by.C.join(", ")}: labelled with the team number`, by.C.every((s) => dn[s].state === "C" && dn[s].text === team(x, s)), fmt(dn));
+      check(`names (qm6, frame ${f}): probable ${by.P.join(", ")}: labelled with the team number`, by.P.every((s) => dn[s].state === "P" && dn[s].text === team(x, s)), fmt(dn));
+      check(`names (qm6, frame ${f}): confirmed ${by.C.join(", ")}: labelled with the team number`, by.C.every((s) => dn[s].state === "C" && dn[s].text === team(x, s)), fmt(dn));
       x.h.select(U); await frames(3);
       const ct = R.querySelector(".cTeam"), cu = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
       x.h.select(K); await frames(3);
       const ck = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
       x.h.select(null); await frames();
-      check(`names (qm75, frame ${f}): the card header follows the label: "${U}" in grey for ${U}, the team number for ${K}`, cu[0] === U && cu[1] && ck[0] === team(x, K) && !ck[1] && cu[2] !== ck[2],
+      check(`names (qm6, frame ${f}): the card header follows the label: "${U}" in grey for ${U}, the team number for ${K}`, cu[0] === U && cu[1] && ck[0] === team(x, K) && !ck[1] && cu[2] !== ck[2],
         `${U}: "${cu[0]}" unk ${cu[1]} ${cu[2]}; ${K}: "${ck[0]}" unk ${ck[1]} ${ck[2]}`);
     }
   }

@@ -77,61 +77,404 @@ function colliders(geo, R) {
   return { boxes, hubs, L, W, R };
 }
 
-export function createFloor(geo, { R, robotHalf, fps }) {
-  const C = colliders(geo, R);
-  const { boxes, hubs, L, W } = C;
-  const SUB = PHYS.SUB, dtFull = 1 / (fps * SUB), G = 9.81;
-  const CELL = 0.2, GX = Math.ceil((L + 4) / CELL), GY = Math.ceil((W + 4) / CELL);
-  const grid = new Array(GX * GY);
-  const cellOf = (x, y) => clamp(Math.floor((x + 2) / CELL), 0, GX - 1) + GX * clamp(Math.floor((y + 2) / CELL), 0, GY - 1);
-  const lives = [];
-  let awake = new Set();
-  let touched = new Set();
-  let id = 0;
-  const st = { shoves: 0, bounced: 0, bounces: 0, clampWall: 0, clampFloor: 0, ballHits: 0, keyframes: 0, maxAwake: 0, clampAt: [] };
+// ---- the floor's memory
+// Everything the time steps touch lies in flat typed arrays, one record per ball, found by the ball's id:
+//   F  8 numbers a ball: x, y, z, vx, vy, vz, part (share of the frame its first step covers), time of its last keyframe
+//   Q  8 whole numbers: cell, next and previous ball in that cell, flags (AWAKE | TOUCHED | LAUNCHED), bounces,
+//      the robot that touched it last and when, the frame it was last put back inside a wall
+//   A, T, V  lists of ball ids: awake (moving), touched since the last keyframe, moved in the step just made
+//   LF, LI   log of new keyframes, [frame, x, y, z] and the ball's id, handed to the balls when somebody reads them
+//   head, tail  first and last ball of each grid cell (in the order they came in: it decides who bounces first)
+//   KIND, BOX, ROB  what a ball in that cell can meet: 1 = a bump ramp; one bit a box or hub; one bit a robot (each frame)
+//   RB 32 numbers a robot, C counters, X the first places where a ball was lifted out of the carpet
+// Most cells are open carpet, so most balls skip bumps, robots and field pieces with three look-ups.
+const FS = 8, X_ = 0, Y_ = 1, Z_ = 2, VX = 3, VY = 4, VZ = 5, PART = 6, LAST = 7;
+const QS = 8, CEL = 0, NXT = 1, PRV = 2, FLG = 3, BNC = 4, BY = 5, BYF = 6, CLF = 7;
+const AWAKE = 1, TOUCHED = 2, LAUNCHED = 4;
+const NA = 0, NT = 1, NV = 2, NL = 3, SHOVES = 4, BOUNCED = 5, BOUNCES = 6, CWALL = 7, CFLOOR = 8, HITS = 9, MOST = 10, NX = 11;
+const RS = 32, NEVER = -1e9, CELL = 0.2;
+
+// Math.hypot of two numbers, as Chrome works it out (to the last digit), without the slow call
+const hyp = (a, b) => {
+  a = Math.abs(a); b = Math.abs(b);
+  const m = a > b ? a : b;
+  if (m === 0) return 0;
+  a /= m; b /= m;
+  return Math.sqrt(a * a + b * b) * m;
+};
+
+// The time steps of one frame on that memory. K: the fixed numbers and field pieces
+function floorCore(M, K) {
+  const { R, L, W, hw, dtFull, GX, GY, bumps, nBump, boxes, nBox, hubs, H, rf, ROOF, TOP, net0, net1, netW, BUMP_H, BUMP_RUN } = K;
+  const { SUB, E_FLOOR, GRIP_FLOOR, KEEP_FLOOR, MIN_BOUNCE, ROLL_DECEL, E_WALL, E_FIELD, E_NET, E_BUMPER, E_BALL, SLEEP_V, SLOP, VMAX } = PHYS;
+  const G = 9.81, R2 = 4 * R * R, V2 = VMAX * VMAX * 0.999, HB = nBox;
+  const { F, Q, A, T, V, LF, LI, head, tail, KIND, BOX, ROB, RB, C, X } = M;
   let curF = 0;
 
-  const kf = (b, f) => { b.kf.push(f, b.x, b.y, b.z); };
-  const gz = geo.groundZ;
-  const place = (b) => {
-    const c = cellOf(b.x, b.y);
-    if (c !== b.cell) { if (b.cell >= 0) grid[b.cell].delete(b); b.cell = c; (grid[c] || (grid[c] = new Set())).add(b); }
+  const edge = (g, n) => (g < 0 ? 0 : g > n ? n : g);
+  const cellOf = (x, y) => edge(((x + 2) / CELL) | 0, GX - 1) + GX * edge(((y + 2) / CELL) | 0, GY - 1);
+  const ground = (x, y) => {
+    let z = 0;
+    for (let k = 0; k < nBump; k += 4) {
+      if (x <= bumps[k] || x >= bumps[k + 1] || y <= bumps[k + 2] || y >= bumps[k + 3]) continue;
+      const a = x - bumps[k], b = bumps[k + 1] - x, d = (a < b ? a : b) / BUMP_RUN, h = BUMP_H * (d < 1 ? d : 1);
+      if (h > z) z = h;
+    }
+    return z;
   };
-  const wake = (b) => {
-    if (b.awake) return;
-    b.awake = true; awake.add(b); touched.add(b);
-    const n = b.kf.length;
-    if (b.kf[n - 4] < curF) kf(b, curF);
+  const put = (q, c) => {
+    const o = Q[q + CEL], n = Q[q + NXT], p = Q[q + PRV], i = q / QS;
+    if (p >= 0) Q[p * QS + NXT] = n; else head[o] = n;
+    if (n >= 0) Q[n * QS + PRV] = p; else tail[o] = p;
+    const t = tail[c];
+    Q[q + CEL] = c; Q[q + NXT] = -1; Q[q + PRV] = t; tail[c] = i;
+    if (t >= 0) Q[t * QS + NXT] = i; else head[c] = i;
   };
+  const log = (i, f) => {
+    const n = C[NL]++, p = i * FS, l = n * 4;
+    LI[n] = i; LF[l] = f; LF[l + 1] = F[p]; LF[l + 2] = F[p + Y_]; LF[l + 3] = F[p + Z_]; F[p + LAST] = f;
+  };
+  const wake = (i) => {
+    const q = i * QS, g = Q[q + FLG];
+    A[C[NA]++] = i;
+    if (!(g & TOUCHED)) T[C[NT]++] = i;
+    Q[q + FLG] = g | AWAKE | TOUCHED;
+    if (F[i * FS + LAST] < curF) log(i, curF);
+  };
+  // relative normal velocity against a surface moving at (ux, uy)
+  const bounceN = (p, nx, ny, nz, e, ux, uy) => {
+    const vn = (F[p + VX] - ux) * nx + (F[p + VY] - uy) * ny + F[p + VZ] * nz;
+    if (vn < 0) { const j = (1 + e) * vn; F[p + VX] -= j * nx; F[p + VY] -= j * ny; F[p + VZ] -= j * nz; }
+  };
+  // a ball whose centre got past a wall (a robot track hugging or crossing the wall pushed it there): counted once per
+  // ball and frame, then put back inside
+  const past = (q) => { if (Q[q + CLF] !== curF) { Q[q + CLF] = curF; C[CWALL]++; } };
+  function statics(p, q) {
+    // perimeter: guardrails and alliance walls (treated as tall enough to keep every ball in)
+    let x = F[p], y = F[p + Y_], z = F[p + Z_];
+    if (x < R) { if (x < 0) past(q); F[p] = x = R; if (F[p + VX] < 0) F[p + VX] = -F[p + VX] * E_WALL; }
+    else if (x > L - R) { if (x > L) past(q); F[p] = x = L - R; if (F[p + VX] > 0) F[p + VX] = -F[p + VX] * E_WALL; }
+    if (y < R) { if (y < 0) past(q); F[p + Y_] = y = R; if (F[p + VY] < 0) F[p + VY] = -F[p + VY] * E_WALL; }
+    else if (y > W - R) { if (y > W) past(q); F[p + Y_] = y = W - R; if (F[p + VY] > 0) F[p + VY] = -F[p + VY] * E_WALL; }
+    let m = BOX[cellOf(x, y)];
+    // boxes: sphere against box, pushed out along the closest point's normal
+    for (let k = 0; m !== 0 && k < nBox; k++) {
+      if (!(m & (1 << k))) continue;
+      const o = k * 7, x0 = boxes[o], x1 = boxes[o + 1], y0 = boxes[o + 2], y1 = boxes[o + 3], z0 = boxes[o + 4], z1 = boxes[o + 5];
+      if (x < x0 - R || x > x1 + R || y < y0 - R || y > y1 + R || z < z0 - R || z > z1 + R) continue;
+      const cx = x < x0 ? x0 : x > x1 ? x1 : x, cy = y < y0 ? y0 : y > y1 ? y1 : y, cz = z < z0 ? z0 : z > z1 ? z1 : z;
+      let dx = x - cx, dy = y - cy, dz = z - cz;
+      const d = Math.hypot(dx, dy, dz);
+      if (d >= R) continue;
+      if (d < 1e-9) {
+        // centre inside: out through the nearest face
+        let b = x - x0, s = 0;
+        if (x1 - x < b) { b = x1 - x; s = 1; }
+        if (y - y0 < b) { b = y - y0; s = 2; }
+        if (y1 - y < b) { b = y1 - y; s = 3; }
+        if (z0 > 0.001 && z - z0 < b) { b = z - z0; s = 4; }
+        if (z1 - z < b) { b = z1 - z; s = 5; }
+        dx = s === 0 ? -1 : s === 1 ? 1 : 0; dy = s === 2 ? -1 : s === 3 ? 1 : 0; dz = s === 4 ? -1 : s === 5 ? 1 : 0;
+        x += dx * (b + R); y += dy * (b + R); z += dz * (b + R);
+      } else {
+        dx /= d; dy /= d; dz /= d;
+        x = cx + dx * R; y = cy + dy * R; z = cz + dz * R;
+      }
+      F[p] = x; F[p + Y_] = y; F[p + Z_] = z;
+      bounceN(p, dx, dy, dz, boxes[o + 6], 0, 0);
+      m = BOX[cellOf(x, y)];                                       // it may stand in another cell now
+    }
+    // hubs: body and funnel push sideways (so nothing rests on a hub or hangs in its funnel); the net
+    for (let k = 0; m >> HB !== 0 && k < 2; k++) {
+      if (!(m & (1 << (HB + k)))) continue;
+      const hx = hubs[k * 3], hy = hubs[k * 3 + 1], netX = hubs[k * 3 + 2], dx = x - hx, dy = y - hy;
+      if (Math.abs(dx) > 1.2 || Math.abs(dy) > 1.2) continue;
+      if (z - R < ROOF) {
+        const px = H + R - Math.abs(dx), py = H + R - Math.abs(dy);
+        if (px > 0 && py > 0) {
+          if (px < py) { const s = dx < 0 ? -1 : 1; F[p] = x = hx + s * (H + R); if (F[p + VX] * s < 0) F[p + VX] = -F[p + VX] * E_FIELD; }
+          else { const s = dy < 0 ? -1 : 1; F[p + Y_] = y = hy + s * (H + R); if (F[p + VY] * s < 0) F[p + VY] = -F[p + VY] * E_FIELD; }
+        }
+      } else if (z - R < TOP) {
+        const r = hyp(dx, dy);
+        if (r < rf + R) {
+          const nx = r > 1e-6 ? dx / r : 1, ny = r > 1e-6 ? dy / r : 0;
+          F[p] = x = hx + nx * (rf + R); F[p + Y_] = y = hy + ny * (rf + R);
+          bounceN(p, nx, ny, 0, E_FIELD, 0, 0);
+        }
+      }
+      if (Math.abs(y - hy) < netW && z > net0 && z < net1 && Math.abs(x - netX) < R) {
+        const s = F[p + VX] > 0 ? -1 : 1;
+        F[p] = x = netX + s * R;
+        bounceN(p, s, 0, 0, E_NET, 0, 0);
+      }
+    }
+  }
+  // robots: kinematic boxes (bumper square, up to the robot's height) following the measured tracks. r: the robot, k: the step
+  function robotHit(p, r, k) {
+    const s0 = r + 12 + k * 4, X0 = RB[s0], Y0 = RB[s0 + 1], ex = F[p] - X0, ey = F[p + Y_] - Y0;
+    if (ex > 0.75 || ex < -0.75 || ey > 0.75 || ey < -0.75 || F[p + Z_] - R > RB[r + 7]) return false;
+    const c = RB[s0 + 2], s = RB[s0 + 3], lx = ex * c + ey * s, ly = -ex * s + ey * c, ax = Math.abs(lx), ay = Math.abs(ly);
+    if (ax > hw + R || ay > hw + R) return false;
+    const qx = lx < -hw ? -hw : lx > hw ? hw : lx, qy = ly < -hw ? -hw : ly > hw ? hw : ly;
+    let nlx = lx - qx, nly = ly - qy, px, py;
+    const d = hyp(nlx, nly);
+    if (d >= R) return false;
+    if (d < 1e-9) {
+      // inside the footprint (the robot drove onto it): out through the nearest side
+      if (hw - ax < hw - ay) { nlx = lx < 0 ? -1 : 1; nly = 0; px = nlx * (hw + R); py = ly; }
+      else { nly = ly < 0 ? -1 : 1; nlx = 0; px = lx; py = nly * (hw + R); }
+    } else { nlx /= d; nly /= d; px = qx + nlx * R; py = qy + nly * R; }
+    F[p] = X0 + px * c - py * s; F[p + Y_] = Y0 + px * s + py * c;
+    const nx = nlx * c - nly * s, ny = nlx * s + nly * c;
+    // the bumper's velocity at the contact point: robot velocity plus turn rate x lever arm
+    const bx = qx * c - qy * s, by = qx * s + qy * c, ux = RB[r + 4] - RB[r + 6] * by, uy = RB[r + 5] + RB[r + 6] * bx;
+    bounceN(p, nx, ny, 0, E_BUMPER, ux, uy);
+    // a little of the bumper's sideways motion is passed on (friction)
+    const tx = -ny, ty = nx, vt = (F[p + VX] - ux) * tx + (F[p + VY] - uy) * ty;
+    F[p + VX] -= 0.3 * vt * tx; F[p + VY] -= 0.3 * vt * ty;
+    return true;
+  }
+
+  function step(f, nr) {
+    curF = f;
+    const gr = (v, n) => edge(((v + 2) / CELL) | 0, n - 1);
+    for (let j = 0; j < nr; j++) {
+      // a ball a robot is about to touch wakes up: only if the swept bumper box gets near it
+      const r = j * RS, x0 = RB[r], y0 = RB[r + 1], x1 = RB[r + 2], y1 = RB[r + 3], go = RB[r + 9], zt = RB[r + 7];
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, far = hw * 1.5 + R + go, lim = hw * 1.42 + R + go + 0.02;
+      const a0 = Math.max(0, Math.floor((mx - far + 2) / CELL)), a1 = Math.min(GX - 1, Math.floor((mx + far + 2) / CELL));
+      const b0 = Math.max(0, Math.floor((my - far + 2) / CELL)), b1 = Math.min(GY - 1, Math.floor((my + far + 2) / CELL));
+      for (let gx = a0; gx <= a1; gx++) for (let gy = b0; gy <= b1; gy++)
+        for (let i = head[gx + GX * gy]; i >= 0; i = Q[i * QS + NXT]) {
+          const p = i * FS;
+          if (!(Q[i * QS + FLG] & AWAKE) && F[p + Z_] - R <= zt && hyp(F[p] - x0, F[p + Y_] - y0) < lim) wake(i);
+        }
+      // the cells it can reach a ball in during this frame
+      const c0 = gr((x0 < x1 ? x0 : x1) - 0.751, GX), c1 = gr((x0 > x1 ? x0 : x1) + 0.751, GX);
+      const d0 = gr((y0 < y1 ? y0 : y1) - 0.751, GY), d1 = gr((y0 > y1 ? y0 : y1) + 0.751, GY);
+      for (let gy = d0; gy <= d1; gy++) for (let c = c0 + GX * gy; c <= c1 + GX * gy; c++) ROB[c] |= 1 << j;
+    }
+    for (let k = 0; k < SUB; k++) {
+      for (let a = 0, n = C[NA]; a < n; a++) {
+        const i = A[a], p = i * FS, q = i * QS, dt = F[p + PART] * dtFull;
+        let vx = F[p + VX], vy = F[p + VY], vz = F[p + VZ] - G * dt;
+        const x = F[p] + vx * dt, y = F[p + Y_] + vy * dt;
+        let z = F[p + Z_] + vz * dt, c = cellOf(x, y);
+        const bump = KIND[c] !== 0, zg = bump ? R + ground(x, y) : R;
+        if (z < zg) {
+          if (z < zg - R) { C[CFLOOR]++; if (C[NX] < 40) { const o = 5 * C[NX]++; X[o] = f; X[o + 1] = x; X[o + 2] = y; X[o + 3] = z; X[o + 4] = zg; } }
+          z = zg;
+          if (vz < -MIN_BOUNCE) {
+            const keep = Q[q + BNC] ? KEEP_FLOOR : GRIP_FLOOR;
+            vz = -vz * E_FLOOR; vx *= keep; vy *= keep;
+            C[BOUNCES]++;
+            if (++Q[q + BNC] === 1 && Q[q + FLG] & LAUNCHED) C[BOUNCED]++;
+          } else vz = 0;
+        }
+        if (z <= zg + 1e-4 && vz === 0) {
+          // rolling: down the bump ramps, against the carpet's resistance
+          if (bump) {
+            vx -= (5 / 7) * G * ((ground(x + 0.02, y) - ground(x - 0.02, y)) / 0.04) * dt;
+            vy -= (5 / 7) * G * ((ground(x, y + 0.02) - ground(x, y - 0.02)) / 0.04) * dt;
+          }
+          const v = hyp(vx, vy), dec = ROLL_DECEL * dt;
+          if (v <= dec) { vx = 0; vy = 0; } else { const s = 1 - dec / v; vx *= s; vy *= s; }
+        }
+        F[p] = x; F[p + Y_] = y; F[p + Z_] = z; F[p + VX] = vx; F[p + VY] = vy; F[p + VZ] = vz;
+        let near = BOX[c];
+        for (let m = ROB[c], j = 0; m !== 0 && j < nr; j++) {
+          if (!(m & (1 << j)) || !robotHit(p, j * RS, k)) continue;
+          const slot = RB[j * RS + 8];
+          if (Q[q + BY] !== slot || f - Q[q + BYF] > 15) C[SHOVES]++;
+          Q[q + BY] = slot; Q[q + BYF] = f;
+          c = cellOf(F[p], F[p + Y_]); m = ROB[c]; near = -1;
+        }
+        if (near !== 0) { statics(p, q); c = cellOf(F[p], F[p + Y_]); }
+        // a push may have moved it over a bump ramp: keep it on top of the carpet
+        if (near !== 0 || bump) {
+          const g = KIND[c] !== 0 ? R + ground(F[p], F[p + Y_]) : R;
+          if (F[p + Z_] < g) { F[p + Z_] = g; if (F[p + VZ] < 0) F[p + VZ] = 0; }
+        }
+        vx = F[p + VX]; vy = F[p + VY]; vz = F[p + VZ];
+        if (vx * vx + vy * vy + vz * vz > V2) {
+          const v = Math.hypot(vx, vy, vz);
+          if (v > VMAX) { const s = VMAX / v; F[p + VX] = vx * s; F[p + VY] = vy * s; F[p + VZ] = vz * s; }
+        }
+        if (c !== Q[q + CEL]) put(q, c);
+      }
+      // ball on ball: separate overlapping pairs, equal-mass bounce; a touched resting ball wakes up
+      for (let a = 0, n = C[NA]; a < n; a++) {
+        const i = A[a], p = i * FS, q = i * QS;
+        let x = F[p], y = F[p + Y_], z = F[p + Z_];
+        const gx0 = edge(((x - 2 * R + 2) / CELL) | 0, GX - 1), gx1 = edge(((x + 2 * R + 2) / CELL) | 0, GX - 1);
+        const gy0 = edge(((y - 2 * R + 2) / CELL) | 0, GY - 1), gy1 = edge(((y + 2 * R + 2) / CELL) | 0, GY - 1);
+        for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+          for (let o = head[gx + GX * gy], next; o >= 0; o = next) {
+            const s = o * FS, t = o * QS;
+            next = Q[t + NXT];
+            if (next === i) next = Q[q + NXT];                     // (this ball may change cells below; it never meets itself)
+            let dx = F[s] - x, dy = F[s + Y_] - y, dz = F[s + Z_] - z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 >= R2 || o === i || (o < i && Q[t + FLG] & AWAKE)) continue;
+            const d = Math.sqrt(d2) || 1e-6;
+            dx /= d; dy /= d; dz /= d;
+            const pen = 2 * R - d;
+            if (pen < SLOP && (F[p + VX] - F[s + VX]) * dx + (F[p + VY] - F[s + VY]) * dy + (F[p + VZ] - F[s + VZ]) * dz < 0.02) continue;
+            if (!(Q[t + FLG] & AWAKE)) { wake(o); C[HITS]++; }
+            F[p] -= dx * pen / 2; F[p + Y_] -= dy * pen / 2; F[p + Z_] = Math.max(R + ground(F[p], F[p + Y_]), F[p + Z_] - dz * pen / 2);
+            F[s] += dx * pen / 2; F[s + Y_] += dy * pen / 2; F[s + Z_] = Math.max(R + ground(F[s], F[s + Y_]), F[s + Z_] + dz * pen / 2);
+            const rel = (F[p + VX] - F[s + VX]) * dx + (F[p + VY] - F[s + VY]) * dy + (F[p + VZ] - F[s + VZ]) * dz;
+            if (rel > 0) {
+              const j = ((1 + E_BALL) / 2) * rel;
+              F[p + VX] -= j * dx; F[p + VY] -= j * dy; F[p + VZ] -= j * dz;
+              F[s + VX] += j * dx; F[s + VY] += j * dy; F[s + VZ] += j * dz;
+            }
+            settle(p, q); settle(s, t);
+            x = F[p]; y = F[p + Y_]; z = F[p + Z_];
+          }
+        }
+      }
+    }
+    if (C[NA] > C[MOST]) C[MOST] = C[NA];
+    for (let j = 0; j < nr; j++) {                                 // the robots' cells are empty again
+      const r = j * RS, x0 = RB[r], y0 = RB[r + 1], x1 = RB[r + 2], y1 = RB[r + 3];
+      const c0 = gr((x0 < x1 ? x0 : x1) - 0.751, GX), c1 = gr((x0 > x1 ? x0 : x1) + 0.751, GX);
+      const d0 = gr((y0 < y1 ? y0 : y1) - 0.751, GY), d1 = gr((y0 > y1 ? y0 : y1) + 0.751, GY);
+      for (let gy = d0; gy <= d1; gy++) for (let c = c0 + GX * gy; c <= c1 + GX * gy; c++) ROB[c] = 0;
+    }
+    // keyframe every ball that moved in this frame; rest the slow ones
+    const nv = C[NV] = C[NT];
+    for (let a = 0; a < nv; a++) { const i = V[a] = T[a]; log(i, f + 1); Q[i * QS + FLG] &= ~TOUCHED; }
+    let keep = 0;
+    const na = C[NT] = C[NA];
+    for (let a = 0; a < na; a++) {
+      const i = A[a], p = i * FS, q = i * QS, x = F[p], y = F[p + Y_], bump = KIND[Q[q + CEL]] !== 0;
+      T[a] = i; Q[q + FLG] |= TOUCHED;
+      F[p + PART] = 1;
+      if (F[p + VZ] === 0 && F[p + Z_] <= (bump ? R + ground(x, y) : R) + 1e-4 && hyp(F[p + VX], F[p + VY]) < SLEEP_V && Q[q + BYF] !== f &&
+        // flat enough that rolling resistance holds it (true everywhere except on the bump ramps)
+        (!bump || (5 / 7) * G * hyp((ground(x + 0.02, y) - ground(x - 0.02, y)) / 0.04, (ground(x, y + 0.02) - ground(x, y - 0.02)) / 0.04) < ROLL_DECEL)) {
+        F[p + VX] = 0; F[p + VY] = 0; Q[q + FLG] &= ~AWAKE;
+        continue;                                                  // (touched by a bumper in this frame: it stays awake)
+      }
+      A[keep++] = i;
+    }
+    C[NA] = keep;
+  }
+  // after two balls pushed each other apart: out of the field pieces, on top of the carpet, into its cell
+  const settle = (p, q) => {
+    let c = cellOf(F[p], F[p + Y_]);
+    if (BOX[c] !== 0) { statics(p, q); c = cellOf(F[p], F[p + Y_]); }
+    const g = KIND[c] !== 0 ? R + ground(F[p], F[p + Y_]) : R;
+    if (F[p + Z_] < g) F[p + Z_] = g;
+    if (c !== Q[q + CEL]) put(q, c);
+  };
+  return step;
+}
+
+export function createFloor(geo, { R, robotHalf, fps }) {
+  const { boxes, hubs, L, W } = colliders(geo, R), SUB = PHYS.SUB;
+  const GX = Math.ceil((L + 4) / CELL), GY = Math.ceil((W + 4) / CELL), cells = GX * GY, gz = geo.groundZ;
+  if (boxes.length > 28 || hubs.length !== 2 || PHYS.ROLL_DAMP !== 0) throw new Error("physics.js: the floor is made for at most 28 boxes, two hubs and no ROLL_DAMP");
+  const take = (T, n) => new T(n), h = hubs[0], LOG = 1 << 16;
+  const K = { R, L, W, hw: robotHalf, dtFull: 1 / (fps * SUB), GX, GY, H: h.H, rf: h.rf, ROOF: h.roof, TOP: h.top, net0: h.net0, net1: h.net1, netW: h.netW,
+    BUMP_H: geo.BUMP_H, BUMP_RUN: geo.BUMP_RUN, nBump: geo.bumps.length * 4, nBox: boxes.length,
+    bumps: take(Float64Array, geo.bumps.length * 4), boxes: take(Float64Array, boxes.length * 7), hubs: take(Float64Array, 6) };
+  K.bumps.set(geo.bumps.flatMap((b) => [b.x0, b.x1, b.y0, b.y1]));
+  K.boxes.set(boxes.flatMap((b) => [b.x0, b.x1, b.y0, b.y1, b.z0, b.z1, b.e]));
+  K.hubs.set(hubs.flatMap((q) => [q.hx, q.hy, q.netX]));
+  let cap = 8192;                                                  // (2,000 to 3,000 balls a match, counting each stay on the floor)
+  const M = { F: take(Float64Array, cap * FS), Q: take(Int32Array, cap * QS), A: take(Int32Array, cap), T: take(Int32Array, cap), V: take(Int32Array, cap),
+    LF: take(Float32Array, LOG * 4), LI: take(Int32Array, LOG), head: take(Int32Array, cells).fill(-1), tail: take(Int32Array, cells).fill(-1),
+    KIND: take(Int32Array, cells), BOX: take(Int32Array, cells), ROB: take(Int32Array, cells),
+    RB: take(Float64Array, 8 * RS), C: take(Int32Array, 16), X: take(Float64Array, 200) };
+  const { C, RB, head, tail, LF, LI } = M;
+  // what a ball whose centre is in a cell can meet. The cells at the edge also hold everything beyond them
+  const mark = (D, bit, x0, x1, y0, y1) => {
+    for (let gx = 0; gx < GX; gx++) for (let gy = 0; gy < GY; gy++) {
+      const a = gx === 0 ? -1e9 : gx * CELL - 2, b = gx === GX - 1 ? 1e9 : gx * CELL - 2 + CELL, c = gy === 0 ? -1e9 : gy * CELL - 2, d = gy === GY - 1 ? 1e9 : gy * CELL - 2 + CELL;
+      if (b > x0 - 1e-6 && a < x1 + 1e-6 && d > y0 - 1e-6 && c < y1 + 1e-6) D[gx + GX * gy] |= bit;
+    }
+  };
+  for (const b of geo.bumps) mark(M.KIND, 1, b.x0 - 0.03, b.x1 + 0.03, b.y0 - 0.03, b.y1 + 0.03);
+  boxes.forEach((b, k) => mark(M.BOX, 1 << k, b.x0 - R, b.x1 + R, b.y0 - R, b.y1 + R));
+  hubs.forEach((q, k) => mark(M.BOX, 1 << (boxes.length + k), q.hx - 1.2, q.hx + 1.2, q.hy - 1.2, q.hy + 1.2));
+  for (const [x0, x1, y0, y1] of [[-1e9, R, -1e9, 1e9], [L - R, 1e9, -1e9, 1e9], [-1e9, 1e9, -1e9, R], [-1e9, 1e9, W - R, 1e9]]) mark(M.BOX, 1 << 30, x0, x1, y0, y1);
+  let inner = floorCore(M, K);
+
+  const lives = [];
+  const st = { shoves: 0, bounced: 0, bounces: 0, clampWall: 0, clampFloor: 0, ballHits: 0, keyframes: 0, maxAwake: 0, clampAt: [] };
+  let curF = 0;
+  // a ball, as sim.js and the view read it; its position and its keyframes come out of the memory above
+  class Ball {
+    constructor(id, f, extra) { this.id = id; this.t0 = f; this.t1 = Infinity; this.end = 0; this.by = -1; this.keys = new Float32Array(64); this.nk = 0; Object.assign(this, extra); }
+    get x() { return M.F[this.id * FS]; }
+    get y() { return M.F[this.id * FS + 1]; }
+    get z() { return M.F[this.id * FS + 2]; }
+    get kf() { if (C[NL]) flush(); return this.nk === this.keys.length ? this.keys : this.keys.subarray(0, this.nk); }
+  }
+  function flush() {
+    for (let k = 0, n = C[NL]; k < n; k++) {
+      const b = lives[LI[k]], o = b.nk, l = k * 4;
+      if (o === b.keys.length) { const a = new Float32Array(o * 2); a.set(b.keys); b.keys = a; }
+      const a = b.keys;
+      a[o] = LF[l]; a[o + 1] = LF[l + 1]; a[o + 2] = LF[l + 2]; a[o + 3] = LF[l + 3];
+      b.nk = o + 4;
+    }
+    C[NL] = 0;
+  }
+  const kf = (i, f) => {
+    if (C[NL] === LOG) flush();
+    const F = M.F, p = i * FS, n = C[NL]++, l = n * 4;
+    LI[n] = i; LF[l] = f; LF[l + 1] = F[p]; LF[l + 2] = F[p + Y_]; LF[l + 3] = F[p + Z_]; F[p + LAST] = f;
+  };
+  const more = () => {
+    cap *= 2;
+    for (const [k, n] of [["F", FS], ["Q", QS], ["A", 1], ["T", 1], ["V", 1]]) { const old = M[k].slice(), a = take(old.constructor, cap * n); a.set(old); M[k] = a; }
+    inner = floorCore(M, K);
+  };
+  const cellOf = (x, y) => clamp(Math.floor((x + 2) / CELL), 0, GX - 1) + GX * clamp(Math.floor((y + 2) / CELL), 0, GY - 1);
 
   // f may lie inside a frame (a flight ends when it ends): the first step then covers only the rest of that frame
   function spawn(f, x, y, z, vx = 0, vy = 0, vz = 0, extra = {}) {
-    const b = { id: id++, t0: f, t1: Infinity, x, y, z: z ?? R + gz(x, y), vx, vy, vz, awake: false, cell: -1, kf: [], end: 0, by: -1, bounces: 0, part: Math.floor(f) + 1 - f, ...extra };
+    const i = lives.length;
+    if (i === cap) more();
+    const b = new Ball(i, f, extra), { F, Q } = M, c = cellOf(x, y), t = tail[c];
+    z = z ?? R + gz(x, y);
     lives.push(b);
-    place(b);
-    kf(b, f);
-    if (vx || vy || vz || b.z > R + gz(x, y) + 1e-3) { b.awake = true; awake.add(b); touched.add(b); }
+    F.set([x, y, z, vx, vy, vz, Math.floor(f) + 1 - f, f], i * FS);
+    const moves = vx || vy || vz || z > R + gz(x, y) + 1e-3;
+    Q.set([c, -1, t, (moves ? AWAKE | TOUCHED : 0) | (extra.launched ? LAUNCHED : 0), 0, -1, NEVER, NEVER], i * QS);
+    tail[c] = i;
+    if (t >= 0) Q[t * QS + NXT] = i; else head[c] = i;
+    kf(i, f);
+    if (moves) { M.A[C[NA]++] = i; M.T[C[NT]++] = i; }
     return b;
   }
+  const drop = (list, n, i) => { const k = list.subarray(0, C[n]).indexOf(i); if (k >= 0) { list.copyWithin(k, k + 1, C[n]); C[n]--; } };
   function end(b, f, how, by) {
+    const i = b.id, q = i * QS, { F, Q } = M, n = Q[q + NXT], p = Q[q + PRV], c = Q[q + CEL];
     b.t1 = f; b.end = how; b.by = by;
-    grid[b.cell].delete(b); b.cell = -1;
-    if (b.awake) { b.awake = false; awake.delete(b); }
-    touched.delete(b);
-    const n = b.kf.length;
-    if (b.kf[n - 4] < f) kf(b, f);
+    if (p >= 0) Q[p * QS + NXT] = n; else head[c] = n;
+    if (n >= 0) Q[n * QS + PRV] = p; else tail[c] = p;
+    if (Q[q + FLG] & AWAKE) drop(M.A, NA, i);
+    if (Q[q + FLG] & TOUCHED) drop(M.T, NT, i);
+    Q[q + CEL] = -1; Q[q + FLG] = 0;
+    if (F[i * FS + LAST] < f) kf(i, f);
   }
-  const grounded = (b) => b.z <= R + gz(b.x, b.y) + 0.01;
+  const low = (i) => { const F = M.F, p = i * FS, z = F[p + Z_]; return z <= R + 0.01 || z <= R + gz(F[p], F[p + Y_]) + 0.01; };
+  const grounded = (b) => low(b.id);
   // balls within r of (x, y) (resting or rolling on the carpet only when onlyGround)
   function near(x, y, r, onlyGround = true) {
-    const out = [];
-    for (let gx = Math.floor((x - r + 2) / CELL); gx <= Math.floor((x + r + 2) / CELL); gx++)
-      for (let gy = Math.floor((y - r + 2) / CELL); gy <= Math.floor((y + r + 2) / CELL); gy++) {
-        if (gx < 0 || gy < 0 || gx >= GX || gy >= GY) continue;
-        const cell = grid[gx + GX * gy];
-        if (!cell) continue;
+    const out = [], Q = M.Q;
+    const a0 = Math.max(0, Math.floor((x - r + 2) / CELL)), a1 = Math.min(GX - 1, Math.floor((x + r + 2) / CELL));
+    const b0 = Math.max(0, Math.floor((y - r + 2) / CELL)), b1 = Math.min(GY - 1, Math.floor((y + r + 2) / CELL));
+    for (let gx = a0; gx <= a1; gx++) for (let gy = b0; gy <= b1; gy++)
+      for (let i = head[gx + GX * gy]; i >= 0; i = Q[i * QS + NXT]) {
+        const b = lives[i];
         // (a ball that comes down later in this frame is not there yet)
-        for (const b of cell) if (b.t0 <= curF + 1 && (!onlyGround || grounded(b))) out.push(b);
+        if (b.t0 <= curF + 1 && (!onlyGround || low(i))) out.push(b);
       }
     return out;
   }
@@ -141,103 +484,13 @@ export function createFloor(geo, { R, robotHalf, fps }) {
     return best;
   }
 
-  // ---- contacts
-  function bounceN(b, nx, ny, nz, e, ux = 0, uy = 0, uz = 0) {
-    // relative normal velocity against a surface moving at (ux, uy, uz)
-    const vn = (b.vx - ux) * nx + (b.vy - uy) * ny + (b.vz - uz) * nz;
-    if (vn < 0) { const j = (1 + e) * vn; b.vx -= j * nx; b.vy -= j * ny; b.vz -= j * nz; }
-  }
-  // x bands that hold any box or hub (everything else is open carpet between the walls)
-  const bands = [...boxes.map((q) => [q.x0 - 0.3, q.x1 + 0.3]), ...hubs.map((h) => [h.hx - 1.3, h.hx + 1.3])];
-  const nearPieces = (x) => { for (let k = 0; k < bands.length; k++) if (x > bands[k][0] && x < bands[k][1]) return true; return false; };
-  // a ball whose centre got past a wall (a robot track hugging or crossing the wall pushed it there): counted once per
-  // ball and frame, then put back inside
-  const clampW = (b) => { if (b.clampF !== curF) { b.clampF = curF; st.clampWall++; } };
-  function staticHits(b) {
-    // perimeter: guardrails and alliance walls (treated as tall enough to keep every ball in)
-    if (b.x < R) { if (b.x < 0) clampW(b); b.x = R; if (b.vx < 0) b.vx = -b.vx * PHYS.E_WALL; }
-    else if (b.x > L - R) { if (b.x > L) clampW(b); b.x = L - R; if (b.vx > 0) b.vx = -b.vx * PHYS.E_WALL; }
-    if (b.y < R) { if (b.y < 0) clampW(b); b.y = R; if (b.vy < 0) b.vy = -b.vy * PHYS.E_WALL; }
-    else if (b.y > W - R) { if (b.y > W) clampW(b); b.y = W - R; if (b.vy > 0) b.vy = -b.vy * PHYS.E_WALL; }
-    // boxes: sphere against box, pushed out along the closest point's normal (only near the hubs, trenches and walls)
-    if (!nearPieces(b.x)) return;
-    for (let k = 0; k < boxes.length; k++) {
-      const q = boxes[k];
-      if (b.x < q.x0 - R || b.x > q.x1 + R || b.y < q.y0 - R || b.y > q.y1 + R || b.z < q.z0 - R || b.z > q.z1 + R) continue;
-      const cx = clamp(b.x, q.x0, q.x1), cy = clamp(b.y, q.y0, q.y1), cz = clamp(b.z, q.z0, q.z1);
-      let dx = b.x - cx, dy = b.y - cy, dz = b.z - cz, d = Math.hypot(dx, dy, dz);
-      if (d >= R) continue;
-      if (d < 1e-9) {
-        // centre inside: out through the nearest face
-        const p = [b.x - q.x0, q.x1 - b.x, b.y - q.y0, q.y1 - b.y, q.z0 <= 0.001 ? 1e9 : b.z - q.z0, q.z1 - b.z];
-        let m = 0; for (let i = 1; i < 6; i++) if (p[i] < p[m]) m = i;
-        dx = m === 0 ? -1 : m === 1 ? 1 : 0; dy = m === 2 ? -1 : m === 3 ? 1 : 0; dz = m === 4 ? -1 : m === 5 ? 1 : 0;
-        b.x += dx * (p[m] + R); b.y += dy * (p[m] + R); b.z += dz * (p[m] + R);
-        bounceN(b, dx, dy, dz, q.e);
-        continue;
-      }
-      dx /= d; dy /= d; dz /= d;
-      b.x = cx + dx * R; b.y = cy + dy * R; b.z = cz + dz * R;
-      bounceN(b, dx, dy, dz, q.e);
-    }
-    // hubs: body and funnel push sideways (so nothing rests on a hub or hangs in its funnel); the net
-    for (const h of hubs) {
-      const dx = b.x - h.hx, dy = b.y - h.hy;
-      if (Math.abs(dx) > 1.2 || Math.abs(dy) > 1.2) continue;
-      if (b.z - R < h.roof) {
-        const px = h.H + R - Math.abs(dx), py = h.H + R - Math.abs(dy);
-        if (px > 0 && py > 0) {
-          if (px < py) { const s = Math.sign(dx) || 1; b.x = h.hx + s * (h.H + R); if (b.vx * s < 0) b.vx = -b.vx * PHYS.E_FIELD; }
-          else { const s = Math.sign(dy) || 1; b.y = h.hy + s * (h.H + R); if (b.vy * s < 0) b.vy = -b.vy * PHYS.E_FIELD; }
-        }
-      } else if (b.z - R < h.top) {
-        const r = Math.hypot(dx, dy);
-        if (r < h.rf + R) {
-          const nx = r > 1e-6 ? dx / r : 1, ny = r > 1e-6 ? dy / r : 0;
-          b.x = h.hx + nx * (h.rf + R); b.y = h.hy + ny * (h.rf + R);
-          bounceN(b, nx, ny, 0, PHYS.E_FIELD);
-        }
-      }
-      if (Math.abs(b.y - h.hy) < h.netW && b.z > h.net0 && b.z < h.net1 && Math.abs(b.x - h.netX) < R) {
-        const s = b.vx > 0 ? -1 : 1;
-        b.x = h.netX + s * R;
-        bounceN(b, s, 0, 0, PHYS.E_NET);
-      }
-    }
-  }
-  // robots: kinematic boxes (bumper square, up to the robot's height) following the measured tracks
-  function robotHit(b, r) {
-    const ex = b.x - r.x, ey = b.y - r.y;
-    if (ex > 0.75 || ex < -0.75 || ey > 0.75 || ey < -0.75 || b.z - R > r.zTop) return false;
-    const c = r.c, s = r.s;
-    const lx = ex * c + ey * s, ly = -ex * s + ey * c, hw = robotHalf;
-    if (Math.abs(lx) > hw + R || Math.abs(ly) > hw + R) return false;
-    const qx = clamp(lx, -hw, hw), qy = clamp(ly, -hw, hw);
-    let nlx = lx - qx, nly = ly - qy, d = Math.hypot(nlx, nly), px, py;
-    if (d >= R) return false;
-    if (d < 1e-9) {
-      // inside the footprint (the robot drove onto it): out through the nearest side
-      if (hw - Math.abs(lx) < hw - Math.abs(ly)) { nlx = Math.sign(lx) || 1; nly = 0; px = nlx * (hw + R); py = ly; }
-      else { nly = Math.sign(ly) || 1; nlx = 0; px = lx; py = nly * (hw + R); }
-    } else { nlx /= d; nly /= d; px = qx + nlx * R; py = qy + nly * R; }
-    b.x = r.x + px * c - py * s; b.y = r.y + px * s + py * c;
-    const nx = nlx * c - nly * s, ny = nlx * s + nly * c;
-    // the bumper's velocity at the contact point: robot velocity plus turn rate x lever arm
-    const ax = qx * c - qy * s, ay = qx * s + qy * c;
-    const ux = r.vx - r.w * ay, uy = r.vy + r.w * ax;
-    bounceN(b, nx, ny, 0, PHYS.E_BUMPER, ux, uy, 0);
-    // a little of the bumper's sideways motion is passed on (friction)
-    const tx = -ny, ty = nx, vt = (b.vx - ux) * tx + (b.vy - uy) * ty;
-    b.vx -= 0.3 * vt * tx; b.vy -= 0.3 * vt * ty;
-    return true;
-  }
-
   // one video frame: from time f to f + 1. robots: [{ x0, y0, h0, x1, y1, h1, zTop, slot, fresh }] (pose at f and f + 1;
-  // fresh: the box has just appeared, see below)
-  function step(f, robots) {
+  // fresh: the box has just appeared, see below). Returns the balls that moved, or only those that are at an (x, y) where()
+  // says yes to
+  function step(f, robots, where = null) {
     curF = f;
-    // a ball a robot is about to touch wakes up
-    const rs = robots.map((r) => {
+    if (C[NL] + 2 * lives.length > LOG) flush();
+    robots.forEach((r, j) => {
       let vx = (r.x1 - r.x0) * fps, vy = (r.y1 - r.y0) * fps, w = (r.h1 - r.h0) * fps;
       const v = Math.hypot(vx, vy);
       if (v > PHYS.ROBOT_VMAX) { vx *= PHYS.ROBOT_VMAX / v; vy *= PHYS.ROBOT_VMAX / v; }
@@ -245,116 +498,26 @@ export function createFloor(geo, { R, robotHalf, fps }) {
       // a box that has just appeared (the robot is seen again after it was not seen, sim.js): balls under it are pushed
       // out to its edge but given none of its speed in this first step, so they are not flung
       if (r.fresh) { vx = 0; vy = 0; w = 0; }
-      return { ...r, vx, vy, w, x: r.x0, y: r.y0, c: 1, s: 0 };
+      const o = j * RS;
+      RB[o] = r.x0; RB[o + 1] = r.y0; RB[o + 2] = r.x1; RB[o + 3] = r.y1; RB[o + 4] = vx; RB[o + 5] = vy; RB[o + 6] = w;
+      RB[o + 7] = r.zTop; RB[o + 8] = r.slot; RB[o + 9] = Math.hypot(r.x1 - r.x0, r.y1 - r.y0);
+      for (let k = 0; k < SUB; k++) {                              // its pose at the end of each step
+        const u = (k + 1) / SUB, a = r.h0 + (r.h1 - r.h0) * u, s = o + 12 + k * 4;
+        RB[s] = r.x0 + (r.x1 - r.x0) * u; RB[s + 1] = r.y0 + (r.y1 - r.y0) * u; RB[s + 2] = Math.cos(a); RB[s + 3] = Math.sin(a);
+      }
     });
-    for (const r of rs) {
-      for (const b of near((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, robotHalf * 1.5 + R + Math.hypot(r.x1 - r.x0, r.y1 - r.y0), false)) {
-        if (!b.awake && b.z - R <= r.zTop) {
-          // only if the swept bumper box gets near it
-          const ex = b.x - r.x0, ey = b.y - r.y0;
-          if (Math.hypot(ex, ey) < robotHalf * 1.42 + R + Math.hypot(r.x1 - r.x0, r.y1 - r.y0) + 0.02) wake(b);
-        }
-      }
-    }
-    for (let k = 1; k <= SUB; k++) {
-      const u = k / SUB;
-      for (const r of rs) {
-        r.x = r.x0 + (r.x1 - r.x0) * u; r.y = r.y0 + (r.y1 - r.y0) * u;
-        const h = r.h0 + (r.h1 - r.h0) * u;
-        r.c = Math.cos(h); r.s = Math.sin(h);
-      }
-      for (const b of awake) {
-        const dt = b.part * dtFull;
-        b.vz -= G * dt;
-        b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-        let zg = R + gz(b.x, b.y);
-        if (b.z < zg) {
-          if (b.z < zg - R) { st.clampFloor++; if (st.clampAt.length < 40) st.clampAt.push([f, +b.x.toFixed(2), +b.y.toFixed(2), +b.z.toFixed(3), +zg.toFixed(3)]); }
-          b.z = zg;
-          if (b.vz < -PHYS.MIN_BOUNCE) {
-            b.vz = -b.vz * PHYS.E_FLOOR; const k = b.bounces ? PHYS.KEEP_FLOOR : PHYS.GRIP_FLOOR; b.vx *= k; b.vy *= k;
-            b.bounces++; st.bounces++;
-            if (b.bounces === 1 && b.launched) st.bounced++;
-          } else b.vz = 0;
-        }
-        if (b.z <= zg + 1e-4 && b.vz === 0) {
-          // rolling: down the bump ramps, against the carpet's resistance
-          const sx = (gz(b.x + 0.02, b.y) - gz(b.x - 0.02, b.y)) / 0.04, sy = (gz(b.x, b.y + 0.02) - gz(b.x, b.y - 0.02)) / 0.04;
-          b.vx -= (5 / 7) * G * sx * dt; b.vy -= (5 / 7) * G * sy * dt;
-          const v = Math.hypot(b.vx, b.vy), dec = (PHYS.ROLL_DECEL + PHYS.ROLL_DAMP * v) * dt;
-          if (v <= dec) { b.vx = 0; b.vy = 0; } else { b.vx *= 1 - dec / v; b.vy *= 1 - dec / v; }
-        }
-        for (const r of rs) if (robotHit(b, r)) {
-          if (b.lastBy !== r.slot || f - b.lastF > 15) st.shoves++;
-          b.lastBy = r.slot; b.lastF = f;
-        }
-        staticHits(b);
-        // a push may have moved it over a bump ramp: keep it on top of the carpet
-        zg = R + gz(b.x, b.y);
-        if (b.z < zg) { b.z = zg; if (b.vz < 0) b.vz = 0; }
-        const v = Math.hypot(b.vx, b.vy, b.vz);
-        if (v > PHYS.VMAX) { b.vx *= PHYS.VMAX / v; b.vy *= PHYS.VMAX / v; b.vz *= PHYS.VMAX / v; }
-        place(b);
-      }
-      // ball on ball: separate overlapping pairs, equal-mass bounce; a touched resting ball wakes up
-      const R2 = 4 * R * R;
-      for (const b of [...awake]) {
-        const gx0 = Math.floor((b.x - 2 * R + 2) / CELL), gx1 = Math.floor((b.x + 2 * R + 2) / CELL);
-        const gy0 = Math.floor((b.y - 2 * R + 2) / CELL), gy1 = Math.floor((b.y + 2 * R + 2) / CELL);
-        for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
-        if (gx < 0 || gy < 0 || gx >= GX || gy >= GY) continue;
-        const cell = grid[gx + GX * gy];
-        if (!cell) continue;
-        for (const o of cell) {
-          if (o === b || (o.awake && o.id < b.id)) continue;
-          let dx = o.x - b.x, dy = o.y - b.y, dz = o.z - b.z;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 >= R2) continue;
-          const d = Math.sqrt(d2) || 1e-6;
-          dx /= d; dy /= d; dz /= d;
-          const pen = 2 * R - d;
-          const closing = (b.vx - o.vx) * dx + (b.vy - o.vy) * dy + (b.vz - o.vz) * dz;
-          if (pen < PHYS.SLOP && closing < 0.02) continue;
-          if (!o.awake) { wake(o); st.ballHits++; }
-          b.x -= dx * pen / 2; b.y -= dy * pen / 2; b.z = Math.max(R + gz(b.x, b.y), b.z - dz * pen / 2);
-          o.x += dx * pen / 2; o.y += dy * pen / 2; o.z = Math.max(R + gz(o.x, o.y), o.z + dz * pen / 2);
-          const rel = (b.vx - o.vx) * dx + (b.vy - o.vy) * dy + (b.vz - o.vz) * dz;
-          if (rel > 0) {
-            const j = ((1 + PHYS.E_BALL) / 2) * rel;
-            b.vx -= j * dx; b.vy -= j * dy; b.vz -= j * dz;
-            o.vx += j * dx; o.vy += j * dy; o.vz += j * dz;
-          }
-          staticHits(b); staticHits(o);
-          b.z = Math.max(b.z, R + gz(b.x, b.y)); o.z = Math.max(o.z, R + gz(o.x, o.y));
-          place(b); place(o);
-        }
-        }
-      }
-    }
-    st.maxAwake = Math.max(st.maxAwake, awake.size);
-    // keyframe every ball that moved in this frame; rest the slow ones
-    for (const b of touched) kf(b, f + 1);
-    const moved = [...touched];
-    touched = new Set();
-    for (const b of awake) {
-      touched.add(b);
-      b.part = 1;
-      const zg = R + gz(b.x, b.y);
-      // flat enough that rolling resistance holds it (true everywhere except on the bump ramps)
-      const sx = (gz(b.x + 0.02, b.y) - gz(b.x - 0.02, b.y)) / 0.04, sy = (gz(b.x, b.y + 0.02) - gz(b.x, b.y - 0.02)) / 0.04;
-      const flat = (5 / 7) * G * Math.hypot(sx, sy) < PHYS.ROLL_DECEL;
-      if (b.z <= zg + 1e-4 && b.vz === 0 && flat && Math.hypot(b.vx, b.vy) < PHYS.SLEEP_V) {
-        // touched by a bumper in this frame: stay awake
-        if (b.lastF !== f) { b.vx = 0; b.vy = 0; b.awake = false; awake.delete(b); }
-      }
-    }
+    inner(f, robots.length);
+    const moved = [];
+    for (let k = 0, { F, V } = M; k < C[NV]; k++) if (!where || where(F[V[k] * FS], F[V[k] * FS + Y_])) moved.push(lives[V[k]]);
     return moved;
   }
 
   function finish() {
+    flush();
     let n = 0;
-    for (const b of lives) { b.kf = Float32Array.from(b.kf); n += b.kf.length / 4; }
-    st.keyframes = n;
+    for (const b of lives) n += b.nk / 4;
+    Object.assign(st, { shoves: C[SHOVES], bounced: C[BOUNCED], bounces: C[BOUNCES], clampWall: C[CWALL], clampFloor: C[CFLOOR], ballHits: C[HITS], maxAwake: C[MOST], keyframes: n });
+    for (let k = 0; k < C[NX]; k++) { const [f, x, y, z, zg] = M.X.subarray(k * 5, k * 5 + 5); st.clampAt.push([f, +x.toFixed(2), +y.toFixed(2), +z.toFixed(3), +zg.toFixed(3)]); }
     return { keyframes: n, bytes: n * 16 };
   }
   return { spawn, end, near, nearest, step, finish, lives, stats: st, grounded, hubs };
@@ -415,7 +578,8 @@ export function createHubs(geo, { R, fps, random }) {
     if (b.z > Q.THROAT_Z) {
       // the funnel's six panels; above the rim they are taken as going straight up, so that no counted ball hops out
       const over = b.z > Q.RIM_Z, a = over ? Q.RIM_A : Q.THROAT_A + (b.z - Q.THROAT_Z) * slope;
-      for (const [mu, mv] of faces) {
+      for (let k = 0; k < 6; k++) {
+        const mu = faces[k][0], mv = faces[k][1];
         const gap = a - (b.u * mu + b.v * mv), d = over ? gap : gap * cf;
         if (d >= R) continue;
         const nu = over ? -mu : -mu * cf, nv = over ? -mv : -mv * cf, nz = over ? 0 : sf;
@@ -424,7 +588,8 @@ export function createHubs(geo, { R, fps, random }) {
       }
       return;
     }
-    if (b.z > Q.COLLAR_Z) for (const [mu, mv] of faces) {
+    if (b.z > Q.COLLAR_Z) for (let k = 0; k < 6; k++) {
+      const mu = faces[k][0], mv = faces[k][1];
       const d = Q.THROAT_A - (b.u * mu + b.v * mv);
       if (d < R) { b.u -= mu * (R - d); b.v -= mv * (R - d); bounce(b, -mu, -mv, 0, E_INSIDE); }
     }

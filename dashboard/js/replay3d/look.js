@@ -43,10 +43,13 @@ export function makeEnvironment(renderer) {
       const u = x / z, v = y / z;
       r = g = b = 0.07;
       if (Math.abs(u) < 4.4 && Math.abs(v) < 2.9) {
-        const cu = Math.abs(((u + 10.55) % 1.1) - 0.55), cv = Math.abs(((v + 10.45) % 0.95) - 0.475);
-        if (cu < 0.36 && cv < 0.17) { r = 6.2; g = 6.4; b = 6.7; }
+        const cu = Math.abs(u - 1.1 * Math.round(u / 1.1)), cv = Math.abs(v - 0.95 * Math.round(v / 0.95));
+        if (cu < 0.32 && cv < 0.13) { r = 9; g = 9.6; b = 11; }
       }
-    } else if (z < -0.05) { r = 0.20; g = 0.205; b = 0.21; }              // the carpet's own light from below
+    } else if (z < -0.05) { r = 0.24; g = 0.22; b = 0.25; }
+    else if (z > 0.04 && z < 0.12 && Math.abs(x) > 0.91 && Math.abs(Math.sin(12 * y)) < 0.65) {
+      r = 4; g = 4.2; b = 4.7;                                           // low banks behind the stations
+    }
     const o = (j * w + i) * 4;
     data[o] = half(r); data[o + 1] = half(g); data[o + 2] = half(b); data[o + 3] = half(1);
   }
@@ -68,11 +71,17 @@ export function carpetMaterial(size, contacts) {
   const [X0, Y0, X1, Y1] = size, w = 1024, h = Math.round((w * (Y1 - Y0)) / (X1 - X0)), k = w / (X1 - X0);
   const map = canvasTex(w, h, (g) => {
     const R = rng(20261), px = (x) => (x - X0) * k, py = (y) => (Y1 - y) * k;
-    g.fillStyle = "#8b8b8b"; g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(255,255,255,0.045)"; g.fillRect(0, 0, w, h / 2);              // the two rolls differ a little
+    g.fillStyle = "#62616a"; g.fillRect(0, 0, w, h);                                  // the slightly violet grey fitted to the videos
+    g.fillStyle = "rgba(255,251,235,0.025)"; g.fillRect(0, 0, w, h / 2);
+    // Broad pools under the lighting banks. Keep the variation at match scale, even at the coarsest mip.
+    for (const x of [0.24, 0.5, 0.76]) for (const y of [0.25, 0.75]) {
+      const gr = g.createRadialGradient(x * w, y * h, 0, x * w, y * h, 3.6 * k);
+      gr.addColorStop(0, "rgba(255,247,231,0.085)"); gr.addColorStop(1, "rgba(255,247,231,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }
     for (let n = 0; n < 420; n++) {                                                   // patches, 0.2 to 1.2 m
       const x = R() * w, y = R() * h, r = (0.1 + R() * 0.5) * k, gr = g.createRadialGradient(x, y, 0, x, y, r);
-      const c = R() < 0.5 ? "0,0,0" : "255,255,250", a = 0.03 + R() * 0.05;
+      const c = R() < 0.65 ? "25,18,14" : "255,245,220", a = 0.025 + R() * 0.05;
       gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`);
       g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
     }
@@ -82,6 +91,29 @@ export function carpetMaterial(size, contacts) {
       g.strokeStyle = R() < 0.62 ? `rgba(20,20,22,${0.05 + R() * 0.07})` : `rgba(235,235,230,${0.03 + R() * 0.05})`;
       g.lineWidth = (0.02 + R() * 0.03) * k;
       g.beginPath(); g.arc(x, y, r, a, a + 0.3 + R() * 0.9); g.stroke();
+    }
+    // The curved double tracks robots leave as they turn, and long folds across the rolls
+    for (let n = 0; n < 34; n++) {
+      const x = R() * w, y = R() * h, a = R() * 6.28, l = (0.6 + R() * 2.2) * k, b = (R() - 0.5) * l * 0.8, c = Math.cos(a), s = Math.sin(a);
+      g.strokeStyle = `rgba(16,14,18,${0.04 + R() * 0.07})`; g.lineWidth = 0.045 * k;
+      for (const d of [-0.27 * k, 0.27 * k]) { g.beginPath(); g.moveTo(x - s * d, y + c * d); g.quadraticCurveTo(x + c * l / 2 - s * (d + b), y + s * l / 2 + c * (d + b), x + c * l - s * d, y + s * l + c * d); g.stroke(); }
+    }
+    for (let n = 0; n < 9; n++) {
+      const x = w * R(), y = R() < 0.5 ? 0 : h / 2, e = (R() - 0.5) * 4;
+      for (const [o, q] of [[0, "rgba(14,12,18,0.16)"], [1.6, "rgba(235,232,238,0.07)"]]) { g.strokeStyle = q; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x + o, y); g.bezierCurveTo(x + o + 8, y + h * 0.15, x + o - 9, y + h * 0.33, x + o + e, y + h / 2); g.stroke(); }
+    }
+    // Short creases catch light on one lip. Old tape and loose flecks break up the stretches between scuffs.
+    for (let n = 0; n < 240; n++) {
+      g.save(); g.translate(R() * w, R() * h); g.rotate(R() * Math.PI);
+      if (n < 44) {
+        const len = (0.2 + R() * 1.3) * k;
+        g.fillStyle = "rgba(15,10,14,0.17)"; g.fillRect(0, 0, len, 1.4);
+        g.fillStyle = "rgba(255,243,222,0.09)"; g.fillRect(0, 1.4, len, 0.8);
+      } else {
+        g.fillStyle = n < 70 ? "rgba(211,198,176,0.15)" : "rgba(244,224,197,0.55)";
+        g.fillRect(0, 0, n < 70 ? 4 + R() * 14 : 0.6 + R(), n < 70 ? 2.2 : 0.7);
+      }
+      g.restore();
     }
     for (const [x0, y0, x1, y1, reach, s] of contacts) {
       const N = 7;
@@ -94,7 +126,7 @@ export function carpetMaterial(size, contacts) {
   });
   const grain = canvasTex(256, 256, (g, gw, gh) => {
     const R = rng(77), im = g.createImageData(gw, gh);
-    for (let i = 0; i < gw * gh; i++) { const v = 128 + (R() + R() - 1) * 52; im.data.set([v, v, v, 255], i * 4); }
+    for (let i = 0; i < gw * gh; i++) { const v = 128 + (R() + R() - 1) * 32; im.data.set([v, v, v, 255], i * 4); }
     g.putImageData(im, 0, 0);
     for (let n = 0; n < 900; n++) { g.fillStyle = R() < 0.5 ? "rgba(70,70,70,0.22)" : "rgba(190,190,190,0.2)"; g.fillRect(R() * gw, R() * gh, 2 + R() * 7, 2 + R() * 3); }
   }, { repeat: [1, 1], srgb: false });
@@ -150,8 +182,8 @@ export function atlasTexture() {
         g.beginPath(); pts.forEach(([u, v], i) => g[i ? "lineTo" : "moveTo"](x + f(u, cx) * w, y + f(v, cy) * h)); g.closePath();
       };
       g.fillStyle = "#0c0d0f"; g.fillRect(x - 4, y - 4, w + 8, h + 8);
-      g.strokeStyle = "#74c1cd"; g.lineWidth = 3; g.setLineDash([17, 5]); path(0.02); g.stroke(); g.setLineDash([]);
-      g.fillStyle = "#62b3c0"; path(inset); g.fill();
+      g.strokeStyle = "#9caebf"; g.lineWidth = 3; g.setLineDash([17, 5]); path(0.02); g.stroke(); g.setLineDash([]);
+      g.fillStyle = "#8198ae"; path(inset); g.fill();
       for (const [u, v, s, c] of blocks) {                              // hexagons
         g.fillStyle = c; g.beginPath();
         for (let q = 0; q < 6; q++) g[q ? "lineTo" : "moveTo"](x + u * w + s * h * Math.sin((q * Math.PI) / 3), y + v * h - s * h * Math.cos((q * Math.PI) / 3));
@@ -177,10 +209,15 @@ export function atlasTexture() {
 }
 
 export const diamondTexture = () => canvasTex(64, 64, (g, w, h) => {
-  g.fillStyle = "#c3c5c8"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#d1d2d4"; g.fillRect(0, 0, w, h);
   g.lineCap = "round"; g.lineWidth = 5;
   for (const [x, y, s, c] of [[16, 16, 1, "#eef0f2"], [48, 48, 1, "#eef0f2"], [48, 16, -1, "#a0a3a7"], [16, 48, -1, "#a0a3a7"]]) {
     g.strokeStyle = c; g.beginPath(); g.moveTo(x - 8, y + 8 * s); g.lineTo(x + 8, y - 8 * s); g.stroke();
+  }
+  const R = rng(913);
+  for (let i = 0; i < 85; i++) {
+    g.fillStyle = i % 2 ? "rgba(36,28,22,0.2)" : "rgba(255,255,255,0.6)";
+    g.fillRect(R() * w, R() * h, 1 + R() * 9, 0.65);
   }
 }, { repeat: [1, 1] });
 
@@ -210,6 +247,77 @@ export function clearMaterial({ color = 0xc9d6e2, face = 0.05, edge = 0.34, tint
         #include <colorspace_fragment>
       }`,
   });
+}
+
+// ------------------------------------------------------------------ fuel
+// aFoam: linear colour multiplier and visibility. aShade: light blocked by neighbours, or travel during exposure.
+// Both effects leave the instance matrices alone, so the shadow pass sees the actual position and radius.
+export function fuelMaterial(color, flying) {
+  const m = new THREE.MeshLambertMaterial({ color, transparent: flying, depthWrite: !flying });
+  if (!flying) {
+    // A little broken light on the foam, averaging to white with distance.
+    m.map = canvasTex(64, 64, (g, w, h) => {
+      const R = rng(433), im = g.createImageData(w, h);
+      for (let i = 0; i < w * h; i++) { const v = 217 + R() * 38; im.data.set([v, v, v, 255], 4 * i); }
+      g.putImageData(im, 0, 0);
+    }, { repeat: [3, 2], srgb: false, aniso: 1 });
+    m.color.multiplyScalar(255 / 236);
+  }
+  m.onBeforeCompile = (s) => {
+    const vary = "varying vec4 vFoam;" + (flying ? " varying vec3 vTrail;" : "");
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aFoam, aShade; " + vary)
+      .replace("#include <project_vertex>", `#include <project_vertex>
+        vFoam = aFoam;
+        ${flying ? `
+        // Stretch along projected velocity only. aShade.xyz is travel in diameters.
+        vec3 centre = (modelViewMatrix * instanceMatrix[3]).xyz;
+        vec3 d = mat3(modelViewMatrix) * aShade.xyz;
+        vec2 path = d.xy - centre.xy * (d.z / min(-0.01, centre.z));
+        float len = length(path);
+        vec2 axis = len > 0.0001 ? path / len : vec2(1.0, 0.0);
+        vec2 q = (normalMatrix * normal).xy;
+        float along = dot(q, axis);
+        vTrail = vec3(along * (1.0 + len), dot(q, vec2(-axis.y, axis.x)), len);
+        mvPosition.xy += axis * (along * length(position) * len);
+        gl_Position = projectionMatrix * mvPosition;` : `
+        float blocked = dot(normal, aShade.xyz) + aShade.w * (1.0 - max(0.0, normal.z));
+        vFoam.rgb *= 1.0 - clamp(blocked, 0.0, 0.68);`}`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\n" + vary)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        diffuseColor.rgb *= vFoam.rgb;
+        ${flying ? `
+        // Fraction of the shutter interval that the moving disc covered this pixel.
+        float chord = sqrt(max(0.0, 1.0 - vTrail.y * vTrail.y)), t = max(0.001, vTrail.z);
+        diffuseColor.a *= clamp((min(chord, vTrail.x + t) - max(-chord, vTrail.x - t)) / (2.0 * t), 0.0, 1.0);` : `
+        if (vFoam.a < 0.99 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFoam.a) discard;`}`);
+  };
+  m.customProgramCacheKey = () => flying ? "r3d-flight" : "r3d-fuel";
+  return m;
+}
+
+// Sum nearby occluders once per pair in an XY grid. The vector points into the pile, the fourth term darkens
+// the sides even when opposite neighbours cancel. No depth buffer reads or history between pictures.
+export function pileShade(cap, radius) {
+  const reach = 3.2 * radius, grid = new Int16Array(128 * 64), next = new Int16Array(cap);
+  return (A, shade, n) => {
+    grid.fill(-1); shade.fill(0, 0, 4 * n);
+    for (let i = 0; i < n; i++) {
+      const a = i * 16, b = i * 4, x = A[a + 12], y = A[a + 13], z = A[a + 14];
+      const cell = 128 * (8 + Math.floor(y / reach)) + 16 + Math.floor(x / reach);
+      shade[b + 2] -= 0.38 * Math.max(0, 1.6 - z / radius);
+      for (let r = cell - 128; r <= cell + 128; r += 128) for (let c = r - 1; c <= r + 1; c++) {
+        for (let j = grid[c]; j >= 0; j = next[j]) {
+          const p = j * 16, q = j * 4, dx = A[p + 12] - x, dy = A[p + 13] - y, dz = A[p + 14] - z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 >= reach * reach) continue;
+          const w = Math.min(1, (1 - d2 / (reach * reach)) * 1.64) * A[a] * A[p], f = 0.29 * w / (2 * radius);
+          shade[b] += dx * f; shade[b + 1] += dy * f; shade[b + 2] += dz * f; shade[b + 3] += 0.1 * w;
+          shade[q] -= dx * f; shade[q + 1] -= dy * f; shade[q + 2] -= dz * f; shade[q + 3] += 0.1 * w;
+        }
+      }
+      next[i] = grid[cell]; grid[cell] = i;
+    }
+  };
 }
 
 // ------------------------------------------------------------------ contact shading under moving things

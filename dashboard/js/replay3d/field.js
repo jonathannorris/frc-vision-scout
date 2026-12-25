@@ -16,7 +16,7 @@ import * as LK from "./look.js";
 import { HUB_IN } from "./physics.js";
 import { peopleGeometry } from "./people.js";
 
-export const COLORS = { red: 0xb31b25, blue: 0x174cba, redDark: 0x6e1a22, blueDark: 0x1a2f6e, fuel: 0xf6df2c };
+export const COLORS = { red: 0xb01f20, blue: 0x1c459c, redDark: 0x6e1a22, blueDark: 0x1a2f6e, fuel: 0xefc03e };
 export const CARPET = { x: 888 * IN, y: 360 * IN };        // two rolls, past the field's ends and sides [FE-2026-01]
 
 // AprilTags [WPILib 2026-rebuilt-welded.json, as field_geometry.TAGS]: id: [x, y, z, yaw deg]
@@ -43,17 +43,17 @@ export function buildField(geo, opts = {}) {
   // ---------------------------------------------------------------- materials
   const Std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
   const MT = new THREE.MeshLambertMaterial({ map: LK.atlasTexture(), vertexColors: true });      // matte, and the graphics
-  const GL = Std({ roughness: 0.42, metalness: 0 });                                            // powder coat, HDPE
-  const ME = Std({ roughness: 0.4, metalness: 0.7 });                                           // aluminium, steel
-  const DP = Std({ roughness: 0.5, metalness: 0.2, map: LK.diamondTexture() });               // diamond plate
+  const GL = Std({ roughness: 0.6, metalness: 0 });                                            // powder coat, HDPE
+  const ME = Std({ roughness: 0.31, metalness: 0.74 });                                         // aluminium, steel
+  const DP = Std({ roughness: 0.19, metalness: 0.83, map: LK.diamondTexture() });                // diamond plate
   const clear = LK.clearMaterial();
   const net = new THREE.MeshBasicMaterial({ map: LK.netTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   // a surface: a shared material and a colour (hex, or [r, g, b] linear, above 1 for a lit lamp)
   const sf = (m, c) => ({ m, c: Array.isArray(c) ? c : new THREE.Color(c).toArray() });
   const M = {
-    alu: sf(ME, 0xd2d4d8), steel: sf(ME, 0x94979c), dark: sf(MT, 0x2b2d31), black: sf(MT, 0x26272b),
-    white: sf(MT, 0xe9e9e7), hdpe: sf(GL, 0xdcdcd8), plate: sf(DP, 0xc6c8cc), skirt: sf(ME, 0x8b8e93), art: sf(MT, 0xffffff),
-    seam: sf(MT, 0x303134), line: sf(MT, 0xefefeb),
+    alu: sf(ME, 0xd2d4d8), steel: sf(ME, 0x94979c), dark: sf(MT, 0x404248), black: sf(MT, 0x39393f),
+    white: sf(MT, 0xeeeeec), hdpe: sf(GL, 0xdcdcd8), plate: sf(DP, 0xf1f2f4), skirt: sf(ME, 0x8b8e93), art: sf(MT, 0xffffff),
+    seam: sf(MT, 0x2c2b30), line: sf(MT, 0xefefeb),
     red: sf(GL, COLORS.red), blue: sf(GL, COLORS.blue),
     lineRed: sf(MT, 0xc4262e), lineBlue: sf(MT, 0x2359c8),
     lampRed: sf(MT, [1.7, 0.13, 0.1]), lampBlue: sf(MT, [0.12, 0.36, 1.9]), lampOff: sf(MT, 0x7a4a12), sign: sf(MT, 0x3c3e43),
@@ -359,7 +359,7 @@ export function buildField(geo, opts = {}) {
     // the grey tag mount and the two panels, back to back (tags themselves: WPILib poses below)
     const ty = gy + dir * (LANE - 24.97 * IN);
     boxX(xc - 1.18 * IN, xc + 1.18 * IN, ty - 0.11, ty + 0.11, TR_CLR + ARM_D, TAG_Z + 2 * IN, M.steel);
-    for (const s of [-1, 1]) boxX(xc + s * 1.2 * IN, xc + s * 1.475 * IN, ty - 5.25 * IN, ty + 5.25 * IN, TAG_Z - 5.25 * IN, TAG_Z + 5.25 * IN, M.white);
+    for (const s of [-1, 1]) boxX(xc + s * 1.2 * IN, xc + s * 1.475 * IN, ty - 5 * IN, ty + 5 * IN, TAG_Z - 5 * IN, TAG_Z + 5 * IN, M.white);
     contacts.push([x0, ya, x1, yb, 0.3, 0.6]);
   }
 
@@ -431,9 +431,17 @@ export function buildField(geo, opts = {}) {
   }
 
   // ---------------------------------------------------------------- AprilTags: 8.125 in tags on 10.5 in white panels
+  const e = 5.25 * IN, f = e - 0.014, board = new THREE.Shape();
+  board.moveTo(-f, -e);
+  board.lineTo(f, -e); board.quadraticCurveTo(e, -e, e, -f);
+  board.lineTo(e, f); board.quadraticCurveTo(e, e, f, e);
+  board.lineTo(-f, e); board.quadraticCurveTo(-e, e, -e, f);
+  board.lineTo(-e, -f); board.quadraticCurveTo(-e, -e, -f, -e);
+  const blank = new THREE.ShapeGeometry(board, 3);
   for (const [id, [x, y, z, yaw]] of Object.entries(TAGS)) {
     const nx = Math.round(Math.cos((yaw * Math.PI) / 180)), ny = Math.round(Math.sin((yaw * Math.PI) / 180));
-    plane(10.5 * IN, 10.5 * IN, M.white, x + nx * 0.004, y + ny * 0.004, z, nx, ny);
+    const m = add(blank, M.art, x + nx * 0.004, y + ny * 0.004, z);
+    m.up.set(0, 0, 1); m.lookAt(x + nx, y + ny, z);
     plane(8.125 * IN, 8.125 * IN, M.art, x + nx * 0.007, y + ny * 0.007, z, nx, ny, LK.ATLAS.tag(+id));
   }
 

@@ -28,7 +28,7 @@ import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
 import { SLOTS, BALL_R, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf } from "./sim.js";
 import { buildField, COLORS } from "./field.js";
-import { HALL, makeEnvironment, contactMaterial, netTexture } from "./look.js";
+import { HALL, makeEnvironment, contactMaterial, netTexture, fuelMaterial, pileShade, rng } from "./look.js";
 import { buildRobot, hopperSlots } from "./robots.js";
 import { OrbitCam } from "./controls.js";
 import { buildFromSite } from "./sitedata.js";
@@ -46,6 +46,30 @@ const VIEW_TEXT = "alliance camera";
 // the card's "not seen" duration: one decimal, never "0.0" (it reads 0.1 s over the first frames of a not-seen run)
 const nsText = (v) => Math.max(0.1, v).toFixed(1);
 const CAMS = ["overview", "broadcast", "top", "red", "blue", "ds_R1", "ds_R2", "ds_R3", "ds_B1", "ds_B2", "ds_B3", "follow"];
+
+// Integrate the mechanism angles once on the match clock. Estimate load transfer over a wide enough window
+// to ignore centimetre tracking noise, skipping gaps and limiting the body tilt to just under one degree.
+function bodyMotion(T, shoot, fps, f0) {
+  const { n, x, y, ns } = T, w = Math.max(1, Math.round(0.2 * fps)), ease = 1 - Math.exp(-12 / fps);
+  const a = new Float32Array(n * 4);
+  let spin = 0, roll = 0, ax = 0, ay = 0;
+  for (let i = 0; i < n; i++) {
+    const lo = i - w, hi = i + w, k = 4 * i;
+    if (lo >= 0 && hi < n && !ns[lo] && !ns[i] && !ns[hi]) {
+      const dx = x[hi] + x[lo] - 2 * x[i], dy = y[hi] + y[lo] - 2 * y[i];
+      const gain = Math.min(0.002 * (fps / w) ** 2, 0.016 / Math.max(0.001, Math.hypot(dx, dy)));
+      ax += ease * (gain * dx - ax); ay += ease * (gain * dy - ay);
+    } else { ax *= 1 - ease; ay *= 1 - ease; }
+    a[k] = spin; a[k + 1] = roll; a[k + 2] = ax; a[k + 3] = ay;
+    if (!ns[i] && shoot[f0 + i]) spin += 54 / fps;
+    if (!ns[i] && T.sp[Math.floor(i / 3)] > 0.3) roll += 30 / fps;
+  }
+  return (t) => {
+    const u = Math.min(n - 1, Math.max(0, t - f0)), i = Math.floor(u), k = i * 4, j = Math.min(n - 1, i + 1) * 4;
+    const at = (d) => a[k + d] + (a[j + d] - a[k + d]) * (u - i);
+    return [at(0), at(1), at(2), at(3)];
+  };
+}
 
 function fmtClock(s) {
   if (s === null || s === undefined || !Number.isFinite(+s)) return "–:––";
@@ -676,12 +700,14 @@ export async function mount(rootEl, opts = {}) {
   try {
     const env = makeEnvironment(renderer);
     scene.environment = env.texture;
-    scene.environmentIntensity = 0.4;
+    scene.environmentIntensity = 0.52;
     cleanups.push(() => env.dispose());
   } catch (e) { console.warn("replay3d: no environment light", e); }
-  scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x9a958d, 2.3));
-  const sun = new THREE.DirectionalLight(0xfffaf2, 1.35);
-  sun.position.set(L / 2 - 2.5, W / 2 + 6.5, 17);
+  const fill = new THREE.HemisphereLight(0xf6f8ff, 0x877c78, 3.5);
+  fill.position.set(0, 0, 1);                         // the floor is XY, even when looking from the other side
+  scene.add(fill);
+  const sun = new THREE.DirectionalLight(0xfff6ec, 2.7);
+  sun.position.set(L / 2 - 2.5, W / 2 + 4.5, 17);
   sun.target.position.set(L / 2, W / 2, 0);
   sun.castShadow = true;
   const sm = small ? 1024 : 2048;
@@ -697,10 +723,11 @@ export async function mount(rootEl, opts = {}) {
   // ------------------------------------------------------------------ robots
   // fine: rounder parts and more small ones; left out in a phone-size view, where they are not seen
   const fine = Math.min(rect0.width || 800, rect0.height || 600) >= 340, netMap = netTexture();
-  const robots = {};
+  const robots = {}, motion = {};
   for (const s of SLOTS) {
     const r = D.robots[s];
     robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap, event: D.eventKey });
+    if (!absent[s]) motion[s] = bodyMotion(D.tracks[s], D.shoot[s], fps, D.f0);
     robots[s].root.visible = !absent[s];
     // did not play: never drawn, labelled, ringed or flashed (root hidden; its parts too, in case anything shows root)
     if (dnp[s]) for (const o of [robots[s].label, robots[s].ring, robots[s].flash]) o.visible = false;
@@ -713,38 +740,44 @@ export async function mount(rootEl, opts = {}) {
   const heaps = Object.fromEntries(SLOTS.map((s, i) => [s, hopperSlots(D.robots[s].type, i)]));
 
   // ------------------------------------------------------------------ fuel (instanced)
-  const ballGeo = new THREE.SphereGeometry(BALL_R, fine ? (small ? 12 : 14) : 10, fine ? (small ? 8 : 10) : 7);
-  const ballMat = new THREE.MeshLambertMaterial({ color: COLORS.fuel });      // matte foam
-  // the balls a fading robot carries fade with it: a share of their pixels is left out, so they stay in the one draw call
-  const BF = new Float32Array(MAXB).fill(1), fadeAttr = new THREE.InstancedBufferAttribute(BF, 1), faded = [];
-  fadeAttr.setUsage(THREE.DynamicDrawUsage);
-  ballGeo.setAttribute("aFade", fadeAttr);
-  ballMat.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade; varying float vFade;").replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFade = aFade;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFade;")
-      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n  if (vFade < 0.99 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFade) discard;");
-  };
-  ballMat.customProgramCacheKey = () => "r3d-fuel";
-  const balls = new THREE.InstancedMesh(ballGeo, ballMat, MAXB);
-  balls.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  balls.frustumCulled = false;
-  balls.castShadow = !small;
-  scene.add(balls);
-  const BA = balls.instanceMatrix.array;
+  function fuelBatch(flying) {
+    const g = new THREE.SphereGeometry(BALL_R, fine ? (small ? 12 : 14) : 10, fine ? (small ? 8 : 10) : 7);
+    for (const key of ["aFoam", "aShade"]) g.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(4 * MAXB), 4).setUsage(THREE.DynamicDrawUsage));
+    const mesh = new THREE.InstancedMesh(g, fuelMaterial(COLORS.fuel, flying), MAXB);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.castShadow = !small;
+    if (flying) mesh.renderOrder = -0.25;                  // after robot bodies, before clear walls
+    scene.add(mesh);
+    return mesh;
+  }
+  const air = fuelBatch(true), balls = fuelBatch(false), shadePile = pileShade(MAXB, BALL_R);
+  // Key by life or storage slot, never the draw index (it changes on every launch). In this hue range only G moves.
+  const dye = rng(479), shades = Array.from({ length: 1024 }, () => {
+    const v = 1 + (2 * dye() - 1) * 0.17 / 0.7;
+    return [v, v * (1 + (2 * dye() - 1) * 0.014 * 6 * (0.7 - 0.075) / 0.445)];
+  });
+  function uploadFuel(mesh, n) {
+    mesh.count = n;
+    if (!n) return;
+    const { aFoam, aShade } = mesh.geometry.attributes;
+    for (const a of [mesh.instanceMatrix, aFoam, aShade]) {
+      a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true;
+    }
+  }
   // soft contact shading on the carpet: one patch per ball (the balls' own matrices) and one per robot, two draw calls
   const patch = new THREE.PlaneGeometry(2, 2);
-  const ballPatch = new THREE.InstancedMesh(patch, contactMaterial({ half: BALL_R * 1.75, core: 0.2, strength: 0.62, rise: [BALL_R * 1.05, BALL_R * 3] }), 1);
+  const ballPatch = new THREE.InstancedMesh(patch, contactMaterial({ half: BALL_R * 1.95, core: 0.24, strength: 0.74, rise: [BALL_R * 1.05, BALL_R * 3] }), 1);
   ballPatch.instanceMatrix = balls.instanceMatrix;
   const botPatch = new THREE.InstancedMesh(patch, contactMaterial({ half: 0.72, core: 0.5, strength: 0.72, rise: [0.05, 0.4], box: true }), 6);
   for (const o of [ballPatch, botPatch]) { o.frustumCulled = false; o.renderOrder = -1; scene.add(o); }
   const botM = new THREE.Matrix4();
   // unsourced launches (the simulation had no ball for them): faint, they vanish when they come down
   const MAXG = 64;
-  const ghosts = new THREE.InstancedMesh(ballGeo, new THREE.MeshBasicMaterial({ color: 0xf5e7a8, transparent: true, opacity: 0.3, depthWrite: false }), MAXG);
+  const ghosts = new THREE.InstancedMesh(balls.geometry, new THREE.MeshBasicMaterial({ color: 0xf5e7a8, transparent: true, opacity: 0.3, depthWrite: false }), MAXG);
   ghosts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   ghosts.frustumCulled = false;
   scene.add(ghosts);
-  const GA = ghosts.instanceMatrix.array;
 
   // contact sparks (pooled)
   const sparks = [];
@@ -1290,23 +1323,22 @@ export async function mount(rootEl, opts = {}) {
   setCam(shapeCam(), 0.01);
 
   // ------------------------------------------------------------------ per-frame scene update
-  function setBall(k, x, y, z, s = 1, A = BA) {
-    const o = k * 16;
-    A[o] = s; A[o + 1] = 0; A[o + 2] = 0; A[o + 3] = 0;
-    A[o + 4] = 0; A[o + 5] = s; A[o + 6] = 0; A[o + 7] = 0;
-    A[o + 8] = 0; A[o + 9] = 0; A[o + 10] = s; A[o + 11] = 0;
-    A[o + 12] = x; A[o + 13] = y; A[o + 14] = z; A[o + 15] = 1;
+  function setBall(k, x, y, z, id, scale = 1, show = 1, mesh = balls) {
+    const A = mesh.instanceMatrix.array, o = k * 16;         // starts as identity, never rotated
+    A[o] = A[o + 5] = A[o + 10] = scale;
+    A[o + 12] = x; A[o + 13] = y; A[o + 14] = z;
+    if (mesh === ghosts) return;
+    const [v, g] = shades[id & 1023];
+    mesh.geometry.attributes.aFoam.setXYZW(k, v, g, v, show);
   }
   const poses = {};
   const isShooting = (s, tt) => D.shoot[s][Math.max(0, Math.min(D.N - 1, Math.floor(tt)))] === 1;
-  const bp = [0, 0, 0];
+  const bp = [0, 0, 0], carried = new THREE.Vector3();
   // the followed robot's not-seen state at the last frame drawn: when it changes (the robot is seen again and jumps
   // from its ghost spot to the detected position, or a seek crosses a gap) the Follow camera eases over 0.6 s with the
   // cubic ease of the other camera moves instead of its usual quick catch-up
   let followNs = null;
-  // turn: how long it is since the last picture, in 60ths of a second, 0 when the time stands still. The launch wheels and
-  // rollers turn by it, so that their speed does not depend on how many pictures are drawn
-  function updateScene(tt, turn) {
+  function updateScene(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
     const B = tt <= sim.upTo ? sim.S : NO_BALLS;      // no balls where the simulation has not been yet
     // robots
@@ -1321,13 +1353,14 @@ export async function mount(rootEl, opts = {}) {
       R.root.position.set(p.x, p.y, 0);
       R.root.rotation.z = p.h;
       R.body.position.z = Math.max(zc, (zf + zb) / 2, (zl + zr) / 2);
-      R.body.rotation.y = -Math.atan2(zf - zb, 0.72);
-      R.body.rotation.x = Math.atan2(zl - zr, 0.72);
+      const [wheel, roller, ax, ay] = motion[s](tt);
+      R.body.rotation.y = -Math.atan2(zf - zb, 0.72) - (ax * c + ay * sn);
+      R.body.rotation.x = Math.atan2(zl - zr, 0.72) + (ay * c - ax * sn);
       // how solid: seen, on an estimate, or not seen (a faint ghost at its last seen position; no flywheel glow, no
       // roller spin, no carried balls, no launch flash), eased over time by sim.js markShown
       p.shade = R.setShown(p.sol, p.gho, p.vis);
       const shooting = isShooting(s, tt), spin = shooting && !p.ns;
-      R.move(p.tur && p.tur.map((a) => a - p.h), spin ? 0.9 * turn : 0, p.sp > 0.3 && !p.ns ? 0.5 * turn : 0, spin ? 1.6 * (1 - p.gho) : 0);
+      R.move(p.tur && p.tur.map((a) => a - p.h), wheel, roller, spin ? 1.6 * (1 - p.gho) : 0);
       R.label.visible = labelsOn;
       R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
@@ -1346,16 +1379,20 @@ export async function mount(rootEl, opts = {}) {
     } else followNs = null;
     // flashes on launches
     for (const s of SLOTS) robots[s].flash.visible = false;
-    let k = 0, kg = 0;
-    if (faded.length) { for (const q of faded) BF[q] = 1; faded.length = 0; fadeAttr.needsUpdate = true; }
+    let k = 0, kg = 0, ka = 0;
     // flights
     for (const F of B.flights) {
       if (F.lf > tt) break;
       if (tt >= F.lf + F.T) continue;
       const u = (tt - F.lf) / F.T, tau = u * F.Ts;
       const z = F.z0 + F.vz * tau - 4.905 * tau * tau;
-      if (F.ghost) { if (kg < MAXG) setBall(kg++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z, 1, GA); }
-      else if (k < MAXB) setBall(k++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z);
+      const dx = F.x1 - F.x0, dy = F.y1 - F.y0, x = F.x0 + dx * u, y = F.y0 + dy * u;
+      if (F.ghost) { if (kg < MAXG) setBall(kg++, x, y, z, 0, 1, 1, ghosts); }
+      else if (ka < MAXB) {
+        const d = 1 / (50 * 2 * BALL_R);                   // 1/50 s shutter, in fuel diameters
+        air.geometry.attributes.aShade.setXYZ(ka, dx * d / F.Ts, dy * d / F.Ts, (F.vz - 9.81 * tau) * d);
+        setBall(ka++, x, y, z, F.lf * 83 + F.lane * 17 + F.x0 * 100, 1, 1, air);
+      }
       // the launch flash at the robot's hood; none for a flight from a robot not seen (it starts at the launch point)
       if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) robots[F.src].flashAt(F.lane, 0.9 * (1 - (tt - F.lf) / 4) * poses[F.src].vis);
     }
@@ -1365,45 +1402,44 @@ export async function mount(rootEl, opts = {}) {
       if (l.t0 > tt) break;
       if (tt < l.t1) {
         ballAt(l, tt, bp);
-        if (k < MAXB) setBall(k++, bp[0], bp[1], bp[2]);
+        if (k + ka < MAXB) setBall(k++, bp[0], bp[1], bp[2], l.id);
       } else if (l.end === 1 && tt < l.t1 + (l.far ? Math.max(7, (l.far / 6) * fps) : 7)) {
         // being taken in: move into the robot's intake (from up to 5 m away when it launched with an empty hopper), or
         // for a launch by a robot not seen, to where that flight starts (tox, toy)
         const dur = l.far ? Math.max(7, (l.far / 6) * fps) : 7;
         const p = poses[SLOTS[l.by]], u = (tt - l.t1) / dur;
         const ix = l.tox !== undefined ? l.tox : p.x + Math.cos(p.h) * 0.4, iy = l.tox !== undefined ? l.toy : p.y + Math.sin(p.h) * 0.4;
-        if (k < MAXB) setBall(k++, l.x + (ix - l.x) * u, l.y + (iy - l.y) * u, BALL_R + 0.12 * u, 1 - 0.5 * u);
+        if (k + ka < MAXB) setBall(k++, l.x + (ix - l.x) * u, l.y + (iy - l.y) * u, BALL_R + 0.12 * u, l.id, 1 - 0.5 * u);
       } else if (l.end === 3 && tt < l.t1 + 15) {
         // back into an outpost through its floor opening
         const u = (tt - l.t1) / 15;
-        if (k < MAXB) setBall(k++, l.x + (l.ox - l.x) * u, l.y + (l.oy - l.y) * u, BALL_R, 1 - 0.4 * u);
+        if (k + ka < MAXB) setBall(k++, l.x + (l.ox - l.x) * u, l.y + (l.oy - l.y) * u, BALL_R, l.id, 1 - 0.4 * u);
       }
     }
     // carried (simulated count)
     for (const s of SLOTS) {
       if (absent[s]) continue;
-      const slots = heaps[s];
+      const slots = heaps[s], seed = 64 * SLOTS.indexOf(s);
       // a robot not seen: its balls still count (fuel tally), none is drawn in the ghost; they fade with the robot
       const p = poses[s], show = (1 - p.gho) * p.vis, n = show < 0.02 ? 0 : Math.min(slots.length, B.hop[s][p.i] || 0);
       const c = Math.cos(p.h), sn = Math.sin(p.h), z0 = robots[s].body.position.z;
-      for (let j = 0; j < n && k < MAXB; j++) {
-        const [lx, ly, lz] = slots[j];
-        if (show < 1) { BF[k] = show; faded.push(k); }
-        setBall(k++, p.x + lx * c - ly * sn, p.y + lx * sn + ly * c, z0 + lz);
+      for (let j = 0; j < n && k + ka < MAXB; j++) {
+        const { x: lx, y: ly, z: lz } = carried.fromArray(slots[j]).applyQuaternion(robots[s].body.quaternion);
+        setBall(k++, p.x + lx * c - ly * sn, p.y + lx * sn + ly * c, z0 + lz, seed + j, 1, show);
       }
       p.carry = B.hop[s][p.i] || 0;
     }
     // chutes (human player stock)
     for (const al of ["red", "blue"]) {
       const ch = refs.chute[al], n = Math.min(30, B.chute[al][fi]);
-      for (let j = 0; j < n && k < MAXB; j++) {
+      for (let j = 0; j < n && k + ka < MAXB; j++) {
         const col = j % 5, row = Math.floor(j / 5), d = 0.09 + row * 0.155;
-        setBall(k++, ch.x + ch.out * (0.07 + d * Math.cos(ch.ang)), ch.y + (col - 2) * 0.153, ch.z0 + BALL_R + d * Math.sin(ch.ang));
+        setBall(k++, ch.x + ch.out * (0.07 + d * Math.cos(ch.ang)), ch.y + (col - 2) * 0.153, ch.z0 + BALL_R + d * Math.sin(ch.ang), (al === "red" ? 500 : 600) + j);
       }
     }
-    balls.count = ballPatch.count = k;
-    if (faded.length) fadeAttr.needsUpdate = true;
-    balls.instanceMatrix.needsUpdate = true;
+    shadePile(balls.instanceMatrix.array, balls.geometry.attributes.aShade.array, k);
+    uploadFuel(balls, k); uploadFuel(air, ka);
+    ballPatch.count = k;
     ghosts.count = kg;
     ghosts.instanceMatrix.needsUpdate = true;
     // hubs: counting state from the score bar arrows, flash on every counted fuel
@@ -1418,9 +1454,10 @@ export async function mount(rootEl, opts = {}) {
       refs.hubRim[al].emissive.setHex(on ? (red ? 0xffc4bd : 0xb4e2ff) : 0xffffff);
       refs.hubPanels[al].emissive.setHex(on ? (red ? 0xff2a22 : 0x1c62ff) : 0xffffff);
       refs.hubRim[al].emissiveIntensity = (on ? 0.62 : 0) + flash * (on ? 0.5 : 0.3);
-      refs.hubRim[al].color.setHex(on ? 0x9a9da1 : 0xc3c6ca);
+      // Keep headroom for the flash under the ceiling light.
+      refs.hubRim[al].color.setHex(on ? 0x868a8d : 0xb6b8bc);
       refs.hubPanels[al].emissiveIntensity = (on ? 0.85 : 0) + flash * (on ? 0.6 : 0.25);
-      refs.hubPanels[al].color.setHex(on ? (red ? 0xc04038 : 0x3a6fd0) : 0xb9bcc1);
+      refs.hubPanels[al].color.setHex(on ? (red ? 0xa83832 : 0x3462b8) : 0xa6a9ad);
       refs.hubGlow[al].uniforms.uGlow.value = on ? 0.32 + flash * 0.5 : 0;
     }
     // contacts (from measured positions)
@@ -1597,9 +1634,9 @@ export async function mount(rootEl, opts = {}) {
     hudKey = "";
     redraw();
   };
-  // the last picture drawn: its time and camera; pictures: how many so far; since: seconds since the scene last moved on
+  // the last picture drawn: its time and camera; pictures: how many so far
   const drawn = { t: NaN, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0 };
-  let pictures = 0, since = 0, pixelRatio = window.devicePixelRatio;
+  let pictures = 0, pixelRatio = window.devicePixelRatio;
   // by more than a thousandth of a millimetre or a millionth of a radian: a glide that runs out ends where it should
   const cameraMoved = () => camera.fov !== drawn.fov || camera.position.distanceToSquared(drawn.pos) > 1e-12 || 1 - Math.abs(camera.quaternion.dot(drawn.quat)) > 1e-13;
   function loop(now) {
@@ -1617,11 +1654,7 @@ export async function mount(rootEl, opts = {}) {
     }
     if (window.devicePixelRatio !== pixelRatio) { pixelRatio = window.devicePixelRatio; redraw(); }
     const show = inView(), moved = t !== drawn.t;
-    since += dt;
-    if (show && (stale || moved)) {
-      updateScene(t, moved ? Math.min(0.1, since) * 60 : 0);
-      if (moved) since = 0;
-    }
+    if (show && (stale || moved)) updateScene(t);
     ctl.update(dt);
     updateHUD(t);                  // before the drawing: it sets the match timers on the walls
     if (show && (stale || moved || cameraMoved())) {
@@ -1632,7 +1665,7 @@ export async function mount(rootEl, opts = {}) {
     }
     if (PERF && now - pf.t0 > 5000) {
       console.log(`[perf] ${canvas.clientWidth}x${canvas.clientHeight}: frame interval ${(pf.gap / pf.n).toFixed(1)} ms, ${pf.pics} pictures in ${((now - pf.t0) / 1000).toFixed(1)} s, ` +
-        `work ${(pf.work / Math.max(1, pf.pics)).toFixed(2)} ms mean, ${pf.max.toFixed(1)} ms max, ${balls.count} balls drawn`);
+        `work ${(pf.work / Math.max(1, pf.pics)).toFixed(2)} ms mean, ${pf.max.toFixed(1)} ms max, ${balls.count + air.count} balls drawn`);
       Object.assign(pf, { n: 0, work: 0, gap: 0, max: 0, pics: 0, t0: now });
     }
     const pct = ((t - tStart) / Math.max(1, tEnd - tStart)) * 100;
