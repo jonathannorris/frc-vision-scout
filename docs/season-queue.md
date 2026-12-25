@@ -186,7 +186,7 @@ nothing but the detections; matcher, names and tracks follow in playing order as
 middle. When the group's own turn comes, the reading stops and the names step reads the rest. Detections come first because they share the card better: on 24 Dec 2026 detection beside
 naming did 45 to 48 matches' worth of card work an hour, one stream alone 30.
 
-`<root>/tune.json` changes settings between two groups without a restart, for example `{"workers": 3, "threads_per_worker": 4, "beside": true}`; `"env"` is merged.
+`<root>/tune.json` changes settings between two groups without a restart, for example `{"workers": 3, "threads_per_worker": 4, "beside": true}`; `"env"` is merged. After a restart the file counts again, changed or not.
 
 ### One detector per event
 
@@ -228,7 +228,8 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
   it is listed under `packed` in `state.json`**, or the pack fails the comparison and is thrown away; a second pass has to wait for it.
 - **`"FRC_KEEP_CROPS": 1`** under `env`: the reader's crops come from the detector's pass (about 5 of 92 seconds a match saved, 24 Dec 2026). They lie on the disk until the match is read, 80 to 130 MB each.
   The matcher's pictures come from there too (about 20 MB a match).
-  `crops_max` (60) limits how many: past that a group is detected without keeping them, and the reader takes them from the video as before.
+  `crops_max` (60) limits how many. Past that no group is detected beside the names until enough matches are read. A group whose turn has come is then
+  detected without keeping them, and the reader takes them from the video as before (about 14 s a match more, 25 Dec 2026).
 
 - The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
 - On by default in the code since 22 Dec 2026, so `env` need not name them: alliance views in the tracker (`FRC_VIEWS_TRACKER`), fuel from

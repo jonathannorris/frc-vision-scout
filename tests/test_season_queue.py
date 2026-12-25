@@ -571,6 +571,32 @@ def test_kept_crops_are_limited(tmp_path):
     assert q.crops_env(99) == {}
 
 
+def test_beside_waits_while_its_crops_would_be_too_many(tmp_path, monkeypatch):
+    root, more = beside(tmp_path, one_camera=False)
+    q, n = SQ.Queue(root), []
+    q.cfg.update(crops_max=3, env={"FRC_KEEP_CROPS": 1})
+    monkeypatch.setattr(q, "detect_next", lambda: (q.cfg["events"][1], more, "detect"))
+    for i in range(3):
+        n.append(q.beside_detect() is not None)
+        (q.work / f"x{i}" / "identity").mkdir(parents=True)
+        (q.work / f"x{i}" / "identity" / "kept_crops.pkl").write_text("x")
+    assert n == [True, True, False]                   # two more fit beside none and one, not beside two
+    q.cfg["env"] = {}
+    assert q.beside_detect() is not None              # nothing is kept, nothing to wait for
+
+
+def test_tune_counts_again_after_a_restart(tmp_path):
+    root = setup(tmp_path)
+    (root / "tune.json").write_text(json.dumps({"workers": 3}))
+    for _ in range(2):
+        q = SQ.Queue(root)
+        q.tune()
+        assert q.cfg["workers"] == 3
+    q.cfg["workers"] = 2
+    q.tune()
+    assert q.cfg["workers"] == 2                      # taken once while it runs
+
+
 def test_score_bars_are_read_beside_the_detections(tmp_path):
     """The real processes: an event that starts from its camera fits; a pause stops the reading, and it goes on afterwards."""
     root = setup(tmp_path, env={"FAKE_S": 0.3})

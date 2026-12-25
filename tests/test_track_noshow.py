@@ -43,11 +43,16 @@ def _presence(red_ge3, red_ge2=0.9):
     return {"red": {"ge3": red_ge3, "ge2": red_ge2, "frames": 100}, "blue": {"ge3": 0.8, "ge2": 1.0, "frames": 100}}
 
 
-def test_empties_the_one_unread_weak_team():
+def test_a_team_never_seen_is_doubtful_until_someone_looks():
     shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
     r = decide(_presence(EMPTY_GE3 / 2), TEAMS, {111, 222, 444, 555, 666}, shares)
-    assert r["red"]["decision"] == "empty" and r["red"]["absent_team"] == 333
+    assert r["red"]["decision"] == "flag" and r["red"]["absent_team"] is None and r["red"]["doubtful_teams"] == [333]
+    assert "possible_no_show" in r["red"]["reason"] and "look at the side view" in r["red"]["reason"]
     assert r["blue"]["decision"] == "none"
+    assert r["red"]["basis"] == "unseen" and "disqualified" not in r["red"]["note"]
+    # the official record is a hint, not an answer
+    r = decide(_presence(EMPTY_GE3 / 2), TEAMS, {111, 222, 444, 555, 666}, shares, dq={"red": {333}})
+    assert r["red"]["decision"] == "flag" and r["red"]["doubtful_teams"] == [333] and "lists 333 as disqualified" in r["red"]["note"]
 
 
 def test_two_unread_teams_never_empty_only_flag():
@@ -80,19 +85,20 @@ def test_empty_needs_a_weaker_chain_than_the_flag():
     assert r["red"]["decision"] == "flag" and "not below" in r["red"]["reason"]
 
 
-def test_disqualified_team_settles_which_is_missing():
-    # two unread teams: alone the rule only flags; the official record names the missing one
+def test_a_disqualification_is_named_but_settles_nothing():
+    # two unread teams: both stay doubtful; the official record is named
     shares = {111: 0.8, 222: 0.2, 333: 0.6, 444: 0.9, 555: 0.9, 666: 0.9}
     r = decide(_presence(0.02), TEAMS, {111, 444, 555, 666}, shares, dq={"red": {333}})
-    assert r["red"]["decision"] == "empty" and r["red"]["absent_team"] == 333 and r["red"]["basis"] == "rule_dq"
-    # a disqualified team with a read played: not emptied
+    assert r["red"]["decision"] == "flag" and r["red"]["doubtful_teams"] == [222, 333] and "basis" not in r["red"]
+    assert "lists 333 as disqualified" in r["red"]["note"] and "lists 333 as disqualified" in r["red"]["reason"]
+    # a disqualified team with a read played: not named
     r = decide(_presence(0.02), TEAMS, {111, 333, 444, 555, 666}, shares, dq={"red": {333}})
-    assert r["red"]["decision"] != "empty"
-    # three robots seen together often: not emptied even when disqualified
+    assert r["red"]["doubtful_teams"] == [222] and "disqualified" not in r["red"]["note"]
+    # three robots seen together often: nothing, even when disqualified
     assert decide(_presence(0.5), TEAMS, {111, 444, 555, 666}, shares, dq={"red": {333}})["red"]["decision"] == "none"
-    # a whole alliance disqualified (playoffs): not emptied
+    # a whole alliance disqualified (playoffs): says nothing about one robot
     r = decide(_presence(0.02), TEAMS, {111, 444, 555, 666}, shares, dq={"red": {111, 222, 333}})
-    assert r["red"]["decision"] != "empty"
+    assert r["red"]["decision"] == "flag" and "disqualified" not in r["red"]["note"]
 
 
 def test_listed_team_is_emptied_whatever_the_detector_says():
@@ -154,7 +160,7 @@ def test_flag_names_the_doubtful_teams():
     assert r["decision"] == "flag" and r["doubtful_teams"] == [222, 333] and "which one" in r["note"]
     # the other alliance and an emptied alliance carry no doubt
     assert "doubtful_teams" not in decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares)["blue"]
-    e = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]
+    e = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, listed={333: {"team": 333}})["red"]
     assert e["decision"] == "empty" and "doubtful_teams" not in e
     assert doubtful_teams([333, 222]) == [222, 333] and "two" not in doubt_note("red", 1)
 
@@ -167,9 +173,9 @@ def test_played_check_clears_the_flag_and_the_rule_but_not_a_listed_absence():
     r = decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk})["red"]
     assert r["decision"] == "none" and r["cleared"]["rule_alone"] == "flag" and "not confirmed by a person" in r["reason"]
     assert "doubtful_teams" not in r
-    # the rule alone would empty: the check of the video wins
-    r = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk})["red"]
-    assert r["decision"] == "none" and r["cleared"]["rule_alone"] == "empty"
+    # never seen, and disqualified: the check of the video wins
+    r = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk}, dq={"red": {333}})["red"]
+    assert r["decision"] == "none" and r["cleared"]["rule_alone"] == "flag" and "disqualified" in r["cleared"]["rule_reason"]
     # a team listed as absent wins over a "played" entry for the same alliance
     r = decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk},
                listed={333: {"team": 333}})["red"]
@@ -191,8 +197,8 @@ def test_reading_the_played_list():
 def test_a_robot_listed_as_doubtful_is_flagged_alone():
     shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
     e = {"red": [{"team": 333, "alliance": "red", "checked_by": "two Claude agents", "note": "may stand behind the hub"}]}
-    # the rule alone would empty the slot, or would doubt the unread partner as well: only the named team is doubtful
-    for ge3, read, rule in ((0.0, {111, 222, 444, 555, 666}, "empty"), (0.0, {111, 444, 555, 666}, "flag"),
+    # the rule alone would doubt the unread partner as well: only the named team is doubtful
+    for ge3, read, rule in ((0.0, {111, 222, 444, 555, 666}, "flag"), (0.0, {111, 444, 555, 666}, "flag"),
                             (0.5, {111, 222, 444, 555, 666}, "none")):
         r = decide(_presence(ge3), TEAMS, read, shares, unsure=e)["red"]
         assert r["decision"] == "flag" and r["doubtful_teams"] == [333] and r["absent_team"] is None, rule
