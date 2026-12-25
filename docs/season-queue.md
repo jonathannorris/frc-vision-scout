@@ -128,6 +128,30 @@ the reader's score or by sharpness gave nothing readable; with `digits=1` 8 of 1
 
 At Mid-Atlantic 28 of the 36 teams got a number this way. A team without one stays without; a second round with other matches comes before the second pass.
 
+### Numbers from the side views
+
+Where a broadcast shows the two side cameras, read them before the second pass. They stand low and near, so a number the main picture never shows is often plain there. A side view also
+shows where a path carries the wrong name, which more numbers from the main picture do not.
+
+1. Take only moments with **one** robot of the colour at that camera's end while the other two are seen elsewhere, more than 6.5 m away. Then there is no doubt which path it is.
+2. Pick the legible ones: three or four a team, from two matches or more, first for the teams never or hardly read, and every moment that speaks against the path's name.
+3. Write down your own answers and the key. Then make a folder in two parts under random ids: the numbers, and which lettered robot of the main picture it is. A fresh reader for each
+   part, neither sees the other part or the key.
+4. Enter a moment when the robot is the same, the number is the same, and no other reading the reader left open is another team of the alliance.
+5. One second pass over the event, then look again at the moments that spoke against a name.
+
+| Event (25 Dec 2026) | Moments | Same robot | Same number | Not readable | Against ours |
+|---|---|---|---|---|---|
+| Israel | 48 | 48 | 42 | 6, one of them entered by elimination | 0 |
+| Indiana | 70 | 70 | 67 | 3 | 0 |
+
+At Israel the second pass after it took the confirmed names from 73 to 77 %, 4744 from none to 85 %, and put right two matches with swapped names. At Indiana 13 of the 70 moments spoke
+against the path's name. The sets are easy ones, with no close neighbours: they show that these entries are right, not that the side views can tell robots apart in a crowd.
+
+**Names by elimination.** Where both partners are confirmed at the same moments, the third robot is the team never read. Cut out those moments in two matches or more, and let two fresh
+readers sort the pictures by robot, without numbers or team names. What both are certain of goes in, marked as found by elimination. At Indiana both made the same six groups from 20
+pictures, and they were the six teams. The side views later backed 9 of the 18 entries and spoke against none, 9491 included, whose number both readers had taken for 6401 in the main picture.
+
 ### Videos that are here already
 
 `"singles": {"folder": ..., "why": ..., "files": [{"file": "2026onwel_sf13m1__replay", "id": <YouTube id>, "name": ...}]}` in `queue_page.json` adds a list of single videos to fetch into a folder of their own,
