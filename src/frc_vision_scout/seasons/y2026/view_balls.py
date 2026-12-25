@@ -151,6 +151,22 @@ def split(piece: np.ndarray) -> list[tuple]:
     return [(*o, *map(float, s)) for o, s in zip(out, _shape(covs))]
 
 
+def _packed_balls(f: int, bits: np.ndarray, area_: Area) -> tuple[np.ndarray, np.ndarray]:
+    """_frame_balls of packed yellow."""
+    from ... import native
+
+    def fast():
+        b, mask = native.ball_open(bits, area_.mask)
+        o, shape = native.ball_pieces(b, area_)
+        right = (o[:, 3] + o[:, 6] / 2 >= area_.middle).astype(int) if len(area_.left) > 1 else np.zeros(len(o), int)
+        return mask, np.c_[np.full(len(o), float(f)), right, o[:, 0] + o[:, 3] - np.array(area_.left)[right], o[:, 1] + o[:, 4], o[:, 2], shape,
+                           o[:, 5:9]].astype(np.float32).reshape(-1, len(COLUMNS))
+
+    if (got := native.attempt(fast)) is not None:
+        return got
+    return _frame_balls(f, np.unpackbits(bits).reshape(-1, 1920), area_)
+
+
 def _frame_balls(f: int, fg: np.ndarray, area_: Area = SPLIT) -> tuple[np.ndarray, np.ndarray]:
     """(packed half-size mask, balls) of one frame's moving yellow."""
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)
@@ -197,9 +213,22 @@ class Finder:
         self.masks: dict = {}
         self.begun = False
         self.newest = -1
+        from ... import native
+
+        self.fast = native.attempt(lambda: native.BallFinder(h, area.blank))      # the kernels, or None
 
     def _emit(self, f, m, moving, small):
         n = len(self.samples)
+        if self.fast is not None:
+            from ... import native
+
+            bits = self.fast.moving(m, moving, self.n_long, small, self.total, n if n >= LONG_MIN else 0)
+            if self.later:
+                self.masks[f] = zlib.compress(native.ball_open(bits, self.area.mask)[0].tobytes(), 6)
+                return
+            self.masks[f], balls = _packed_balls(f, bits, self.area)
+            self.rows.append(balls)
+            return
         if n >= LONG_MIN:
             alike = cv2.inRange(cv2.absdiff(small.astype(np.float32), self.total / n), (-1, -1, -1), (DIFFERS,) * 3)
             other = cv2.resize((alike == 0).view(np.uint8), (1920, self.h), interpolation=cv2.INTER_NEAREST)
@@ -216,7 +245,8 @@ class Finder:
     def _flush(self, everything: bool):
         while self.todo and (everything or self.todo[0][0] <= self.newest - LONG):
             f, m, moving, small = self.todo.popleft()
-            m, moving = (np.unpackbits(a).reshape(self.h, 1920) for a in (m, moving))
+            if self.fast is None:
+                m, moving = (np.unpackbits(a).reshape(self.h, 1920) for a in (m, moving))
             while self.samples and self.samples[0][0] < f - LONG:
                 _, a, b = self.samples.popleft()
                 self.n_long -= np.unpackbits(a).reshape(self.h, 1920)
@@ -231,6 +261,8 @@ class Finder:
         if i > self.last + LONG:
             return
         band = fr[self.area.rows[0]:self.area.rows[1]]
+        if self.fast is not None:
+            return self._add_fast(i, band)
         m = cv2.inRange(cv2.cvtColor(band, cv2.COLOR_BGR2HSV), LOW, HIGH) & 1
         for x0, y0, x1, y1 in self.area.blank:
             m[y0:y1, x0:x1] = 0
@@ -246,16 +278,35 @@ class Finder:
             self.total += small
         if len(self.ring) > 2 * SHORT + 1:
             self.n_short -= np.unpackbits(self.ring.popleft()[1]).reshape(self.h, 1920)
+        self._queue(self._moving_now)
+        self.newest = i
+        self._flush(False)
+
+    def _add_fast(self, i: int, band: np.ndarray) -> None:
+        full = len(self.ring) == 2 * SHORT + 1
+        old = self.ring[0][1] if full else None
+        bits, mv, small = self.fast.step(band, old, self.n_short, i % LONG_STEP == 0 or self.first <= i <= self.last)
+        self.ring.append((i, bits, small))
+        if full:
+            self.ring.popleft()
+        if i % LONG_STEP == 0:
+            self.samples.append((i, bits, small))
+            self.n_long += np.unpackbits(bits).reshape(self.h, 1920)
+            self.total += small
+        self._queue(lambda: mv)
+        self.newest = i
+        self._flush(False)
+
+    def _queue(self, moving_now) -> None:
+        """The frame in the middle of a full window can be judged."""
         if len(self.ring) == 2 * SHORT + 1:
-            mv = self._moving_now()
+            mv = moving_now()
             if not self.begun:                   # the first frames of the video share the first full window
                 self.begun = True
                 self.todo.extend((g, k, mv, s) for g, k, s in list(self.ring)[:SHORT] if g >= self.first)
             g, k, s = self.ring[SHORT]
             if g >= self.first:
                 self.todo.append((g, k, mv, s))
-        self.newest = i
-        self._flush(False)
 
     def done(self) -> tuple[np.ndarray, np.ndarray] | list[bytes]:
         if len(self.ring) == 2 * SHORT + 1:      # and the last ones the last window
@@ -459,8 +510,8 @@ def _cut(z, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
     for f in range(first, last + 1):
         a, b = ends[f - at], ends[f - at + 1]
         if b > a:
-            fg = np.unpackbits(np.frombuffer(zlib.decompress(yellow[a:b].tobytes()), np.uint8)).reshape(h, 1920)
-            masks[f - first], balls = _frame_balls(f, fg, FIELD)          # (opening an opened picture changes nothing)
+            bits = np.frombuffer(zlib.decompress(yellow[a:b].tobytes()), np.uint8)
+            masks[f - first], balls = _packed_balls(f, bits, FIELD)          # (opening an opened picture changes nothing)
             rows.append(balls)
     return _joined(rows), masks
 

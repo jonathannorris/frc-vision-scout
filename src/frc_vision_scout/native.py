@@ -14,6 +14,7 @@
     smooth_slot   track.smooth_slot, a robot's path
     PathNet       prices for track_milp._fast, so that the solver gets few links or none (path_order, path_prices)
     read_bar      overlay.read_frame_values, the score bar of one frame
+    BallFinder    view_balls.Finder and _frame_balls, moving yellow and the balls in it (ball_step, ball_moving, ball_open, ball_pieces)
     piece_links, piece_pairs    track_milp.candidate_links and coincident_pairs, pieces of track two by two
 
 The Python code stays the reference and the fall back: same model and same choices; the numbers differ in the last digits,
@@ -43,7 +44,8 @@ _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaiald
             "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
             "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
             "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i"),
-            "read_bar": ("alaaaaaaaaaa", "i"), "path_order": ("aaaaaa", "l"), "path_prices": ("aaaaaaaaaalaaaaaaaaaaaaaaa", None)}
+            "read_bar": ("alaaaaaaaaaa", "i"), "ball_step": ("aaaalaaaaaaaa", None), "ball_moving": ("aaalaaalda", None), "ball_open": ("aaa", None), "ball_distance": ("alla", None),
+            "ball_pieces": ("aaaaaa", "l"), "path_order": ("aaaaaa", "l"), "path_prices": ("aaaaaaaaaalaaaaaaaaaaaaaaa", None)}
 
 
 @functools.lru_cache(None)
@@ -76,6 +78,17 @@ def use(name: str, *args):
         return None
     try:
         return globals()[name](*args)
+    except KernelError as e:
+        _warn(f"{e}")
+        return None
+
+
+def attempt(what):
+    """what(), or None like use()."""
+    if not enabled():
+        return None
+    try:
+        return what()
     except KernelError as e:
         _warn(f"{e}")
         return None
@@ -175,6 +188,149 @@ def read_bar(b: BarReader, frame: np.ndarray):
         return False, arrows, {}
     s = b.chars.tobytes()
     return True, arrows, {name: s[16 * i:16 * i + k].decode() if k > 0 else ... if k == -2 else None for i, ((name, _), k) in enumerate(zip(b.fields, b.n.tolist()))}
+
+
+# ------------------------------------------------------------------------------------------------ balls
+@functools.lru_cache(None)
+def ball_tables(low: tuple, high: tuple) -> tuple:
+    """What OpenCV does here, looked up from OpenCV itself, because its builds differ (Intel's library on x86): (one bit a colour: inside low..high of
+    HSV; the average of 20 bytes by their sum; half the width of every round shape, row by row; are distances counted in whole numbers)."""
+    import cv2
+    from .seasons.y2026 import view_balls as V
+    bits = []
+    for r in range(0, 256, 32):                   # 32 values of red at a time: 6 MB
+        c = np.arange(r << 16, (r + 32) << 16, dtype=np.uint32)
+        im = np.stack([c & 255, c >> 8 & 255, c >> 16], -1).astype(np.uint8).reshape(1024, 2048, 3)
+        y = cv2.inRange(cv2.cvtColor(im, cv2.COLOR_BGR2HSV), low, high) > 0
+        b, g, r_ = im[..., 0], im[..., 1], im[..., 2]
+        if (y & ~((b < g) & (b < r_) & ((g >= 80) | (r_ >= 80)))).any():
+            raise KernelError("ball_step: a yellow that it does not look for")
+        bits.append(np.packbits(y, bitorder="little"))
+    mean = np.clip(np.rint(np.arange(5101, dtype=np.float32) * np.float32(0.05)), 0, 255).astype(np.uint8)
+    wide = []
+    for rad in range(V.SPLIT.biggest * 3 // 4 + 4):
+        n, k = 2 * rad + 1, V._ellipse(rad)[0]
+        half = (k.sum(1).astype(np.int32) - 1) // 2
+        x = np.abs(np.arange(n) - rad)
+        if not np.array_equal(k > 0, x[None] <= half[:, None]):
+            raise KernelError("ball_pieces: another round shape")
+        wide.append(half)
+    rng = np.random.default_rng(3)
+    whole = None
+    for _ in range(12):
+        m = cv2.copyMakeBorder((cv2.GaussianBlur(rng.random((40, 60)).astype(np.float32), (0, 0), 3) > .47).astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT)
+        d = cv2.distanceTransform(m, cv2.DIST_L2, 5)
+        q = d * 65536
+        now = bool((q == np.rint(q)).all() and _chamfer(m, True, d)), _chamfer(m, False, d)
+        whole = now if whole is None else (whole[0] and now[0], whole[1] and now[1])
+    if not any(whole):
+        raise KernelError("ball_pieces: OpenCV measures distances in another way")
+    return np.concatenate(bits), mean, np.concatenate(wide), whole[0]
+
+
+def _chamfer(m: np.ndarray, whole: bool, want: np.ndarray) -> bool:
+    """Does the kernel's distance (whole numbers or not) equal OpenCV's?"""
+    got = np.empty(m.shape, np.float32)
+    _call("ball_distance", m, m.shape[1], int(whole), got)
+    return np.array_equal(got, want)
+
+
+def _area_rows(h: int) -> tuple:
+    """OpenCV's INTER_AREA from h rows to h // 5: (row, row it goes to, its weight), in order."""
+    n, got = h // 5, []
+    k = h / n
+    for d in range(n):
+        a, b = d * k, d * k + k
+        cell = min(k, h - a)
+        s2 = min(int(np.floor(b)), h - 1)
+        s1 = min(int(np.ceil(a)), s2)
+        if s1 - a > 1e-3:
+            got.append((s1 - 1, d, (s1 - a) / cell))
+        got += [(s, d, 1.0 / cell) for s in range(s1, s2)]
+        if b - s2 > 1e-3:
+            got.append((s2, d, min(min(b - s2, 1.0), cell) / cell))
+    f, t, w = zip(*got)
+    return np.array(f, np.int32), np.array(t, np.int32), np.array(w, np.float32)
+
+
+class BallFinder:
+    """The kernels behind view_balls.Finder for one area of h rows."""
+
+    def __init__(self, h: int, blank: tuple):
+        from .seasons.y2026 import view_balls as V
+        import cv2
+        self.shrink = (None, None, None) if h % 5 == 0 else _area_rows(h)
+        self.rows = np.ascontiguousarray(cv2.resize(np.arange(h // 5, dtype=np.float32)[:, None], (1, h), interpolation=cv2.INTER_NEAREST)[:, 0], np.int32)
+        self.h, self.blank, self.V = h, np.array(blank, np.int32).reshape(-1, 4).clip(0, None), V
+        self.blank[:, [1, 3]], self.blank[:, [0, 2]] = self.blank[:, [1, 3]].clip(0, h), self.blank[:, [0, 2]].clip(0, 1920)
+        self.table, self.mean = ball_tables(V.LOW, V.HIGH)[:2]
+        im = np.random.default_rng(4).integers(0, 256, (h, 1920, 3), dtype=np.uint8)
+        self.mv = np.full(h * 240, 255, np.uint8)
+        if not np.array_equal(self.step(im, None, np.zeros((h, 1920), np.uint8), True)[2], cv2.resize(im, (480, h // 5), interpolation=cv2.INTER_AREA)):
+            raise KernelError("ball_step: OpenCV shrinks pictures in another way")
+        self.mv[:] = 255                              # nothing has been yellow yet
+
+    def step(self, band: np.ndarray, old, short: np.ndarray, want_small: bool) -> tuple:
+        """(the frame's yellow, what moves in the window it completes, small picture or None); short is brought up to date."""
+        if band.shape != (self.h, 1920, 3) or band.dtype != np.uint8:
+            raise KernelError("ball_step: another kind of picture")
+        n = self.h * 240
+        now, small = np.empty(n, np.uint8), np.empty((self.h // 5, 480, 3), np.uint8) if want_small else None
+        _call("ball_step", np.ascontiguousarray(band), self.table, self.blank.ravel(), old, self.V.SHORT_MAX, self.mean, *self.shrink, short, now, self.mv,
+              small)
+        return now, self.mv.copy(), small
+
+    def moving(self, now, moving, long, small, total, n: int) -> np.ndarray:
+        """The packed yellow that is not background; n: samples in long and total, 0 = too few."""
+        import math
+        out = np.empty_like(now)
+        _call("ball_moving", now, moving, long, math.ceil(self.V.LONG_SHARE * n), small, total, self.rows, n, float(self.V.DIFFERS), out)
+        return out
+
+
+def ball_open(fg: np.ndarray, mask: tuple) -> tuple[np.ndarray, np.ndarray]:
+    """(the packed picture opened by 3 x 3, its half-size mask) as view_balls._frame_balls makes them."""
+    h = fg.size // 240
+    if mask[1] != 960 or 2 * mask[0] > h:
+        raise KernelError("ball_open: another mask")
+    out, half = np.empty(fg.size, np.uint8), np.empty(mask[0] * 120, np.uint8)
+    _call("ball_open", np.ascontiguousarray(fg), out, half)
+    return out, half
+
+
+def ball_pieces(opened: np.ndarray, area) -> tuple[np.ndarray, np.ndarray]:
+    """The balls of an opened picture: (rows u, v, radius, piece x, y, area, width, height, cores in it; core length, cos, sin of each)."""
+    from .seasons.y2026 import view_balls as V
+    h, (_, _, wide, whole) = opened.size // 240, ball_tables(V.LOW, V.HIGH)
+    room, pixels = 4096, max(int(np.bitwise_count(opened).sum()) * 3, 1)
+    while True:
+        core, px, at = np.empty((room, 13)), np.empty((pixels, 2), np.int32), np.empty(room + 1, np.int64)
+        n = _call("ball_pieces", opened, np.array([h, V.PIECE_MIN, area.biggest, int(whole), room, pixels], np.int64), wide, core, px, at)
+        if n != -1:
+            break
+        room *= 4
+    if n < 0:
+        raise KernelError("ball_pieces: a piece larger than it has round shapes for")
+    core, c = core[:n], core[:n, [9, 10, 10, 11]].copy()
+    if not n:
+        return core[:, :9], np.zeros((0, 3))
+
+    def exact(rows):
+        for i in rows:                            # as view_balls._cores: the last digits depend on the order of the sums
+            q = px[at[i]:at[i + 1]]
+            z = np.empty((len(q), 2))
+            z[:, 0], z[:, 1] = q[:, 0], q[:, 1]
+            z -= (float(q[:, 0].sum()) / len(q), float(q[:, 1].sum()) / len(q))
+            c[i] = (np.dot(z.T, z) * (1.0 / (len(q) - 1))).ravel()
+
+    exact(np.flatnonzero(core[:, 12]))
+    s = V._shape(c)
+    f = s.astype(np.float32)                      # what is stored: is a number so close to the middle between two that the digits decide?
+    near = np.abs(np.abs(s - f) - np.spacing(np.abs(f)).astype(float) / 2) < 1e-10 * np.maximum(np.abs(s), 1e-3)
+    if len(again := np.flatnonzero(near.any(1) & (core[:, 12] == 0) & (np.diff(at[:n + 1]) > 2))):
+        exact(again)
+        s[again] = V._shape(c[again])
+    return core[:, :9], s
 
 
 # ------------------------------------------------------------------------------------------------ shots

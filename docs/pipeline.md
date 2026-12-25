@@ -1391,6 +1391,11 @@ Tracker (one run), shots, scoring counter and fuel split together, seconds, medi
 | `2026oncmp1_f1m1` | 86.3 | 49.6 |
 | `2026capin_f1m1` | 60.4 | 20.0 |
 
+**The search for balls** (`view_balls.py`, 24 Dec 2026): the moving yellow of every frame and the balls in it. OpenCV's builds differ here (the Linux one uses
+Intel's library), so the kernel takes the yellow colours and the round shapes from OpenCV itself, and compares its distances and its small picture with OpenCV's
+before it starts; when they differ, Python does the search. On the Mac the balls and masks were equal to the byte in all layouts, and the search without the
+decoding took about 5 ms a frame instead of 11 (`2026flta_qm57`). `tests/test_ball_kernels.py` compares both.
+
 These times are from before the prices of the [stitching solve](#stitching-solve-frc_milp_fast), which took most of what was
 left. With them, the same stages on a busy Mac (one run each, wall clock, 33 of 33 files identical): `2026onnob_sf7m1` 65.9 s to
 29.7 s, `2026oncmp1_f1m1` 141.1 s to 35.6 s, `2026capin_f1m1` 101.4 s to 25.3 s.
