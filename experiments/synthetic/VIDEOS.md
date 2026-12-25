@@ -34,8 +34,8 @@ Twelve matches drawn again (one for every Ontario district event, two of the Ont
 three rows), with modelled people, the third realism pass and robots steadied in all three cameras. Whole broadcast frame, whole match, exact truth. Qualification 75 in the same look is render 8 below.
 
 The exact data of these fifteen matches and of four older ones (qualification 75, provincials Technology qualification 3, McMaster qualification 22, North Bay
-qualification 18) is public too, one small ZIP a match: every robot's place in every frame, every piece of fuel sent, and the totals. It sits beside the videos, for example
-[sim_2026onham_qm59_data.zip](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm59_data.zip).
+qualification 18) is public too, one small ZIP a match: every robot's place in every frame, every piece of fuel sent, and the totals. It sits at
+the same address as the videos, named sim_2026onham_qm59_data.zip and so on.
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
