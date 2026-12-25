@@ -472,6 +472,13 @@ def _moves(layout: str) -> bool:
     return layout == SV.LAYOUT and SV.enabled()
 
 
+def _turned(match_id: str) -> bool:
+    """The event's alliance cameras are turned between matches (match.json "view_places", view_tags.py): another match's camera looks elsewhere, so none is borrowed."""
+    from .view_tags import view_places
+
+    return bool(view_places(match_id))
+
+
 def event_camera_pool(match_id: str, layout: str) -> dict:
     """Experiment 76 part 3: per view, every usable fit (ok, passed the lens fold check) of the other matches of the
     same event and layout, as (match, fit), sorted by match id. Read from FRC_VIEWS_CAMERA_POOL, else the out folder."""
@@ -480,7 +487,7 @@ def event_camera_pool(match_id: str, layout: str) -> dict:
     root = Path(os.environ.get(POOL_ENV) or OUT_DIR)
     ek = match_id.split("_", 1)[0]
     fits: dict = {}
-    if _moves(layout):
+    if _moves(layout) or _turned(match_id):
         return fits
     for p in sorted(root.glob(f"{ek}_*/{CAMERAS_FILE}")):
         m = p.parent.name
@@ -508,7 +515,7 @@ def event_cameras(match_id: str, layout: str, log: dict | None = None) -> dict:
     root = Path(os.environ.get(POOL_ENV) or OUT_DIR)
     ek = match_id.split("_", 1)[0]
     fits: dict = {}
-    if _moves(layout):
+    if _moves(layout) or _turned(match_id):
         return {}
     for p in sorted(root.glob(f"{ek}_*/{CAMERAS_FILE}")):
         m = p.parent.name

@@ -16,6 +16,13 @@ tags on 24 frames of the normal picture and need 3 tags with 3 reads each. When 
    squares found at the same spot in several frames, the camera is fitted again, and so on. No readable tag: refused,
    because the field looks the same from both ends.
 
+4. Overexposed views (`scan_glare`, 2026chcmp's blue view): only when all of that gave no camera. The white of the tags has run over their black squares, in the red channel least; that
+   channel, darkened more (GLARE_GAMMA), is read with the tag code's error correction used in full. The reads join the others and steps 2 and 3 are done once more.
+
+5. The event's own camera places (`held_fit`): when even that leaves fewer than three tags. At some events the cameras stand in one place all event and are only turned between matches; the places are
+   then written into match.json ("view_places": {"blue": [x, y, z], "red": ...}, the middle of the matches with four tags or more) and one or two tags give the direction. Checked on 20 matches of
+   2026chcmp that show four tags and more: floor points move by 0.02-0.18 m (median of a match) with two tags, 0.07-0.28 m with one.
+
 A fit made this way is refused unless every tag lies close to its place (`check`), the camera stands where such cameras
 stand, and robots seen by the view and by the field camera agree (`agrees`, called by the users once positions exist).
 Library cameras of the match's own event are never used (`library`), so a match cannot help itself through its event.
@@ -35,6 +42,7 @@ from .seasons import game
 
 ENV = "FRC_VIEWS_TAGS"
 GAMMA = 2.0
+GLARE_GAMMA = 3.0
 SCALES = (2, 3)
 MIN_READS, MIN_TAGS = 3, 3
 MIN_SQUARE_PX = 5.0
@@ -98,6 +106,28 @@ def scan(frames, gammas=(1.0, GAMMA), scales=SCALES) -> dict:
                     q = (q[0] + 0.5) / s - 0.5
                     if min(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[1])) > MIN_SQUARE_PX:
                         squares.append((k, q))
+    return {"reads": reads, "squares": squares}
+
+
+def scan_glare(frames, scales=SCALES) -> dict:
+    """scan() for an overexposed view: the red channel, darkened, with a tolerant reader. Only field tags count; a misread has to stand still in MIN_READS frames and fit the other tags' camera like any other."""
+    import cv2
+
+    from . import field_geometry as G
+
+    p = cv2.aruco.DetectorParameters()
+    p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    p.adaptiveThreshWinSizeMin, p.adaptiveThreshWinSizeMax, p.adaptiveThreshWinSizeStep, p.minMarkerPerimeterRate = 3, 53, 8, 0.01
+    p.errorCorrectionRate, p.maxErroneousBitsInBorderRate = 1.0, 0.6
+    det = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11), p)
+    lut = (255 * (np.arange(256) / 255) ** GLARE_GAMMA + 0.5).astype(np.uint8)
+    reads, squares = [], []
+    for k, fr in enumerate(frames):
+        dark = cv2.LUT(fr[:, :, 2], lut)
+        for s in scales:
+            c, ids, rej = det.detectMarkers(cv2.resize(dark, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC))
+            reads += [(k, GLARE_GAMMA, s, int(i), (q[0] + 0.5) / s - 0.5) for i, q in zip([] if ids is None else ids.ravel(), c) if int(i) in G.TAGS]
+            squares += [(k, q) for q in ((r[0] + 0.5) / s - 0.5 for r in rej) if min(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[1])) > MIN_SQUARE_PX]
     return {"reads": reads, "squares": squares}
 
 
@@ -186,6 +216,47 @@ def soft_fit(quads: dict[int, np.ndarray], lib: list[dict], size=(956, 540), hol
             continue
         if np.isfinite(s.cost) and (best is None or s.cost < best.cost - 1e-6):
             best = s
+    return None if best is None else as_fit(best.x, quads, size)
+
+
+PLACE_SIGMA_M = 0.04
+
+
+def view_places(match_id: str) -> list[list[float]]:
+    """match.json "view_places": where the event's alliance cameras stand, all matches (step 5 above). [] when nothing is written there."""
+    from .config import load_match_info
+
+    try:
+        return [list(map(float, p)) for p in (load_match_info(match_id).get("view_places") or {}).values()]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def held_fit(quads: dict[int, np.ndarray], lib: list[dict], places: list, size=(956, 540)) -> dict | None:
+    """Camera from one or two tags with its place held at one of `places`, focal and lens near the other events'; the best over places and starting directions."""
+    import cv2
+    from scipy.optimize import least_squares
+
+    good = [c for c in lib if c["n_tags"] >= 6] or lib
+    f0, k10, k20 = (float(np.median([c[k] for c in good])) for k in ("focal_px", "k1", "k2"))
+    X, U, best = np.concatenate([object_points(t) for t in quads]), np.concatenate(list(quads.values())), None
+    for at in places:
+        for c in lib:
+            if np.linalg.norm(np.subtract(c["camera_xyz_m"], at)) > 2 * MAX_PLACE_M:
+                continue
+            R0 = cv2.Rodrigues(np.array(c["rvec"], float))[0]
+
+            def res(p):
+                R = cv2.Rodrigues(p[3:6])[0]
+                return np.r_[((_project(p, X, size) - U) / SIGMA_PX).ravel(), (p[0] - f0) / SIGMA_F, (p[1] - k10) / SIGMA_K1, (p[2] - k20) / SIGMA_K2,
+                             ((-R.T @ p[6:9]).ravel() - at) / PLACE_SIGMA_M]
+
+            try:
+                s = least_squares(res, np.r_[f0, k10, k20, c["rvec"], -R0 @ np.array(at, float)], x_scale=np.r_[50, 0.1, 0.1, 0.2, 0.2, 0.2, 1, 1, 1], loss="huber", f_scale=3.0, max_nfev=60)
+            except ValueError:
+                continue
+            if np.isfinite(s.cost) and (best is None or s.cost < best.cost - 1e-6):
+                best = s
     return None if best is None else as_fit(best.x, quads, size)
 
 
@@ -288,13 +359,13 @@ def locate(quads: dict[int, np.ndarray], squares: list, lib: list[dict], size=(9
 
 
 # ------------------------------------------------------------------------------------------------ checks and the whole step
-def check(fit: dict | None, lib: list[dict], size=(956, 540)) -> str | None:
+def check(fit: dict | None, lib: list[dict], size=(956, 540), min_tags: int = MIN_TAGS) -> str | None:
     """None when a fit is believable, else the reason."""
     from .views import distortion_ok
 
     if fit is None:
         return "no fit"
-    if len(fit["tags"]) < MIN_TAGS:
+    if len(fit["tags"]) < min_tags:
         return f"{len(fit['tags'])} tags"
     lim = LIMITS
     if fit["rms_px"] > lim.get("max_rms_px", MAX_RMS_PX) or fit["worst_tag_px"] > lim.get("max_worst_px", MAX_WORST_PX):
@@ -344,7 +415,21 @@ def place(frames, match_id: str, solve, layout: str | None = "split", size=(956,
     if not enabled():
         return normal, seen
     sc = scan(frames)
-    return decide(normal, sc["reads"], sc["squares"], match_id, solve, layout, size), seen
+    fit = decide(normal, sc["reads"], sc["squares"], match_id, solve, layout, size)
+    if not fit.get("ok") and layout == "split" and game.VIEW_CAMERAS is not None:
+        gl = scan_glare(frames)
+        again = decide(normal, sc["reads"] + gl["reads"], sc["squares"] + gl["squares"], match_id, solve, layout, size)
+        if again.get("ok"):
+            return {**again, "glare": True}, seen
+        if places := view_places(match_id):
+            quads = usable(pooled_tags(sc["reads"] + gl["reads"]))
+            held = held_fit(quads, library(match_id), places, size) if quads else None
+            why = check(held, library(match_id), size, min_tags=1)
+            if why is None:
+                return {"ok": True, **held, "method": "place", "tags_normal": [], "tags_darkened": sorted(quads), "tags_located": [], "pp": list(middle(size)), "free_pp": False,
+                        "dist_mode": "other_events", "dist_ok": True, "glare": True}, seen
+            fit["tried"] = f"{fit.get('tried', '')}; place: {why}"
+    return fit, seen
 
 
 def decide(normal: dict, reads: list, squares: list, match_id: str, solve, layout, size) -> dict:
@@ -459,7 +544,7 @@ def settle(fits: dict, points: dict, field: dict, n_min: int, offset_m: float = 
         elif a["n"] >= n_min and (a["med_m"] is None or a["med_m"] > AGREE_MED_M or a["paired"] < AGREE_PAIRED):
             out[v] = {**c, "ok": False, "why": f"{c['method']} fit disagrees with the field camera"}
             continue
-        elif a["n"] < n_min and c["method"] in ("location", "two_tags", "tolerant"):
+        elif a["n"] < n_min and c["method"] in ("location", "two_tags", "tolerant", "place"):
             out[v] = {**c, "ok": False, "why": f"{c['method'].replace('_', ' ')} fit with only {a['n']} robots to compare"}
             continue
         out[v] = c
