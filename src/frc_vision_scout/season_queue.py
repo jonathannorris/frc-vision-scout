@@ -54,6 +54,7 @@ from .seasons import AFTER_TRACK
 
 POLL_S = 2.0
 GRACE_S = 4.0
+GAP_LOOK_S = 10          # s of a match missing from its recording: more is named in the log and the status, as check_event.py does at the end of an event
 OWNER = "frc-season-queue"
 GAME_PATTERN = r"[S]teamLaunch|[r]eaper.*AppId"      # as the PC's runbook and the other jobs use it
 GPU_KERNEL_RE = re.compile(r"amdgpu.*(GPU reset|ring \S+ timeout|MES.*failed to respond|VRAM is lost|GPU hang|"
@@ -289,7 +290,7 @@ class Queue:
         self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
-        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}),
+        for k, v in (("tries", {}), ("left_out", {}), ("looks", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}),
                      ("to_pack", []), ("yields", [])):
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
@@ -1150,7 +1151,18 @@ class Queue:
             shutil.rmtree(src, ignore_errors=True)    # the export is in staged/ now
             # 5.5 MB picture of the matcher's tracker pre-pass; nothing reads it after the final track
             (self.work / m / "matcher" / "track_noreads" / "identity_sheet.png").unlink(missing_ok=True)
-            self.log(f"{m}: done")
+            gaps = self.long_gaps(dst)
+            if gaps or m in self.state["looks"]:
+                self.state["looks"] = {k: v for k, v in self.state["looks"].items() if k != m} | ({m: gaps} if gaps else {})
+                self.save()
+            self.log(f"{m}: done" + (f", LOOK: {gaps}" if gaps else ""))
+
+    @staticmethod
+    def long_gaps(folder: Path) -> str:
+        """The page's sentences on pieces of the match over GAP_LOOK_S that are missing from the recording (meta.json clock_gaps), or ""."""
+        meta = read_json(folder / "meta.json")
+        gaps = (meta.get("clock_gaps") if isinstance(meta, dict) else None) or []
+        return " ".join(str(g.get("note") or f"{g['missing_s']} s missing") for g in gaps if g.get("missing_s", 0) > GAP_LOOK_S)
 
     def pack(self, ev: dict) -> None:
         """A finished event's out/ and work/ folders into packs/<event>.tar.gz; the folders go only after tar has compared
@@ -1598,6 +1610,8 @@ class Queue:
                        f"CPU steps ({total} matches)")
         for m, w in list(s["left_out"].items())[:10]:
             out.append(f"  failed {m}: {w[:160]}")
+        for m, w in list(s["looks"].items())[-10:]:
+            out.append(f"  look at {m}: {w[:160]}")
         return "\n".join(out)
 
 

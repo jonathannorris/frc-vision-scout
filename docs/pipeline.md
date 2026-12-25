@@ -299,6 +299,19 @@ the fuel of the catch-up goes to the attempts of the stretch by the usual delay,
 with the official count by period); `meta.json` `bar_standstills` and `fuel_report.json` `bar_standstill` name the stretches. A match where nothing was
 caught up and no shift is affected stays byte for byte the same.
 
+### Seconds missing from the recording (`FRC_CLOCK_GAP`, on by default since Dec 2026)
+
+In some recordings a piece of the match is gone: from one frame to the next the clock loses more time than the video took, and the fuel jumps with it
+(Southern California 2026: 39 to 47 s in four matches, up to 147 fuel for an alliance; at Windsor the last 4 to 13 s). Before, that fuel went to whoever fired beside
+the gap: in 2026cascmp_qm103 all 95, so nothing looked wrong.
+
+`clock_gap.py` finds a gap of 2.5 s or more by the clock alone, after the cuts for frozen and replayed video. The fuel stage then gives the jump's fuel to nobody
+(it is "without a source"), lets no attempt from before the gap explain fuel after it, and leaves the jump out of the fitted delay and of the robots' ranges: they are the
+ranges of the fuel that was seen. Nothing is made up for the missing time, so such a robot's numbers are short. `fuel_report.json` and `meta.json` name the gaps in
+`clock_gaps` (first frame after it, clock before and after, seconds, fuel per alliance), in `meta.json` with a sentence for the page in `note`. A match without a gap stays
+byte for byte the same. `check_event.py` reports a gap in the middle of a match as a fault when it is over 10 s: decide whether the match can stay. At the buzzer it is
+only a look, because the last seconds are missing at whole events. It reads the clock itself, so it also finds the gaps of matches made before this rule.
+
 Against the official fuel by shift (The Blue Alliance) 40 matches at four events were off by 4,216 in all as shown and by 2,224 mended. On 21
 simulated matches with the bar frozen twice, the error per robot (5.8 with a steady bar) went from 12.4 to 6.5 at 14 s and from 24.5 to 6.8 at 30 s,
 the true value inside the range from 80% to 97% and from 58% to 95%. It happened in 19 of 56 matches at McMaster, 11 of 66 at Niagara, 6 of 77 at

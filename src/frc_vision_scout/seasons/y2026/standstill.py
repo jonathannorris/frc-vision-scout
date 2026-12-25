@@ -69,7 +69,7 @@ def catch_up(inc: np.ndarray, f0: int, s: dict, fps: float) -> tuple[int, int, i
     """(first frame, catch-up frame, balls) of one alliance's increments (per match frame from f0) in the stretch s: the balls of
     the catch-up belong to the frames first..catch-up. None when the count went on meanwhile, or nothing was caught up."""
     a, b, since = s["from"] - f0, s["to"] - f0, s.get("since", s["from"]) - f0
-    lo, hi = max(a + int(fps), 0), min(b + int(THAW_S * fps), len(inc) - 1)
+    lo, hi = max(a + int(fps), 0), min(b + int(THAW_S * fps), len(inc) - 1, s.get("until", len(inc) + f0) - f0 - 1)      # until: a gap in the recording (clock_gap.py)
     early = max(b - int(THAW_S * fps), lo)
     if lo >= hi or inc[lo:early].any():
         return None
@@ -243,7 +243,7 @@ def write(folder, ov, changes: list, stretches: list[dict], balls: dict, to_vide
                 rows.append([int(x), int(x), y])
         cols[c] = [[int(to_video(a)), int(to_video(b)), y] for a, b, y in rows]
     doc = {"note": "the broadcast's score bar stood still here while the match went on (standstill.py)", "balls_moved": balls,
-           "stretches": [{k: v for k, v in s.items() if k != "since"} | {"from": int(to_video(s["from"])), "to": int(to_video(s["to"])), "last": int(to_video(s["last"]))} for s in stretches],
+           "stretches": [{k: v for k, v in s.items() if k not in ("since", "until")} | {"from": int(to_video(s["from"])), "to": int(to_video(s["to"])), "last": int(to_video(s["last"]))} for s in stretches],
            "columns": cols, "shift_changes": [{**c, "frame": int(to_video(c["frame"]))} for c in changes]}
     (folder / FILE).write_text(json.dumps(doc))
 

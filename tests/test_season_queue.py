@@ -114,6 +114,30 @@ def check_whole(root: Path, t: Path, ms=MS) -> None:
     assert not [p for p in (root / "staged").rglob(".*")]
 
 
+def test_a_long_gap_in_the_recording_is_named_on_the_day(tmp_path):
+    root = setup(tmp_path)
+    q, m, n = SQ.Queue(root), *MS[:2]
+    q.ev = q.cfg["events"][0]
+    gap = lambda s: {"clock_gaps": [{"frame": 1304, "missing_s": s, "note": f"{s} seconds are missing from the recording."}]}      # noqa: E731
+
+    def finished(m, meta):
+        st = {"stages": {s: {"status": "ok"} for s in SQ.FINAL_STAGES}}
+        (q.out / m).mkdir(parents=True, exist_ok=True)
+        (q.dash / m).mkdir(parents=True, exist_ok=True)
+        (q.out / m / "status.json").write_text(json.dumps(st))
+        (q.dash / m / "meta.json").write_text(json.dumps(meta))
+        (q.dash / m / "frames.json").write_text("{}")
+        shutil.rmtree(q.staged_dir(m), ignore_errors=True)
+        q.stage([m])
+    finished(m, gap(39))
+    finished(n, gap(4))
+    assert f"look at {m}: 39 seconds are missing" in q.status() and f"look at {n}" not in q.status()
+    assert f"{m}: done, LOOK: 39 seconds" in (root / "logs/queue.log").read_text()
+    assert SQ.Queue(root).state["looks"] == {m: "39 seconds are missing from the recording."}
+    finished(m, {})                                          # run again from a whole recording
+    assert "look at" not in q.status()
+
+
 def test_whole_event(tmp_path):
     root = setup(tmp_path, pack=True)
     assert start(root).wait(60) == 0
