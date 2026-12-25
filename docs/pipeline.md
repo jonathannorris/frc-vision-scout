@@ -1411,6 +1411,9 @@ single-match commands alike:
 | `FRC_OVERLAY_FAST` unset or empty | the default: reuse repeated crops |
 | `FRC_OVERLAY_FAST=0` (or `off`) | the original code: every crop read afresh (for checks) |
 | `FRC_OVERLAY_THREADS=N` | OpenCV threads during the stage (unset = 1; `0` leaves OpenCV's own count) |
+| `FRC_BAR_VIDEO=0` | every whole frame through OpenCV, as before 24 Dec 2026 |
+| `FRC_NATIVE=off` | the bar read by Python, as before (switches off [all Blood kernels](#hot-spots-in-blood-frc_native-on-by-default)) |
+| `FRC_BAR_DECODE=vaapi` | decode on the graphics card's video chip (unset = processor; see below) |
 
 `python -m frc_vision_scout.overlay --fast 0` sets the variable. The batch log's first line names the overlay
 settings. The outputs are the same: on 29 matches from all 11 in-season events (14 playoff matches, and 6 Oshawa,
@@ -1425,6 +1428,22 @@ Measured on the batch PC (experiment 26), stage seconds per match (CPU-seconds i
 | Original code | 18.7 (106) | 26.8 (126); the set took 285 s |
 | Reuse only (the old `FRC_OVERLAY_FAST=1`) | 12.9 (72) | 21.2 (97); 227 s |
 | New default (reuse + one OpenCV thread) | 12.1 (35) | 17.1 (50); 187 s |
+
+**The bar's rows alone, read in Blood** (experiment 106, 24 Dec 2026; the default). `ffmpeg` decodes the video and converts only the rows of
+the bar (`bar_video.py`), and one Blood kernel reads all fields of a frame (`native.read_bar`). A field where two digits, or the limit for
+"unreadable", are too close to call goes back to the Python reader (about 1 in 80). The first six frames are compared with OpenCV's, and with no `ffmpeg`, other
+pixels, an error, missing frames or a video that is not stored at 1920 x 1080 the stage reads whole frames as before.
+
+On the home PC, 14 matches of 13 kinds of layout and video, all `overlay.csv` equal to the byte to the season's own files:
+
+| | One match alone (3 matches) | Five in flight (14 matches) |
+|---|---|---|
+| Before | 12.9 to 17.3 s | 122.2 s |
+| Rows alone and Blood | 6.2 to 10.9 s | 53.3 s |
+| The same, decoded on the video chip | 11.0 to 19.9 s | 100.5 s |
+
+Most of what is left is the decoding itself. The video chip gives the same files and takes the least processor time (9 s against 20 for `2026oncmp2_qm81`), but
+copying the pictures back makes it slower, and it was not tried beside the models: it stays an option.
 
 ## Automatic team identification
 

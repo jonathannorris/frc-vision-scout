@@ -1,10 +1,11 @@
 """The score bar's rows of every frame of a match video, without the rest of the picture (experiment 106; used by overlay.run).
 
 The bar covers a tenth of the picture, but OpenCV turns every whole frame into colours. Here ffmpeg decodes the video, cuts the bar's rows out and
-converts only those: the same pixels. On a computer with a video chip that ffmpeg can use (FRC_BAR_DECODE=vaapi) the chip does the decoding.
+converts only those: the same pixels.
 
     FRC_BAR_VIDEO=0             off: every frame through OpenCV, as before
-    FRC_BAR_DECODE=vaapi        decode on the video chip (/dev/dri/renderD128, or FRC_BAR_DEVICE); unset = the processor
+    FRC_BAR_DECODE=vaapi        decode on the video chip (/dev/dri/renderD128, or FRC_BAR_DEVICE); unset = the processor. On the home PC exact and
+                                easier on the processor, but slower, because the pictures are copied back; not tried beside the models
 
 frames() gives canonical pictures in which only the bar is right (rows ROWS); the same array every time. It raises Unusable when it cannot
 promise the same pixels: no ffmpeg, a layout whose bar needs other rows, the first frames not equal to OpenCV's, an error or missing frames at the
@@ -69,7 +70,7 @@ def frames(match_id: str):
     path, k = cfg.video_path(match_id), video_frame_step(match_id)
     y0, y1, paste = plan(LY.match_spec(match_id))
     cap, first = open_video(path), []
-    size = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    size = tuple(getattr(cap, "native", None) or (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     try:
         if size != (1920, 1080):
