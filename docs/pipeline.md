@@ -1406,6 +1406,14 @@ Tracker (one run), shots, scoring counter and fuel split together, seconds, medi
 | `2026oncmp1_f1m1` | 86.3 | 49.6 |
 | `2026capin_f1m1` | 60.4 | 20.0 |
 
+**The search for balls** (`view_balls.py`, 24 Dec 2026): the moving yellow of every frame and the balls in it. OpenCV's builds differ here (the Linux one uses
+Intel's library), so the kernel takes the yellow colours and the round shapes from OpenCV itself, and compares its distances and its small picture with OpenCV's
+before it starts; when they differ, Python does the search. Intel's library rounds distances of 32 pixels and more otherwise, so a frame with so thick a piece
+goes to Python there. On the Mac the balls and masks were equal to the byte in all layouts, and the search without the
+decoding took about 5 ms a frame instead of 11 (`2026flta_qm57`). On the home PC all balls and masks of four matches
+of Israel (`2026iscmp`) were equal to the byte to the season's own files; one match alone took 18 seconds instead of 31, four at once 28 to 29 instead of 46 to 47
+(processor time 68 seconds a match instead of 105). `tests/test_ball_kernels.py` compares both.
+
 These times are from before the prices of the [stitching solve](#stitching-solve-frc_milp_fast), which took most of what was
 left. With them, the same stages on a busy Mac (one run each, wall clock, 33 of 33 files identical): `2026onnob_sf7m1` 65.9 s to
 29.7 s, `2026oncmp1_f1m1` 141.1 s to 35.6 s, `2026capin_f1m1` 101.4 s to 25.3 s.
@@ -1722,6 +1730,19 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   average, 4.1 more at Ontario's Technology division with its alliance views. All 581 accepted reads were the same, and with two streams the
   lowest free memory was no lower (5,722 MB against 5,490). As the files wait on the disk until the match is read, detection should not run far ahead:
   the queue there keeps it to 60 matches.
+- **The matcher's pictures from the same pass** (`kept_crops.Looks`, same switch, 24 Dec 2026). The matcher needs a picture of every tracked robot
+  twice a second and read the whole video for them. Its boxes are the detector's own and it takes each picture through a JPEG anyway, so the detector's pass
+  keeps those JPEGs (`data/work/<match>/matcher/kept_looks.pkl`, about 20 MB, removed when used; anything that does not fit: from the video as before).
+  On two matches of Tallahassee every batch the model gets was equal to the byte; the step without the models took 5.0 and 4.1 seconds instead of 11.5
+  and 14.9 on the Mac, and detection about one second more. On the home PC (two matches of Israel, 720p) the numbers of the model were
+  equal to the byte to the season's; with nothing else running the step took 5.0 seconds instead of 5.8, and 12 instead of 21 seconds of processor time.
+- **The check sheet from key frames** (`video.read_key_frames`, `track_appearance.sheet_pictures`, the default). `identity_sheet` shows ten pictures of each
+  robot for a person to look at, and drawing it decoded the match once more. It now takes frames that the video can show without the ones
+  before them (with at least 25 of them in the match), so the sheet shows other moments than before. `FRC_SHEET_FRAMES=all`: any frame, as before; also
+  when the key frames cannot be used.
+- **Passes of one tracking run share their first steps** (`track._once`): detections, tracklets and the matcher's scores are made once, not in every pass with
+  and without the alliance views. With the sheet the final tracking took 5.7 and 10.0 seconds instead of 16.8 and 21.3 on the Mac; on the home PC 3.3 to 3.4
+  instead of 5.4 to 5.6 (four matches of Israel; 3.8 instead of 9.5 seconds of processor time), with tracks, identities and robot summary equal to the byte.
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.

@@ -122,3 +122,43 @@ def test_off_by_default_and_an_old_file_goes(match, monkeypatch):
     with pytest.raises(RuntimeError, match="another detector"):
         KC.Crops(match, d)
     assert not KC.path(match).exists()
+
+
+# ------------------------------------------------------------------ the matcher's pictures
+def look(m, tap=True):
+    from frc_vision_scout import identity_match_model as MM
+
+    p = KC.Looks(m)
+    for lo in range(A - 20, B + 20, 16):
+        idx = list(range(lo, min(lo + 16, B + 20)))
+        p.flushed(idx, [picture(i) for i in idx], [r for i in idx for r in rows_of(i)])
+    assert p.finish().startswith("ok")
+    d = pd.read_csv(cfg.WORK_DIR.parent / "out/m/detections.csv")
+    d = d[d.frame.between(A, B) & ((d.frame - A) % 15 == 0)]
+    return [dict(frame=int(r.frame), box=(r.x0, r.y0, r.x1, r.y1)) for r in d.itertuples()], MM
+
+
+def test_the_matchers_pictures_are_those_from_the_video(match):
+    rows, MM = look(match)
+    got = KC.take_looks(match, A, B, 2.0, rows)
+    assert len(got) == len(rows) > 50 and not KC.looks_path(match).exists()
+    for r, g in zip(rows, got):
+        assert (MM.jpeg(g) == MM.jpeg(MM.cut(picture(r["frame"])[:540], r["box"])[0])).all()
+
+
+@pytest.mark.parametrize("what", ["period", "rate", "box", "broken", "missing"])
+def test_a_picture_that_does_not_fit_is_left_to_the_video(match, what, capsys):
+    rows, _ = look(match)
+    a, rate = A, 2.0
+    if what == "period":
+        a += 15
+    elif what == "rate":
+        rate = 3.0
+    elif what == "box":
+        rows[7]["box"] = (rows[7]["box"][0] + .1, *rows[7]["box"][1:])
+    elif what == "broken":
+        KC.looks_path(match).write_bytes(b"nonsense")
+    else:
+        KC.looks_path(match).unlink()
+    assert KC.take_looks(match, a, B, rate, rows) is None and not KC.looks_path(match).exists()
+    assert ("not used" in capsys.readouterr().out) == (what != "missing")

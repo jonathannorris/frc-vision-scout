@@ -153,6 +153,49 @@ def iter_frames_selected(
         yield idx, (frame if spec.standard else normalise(frame, spec, side_views))
 
 
+def key_frames(match_id: str) -> dict[int, int]:
+    """{analysis frame: its place among the file's key frames} for the key frames that are analysis frames. They can be decoded alone."""
+    import subprocess
+
+    k = video_frame_step(match_id)
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,flags", "-of", "csv=p=0",
+                        str(video_path(match_id))], capture_output=True, text=True, check=True, timeout=120)
+    pk = sorted((int(a), "K" in b) for a, b, *_ in (x.split(",") for x in r.stdout.split()))      # by time, as they are shown
+    keys = [i for i, (_, key) in enumerate(pk) if key]
+    return {i // k: j for j, i in enumerate(keys) if i % k == 0}
+
+
+def read_key_frames(match_id: str, frames) -> dict[int, np.ndarray]:
+    """{analysis frame: canonical picture} of some key_frames(), without decoding anything between them. For pictures to look at: a mistake in the
+    count of the key frames raises, but the pixels are ffmpeg's, not compared with OpenCV's."""
+    import subprocess
+    import tempfile
+
+    from . import interlace
+
+    spec, place = match_spec(match_id), key_frames(match_id)
+    if interlace.parts(match_id):
+        raise RuntimeError("interlaced pictures need their neighbours")
+    want, out, n, size = {place[int(f)]: int(f) for f in frames}, {}, 0, 1920 * 1080 * 3
+    with tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-skip_frame", "nokey", "-threads", "1", "-i", str(video_path(match_id)), "-map", "0:v:0",
+                              "-an", "-sn", "-fps_mode", "passthrough", "-vf", "scale=1920:1080:flags=bicubic,format=bgr24", "-f", "rawvideo", "-"],
+                             stdout=subprocess.PIPE, stderr=err)
+        try:
+            while len(b := p.stdout.read(size)) == size:
+                if n in want:
+                    fr = as_before(np.frombuffer(b, np.uint8).reshape(1080, 1920, 3).copy(), want[n], spec)
+                    out[want[n]] = fr if spec.standard else normalise(fr, spec, False)
+                n += 1
+        finally:
+            p.stdout.close()
+            code = p.wait()
+        if code or n <= max(place.values(), default=0):
+            err.seek(0)
+            raise RuntimeError(f"ffmpeg ended with {code} after {n} key frames: {err.read().decode(errors='replace')[:200]}")
+    return out
+
+
 def _iter_raw(
     match_id: str, step: int, start: int, stop: int | None, want: frozenset[int] | None = None,
     as_broadcast: bool = False,

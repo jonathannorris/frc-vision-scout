@@ -241,9 +241,13 @@ def geometry(b, oth):
 COAST_BREAK, IOU_BREAK = 15, 0.05
 
 
+def encoded(img):
+    return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1]
+
+
 def jpeg(img):
-    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    """The picture after a trip through a JPEG; one kept by the detector's pass (kept_crops.Looks) has the first half behind it."""
+    return cv2.imdecode(img if img.ndim < 3 else encoded(img), cv2.IMREAD_COLOR)
 
 
 def iou_rows(a, b):
@@ -525,6 +529,9 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     trf = {f: (tuple(g.slot), g[["x0", "y0", "x1", "y1"]].to_numpy(float)) for f, g in dw.groupby("frame")}
     dd = dt[(dt.conf >= DET_CONF) & dt.frame.isin(fs)]
     dtf = {f: g[["x0", "y0", "x1", "y1"]].to_numpy(float) for f, g in dd.groupby("frame")}
+    from . import kept_crops
+
+    looks = kept_crops.take_looks(m, m0, m1, rate, rows)      # left by the detector's pass (FRC_KEEP_CROPS); None: from the video
     T["plan"] = time.time() - t
     BS = 256
     # 3-stage pipeline:
@@ -559,7 +566,7 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
                 return ok
 
             if frames:
-                it = iter_frames_selected(m, fs, start=frames[0], stop=frames[-1] + 1)
+                it = iter_frames_selected(m, fs, start=frames[0], stop=frames[-1] + 1) if looks is None else ((f, None) for f in frames)
                 while not stop.is_set():
                     t0 = time.time()
                     try:
@@ -567,14 +574,12 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
                     except StopIteration:
                         break
                     stats["decode"] += time.time() - t0
-                    stats["frames_decoded"] += 1
+                    stats["frames_decoded"] += looks is None
                     t0 = time.time()
-                    img = fr[:FH]
                     for i in need[fi]:
                         r = rows[i]
                         b = r["box"]
-                        crop, cb, si = cut(img, b)
-                        buf.append(crop)
+                        buf.append(cut(fr[:FH], b)[0] if looks is None else looks[i])
                         bidx.append(i)
                         oth = others_of(b, r["slot"], trf.get(fi), dtf.get(fi))
                         r.update(box_px=max(b[2] - b[0], b[3] - b[1]), x0=b[0], y0=b[1], x1=b[2], y1=b[3],
