@@ -13,6 +13,7 @@
     areas         view_launches.Counter._areas, the yellow around each counted flight
     smooth_slot   track.smooth_slot, a robot's path
     PathNet       prices for track_milp._fast, so that the solver gets few links or none (path_order, path_prices)
+    read_bar      overlay.read_frame_values, the score bar of one frame
     piece_links, piece_pairs    track_milp.candidate_links and coincident_pairs, pieces of track two by two
 
 The Python code stays the reference and the fall back: same model and same choices; the numbers differ in the last digits,
@@ -42,7 +43,7 @@ _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaiald
             "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
             "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
             "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i"),
-            "path_order": ("aaaaaa", "l"), "path_prices": ("aaaaaaaaaalaaaaaaaaaaaaaaa", None)}
+            "read_bar": ("alaaaaaaaaaa", "i"), "path_order": ("aaaaaa", "l"), "path_prices": ("aaaaaaaaaalaaaaaaaaaaaaaaa", None)}
 
 
 @functools.lru_cache(None)
@@ -134,6 +135,46 @@ def _call(name: str, *args):
 
 def _f(a) -> np.ndarray:
     return np.ascontiguousarray(a, dtype=np.float64)
+
+
+# ------------------------------------------------------------------------------------------------ score bar
+class BarReader:
+    """What read_bar needs besides the picture: boxes and templates of an overlay.GlyphClassifier."""
+
+    def __init__(self, clf):
+        from . import overlay as O
+        self.y0, self.y1 = 952, 1072
+        kinds = list(clf.kinds)
+        box = [*(r for r, _ in O.BAR_PATCHES.values()), O.ARROW_BOXES["red"], O.ARROW_BOXES["blue"]]
+        self.fields = [(name, kind) for name, (_, _, kind) in O.REGIONS.items()]
+        field = [(*r, int(mode == "d"), kinds.index(kind)) for r, mode, kind in O.REGIONS.values()]
+        self.box, self.field = np.array(box, np.int32), np.array(field, np.int32)
+        assert min(self.box[:, 1].min(), self.field[:, 1].min()) >= self.y0 and max(self.box[:, 3].max(), self.field[:, 3].max()) <= self.y1
+        for a in (self.box, self.field):
+            a[:, [1, 3]] -= self.y0
+        X, y = [np.ascontiguousarray(clf.kinds[k][0], np.float32) for k in kinds], [clf.kinds[k][1] for k in kinds]
+        if any(x.shape[1] != O.GLYPH_W * O.GLYPH_H + 3 for x in X) or any(len(str(c)) != 1 or ord(str(c)) > 126 for t in y for c in t) or O.REJECT_DIST != 0.30:
+            raise KernelError("read_bar: other templates than it was written for")
+        self.tx, self.ty = np.concatenate(X), np.array([ord(str(c)) for t in y for c in t], np.uint8)
+        self.kind = np.cumsum([0] + [len(t) for t in y], dtype=np.int64)
+        self.area = [(x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in box[:3]]
+        w, h = np.array([(x1 - x0, y1 - y0) for x0, y0, x1, y1 in box[3:]]).T
+        self.ring, self.inner = (w - 2) * (h - 2) - (w - 10) * (h - 10), (w - 16) * (h - 16)
+        self.seen, self.chars, self.n = np.zeros(7, np.int64), np.zeros(16 * len(field), np.uint8), np.full(len(field), -9, np.int32)
+        self.won = np.zeros(16 * len(field), np.int32)
+        self.last = np.zeros(sum(3 * (x1 - x0) * (y1 - y0) for (x0, y0, x1, y1), _, _ in O.REGIONS.values()), np.uint8)
+
+
+def read_bar(b: BarReader, frame: np.ndarray):
+    """(bar there, (arrow scores red, blue), {field: text, None = unreadable, ... = unsure})"""
+    if frame.shape != (1080, 1920, 3) or not frame.flags.c_contiguous:
+        raise KernelError("read_bar: another kind of picture")
+    there = _call("read_bar", frame[b.y0:b.y1], 5760, b.box, b.field, b.tx, b.ty, b.kind, b.last, b.won, b.seen, b.chars, b.n)
+    arrows = tuple(float(b.seen[3 + 2 * i] / b.ring[i]) if (1 - b.seen[4 + 2 * i] / b.inner[i]) > 0.15 else 0.0 for i in (0, 1))
+    if not there:
+        return False, arrows, {}
+    s = b.chars.tobytes()
+    return True, arrows, {name: s[16 * i:16 * i + k].decode() if k > 0 else ... if k == -2 else None for i, ((name, _), k) in enumerate(zip(b.fields, b.n.tolist()))}
 
 
 # ------------------------------------------------------------------------------------------------ shots

@@ -1,0 +1,298 @@
+namespace kern
+
+// 8. overlay.read_frame_values: is the score bar there, its arrow boxes, and the text of its fields. Decisions are those of overlay.py; where one
+// is so close that the last digits of the sums could turn it, the field is given back as unsure and Python reads it.
+
+const EPS: f64 = 1e-4
+const GW: u64 = 20
+const GH: u64 = 30
+const N: u64 = 600
+
+/// Weights that bring n source cells to m, as OpenCV's INTER_AREA: shrink (both sides shrink or stay) averages over the area; otherwise it mixes
+/// two neighbours. Entries (to, from, weight), in the order of "to".
+fn weights(n: u64, m: u64, shrink: bool) -> Vec<(u64, u64, f64)> {
+    let o: Vec<(u64, u64, f64)> = Vec.with_capacity<(u64, u64, f64)>(2 * m + 2 * n)
+    let k = n.to_f64() / m.to_f64()
+    let last = n - 1
+    for d in 0..m {
+        if shrink {
+            let a = d.to_f64() * k
+            let b = a + k
+            let cell = std.f64.min(k, n.to_f64() - a)
+            let s2 = std.f64.floor(b).to_u64()
+            if s2 > last { s2 = last }
+            let s1 = std.f64.ceil(a).to_u64()
+            if s1 > s2 { s1 = s2 }
+            if s1.to_f64() - a > 1e-3 { o.push((d, s1 - 1, (s1.to_f64() - a) / cell)) }
+            for s in s1..s2 { o.push((d, s, 1.0 / cell)) }
+            if b - s2.to_f64() > 1e-3 { o.push((d, s2, std.f64.min(std.f64.min(b - s2.to_f64(), 1.0), cell) / cell)) }
+        } else {
+            let s = std.f64.floor(d.to_f64() * k).to_u64()
+            let f = (d + 1).to_f64() - (s + 1).to_f64() / k
+            f = if f <= 0.0 { 0.0 } else { f - std.f64.floor(f) }
+            if s >= last { o.push((d, last, 1.0)) } else {
+                o.push((d, s, 1.0 - f))
+                o.push((d, s + 1, f))
+            }
+        }
+    }
+    o
+}
+
+/// Cuts columns a..b where digits touch; false: too close to call.
+fn cuts(hard: Vec<u8>, mask: Vec<f32>, w: u64, h: u64, a: u64, b: u64, mut out: Vec<(u64, u64)>) -> bool {
+    let top = h
+    let end: u64 = 0
+    for y in 0..h {
+        for x in a..b {
+            if hard[y * w + x] != 0 {
+                if top == h { top = y }
+                end = y + 1
+                break
+            }
+        }
+    }
+    let wide = b - a
+    if end == 0 || wide <= end - top || wide < 6 {
+        out.push((a, b))
+        return true
+    }
+    let lo = (wide.to_f64() * 0.3).to_u64()
+    let hi = (wide.to_f64() * 0.7).to_u64() + 1
+    let best = 1e18
+    let next = 1e18
+    let cut = lo
+    for x in lo..hi {
+        let s = 0.0
+        for y in 0..h { s += mask[y * w + a + x].to_f64() }
+        if s < best {
+            next = best
+            best = s
+            cut = x
+        } else if s < next { next = s }
+    }
+    if next - best < EPS { return false }
+    if !cuts(hard, mask, w, h, a, a + cut, mut out) { return false }
+    cuts(hard, mask, w, h, a + cut, b, mut out)
+}
+
+/// One field. out: its characters; returns their number, 0 for no text, -1 for text that no template fits, -2 for unsure.
+@overflow(wrap)
+fn text(img: [u8], stride: u64, x0: u64, y0: u64, w: u64, h: u64, dark: bool, tx: [f32], ty: [u8], t0: u64, t1: u64, mut won: [i32], mut out: [u8], o: u64) -> i32 {
+    let mask: Vec<f32> = Vec.with_capacity<f32>(w * h)
+    let hard: Vec<u8> = Vec.with_capacity<u8>(w * h)
+    for y in 0..h {
+        let p = (y0 + y) * stride + 3 * x0
+        for x in 0..w {
+            let b = img[p + 3 * x]
+            let g = img[p + 3 * x + 1]
+            let r = img[p + 3 * x + 2]
+            let v = b
+            if dark {
+                if g > v { v = g }
+                if r > v { v = r }
+                mask.push(clip((170.0 - v.to_f64()) / 110.0, 0.0, 1.0).to_f32())
+                hard.push(if v < 115 { 1u8 } else { 0u8 })
+            } else {
+                if g < v { v = g }
+                if r < v { v = r }
+                mask.push(clip((v.to_f64() - 90.0) / 130.0, 0.0, 1.0).to_f32())
+                hard.push(if v > 155 { 1u8 } else { 0u8 })
+            }
+        }
+    }
+    // specks of fewer than four pixels go; 2 = seen
+    let todo: Vec<u64> = Vec.with_capacity<u64>(w * h)
+    for i in 0..w * h {
+        if hard[i] != 1 { continue }
+        todo.clear()
+        todo.push(i)
+        hard[i] = 2
+        let k: u64 = 0
+        while k < todo.len() {
+            let c = todo[k]
+            k += 1
+            let cx = c % w
+            let cy = c / w
+            for yy in (if cy > 0 { cy - 1 } else { 0u64 })..(if cy + 2 < h { cy + 2 } else { h }) {
+                for xx in (if cx > 0 { cx - 1 } else { 0u64 })..(if cx + 2 < w { cx + 2 } else { w }) {
+                    if hard[yy * w + xx] == 1 {
+                        hard[yy * w + xx] = 2
+                        todo.push(yy * w + xx)
+                    }
+                }
+            }
+        }
+        if todo.len() < 4 { for q in 0..todo.len() { hard[todo[q]] = 0 } }
+    }
+    let part: Vec<(u64, u64)> = Vec.with_capacity<(u64, u64)>(16)
+    let x: u64 = 0
+    while x < w {
+        let any = false
+        let a = x
+        while x < w {
+            let on = false
+            for y in 0..h { if hard[y * w + x] != 0 { on = true } }
+            if !on { break }
+            any = true
+            x += 1
+        }
+        if any { if !cuts(hard, mask, w, h, a, x, mut part) { return -2 } } else { x += 1 }
+    }
+    let count: i32 = 0
+    let worst = 0.0
+    let close = false
+    let f: [f32; 600] = [0.0; 600]
+    for q in 0..part.len() {
+        let a = part[q].0
+        let b = part[q].1
+        let top = h
+        let end: u64 = 0
+        for y in 0..h {
+            for xx in a..b {
+                if hard[y * w + xx] != 0 {
+                    if top == h { top = y }
+                    end = y + 1
+                }
+            }
+        }
+        if end == 0 { continue }
+        let gw = b - a
+        let gh = end - top
+        let mass = 0.0
+        for y in top..end { for xx in a..b { mass += mask[y * w + xx].to_f64() } }
+        if std.f64.abs(mass - 6.0) < 1e-3 { return -2 }
+        if mass < 6.0 { continue }
+        if count >= 15 { return -2 }
+        // 20 x 30 cells
+        let shrink = gw >= GW && gh >= GH
+        let wx = weights(gw, GW, shrink)
+        let wy = weights(gh, GH, shrink)
+        let sum: [f64; 600] = [0.0; 600]
+        for u in 0..wy.len() {
+            let e = wy[u]
+            let from = (top + e.1) * w + a
+            let to = e.0 * GW
+            for v in 0..wx.len() {
+                let c = wx[v]
+                sum[to + c.0] += e.2 * c.2 * mask[from + c.1].to_f64()
+            }
+        }
+        for i in 0..N { f[i] = sum[i].to_f32() }
+        let e0 = gw.to_f64() / gh.to_f64()
+        let e1 = gh.to_f64() / h.to_f64()
+        let e2 = (top + end).to_f64() / 2.0 / h.to_f64()
+        let best = 1e18
+        let other = 1e18
+        let name: u8 = 0
+        // the template that won here last time goes first: it is mostly the same digit, and the others then fall out early
+        let first = won[o + count.to_u64()].to_u64()
+        if first < t0 || first >= t1 { first = t0 }
+        let winner = first
+        for go in t0..t1 {
+            let t = if go == t0 { first } else if go <= first { go - 1 } else { go }
+            let p = t * (N + 3)
+            let d = 0.5 * (std.f64.abs(e0 - tx[p + N].to_f64()) + std.f64.abs(e1 - tx[p + N + 1].to_f64()) + std.f64.abs(e2 - tx[p + N + 2].to_f64()))
+            // only templates that win or come within EPS of the winner matter
+            let far = best + 2.0 * EPS
+            if d >= far { continue }
+            let limit = (std.f64.min(far - d, 1e6) * 600.0).to_f32()
+            let s: [f32; 8] = [0.0; 8]
+            let i: u64 = 0
+            let all: f32 = 0.0
+            while i < N {
+                for r in 0..5u64 {
+                    for j in 0..8u64 { s[j] += std.f32.abs(f[i + 8 * r + j] - tx[p + i + 8 * r + j]) }
+                }
+                i += 40
+                all = s[0] + s[1] + s[2] + s[3] + s[4] + s[5] + s[6] + s[7]
+                if all > limit { break }
+            }
+            if i < N { continue }
+            d += all.to_f64() / 600.0
+            if ty[t] == name {
+                if d < best {
+                    best = d
+                    winner = t
+                }
+            } else if d < best {
+                other = best
+                best = d
+                name = ty[t]
+                winner = t
+            } else if d < other { other = d }
+        }
+        if other - best < EPS { close = true }
+        if best > worst { worst = best }
+        out[o + count.to_u64()] = name
+        won[o + count.to_u64()] = winner.to_i32()
+        count += 1
+    }
+    if std.f64.abs(worst - 0.30) < EPS { return -2 }
+    if worst > 0.30 { return -1 }
+    if close { return -2 }
+    count
+}
+
+/// img: rows of a 3-channel picture. box: x0, y0, x1, y1 of the white, red and blue patch and the two arrow boxes; field: the same, dark (0 / 1) and
+/// template kind of every field. last: the fields' pixels of the frame before, whose answers hold where nothing changed (n -9: none yet). won: the last
+/// winning template of every place. seen: pixels that fit in each patch, then ring and inside of each arrow box. chars: 16 a field. n: text's answer.
+/// Returns 1 when the bar is there (the fields are read only then).
+@export("read_bar") @overflow(wrap)
+pub fn read_bar(img: [u8], stride: i64, box: [i32], field: [i32], tx: [f32], ty: [u8], kind: [i64], mut last: [u8], mut won: [i32], mut seen: [i64], mut chars: [u8], mut n: [i32]) -> i32 {
+    let st = stride.to_u64()
+    let there: i32 = 1
+    for k in 0..5u64 {
+        let x0 = box[4 * k].to_u64()
+        let y0 = box[4 * k + 1].to_u64()
+        let w = box[4 * k + 2].to_u64() - x0
+        let h = box[4 * k + 3].to_u64() - y0
+        let c: i64 = 0
+        let inner: i64 = 0
+        for y in 0..h {
+            let p = (y0 + y) * st + 3 * x0
+            for x in 0..w {
+                let b = img[p + 3 * x].to_i32()
+                let g = img[p + 3 * x + 1].to_i32()
+                let r = img[p + 3 * x + 2].to_i32()
+                if k == 0 { if b > 200 && g > 200 && r > 200 { c += 1 } }
+                else if k == 1 { if r > 170 && g < 110 && b < 110 { c += 1 } }
+                else if k == 2 { if b > 140 && r < 80 { c += 1 } }
+                else if r > 190 && g > 170 && b < 110 && r - b > 120 {
+                    if x >= 1 && y >= 1 && x + 1 < w && y + 1 < h && (x < 5 || y < 5 || x + 5 >= w || y + 5 >= h) { c += 1 }
+                    if x >= 8 && y >= 8 && x + 8 < w && y + 8 < h { inner += 1 }
+                }
+            }
+        }
+        if k < 3 {
+            seen[k] = c
+            if !(c.to_f64() / (w * h).to_f64() > 0.6) { there = 0 }
+        } else {
+            seen[2 * k - 3] = c
+            seen[2 * k - 2] = inner
+        }
+    }
+    if there == 0 { return 0 }
+    let at: u64 = 0
+    for k in 0..n.len() {
+        let x0 = field[6 * k].to_u64()
+        let y0 = field[6 * k + 1].to_u64()
+        let z = field[6 * k + 5].to_u64()
+        let row = 3 * (field[6 * k + 2].to_u64() - x0)
+        let same = n[k] != -9
+        for y in y0..field[6 * k + 3].to_u64() {
+            let p = y * st + 3 * x0
+            let q: u64 = 0
+            if same { while q < row && last[at + q] == img[p + q] { q += 1 } }
+            if q < row {
+                same = false
+                for i in q..row { last[at + i] = img[p + i] }
+            }
+            at += row
+        }
+        if same { continue }
+        n[k] = text(img, st, x0, y0, field[6 * k + 2].to_u64() - x0, field[6 * k + 3].to_u64() - y0, field[6 * k + 4] != 0,
+                    tx, ty, kind[z].to_u64(), kind[z + 1].to_u64(), mut won, mut chars, 16 * k)
+    }
+    1
+}
