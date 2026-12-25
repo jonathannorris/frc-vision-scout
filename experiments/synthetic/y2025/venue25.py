@@ -154,6 +154,10 @@ def near_side(rng, moment=0):
     return bag.objects("near") + folk.objects("nearfolk")
 
 
-def scene(teams, seed=2025):
-    VN.Bag.clock = None
-    return far_side(np.random.default_rng([seed, 1])) + ends(np.random.default_rng([seed, 2]), teams) + near_side(np.random.default_rng([seed, 3]))
+def scene(teams, seed=2025, clock=None):
+    """clock: dict(bf=[render frames], t=[seconds], step): people near the field then move; without it everybody is still."""
+    VN.Bag.clock = clock
+    try:
+        return far_side(np.random.default_rng([seed, 1])) + ends(np.random.default_rng([seed, 2]), teams) + near_side(np.random.default_rng([seed, 3]))
+    finally:
+        VN.Bag.clock = None

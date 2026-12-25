@@ -3,7 +3,7 @@
     python y2025/build25.py --scenes y2025/stills_2025oncmp_f1m1.json --cameras <cameras.json> --cages <cages.json> \
         --cad <field glb as the render machine sees it> --people <kit folder> --out <job folder>
 
-Stills only for now: each scene is held still around its own frame, so nothing blurs. The renderer (baku_render.js) is the one
+Stills: each scene is held still around its own frame, so nothing blurs. clip25.py makes moving pictures with the same parts. The renderer (baku_render.js) is the one
 the 2026 matches use, unchanged: coral, algae and the hanging cages go in as "movers".
 """
 from __future__ import annotations
@@ -207,9 +207,16 @@ def main():
         for al in ("red", "blue"):
             for side in (1, -1):
                 texts.setdefault(f"{al}_timer_{side}", {})[str(frames[k])] = sc["wall_clock"]
+    write_job(a, spec, cams, bots, keys, P.movers(shapes(cages), frames), frames, [round(sc["t"] * 30) for sc in scenes], truth, texts,
+              [dict(sc["bar"], t=sc["t"]) for sc in scenes])
+
+
+def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, bar, clock=None):
+    """job.json and truth3d.json: the hall, the field and its cameras round the given robots and pieces."""
+    teams = spec["teams"]
     F25.plate_map(a.out / "tags" / "plate.png")
-    static = F25.scene(a.out / "tags", teams) + V25.scene(teams, spec.get("seed", 1))
-    movers = [s for s in static if s["kind"] == "mover"] + P.movers(shapes(cages), frames)
+    static = F25.scene(a.out / "tags", teams) + V25.scene(teams, spec.get("seed", 1), clock)
+    movers = [s for s in static if s["kind"] == "mover"] + moving
     static = [s for s in static if s["kind"] != "mover"]
     cam, views = camera_blocks(cams)
     mats = copy.deepcopy({**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS, **V25.MATERIALS, **R25.MATERIALS, **F25.MATERIALS})
@@ -219,14 +226,14 @@ def main():
         mats[m] = {**mats.get(m, {}), **q}
     order = ["R1", "R2", "R3", "B1", "B2", "B3"]
     ids = {f"robot_{s}": [round(v, 4) for v in c] for s, c in zip(order, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
-    job = dict(match=spec["match"], simulated=True, year=2025, fps=30, layout=spec["layout"], blender_frames=frames, source_frames=[round(s["t"] * 30) for s in scenes],
+    job = dict(match=spec["match"], simulated=True, year=2025, fps=30, layout=spec["layout"], blender_frames=frames, source_frames=source,
                camera=cam, views=views, materials=mats, lights=V25.LIGHTS, world=dict(color=[.02, .02, .025], strength=.6), event_look={**LOOK, **spec.get("look", {})},
                cad=dict(path=a.cad, matrix=[[1, 0, 0, 8.774], [0, 0, -1, 4.026], [0, 1, 0, 0], [0, 0, 0, 1]], split_x=8.774, recolor=[],
                         rules=[["^mat~barge_net~", None], ["^mat~polycarb~GE-25306", "reef_clear"], ["^mat~diamond_plate~", None], *([f"^mat~{m}~", m] for m in sorted(CAD_SURFACES))]),   # surfaces of cad25.py
                static=static, movers=movers, floor_balls=dict(r=.075, mat="fuel", points=[[0, 0, -30.]], gone_at=[None], tracks={}), flight_balls=[], visible={},
                robots=[dict(name=f"robot_{s}", team=bots[s]["team"], alliance=bots[s]["alliance"], parts=bots[s]["parts"], joints=bots[s]["joints"], slot=s, id=i + 1)
                        for i, s in enumerate(order)],
-               keys=keys, id_colors=ids, dynamic_text=texts, overlay=dict(bar=[dict(s["bar"], t=s["t"]) for s in scenes], teams=spec["bar"], title=spec["title"], names=spec["names"]))
+               keys=keys, id_colors=ids, dynamic_text=texts, overlay=dict(bar=bar, teams=spec["bar"], title=spec["title"], names=spec["names"]))
     if a.people:
         print("people", people_kit.finish(job, a.out, dict(gain=.95, dim=.30)))
     (a.out / "job.json").write_text(json.dumps(job))

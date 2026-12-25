@@ -55,6 +55,10 @@ def main():
     plan = SC.PinholePlan(**{k: cam["pinhole"][k] for k in ("width", "height", "f_px", "supersample")})
     mx, my = SC.warp_maps(cam["screen"]["fitted"], plan, out_size=tuple(cam["screen"]["size"]))
     maps = None
+    for d in [rd, *(q for q in sorted(rd.iterdir()) if q.is_dir())]:              # a sequence's pictures carry Blender's frame: give them their index
+        for p in sorted(d.glob("frame_*.png" if d != rd else "*_b[0-9]*.png")):
+            name, bf = (d.name, p.stem.split("_")[-1]) if d != rd else p.stem.rsplit("_b", 1)
+            p.rename(rd / f"{name}_{job['blender_frames'].index(int(bf)):05d}.png")
     for p in sorted(rd.glob("beauty_*.png")):
         i = int(p.stem.split("_")[1])
         rng = np.random.default_rng([2025, i])
@@ -73,7 +77,7 @@ def main():
             pic = BC.view_picture(q, v, q.shape[1] / v["lens"]["render_size"][0])
             views.append((v["place"], respond(pic, R.get("view_late", R["view"]) if late else R["view"], rng)))
         full = LY.compose(field, views, dict(names=o["names"], teams=o["teams"], title=o["title"], bar={k: q for k, q in now.items() if k != "t"}), a.marks)
-        cv2.imwrite(str(out / f"full_{i:05d}.png"), full[..., ::-1])
+        cv2.imwrite(str(out / f"full_{i:05d}.png"), full[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
         print(out / f"full_{i:05d}.png")
 
 

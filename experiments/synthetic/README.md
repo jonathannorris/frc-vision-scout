@@ -3000,5 +3000,28 @@ style, printed boards with invented lettering, more moving parts (inner lift sta
 by Claude: every shape valid, every surface known, the same result on every build, and nothing below the floor over 90 poses
 per robot. Collisions between a robot's own parts were not tested.
 
-Not done: robots that move from tracks, truth files for a whole match, clips. Known differences: people do not stand where the
-real ones stood, the far crowd is less dense, robots look cleaner than the real ones, and the LED strips do not change colour.
+#### The first moving clip (25 December)
+
+`y2025/clip25.py` turns a motion file into a job: `clip_2025oncmp_f1m1.json` is video frames 3140 to 3439 of the Ontario final
+(0:55 to 0:45 on the clock).
+
+- **Paths:** the season-2025 tracks, shifted every fourth frame so that a robot's outline covers its bumper colour in all three
+  pictures, then smoothed. The tracks give headings only to a quarter turn; the front was read from close-ups. Two turns the
+  tracker had joined the wrong way (2056 at the net, 4678 at the far station) were read frame by frame.
+- **`apart25.py`** keeps outlines out of the stations, walls, reefs and each other. In the far corners the tracks put robots up to
+  half a metre inside a coral station: the camera sees them small and low there. The largest correction was 0.44 m.
+- **Mechanisms and pieces:** lifts, arms and 14 pieces in play were read from the video by Claude. For a score, the lift is
+  solved so that the held coral arrives at the branch it really went to. The reefs' branches were read with every branch's
+  projected place drawn over the picture; red's count agrees with the score bar, blue has one coral no camera shows (put in the
+  trough). Loose pieces give way to bumpers and stay where they were pushed.
+- **Truth:** `truth3d.json` holds place, heading, lift, arm, intake, held piece and box of every robot for every picture;
+  `pieces.json` the place of every piece in play. It is exact for the simulated video, and only a reading of the real one.
+- **People** near the field sway and look about; they do not walk. No LED strip changes colour.
+- **Render:** `"order":"sequence"`, `"continuous":true`, 67% of the field plan, the end views at full size, 16 samples: about 5.5 s
+  a field picture on an RTX 4090 with a Ryzen 9850X3D.
+
+All 300 pictures took 54 minutes and about $0.60 with rent and traffic.
+
+Not done: a whole match, robot masks, the later cage cameras in motion. The scripts that fitted these paths and wrote the motion file
+work on one match and are not in the repo yet. Known differences: people do not stand where the real ones
+stood, the far crowd is less dense, and robots look cleaner than the real ones.
