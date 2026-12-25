@@ -847,6 +847,7 @@ src/frc_vision_scout/dashboard_library.py  robot photo library -> data/dashboard
 src/frc_vision_scout/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,
                                       match-input helper
 dashboard/server.py                   local server
+dashboard/get_data.py                 fetches one event's public data from frcscout.app, for people without an export of their own
 src/frc_vision_scout/dashboard_export.py   exporter
 src/frc_vision_scout/dashboard_season.py   season aggregate and per-match figures for the list pages
                                       (data/dashboard/season.json, data/dashboard/season_matches.json)
