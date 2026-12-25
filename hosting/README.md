@@ -221,7 +221,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
   for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2.1 MB a match that is 6.1 GB for 2,973 matches (25 Dec 2026), and 1.4 GB of ZIPs beside them.
+  At about 2.1 MB a match that is 6.3 GB for 3,063 matches (25 Dec 2026), and 1.5 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
 ## Roll back
@@ -238,7 +238,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 
 ## Cost, alerts and the spend cap
 
-The site's data was 2,973 matches in 9,034 files, 6,097 MB, on 2026-12-25, and 7.52 GB with the events' ZIPs (the bucket also keeps
+The site's data was 3,063 matches in 9,215 files, 6,274 MB, on 2026-12-25, and 7.74 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
 `python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 2.6 MB a match, ZIPs included, is reached at roughly
 3,900 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
