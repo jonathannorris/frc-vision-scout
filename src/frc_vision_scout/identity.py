@@ -1142,18 +1142,19 @@ def chain_votes(scores: pd.DataFrame, tr: pd.DataFrame, min_margin: float, iou_m
         return votes
     sc = scores[scores.margin >= min_margin]
     trd = tr[tr.status == "detected"]
-    g = trd.groupby("frame")
+    at, slots, box = trd.groupby("frame").indices, trd.slot.to_numpy(), trd[["x0", "y0", "x1", "y1"]].to_numpy(float)
     for r in sc.itertuples():
-        if r.frame not in g.groups:
+        if r.frame not in at:
             continue
-        s = g.get_group(r.frame)
-        ix = np.clip(np.minimum(s.x1, r.x1) - np.maximum(s.x0, r.x0), 0, None) * \
-            np.clip(np.minimum(s.y1, r.y1) - np.maximum(s.y0, r.y0), 0, None)
-        iou = (ix / ((s.x1 - s.x0) * (s.y1 - s.y0) + (r.x1 - r.x0) * (r.y1 - r.y0) - ix)).to_numpy(float)
+        rows = at[r.frame]
+        x0, y0, x1, y1 = box[rows].T
+        ix = np.clip(np.minimum(x1, r.x1) - np.maximum(x0, r.x0), 0, None) * \
+            np.clip(np.minimum(y1, r.y1) - np.maximum(y0, r.y0), 0, None)
+        iou = ix / ((x1 - x0) * (y1 - y0) + (r.x1 - r.x0) * (r.y1 - r.y0) - ix)
         k = int(np.argmax(iou))
         if iou[k] < iou_min:
             continue
-        slot = s.slot.iloc[k]
+        slot = slots[rows[k]]
         if (slot[0] == "R") != (r.alliance == "red"):
             continue
         votes[slot][int(r.pred)] += 1

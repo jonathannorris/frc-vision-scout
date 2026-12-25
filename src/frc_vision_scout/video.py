@@ -15,6 +15,7 @@ layout during the match ("later" in "broadcast"), the later frames are put back 
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
 
@@ -155,14 +156,20 @@ def iter_frames_selected(
 
 def key_frames(match_id: str) -> dict[int, int]:
     """{analysis frame: its place among the file's key frames} for the key frames that are analysis frames. They can be decoded alone."""
+    k, p = video_frame_step(match_id), video_path(match_id)
+    st = p.stat()
+    return {i // k: j for j, i in enumerate(_key_places(str(p), st.st_size, st.st_mtime_ns)) if i % k == 0}
+
+
+@lru_cache(4)
+def _key_places(path: str, size: int, mtime_ns: int) -> tuple[int, ...]:
+    """Which of the file's frames are key frames. Kept, because the check sheet asks twice and ffprobe reads the whole file."""
     import subprocess
 
-    k = video_frame_step(match_id)
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,flags", "-of", "csv=p=0",
-                        str(video_path(match_id))], capture_output=True, text=True, check=True, timeout=120)
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,flags", "-of", "csv=p=0", path],
+                       capture_output=True, text=True, check=True, timeout=120)
     pk = sorted((int(a), "K" in b) for a, b, *_ in (x.split(",") for x in r.stdout.split()))      # by time, as they are shown
-    keys = [i for i, (_, key) in enumerate(pk) if key]
-    return {i // k: j for j, i in enumerate(keys) if i % k == 0}
+    return tuple(i for i, (_, key) in enumerate(pk) if key)
 
 
 def read_key_frames(match_id: str, frames) -> dict[int, np.ndarray]:

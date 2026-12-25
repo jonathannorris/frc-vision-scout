@@ -239,17 +239,23 @@ def ties(P: pd.DataFrame, vview: np.ndarray) -> pd.DataFrame:
         return pd.DataFrame(columns=["q", "k", "n", "m2", "margin", "f0", "f1"])
     G = P.groupby(["q", "k"]).agg(n=("m2", "size"), m2=("m2", "median"), f0=("frame", "min"), f1=("frame", "max")).reset_index()
     cand = G[G.m2 <= TIE_M2]
-    byq, byk = {q: g for q, g in P.groupby("q")}, {k: g for k, g in P.groupby("k")}
+    byq, byk = P.groupby("q").indices, P.groupby("k").indices
+    Q, K, FR, M = P.q.to_numpy(), P.k.to_numpy(), P.frame.to_numpy(), P.m2.to_numpy(float)
     rows = []
     for r in cand.itertuples():
-        mine = byq[r.q]
-        own = mine[mine.k == r.k].groupby("frame").m2.min()
+        mine, same = byq[r.q], byk[r.k]
+        it = K[mine] == r.k
         # rivals at the same moments: other field pieces for this view piece, other pieces of the same view for this one
-        other = mine[(mine.k != r.k) & mine.frame.isin(own.index)].groupby("frame").m2.min()
-        t = byk[r.k]
-        o2 = t[(t.q != r.q) & (vview[t.q.to_numpy()] == vview[r.q]) & t.frame.isin(own.index)].groupby("frame").m2.min()
-        riv = pd.concat([other, o2], axis=1).min(axis=1).reindex(own.index).fillna(CAP)
-        rows.append((r.q, r.k, r.n, r.m2, float((riv - own).mean()), r.f0, r.f1))
+        beside = same[(Q[same] != r.q) & (vview[Q[same]] == vview[r.q])]
+        at = np.unique(FR[mine[it]])
+        own, riv = np.full(len(at), np.inf), np.full(len(at), np.inf)
+        np.fmin.at(own, np.searchsorted(at, FR[mine[it]]), M[mine[it]])
+        for w in (mine[~it], beside):
+            j = np.minimum(np.searchsorted(at, FR[w]), len(at) - 1)
+            ok = at[j] == FR[w]
+            np.fmin.at(riv, j[ok], M[w[ok]])
+        gap = (np.where(np.isfinite(riv), riv, CAP) - own)[np.isfinite(own)]
+        rows.append((r.q, r.k, r.n, r.m2, float(gap.sum() / len(gap)), r.f0, r.f1))
     T = pd.DataFrame(rows, columns=["q", "k", "n", "m2", "margin", "f0", "f1"])
     ok = (T.n >= TIE_N) & (T.margin >= TIE_MARGIN)
     strong = set(T.q[ok])
@@ -524,12 +530,11 @@ LAST_USED: dict = {}      # slot -> [(video frame, observation key)] of the last
 FAST_WINDOW = 15          # frames
 
 
-def near_fast(tracks_csv, slot: str) -> set:
+def near_fast(t: pd.DataFrame, slot: str) -> set:
     """Keys of the view boxes used within FAST_WINDOW frames of a moment at which the slot is faster than a robot can
-    be: they are left out of the next pass."""
+    be: they are left out of the next pass. t: frame, slot, speed_mps of the pass (track.Draft)."""
     from .track_views import SPEED_CAP
 
-    t = pd.read_csv(tracks_csv, usecols=["frame", "slot", "speed_mps"])
     f = t.frame[(t.slot == slot) & (t.speed_mps > SPEED_CAP)].to_numpy()
     if not len(f):
         return set()

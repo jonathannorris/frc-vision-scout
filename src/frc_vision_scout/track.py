@@ -92,6 +92,8 @@ import json
 import math
 import os
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -975,6 +977,16 @@ def run(match_id: str, *args, **kw) -> dict:
         _SAME = None
 
 
+@dataclass
+class Draft:
+    """A pass of run_passes before its names, checks and files, which finish() makes."""
+    speeds: pd.DataFrame      # frame, slot, speed_mps as tracks.csv would have them
+    views: bool               # the alliance views showed something
+    log: dict
+    runtime_s: float
+    finish: Callable[[], dict]
+
+
 def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
         auto_identity: bool | None = None, position_offset: float | None = None,
         identity_source: str | None = None) -> dict:
@@ -987,7 +999,9 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
     track_views.SPEED_MARGIN above its pass-0 top speed, all of that slot's view observations (or, when it has none
     left, all of its alliance's); the stitching runs again without them, so no chain is joined through a refused view
     piece. A pass that refuses nothing is the result; when nothing is left to refuse but a slot is still faster, or
-    after track_views.MAX_PASSES, the match is tracked with no view observation at all."""
+    after track_views.MAX_PASSES, the match is tracked with no view observation at all.
+    Which pass is the result is only known after it, so a pass stops before names, checks and files (Draft) and only the result is finished.
+    A match whose views showed nothing at all is its own pass 0."""
     from . import stalls as ST
     from . import track_joint as TJ
     from . import track_views as TV
@@ -996,53 +1010,43 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
     if not (TV.enabled() and TV.strict()):
         return _run(*args)
     od = out_dir(match_id)
-    state = work_dir(match_id, "track") / "last_run.json"
-    prev_state = state.read_bytes() if state.exists() else None
 
-    def one(drop=None, views=True):
-        if prev_state is not None:   # every pass is compared with the previous run, not with the pass before
-            state.write_bytes(prev_state)
-        elif state.exists():
-            state.unlink()
+    def one(drop=None, views=True) -> Draft:
         old = os.environ.get(TV.ENV)
         if not views:
             os.environ[TV.ENV] = "0"
         try:
-            return _run(*args[:2], False, *args[3:], _view_drop=drop)
+            return _run(*args[:2], False, *args[3:], _view_drop=drop, _draft=True)
         finally:
             if old is None:
                 os.environ.pop(TV.ENV, None)
             else:
                 os.environ[TV.ENV] = old
 
-    def top(path):
-        t = pd.read_csv(path, usecols=["slot", "speed_mps"])
-        return t.groupby("slot").speed_mps.max().to_dict()
+    def top(p: Draft) -> dict:
+        return p.speeds.groupby("slot").speed_mps.max().to_dict()
 
     joint = TJ.active(match_id)
     ref: dict = {}
-    if not joint:
-        one(views=False)
-        ref = top(od / "tracks.csv")
     drop: frozenset = frozenset()
     every: frozenset | None = None   # set when the next pass is the last: no view observation at all
     passes: list = []
     for k in range(TV.MAX_PASSES + 1):
         TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL = frozenset(), {}, frozenset()
         last = every is not None
-        rep = one(every if last else drop)
+        this = one(every if last else drop)
         if k == 0 and TV.DETAILS:   # the seen-twice measures of the first views-on pass, for checking the check
             pd.DataFrame(TV.DETAILS, columns=TV.DETAIL_COLUMNS).to_csv(
                 work_dir(match_id, "track") / "seen_twice_pass1.csv", index=False)
-        sp = top(od / "tracks.csv")
+        sp = top(this)
         checks = set(TV.LAST_DROP) - drop
-        slot_obs, all_obs, again = TV.LAST_SLOT_OBS, TV.LAST_ALL, False
+        slot_obs, all_obs = TV.LAST_SLOT_OBS, TV.LAST_ALL
+        if k == 0 and not joint:
+            ref = top(one(views=False)) if this.views else sp   # nothing seen in the views: this pass was the one without them
         if joint and not last:   # a repaired chain may be faster: only what no robot can do counts, and only then the
-            fast = {s: TJ.near_fast(od / "tracks.csv", s) for s, v in sp.items() if v > TV.SPEED_CAP}   # match is
-            if fast and not ref:                                                         # tracked without the views
-                one(views=False)
-                ref = top(od / "tracks.csv")
-                again = True     # the files are now the pass's without views
+            fast = {s: TJ.near_fast(this.speeds, s) for s, v in sp.items() if v > TV.SPEED_CAP}   # match is
+            if fast and not ref:                                                   # tracked without the views
+                ref = top(one(views=False))
             rising = sorted(s for s in fast if sp[s] > ref.get(s, np.inf) + TV.SPEED_MARGIN)
         else:
             rising = [] if joint else sorted(s for s, v in sp.items() if np.isfinite(v)
@@ -1056,20 +1060,19 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
                 if s[0] in {r[0] for r in rising}:
                     speed |= slot_obs[s]
             speed -= drop | checks
-        s2 = ((rep.get("pipeline_log") or {}).get("views_tracker") or {}).get("seen_twice") or {}
+        s2 = (this.log.get("views_tracker") or {}).get("seen_twice") or {}
         passes.append({"pass": k + 1, "observations_left_out": len(every if last else drop),
                        "seen_twice": {q: s2.get(q) for q in ("explained_colour", "explained_px",
                                                              "tracklets_dropped", "observations_refused")},
                        "all_views_left_out": last, "refused_by_checks": len(checks),
                        "slots_faster_than_without_views": {s: [round(ref[s], 2), round(sp[s], 2)] for s in rising},
-                       "refused_for_speed": len(speed), "runtime_s": rep.get("runtime_s")})
+                       "refused_for_speed": len(speed), "runtime_s": this.runtime_s})
         if last or not (checks or rising):
-            if again:
-                rep = one(drop)
             break
         drop = drop | frozenset(checks | speed)
         if (rising and not speed) or k + 1 >= TV.MAX_PASSES:   # still faster without its alliance's views, or too
             every = drop | all_obs                              # many passes: tracked without any view observation
+    rep = this.finish()
     rep.setdefault("pipeline_log", {}).setdefault("views_tracker", {})["passes"] = passes
     rep["pipeline_log"]["views_tracker"]["top_speed_without_views_mps"] = {s: round(v, 3) for s, v in ref.items()}
     (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
@@ -1085,7 +1088,7 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
 
 def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
          auto_identity: bool | None = None, position_offset: float | None = None,
-         identity_source: str | None = None, _view_drop: frozenset | None = None) -> dict:
+         identity_source: str | None = None, _view_drop: frozenset | None = None, _draft: bool = False) -> "dict | Draft":
     """auto_identity: use automatic team reads (identity.py) besides bumper_reads.json; None = the
     FRC_IDENTITY_AUTO environment variable (off when unset).
     position_offset: metres each detection is moved away from the camera (see POSITION_OFFSET_M); None = the
@@ -1096,7 +1099,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     "combined" = the reader's reads plus the matcher's by experiment 71's rule (identity_combine.py). None means
     "combined" when FRC_IDENTITY_MODE is combined (the default, also unset or empty), else "reader". In combined,
     a match the matcher cannot serve is named by the reader's reads alone, the reason in the combine log
-    (identity_combine.fallback_reason)."""
+    (identity_combine.fallback_reason).
+    _draft: stop before names, checks and files and give a Draft."""
     if identity_source not in (None, "reader", "matcher", "combined"):
         raise ValueError(f"identity_source must be reader, matcher or combined, not {identity_source!r}")
     if identity_source is None:
@@ -1114,10 +1118,13 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     t_start = time.time()
     od = out_dir(match_id)
     wd = work_dir(match_id, "track")
-    cal = load_calibration(match_id)
     from .field import check_camera
 
-    hard = check_camera(cal.camera)[1].get("hard")
+    def camera():
+        c = load_calibration(match_id)
+        return c, check_camera(c.camera)[1].get("hard")
+
+    cal, hard = _once("camera", camera)
     if hard:   # fail here, readably, not as a non-finite MILP cost later (2026onwat qm52-57)
         raise RuntimeError(f"{match_id}: the calibration (from {cal.meta.get('reused_from') or match_id}) cannot map the "
                            f"field to image points one to one: " + "; ".join(hard) + ". Re-calibrate this camera "
@@ -1155,12 +1162,11 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         if not fm.empty:   # match frames from here on; vframe keeps the video frame
             d["vframe"] = d.frame.to_numpy()
             d["frame"] = fm.to_m(d.frame.to_numpy())
-        return d, build_tracklets(d), lg
+        tracks = build_tracklets(d)
+        return d, split_at_events(tracks, d, lg) if split else tracks, lg
 
     d, tracks, lg = _once("start", start)
     log.update(lg)
-    if split:
-        tracks = split_at_events(tracks, d, log)
     from . import track_joint as TJ
 
     joint, jo, jlog = None, None, {}
@@ -1240,7 +1246,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         conflicts = {int(t): v for t, v in {**read_log.get("tracklets_with_conflicting_reads", {}),
                                             **alog.get("tracklets_with_conflicting_reads", {})}.items()}
         try:
-            mr = IC.load_matcher_reads(match_id)
+            mr = _once("matcher_reads", lambda: IC.load_matcher_reads(match_id))
         except FileNotFoundError as e:   # the matcher steps did not run or failed: the reader's reads alone
             mr = None
             clog = {"rule": IC.rule_doc(), "tau": IC.TAU, "fallback": f"reader's reads only: {e}",
@@ -1309,7 +1315,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if use_appearance:
         from .track_appearance import load_or_compute_features
 
-        feats = load_or_compute_features(match_id, d if fm.empty else d.assign(frame=d.vframe), v_lo, v_end)
+        feats = _once("features", lambda: load_or_compute_features(match_id, d if fm.empty else d.assign(frame=d.vframe), v_lo, v_end))
         app = tracklet_appearance(tracks, d, feats)
         # automatic identity: FRC_IDENTITY_APP = q95 (default) | qNN | q (= q75, the hand-read rule and the
         # automatic one before 2026-12-04) | min | off (no appearance cost); hand reads only: always q
@@ -1689,98 +1695,105 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         log["views_tracker"]["robot_frames_view_seen"] = int((tr.pos_state == "v").sum())
         log["views_tracker"]["view_observations_used"] = len(view_rows)
 
-    # ---- identities
-    from .track_identity import assign_identities
+    def finish() -> dict:
+        nonlocal d, slot_dets, tr
+        # ---- identities
+        from .track_identity import assign_identities
 
-    tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]   # match frames only (identities, summary)
-    tracks_v = tracks_m if fm.empty else [{**t, "frames": [int(x) for x in fm.to_v(np.asarray(t["frames"], np.int64))]}
-                                          for t in tracks_m]   # tracklet frames as video frames (identities.json)
-    if auto is None:
-        ident = assign_identities(match_id, tr_kept, slot_team, slot_paths, read_team, reads, tracks_v,
-                                  absent=absent_slots or None, doubt=doubt or None)
-    else:
-        ident = assign_identities(match_id, tr_kept, slot_team, slot_paths, read_team, reads, tracks_v,
-                                  auto={**auto, "read_source": read_source, "no_show": noshow},
-                                  absent=absent_slots or None, doubt=doubt or None)
-    tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
-    tr = tr[COLUMNS + (["pos_state"] if "pos_state" in tr else [])].sort_values(
-        ["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
-    for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):
-        tr[c] = tr[c].astype(float).round(3)
-    for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
-        tr[c] = tr[c].astype(float).round(1)
-    tr.to_csv(od / "tracks.csv", index=False)
-    # the summary, checks and sheet below read the written rows (rounded, final teams), as before the stall cut
-    tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]
-    if dv is not None:
-        pd.DataFrame(view_rows, columns=["frame", "slot", "view", "x0", "y0", "x1", "y1", "conf", "fx", "fy", "cut"]).sort_values(
-            ["frame", "slot"]).to_csv(od / "view_positions.csv", index=False)
-    elif (od / "view_positions.csv").exists() and TV.enabled():
-        (od / "view_positions.csv").unlink()
-    auto_summary = ident.pop("_automatic", None)
-    (od / "identities.json").write_text(json.dumps(ident, indent=2, default=_json_default))
-    if auto_summary is not None:
-        (od / "identity.json").write_text(json.dumps(auto_summary, indent=2, default=_json_default))
-    elif (od / "identity.json").exists():
-        # left by an earlier run with automatic identity: it no longer describes these tracks (the dashboard export
-        # would otherwise show its flags); only the opt-in ever writes this file
-        (od / "identity.json").unlink()
-        print("removed identity.json of an earlier automatic-identity run (not used this time)", flush=True)
-    print(f"wrote tracks.csv ({len(tr)} rows) ({time.time() - t_start:.0f}s)", flush=True)
+        tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]   # match frames only (identities, summary)
+        tracks_v = tracks_m if fm.empty else [{**t, "frames": [int(x) for x in fm.to_v(np.asarray(t["frames"], np.int64))]}
+                                              for t in tracks_m]   # tracklet frames as video frames (identities.json)
+        if auto is None:
+            ident = assign_identities(match_id, tr_kept, slot_team, slot_paths, read_team, reads, tracks_v,
+                                      absent=absent_slots or None, doubt=doubt or None)
+        else:
+            ident = assign_identities(match_id, tr_kept, slot_team, slot_paths, read_team, reads, tracks_v,
+                                      auto={**auto, "read_source": read_source, "no_show": noshow},
+                                      absent=absent_slots or None, doubt=doubt or None)
+        tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
+        tr = tr[COLUMNS + (["pos_state"] if "pos_state" in tr else [])].sort_values(
+            ["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
+        for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):
+            tr[c] = tr[c].astype(float).round(3)
+        for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
+            tr[c] = tr[c].astype(float).round(1)
+        tr.to_csv(od / "tracks.csv", index=False)
+        # the summary, checks and sheet below read the written rows (rounded, final teams), as before the stall cut
+        tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]
+        if dv is not None:
+            pd.DataFrame(view_rows, columns=["frame", "slot", "view", "x0", "y0", "x1", "y1", "conf", "fx", "fy", "cut"]).sort_values(
+                ["frame", "slot"]).to_csv(od / "view_positions.csv", index=False)
+        elif (od / "view_positions.csv").exists() and TV.enabled():
+            (od / "view_positions.csv").unlink()
+        auto_summary = ident.pop("_automatic", None)
+        (od / "identities.json").write_text(json.dumps(ident, indent=2, default=_json_default))
+        if auto_summary is not None:
+            (od / "identity.json").write_text(json.dumps(auto_summary, indent=2, default=_json_default))
+        elif (od / "identity.json").exists():
+            # left by an earlier run with automatic identity: it no longer describes these tracks (the dashboard export
+            # would otherwise show its flags); only the opt-in ever writes this file
+            (od / "identity.json").unlink()
+            print("removed identity.json of an earlier automatic-identity run (not used this time)", flush=True)
+        print(f"wrote tracks.csv ({len(tr)} rows) ({time.time() - t_start:.0f}s)", flush=True)
 
-    slot_dets_m = slot_dets   # match frames (the joins below)
-    # keep intermediate state for verification / debugging (video frames)
-    if not fm.empty:
-        d = d.assign(frame=d.vframe).drop(columns="vframe")
-        slot_dets = {s: {int(fm.to_v(f)): i for f, i in v.items()} for s, v in slot_dets.items()}
-    d.to_csv(wd / "detections_prepared.csv", index=False)
-    _video_tl(tl, fm).to_csv(wd / "tracklets.csv", index=False)
-    json.dump({s: {str(k): int(v) for k, v in slot_dets[s].items()} for s in SLOTS},
-              open(wd / "slot_dets.json", "w"))
-    from .identity_certainty import enabled as certainty_enabled, smooth_joins, write_joins
+        slot_dets_m = slot_dets   # match frames (the joins below)
+        # keep intermediate state for verification / debugging (video frames)
+        if not fm.empty:
+            d = d.assign(frame=d.vframe).drop(columns="vframe")
+            slot_dets = {s: {int(fm.to_v(f)): i for f, i in v.items()} for s, v in slot_dets.items()}
+        d.to_csv(wd / "detections_prepared.csv", index=False)
+        _video_tl(tl, fm).to_csv(wd / "tracklets.csv", index=False)
+        json.dump({s: {str(k): int(v) for k, v in slot_dets[s].items()} for s in SLOTS},
+                  open(wd / "slot_dets.json", "w"))
+        from .identity_certainty import enabled as certainty_enabled, smooth_joins, write_joins
 
-    if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
-        write_joins(od / "identity_joins.json", slot_paths, tracks_m, None if fm.empty else fm.to_v,
-                    held=set(joint.held) if joint is not None else None,
-                    reads=TJ.reads_on(slot_paths, vreads, vfree) if joint is not None else None,
-                    smooth=smooth_joins(slot_paths, tracks_m, slot_dets_m, F, n_field) if TJ.relaxed() else None)
-    if dv is not None:
-        _video_tl(tl_m[tl_m.tid >= n_field].assign(view=[t["view"] for t in tracks_m[n_field:]]), fm).to_csv(
-            wd / "view_tracklets.csv", index=False)
+        if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
+            write_joins(od / "identity_joins.json", slot_paths, tracks_m, None if fm.empty else fm.to_v,
+                        held=set(joint.held) if joint is not None else None,
+                        reads=TJ.reads_on(slot_paths, vreads, vfree) if joint is not None else None,
+                        smooth=smooth_joins(slot_paths, tracks_m, slot_dets_m, F, n_field) if TJ.relaxed() else None)
+        if dv is not None:
+            _video_tl(tl_m[tl_m.tid >= n_field].assign(view=[t["view"] for t in tracks_m[n_field:]]), fm).to_csv(
+                wd / "view_tracklets.csv", index=False)
 
-    from .track_report import robot_summary, verify
+        from .track_report import robot_summary, verify
 
-    summ = robot_summary(match_id, tr_kept, ev,
-                         doubtful={s for s in SLOTS if isinstance(ident.get(s), dict) and ident[s].get("doubtful")})
-    summ.to_csv(od / "robot_summary.csv", index=False)
-    rep = verify(match_id, tr_kept, d, cal, ev, feats, slot_dets, log)
-    if reads:
-        rep["identity"]["read_holdout"] = read_holdout(tracks_m, tl_m, d_m, f_lo, f_end, commodities, reads_m, teams,
-                                                       feats, use_appearance)
-    else:
-        rep["identity"]["read_holdout"] = {"skipped": "no bumper reads"}
-    if auto is not None:
-        rep["identity"]["read_holdout"]["note_automatic"] = ("hand reads only; automatic reads are not held out "
-                                                             "(see identity.json)")
-        rep["identity"]["automatic"] = auto_summary
-    rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None,
-                                             setting=f"position_offset_m={position_offset:g}" if position_offset else "",
-                                             source=(auto or {}).get("source") or "reader")
-    rep["pipeline_log"] = log
-    rep["runtime_s"] = round(time.time() - t_start, 1)
-    rep["peak_rss_mb"] = _peak_rss_mb()
-    rep["runtime_note"] = ("runtime_s and peak_rss_mb are measured in-process up to writing this report, "
-                           "i.e. excluding the identity sheet (which decodes ~60 video frames)")
-    (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
-    print(f"tracking done ({rep['runtime_s']:.1f}s, peak RSS {rep['peak_rss_mb']:.0f} MB); "
-          f"tracks.csv identical to previous run with same code+inputs: "
-          f"{rep['reproducibility']['identical_to_previous_run']}", flush=True)
-    if sheet:
-        from .track_appearance import identity_sheet
+        summ = robot_summary(match_id, tr_kept, ev,
+                             doubtful={s for s in SLOTS if isinstance(ident.get(s), dict) and ident[s].get("doubtful")})
+        summ.to_csv(od / "robot_summary.csv", index=False)
+        rep = verify(match_id, tr_kept, d, cal, ev, feats, slot_dets, log)
+        if reads:
+            rep["identity"]["read_holdout"] = read_holdout(tracks_m, tl_m, d_m, f_lo, f_end, commodities, reads_m, teams,
+                                                           feats, use_appearance)
+        else:
+            rep["identity"]["read_holdout"] = {"skipped": "no bumper reads"}
+        if auto is not None:
+            rep["identity"]["read_holdout"]["note_automatic"] = ("hand reads only; automatic reads are not held out "
+                                                                 "(see identity.json)")
+            rep["identity"]["automatic"] = auto_summary
+        rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None,
+                                                 setting=f"position_offset_m={position_offset:g}" if position_offset else "",
+                                                 source=(auto or {}).get("source") or "reader")
+        rep["pipeline_log"] = log
+        rep["runtime_s"] = round(time.time() - t_start, 1)
+        rep["peak_rss_mb"] = _peak_rss_mb()
+        rep["runtime_note"] = ("runtime_s and peak_rss_mb are measured in-process up to writing this report, "
+                               "i.e. excluding the identity sheet (which decodes ~60 video frames)")
+        (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
+        print(f"tracking done ({rep['runtime_s']:.1f}s, peak RSS {rep['peak_rss_mb']:.0f} MB); "
+              f"tracks.csv identical to previous run with same code+inputs: "
+              f"{rep['reproducibility']['identical_to_previous_run']}", flush=True)
+        if sheet:
+            from .track_appearance import identity_sheet
 
-        identity_sheet(match_id, tr_kept, ident)
-    print(f"done ({time.time() - t_start:.0f}s, peak RSS {_peak_rss_mb():.0f} MB)", flush=True)
-    return rep
+            identity_sheet(match_id, tr_kept, ident)
+        print(f"done ({time.time() - t_start:.0f}s, peak RSS {_peak_rss_mb():.0f} MB)", flush=True)
+        return rep
+
+    if _draft:
+        return Draft(tr[["frame", "slot"]].assign(speed_mps=tr.speed_mps.astype(float).round(3)), dv is not None, log,
+                     round(time.time() - t_start, 1), finish)
+    return finish()
 
 
 def _peak_rss_mb() -> float:
