@@ -3,6 +3,8 @@ A stall with a rewind is found and cut exactly; a held clock with a frozen pictu
 field stop (clock held, picture moving), the pause between auto and teleop and a paused clock with a moving picture are
 not; the frame map, the holds and the clock check; FRC_STALL_CUT=0 turns the rule off.
 Run: python tests/test_broadcast_stalls.py (prints ok) or with pytest."""
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -276,13 +278,41 @@ def test_switch(monkeypatch):
         pass
 
 
+def test_no_picture_by_hand_is_match_time_without_detections(monkeypatch, tmp_path):
+    """match.json no_picture: the broadcast camera still moved when the match started"""
+    from frc_vision_scout import config
+    from frc_vision_scout.seasons.y2026 import shots
+
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
+    monkeypatch.setenv(ST.ENV, "")
+    d = tmp_path / "2026onxyz_qm1"
+    d.mkdir()
+    pd.DataFrame({"frame": range(50), **{c: 0 for c in ST.BAR_FIELDS}}).to_csv(d / "overlay.csv", index=False)
+    (d / "overlay_summary.json").write_text(json.dumps({"events": {}, "events_t": {}}))
+    (d / "match.json").write_text("{}")
+    assert ST.frame_map("2026onxyz_qm1").empty
+    (d / "match.json").write_text(json.dumps({"no_picture": [{"frames": [10, 20], "why": "the camera zooms in", "checked_by": "Claude"}]}))
+    fm, rec = ST.frame_map("2026onxyz_qm1"), ST.for_match("2026onxyz_qm1")
+    assert fm.unseen == [(10, 20)] and not fm.cuts and fm.total == 0
+    assert list(fm.drop_rows(pd.DataFrame({"frame": [9, 10, 19, 20]})).frame) == [9, 20]
+    assert any("zooms in" in x for x in rec["notes"])
+    L = pd.DataFrame({"launch_frame": [5, 12, 30], "slot": ["R1", "B2", "R1"]})
+    st: dict = {}
+    assert list(shots.drop_stall_launches("2026onxyz_qm1", L, st).launch_frame) == [5, 30] and st["broadcast_stalls"]["launches_in_cuts_dropped"] == 1
+    for bad in ({"frames": [20, 10], "why": "x", "checked_by": "y"}, {"frames": [1, 2]}):
+        try:
+            ST.no_picture([bad])
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
 def test_off_switch_gives_an_empty_map(monkeypatch, tmp_path):
     ov, det, ev, _ = build([(1816, "rewind", 244, 62)])
     d = tmp_path / "m"
     d.mkdir()
     ov.to_csv(d / "overlay.csv", index=False)
     det.to_csv(d / "detections.csv", index=False)
-    import json
     (d / "overlay_summary.json").write_text(json.dumps({"events": ev, "events_t": {k: v / FPS for k, v in ev.items()}}))
     assert ST.frame_map("m", d).cuts == [[1816, 1816 + 306]] or ST.frame_map("m", d).cuts == [(1816, 2122)]
     monkeypatch.setenv(ST.ENV, "off")
