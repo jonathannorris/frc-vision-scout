@@ -18,6 +18,17 @@ export const PAGES_ABOUT = [
   ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
   ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
 ];
+// Seconds a match, [step, where, seconds]: means of the PC's own logs for Chesapeake and Indiana (211 matches, 24 and 25 Dec 2026), rounded, timed
+// while other steps ran beside them. The fuel in flight is from Chesapeake only and the score bar from Indiana only: the other's log has no time for it.
+export const STEPS = [
+  ["Find the robots in the video", "Graphics card", 75],
+  ["Read the clock, score and fuel off the score bar", "Processor", 60],
+  ["Look for fuel in the air", "Processor", 50],
+  ["Read the bumper numbers", "Graphics card", 40],
+  ["Compare each robot with photos of its team's robot", "Graphics card", 12],
+  ["Follow each robot across the field", "Processor", 20],
+  ["Work out fuel and totals, and write the files", "Processor", 30],
+];
 const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
 const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
 const ft = (v, dp = 1) => n(toFt(v), dp);
@@ -209,6 +220,16 @@ export class DataView {
       <div id="dtPy"><h2>With a script</h2>
       <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
+
+      <h2 id="dtTime">How long a match takes</h2>
+      <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. One match on its own takes longer: the steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but the PC works on several matches at once.</p>
+      <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">Runs on</th><th scope="col">Time</th></tr></thead><tbody>${STEPS.map(([what, where, t]) => `<tr><th scope="row">${what}</th><td>${where}</td><td>${t} s</td></tr>`).join("")}</tbody></table>
+      <ul class="dt-notes">
+        <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
+        <li>Times are averages from two events in December 2026, 211 matches.</li>
+        <li>Events where we also use the two alliance cameras take longer.</li>
+        <li>Not included: downloading the videos, setting up the cameras once per event, and checking the results.</li>
+      </ul>
 
       <h2>Before you use it</h2>
       <ul class="dt-notes">
