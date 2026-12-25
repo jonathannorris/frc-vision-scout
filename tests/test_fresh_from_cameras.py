@@ -81,8 +81,9 @@ def _run_fresh(tmp_path, monkeypatch, fitted=True):
 
 def test_the_card_gets_work_after_each_group_of_score_bars(tmp_path, monkeypatch):
     steps = _run_fresh(tmp_path, monkeypatch)
-    assert [k for k, _ in steps] == ["bars", "detect", "detect", "detect", "bars", "detect"]
-    assert [m for k, ms in steps if k == "bars" for m in ms] == MS and len(steps[0][1]) == 24
+    bars = [ms for k, ms in steps if k == "bars"]
+    assert [m for ms in bars for m in ms] == MS and all(len(ms) <= 2 for ms in bars)      # few at a time: the card waits for two score bars at most
+    assert [k for k, _ in steps] == ["bars", "detect"] * len(bars) and all(d[1] == [m for m in b[1] if m != MS[3]] for b, d in zip(steps[::2], steps[1::2]))
 
 
 def test_an_event_that_fits_its_cameras_does_so_as_a_whole(tmp_path, monkeypatch):
