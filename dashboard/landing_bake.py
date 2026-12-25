@@ -67,12 +67,14 @@ TOP = 970  # the score that fills a skyline: one scale for every event, so they 
 
 
 PROVINCIALS = {"oncmp1": "Provincials, Science", "oncmp2": "Provincials, Technology", "oncmp": "Ontario Provincial Championship"}
-RECENT = 10  # events on the page: the latest by date; the rest are on the Events page
+RECENT = 10  # events on the page: the latest of the season by date; the rest are on the Events page
+LAST_WEEK = 8  # the weeks of the season, as in js/eventnames.js. Israel's championship was moved to July 2026, long after Houston
 
 
 def recent_events(index):
-    """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name."""
-    ev = index["events"]
+    """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name. Events moved out
+    of the season's weeks are left out: they stand on the Events page with their date."""
+    ev = {k: v for k, v in index["events"].items() if k[4:] in HOUSTON or (season_week(k) or 0) <= LAST_WEEK}
     rank = lambda k: HOUSTON.index(k[4:]) if k[4:] in HOUSTON else 99  # noqa: E731
     keys = sorted(ev, key=lambda k: (rank(k), ev[k]["short_name"]))
     keys.sort(key=lambda k: ev[k]["start_date"], reverse=True)
