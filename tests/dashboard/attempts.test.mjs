@@ -114,4 +114,5 @@ test("human player throws, older exports: the list in index.json with the senten
   for (const none of [null, ix(undefined), ix(["green"]), { matches: [] }]) assert.equal(throwsNote(m, none), "");
   assert.equal(throwsNote(m, { ...ix(["red"]), notes: undefined }), "");
   m.human_throws_not_shown = { red: "Own words." }; assert.equal(throwsNote(m, ix(["red"])), "Own words.");
+  m.human_throws_partly_shown = { blue: "Part of blue." }; assert.equal(throwsNote(m, ix([])), "Own words. Part of blue.");
 });

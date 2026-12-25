@@ -90,6 +90,11 @@ def test_the_note_on_throws_no_camera_shows():
     assert throws_note(["red"]) == {"red": "No camera shows the red human player's throws here, so red robots' auto fuel may be a little too high."}
 
 
+def test_the_note_on_throws_the_camera_shows_in_part():
+    from frc_vision_scout.dashboard_export import throws_partly_note
+    assert throws_partly_note(["blue"]) == {"blue": "The camera shows only part of the blue human player's throws here: people may have scored more than shown, and blue robots' auto fuel may be a little too high."}
+
+
 def test_the_index_says_where_no_camera_shows_a_human_players_throws(tmp_path, monkeypatch):
     from frc_vision_scout import dashboard_export as D
 
