@@ -13,7 +13,8 @@ score or passed, and roughly how much fuel each robot scored. It publishes the r
 player, a field view synced to the video, a 3D replay and season-wide team rankings.
 
 **What you can do with this repository:** read how it works, run the tests, and reuse the code. To run it on
-a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). If you only want
+a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). To help, start with
+[CONTRIBUTING.md](CONTRIBUTING.md): it says what runs without them. If you only want
 the data, it is ready to download at [frcscout.app/data](https://frcscout.app/data).
 
 **See it:** the live site, [frcscout.app](https://frcscout.app), then the
@@ -316,6 +317,8 @@ uv run python -m pytest tests                                    # the pipeline,
 node --test tests/dashboard/*.mjs tests/hosting/*.mjs            # the website, a second
 ```
 
+The website also runs with public data only: `python3 dashboard/get_data.py` fetches one event, then `python3 dashboard/server.py`.
+
 The scripts in `experiments/pc_rematch/`, `experiments/vast_rematch/` and parts of `experiments/synthetic/` are made for the author's own
 computers (`steammachine` is the home PC) and rented machines. They are here as a record, not as tools for others.
 
@@ -340,6 +343,7 @@ existing TBA cache, but schedules and results cannot be fetched.
 
 ## Documentation
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to help, and what runs without the models.
 - [docs/README.md](docs/README.md): index of the docs.
 - [docs/architecture.md](docs/architecture.md): stages, models, machines, site, hosting, 3D replay, lessons.
 - [docs/pipeline.md](docs/pipeline.md): running reference.
