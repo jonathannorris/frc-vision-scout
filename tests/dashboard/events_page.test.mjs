@@ -26,10 +26,10 @@ test("by week: in order, Houston last", () => {
 
 test("a district's championship is in its district", () => {
   const at = (k, n) => { const l = line(k, n, "2026-04-15", "District Championship"); return `${l.district}: ${l.name}`; };
-  assert.equal(at("2026txcmp1", "FIRST In Texas District Championship - Mercury Division"), "Texas: District champs, Mercury");
-  assert.equal(at("2026cancmp", "FIRST California Northern State Championship"), "California: District champs, Northern");
-  assert.equal(at("2026cascmp", "FIRST California Southern State Championship presented by Qualcomm"), "California: District champs, Southern");
-  assert.equal(at("2026necmp", "New England FIRST District Championship"), "New England: District champs");
+  assert.equal(at("2026txcmp1", "FIRST In Texas District Championship - Mercury Division"), "Texas: Texas champs, Mercury");
+  assert.equal(at("2026cancmp", "FIRST California Northern State Championship"), "California: California champs, Northern");
+  assert.equal(at("2026cascmp", "FIRST California Southern State Championship presented by Qualcomm"), "California: California champs, Southern");
+  assert.equal(at("2026necmp", "New England FIRST District Championship"), "New England: New England champs");
 });
 
 test("bars: played matches in order, tracked or not, playoffs marked", () => {

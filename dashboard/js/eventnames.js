@@ -19,10 +19,11 @@ export function seasonWeek(key, start) {
   return w > 0 && w <= 8 ? w : null;
 }
 
-// "District champs", with its division or half of the state where it has them; Ontario's are the provincials
-function champName(code, name) {
+// "Mid-Atlantic champs", with its division or half of the state where it has them; Ontario's are the provincials. The region is
+// always in it: the team pages, the weeks and the Data page show the name without the district's heading
+function champName(code, name, own) {
   const part = / - (.+?) Division/.exec(name) || /\b(Northern|Southern) State\b/.exec(name);
-  return PROVINCIALS[code] || `District champs${part ? `, ${part[1].replace(/ Foundation$/, "")}` : ""}`;
+  return PROVINCIALS[code] || `${own} champs${part ? `, ${part[1].replace(/ Foundation$/, "")}` : ""}`;
 }
 
 export const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -32,7 +33,7 @@ export function eventLine(key, info) {
   const code = key.slice(4), name = info.name || "", houston = HOUSTON.includes(code), cmp = /^([a-z]{2})s?cmp\d?$/.exec(code), prefix = /^([A-Z]{2,4}) District /.exec(name);
   const own = cmp && CMP[cmp[1]] ? DISTRICTS[CMP[cmp[1]]] : code === "cancmp" ? DISTRICTS.CA : null;
   const district = houston ? CHAMPS : own || (prefix ? DISTRICTS[prefix[1]] || `${prefix[1]} District` : info.type === "Regional" || /\bRegional\b/.test(name) ? REGIONALS : OTHER);
-  return { key, district, name: own ? champName(code, name) : info.short_name || name || key, week: houston ? null : seasonWeek(key, info.start_date), start: info.start_date || "", order: houston ? HOUSTON.indexOf(code) : 0 };
+  return { key, district, name: own ? champName(code, name, own) : info.short_name || name || key, week: houston ? null : seasonWeek(key, info.start_date), start: info.start_date || "", order: houston ? HOUSTON.indexOf(code) : 0 };
 }
 
 // [[heading, lines]]: districts by name with Ontario first, or weeks in order; then regionals, others and Houston
