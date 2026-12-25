@@ -222,7 +222,7 @@ export class DataView {
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
 
       <h2 id="dtTime">How long a match takes</h2>
-      <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. One match on its own takes longer: the steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but the PC works on several matches at once.</p>
+      <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. The steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but several run at the same time.</p>
       <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">Runs on</th><th scope="col">Time</th></tr></thead><tbody>${STEPS.map(([what, where, t]) => `<tr><th scope="row">${what}</th><td>${where}</td><td>${t} s</td></tr>`).join("")}</tbody></table>
       <ul class="dt-notes">
         <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
