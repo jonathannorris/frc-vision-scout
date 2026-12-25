@@ -185,7 +185,7 @@ class App {
       this.pb.layout();
       if (frame !== null) this.pb.seekFrame(frame);
     }
-    $("playOfficial").innerHTML = `${officialResult(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}${skippedNote(m.meta) ? `<p class="note small">${skippedNote(m.meta)}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
+    $("playOfficial").innerHTML = `${officialResult(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}${skippedNote(m.meta) ? `<p class="note small">${esc(skippedNote(m.meta))}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
     this.renderDetail();
     this.field3d.showMatch(m); // mounts the 3D view (or keeps it) unless the visitor chose 2D
   }

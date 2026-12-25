@@ -543,8 +543,8 @@ picture to the field after the match. `skippedNote(meta)` (js/fuelcount.js) says
 tab and below the official result on the Match tab, where `meta.match_window.bar.clock_vs_video_s` is 2 seconds or more
 (63 matches: 52 of Windsor, 8 of Newton, 2026iscmp_qm43, 2026oncmp2_qm67, 2026onwel_qm15). The pictures of 15 of
 them were looked at (all 8 of Newton, 5 of Windsor, the two others in Ontario): each jumps from play to the field after
-the match. Below 0
-the bar stood still and nothing is missing. Stalls earlier in the match (`cuts`) do not count towards it.
+the match. A match with
+`meta.clock_gaps` shows the `note` of each gap instead (clock_gap.py, gaps anywhere in the match). Below 0 the bar stood still and nothing is missing. Stalls earlier in the match (`cuts`) do not count towards it.
 
 **Not seen: a gap longer than a second is not drawn as known** (19 Dec 2026, experiment 75; the same rule in the 3D
 view and the comparison-overlay script). A robot is *not seen* for the whole of any unbroken run of `status` `c`
