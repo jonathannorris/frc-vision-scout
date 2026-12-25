@@ -12,7 +12,8 @@ from frc_vision_scout import views as V
 
 TOP = L.Spec(bar="large_top")
 SWAP = L.Spec(bar="large_top", bar_swap=True)
-OTHERS = [L.STANDARD, *L.COMPOSITES.values(), L.Spec(field_y0=250, end_views=False), L.Spec(bar="large"),
+VIEWS_ABOVE = L.COMPOSITES["large_low_views"]      # 2026chcmp: open as well, but normalise() moves its views (tests/test_layout.py)
+OTHERS = [L.STANDARD, *(s for s in L.COMPOSITES.values() if s != VIEWS_ABOVE), L.Spec(field_y0=250, end_views=False), L.Spec(bar="large"),
           L.Spec(field_y0=250, bar="large_top", end_views=False), L.Spec(bar="large_top", end_views=False)]
 
 
@@ -40,8 +41,8 @@ def test_views_stay_as_broadcast_and_the_rest_is_unchanged(spec):
     assert not np.array_equal(plain[y0:y1, x0:x1], f[y0:y1, x0:x1])   # the score-bar stage still gets its pasted pieces
 
 
-def test_only_this_layout_is_open():
-    assert L.open_end_views(TOP) and L.open_end_views(SWAP)
+def test_only_these_layouts_are_open():
+    assert L.open_end_views(TOP) and L.open_end_views(SWAP) and L.open_end_views(VIEWS_ABOVE)
     assert not any(L.open_end_views(s) for s in OTHERS)
     f = _frame()
     for s in OTHERS:
