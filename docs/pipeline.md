@@ -1721,6 +1721,10 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   a plain `batch run`). The detector's pass hands its frames on, so the alliance views with the headings, the tracker's colour features and, with
   `FRC_KEEP_SIGHTINGS=1`, the field camera's moving balls are done in it. `status.json` says so under `detect.result.one_pass`. A part that fails is
   left to its own stage, which reads the video as before.
+- **What may wait behind the detector** (`one_pass.Behind`): the colours and the matcher's pictures are worked out by a helper thread each. It gets copies of the
+  cut-outs, not the frames, and at most 32 batches wait for it; after that the detector waits. Before, whole batches of 1080p frames (100 MB each) waited, without a limit.
+  In a normal run nothing waits (at most 1 batch, two Tallahassee matches on the Mac), so memory and time stay the same; with a helper made 20 times slower the
+  process stayed at 1.0 GB, where the old code was over 1.7 GB after 2.5 seconds and growing. Same features and pictures to the byte.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are

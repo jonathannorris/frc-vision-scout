@@ -175,16 +175,24 @@ def square(b):
 
 
 def cut(img, b):
+    c, cb = cut_square(img, b)
+    return shrink(c), cb, len(c)
+
+
+def cut_square(img, b):
+    """The square around the box as it is in the picture (a copy, grey where the picture ends), and the box in the shrunk one."""
     x0f, y0f, s = square(b)
     x0, y0, si = int(round(x0f)), int(round(y0f)), int(round(s))
     canvas = np.full((si, si, 3), 110, np.uint8)
     ax0, ay0, ax1, ay1 = max(0, x0), max(0, y0), min(FW, x0 + si), min(FH, y0 + si)
     if ax1 > ax0 and ay1 > ay0:
         canvas[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] = img[ay0:ay1, ax0:ax1]
-    out = cv2.resize(canvas, (PX, PX), interpolation=cv2.INTER_AREA if si > PX else cv2.INTER_CUBIC)
     k = PX / si
-    cb = [(b[0] - x0) * k, (b[1] - y0) * k, (b[2] - x0) * k, (b[3] - y0) * k]
-    return out, cb, si
+    return canvas, [(b[0] - x0) * k, (b[1] - y0) * k, (b[2] - x0) * k, (b[3] - y0) * k]
+
+
+def shrink(canvas):
+    return cv2.resize(canvas, (PX, PX), interpolation=cv2.INTER_AREA if len(canvas) > PX else cv2.INTER_CUBIC)
 
 
 def iou_many(a, b):

@@ -183,31 +183,30 @@ class Looks:
     name = "looks"
 
     def __init__(self, m: str):
-        from concurrent.futures import ThreadPoolExecutor
-
+        from .one_pass import Behind
         from .overlay import require_events
 
         looks_path(m).unlink(missing_ok=True)
         ev, self.m = require_events(m), m
         self.a, self.b = int(ev["match_start"]), int(ev["match_end"])
         self.key = looks_key(m, self.a, self.b, RATE)
-        self.pool, self.jobs = ThreadPoolExecutor(1), []
+        self.work = Behind()
 
     def add(self, i, fr):
         pass
 
     def flushed(self, idx, frames, rows):
+        from . import identity_match_model as MM
         from .detect import table
 
         d = table(rows)      # the boxes as detections.csv, and with it tracks.csv, has them
         d = d[d.frame.between(self.a, self.b) & ((d.frame - self.a) % self.key["step"] == 0)]
         if len(d):
             at = dict(zip(idx, frames))
-            self.jobs.append(self.pool.submit(jpegs, {int(f): at[f] for f in d.frame.unique()}, d[["frame", "x0", "y0", "x1", "y1"]].to_numpy(float)))
+            self.work.give(jpegs, [((int(f), *b), MM.cut_square(at[int(f)][:MM.FH], b)[0]) for f, *b in d[["frame", "x0", "y0", "x1", "y1"]].to_numpy(float).tolist()])
 
     def finish(self):
-        doc = {"key": self.key, "jpeg": {k: v for j in self.jobs for k, v in j.result().items()}}
-        self.pool.shutdown()
+        doc = {"key": self.key, "jpeg": {k: v for got in self.work.results() for k, v in got.items()}}
         p = looks_path(self.m)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(f".tmp{os.getpid()}")
@@ -220,13 +219,13 @@ class Looks:
         return f"ok: {len(doc['jpeg'])} pictures, {p.stat().st_size / 1e6:.0f} MB"
 
     def drop(self):
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.work.drop()
 
 
-def jpegs(at: dict, boxes) -> dict:
+def jpegs(squares: list) -> dict:
     from . import identity_match_model as MM
 
-    return {(int(f), *b): MM.encoded(MM.cut(at[int(f)][:MM.FH], b)[0]) for f, *b in boxes.tolist()}
+    return {k: MM.encoded(MM.shrink(c)) for k, c in squares}
 
 
 def take_looks(m: str, a: int, b: int, rate: float, rows: list[dict]):

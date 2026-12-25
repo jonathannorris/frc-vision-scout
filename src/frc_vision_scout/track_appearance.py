@@ -26,27 +26,32 @@ APP_STEP = 2
 FEATURE_VERSION = 2
 
 
-def _hsv(frame, xa, ya, xb, yb):
-    c = frame[max(0, ya):yb, max(0, xa):xb]
-    if c.size == 0:
-        return None
+def _hsv(c):
     return cv2.cvtColor(c, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(np.float32)
 
 
-def crop_feature(frame: np.ndarray, x0, y0, x1, y1) -> np.ndarray | None:
-    """42-dim colour descriptor: 0.65 x body histogram (upper 62% of the box; 18 saturation-weighted
-    hue bins + 6 value bins for grey pixels; FUEL yellow and carpet grey removed) and 0.35 x bumper
-    histogram (lower 38%: value x saturation of bumper-coloured pixels, 6 x 3 bins; separates e.g. a
-    navy bumper from a bright blue one)."""
+def crop_parts(frame: np.ndarray, x0, y0, x1, y1) -> tuple[np.ndarray, np.ndarray] | None:
+    """The two parts of the picture crop_feature looks at (views into the frame), or None for a box without a feature."""
     x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
     w, h = x1 - x0, y1 - y0
     if w < 12 or h < 12:
         return None
-    xa, xb = x0 + int(0.1 * w), x1 - int(0.1 * w)
-    up = _hsv(frame, xa, y0, xb, y0 + int(0.62 * h))
-    lo = _hsv(frame, xa, y0 + int(0.62 * h), xb, y1)
-    if up is None or lo is None:
-        return None
+    xa, xb, ym = max(0, x0 + int(0.1 * w)), x1 - int(0.1 * w), y0 + int(0.62 * h)
+    up, lo = frame[max(0, y0):ym, xa:xb], frame[max(0, ym):y1, xa:xb]
+    return (up, lo) if up.size and lo.size else None
+
+
+def crop_feature(frame: np.ndarray, x0, y0, x1, y1) -> np.ndarray | None:
+    p = crop_parts(frame, x0, y0, x1, y1)
+    return None if p is None else parts_feature(*p)
+
+
+def parts_feature(up: np.ndarray, lo: np.ndarray) -> np.ndarray | None:
+    """42-dim colour descriptor: 0.65 x body histogram (upper 62% of the box; 18 saturation-weighted
+    hue bins + 6 value bins for grey pixels; FUEL yellow and carpet grey removed) and 0.35 x bumper
+    histogram (lower 38%: value x saturation of bumper-coloured pixels, 6 x 3 bins; separates e.g. a
+    navy bumper from a bright blue one)."""
+    up, lo = _hsv(up), _hsv(lo)
     H, S, V = up[:, 0], up[:, 1], up[:, 2]
     yellow = (H >= 18) & (H <= 38) & (S > 90) & (V > 90)
     carpet = (S < 45) & (V > 40) & (V < 110)
@@ -76,19 +81,32 @@ def cache_misnumbered(rng) -> bool:
     return int(rng[0]) < 0
 
 
-def features_of(frames, raw: pd.DataFrame) -> tuple[list, list]:
-    """(keys, features) of the detections raw (rows of detections.csv) on frames (pairs of number and picture), frame by frame."""
+def parts_of(frames, raw: pd.DataFrame):
+    """(key, crop_parts) of the detections raw (rows of detections.csv) on frames (pairs of number and picture), frame by frame."""
     byf = raw.groupby("frame").indices
     R = raw[["x0", "y0", "x1", "y1", "bx", "by"]].to_numpy(float)
     Fr = raw.frame.to_numpy()
-    out_k, out_f = [], []
     for i, fr in frames:
         for j in byf.get(i, ()):
-            ft = crop_feature(fr, *R[j, :4])
-            if ft is not None:
-                out_k.append([Fr[j], round(R[j, 4] * 10), round(R[j, 5] * 10)])
-                out_f.append(ft)
+            p = crop_parts(fr, *R[j, :4])
+            if p is not None:
+                yield [Fr[j], round(R[j, 4] * 10), round(R[j, 5] * 10)], p
+
+
+def features_of_parts(parts) -> tuple[list, list]:
+    """(keys, features) of what parts_of gives."""
+    out_k, out_f = [], []
+    for k, p in parts:
+        ft = parts_feature(*p)
+        if ft is not None:
+            out_k.append(k)
+            out_f.append(ft)
     return out_k, out_f
+
+
+def features_of(frames, raw: pd.DataFrame) -> tuple[list, list]:
+    """(keys, features) of the detections raw on frames."""
+    return features_of_parts(parts_of(frames, raw))
 
 
 def save_features(match_id: str, keys: list, feats: list, f_lo: int, f_hi: int) -> tuple[np.ndarray, np.ndarray]:
