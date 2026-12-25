@@ -145,7 +145,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,713 matches, 936 teams and 30 official in-season events:
+As of 24 Dec 2026 the site has 2,794 matches, 974 teams and 31 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -155,6 +155,7 @@ As of 24 Dec 2026 the site has 2,713 matches, 936 teams and 30 official in-seaso
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
 | Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
+| Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | Hemlock (Michigan) | 96 of 97 | Version 4 | two-way | 96 | none | none | 91 / 5 / 5% | 3.7% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
@@ -170,13 +171,13 @@ As of 24 Dec 2026 the site has 2,713 matches, 936 teams and 30 official in-seaso
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 2,713 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
-  505 matches are flagged for a check of the names.
-- **Robots that did not play:** 168 in 155 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 165, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
-- **Not on the site:** 112 of 2,825 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah, 1 in Michigan).
+- **Names:** over the 2,794 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
+  519 matches are flagged for a check of the names.
+- **Robots that did not play:** 175 in 162 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 172, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
+- **Not on the site:** 114 of 2,908 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah, 2 in Florida, 1 in Michigan).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -188,6 +189,10 @@ As of 24 Dec 2026 the site has 2,713 matches, 936 teams and 30 official in-seaso
 - **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. Its human players get 4.2% of the fuel and 1.4% has no
   source, since the split was made again on the evening of 24 Dec 2026 (before 1.6% and 4.1%). The camera shows only part of red's throws,
   so red robots' autonomous fuel may be a little too high.
+- **Tallahassee** (Florida): 81 of 83 matches, with every alliance total exactly the official one and no match with less than 60% of its
+  names confirmed. Fuel per robot fits the official ratings well (correlation 0.95). 3.3% of the fuel has no source, because robots score
+  from behind their own hub, where the camera cannot see them. In 80 matches the camera shows only part of a human player's throws. In
+  seven alliances too few scoring attempts were seen, and in qualification 61 the split of only 78 fuel is weak (grade D for all robots).
 - **Hemlock** (a division of Michigan's state championship): 91% of its names are confirmed. One camera, so no scoring attempts are
   counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.87), because few scoring attempts are seen
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
@@ -231,7 +236,7 @@ Honest limits:
   it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
   video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.4% of the official
   count goes to no robot: human players get 4.0%, 1.5% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
-  In 1,097 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
+  In 1,107 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
   there, often by 2 to 3 each; the match and team pages say so.
   One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
 - **Time defended** (new) comes from the same rule as close defence, which was checked on 24 stretches of video; the time
