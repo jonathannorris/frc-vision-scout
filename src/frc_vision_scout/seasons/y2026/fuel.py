@@ -121,6 +121,7 @@ from ... import config as cfg
 from . import fuel_lost as LOST
 from . import fuel_range as FR
 from . import results_screen as RS
+from . import clock_gap as CG
 from . import standstill as SS
 from . import fuel_views as FV
 from ...units import ft
@@ -239,8 +240,11 @@ def load_inputs(match_id: str) -> Inputs:
                 "shift_changes": [{**c, "frame": int(fm.to_m(c["frame"]))}
                                   for c in ST.clean_shift_changes(summ.get("shift_changes"), fm)]}
     ov = ov.set_index("frame")
+    gaps = CG.find(ov["timer_s"], ev, cfg.FPS) if CG.enabled() and "timer_s" in ov else []      # seconds missing from the recording
     stood = SS.find(ov["timer_s"], ev, cfg.FPS) if SS.enabled() and "timer_s" in ov else []      # the graphic held while the match went on
     shown = ov
+    for s in stood:                                    # what comes in over a gap is no catch-up of a graphic that held just before it
+        s.update({"until": g["frame"] for g in gaps[::-1] if g["frame"] >= s["to"]})
     if stood:
         ov, changes = SS.mend(ov, summ.get("shift_changes") or [], ev, cfg.FPS, stood)
         if changes == (summ.get("shift_changes") or []) and all(ov[f"{al}_fuel"].equals(shown[f"{al}_fuel"]) for al in ALLIANCES):
@@ -297,6 +301,10 @@ def load_inputs(match_id: str) -> Inputs:
                 last = i
             since_on[i] = i - last
         counting[al] = (since_on <= tail) & (frames >= ev["match_start"]) & (frames <= end_bar)
+    over = {al: CG.jumped(inc[al], f0, gaps, cfg.FPS) for al in ALLIANCES} if gaps else {}
+    for al, x in over.items():
+        counting[al] &= ~x                     # the jump is no example of the usual delay
+    sure = {al: int(np.where(over[al], 0, inc[al]).sum() if gaps else inc[al].sum()) for al in ALLIANCES}
     L = load_launches(match_id)
     if not fm.empty:   # launches in a cut were dropped by the shots stage; frames as match frames
         L = fm.to_match_rows(L, "launch_frame")
@@ -311,9 +319,9 @@ def load_inputs(match_id: str) -> Inputs:
     caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
     if use_views and views["alliances"]:
         human = {al: int(((hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")).sum()) for al in ALLIANCES}
-        views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
+        views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
-        views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
+        views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
         views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[hub.best_slot.fillna("").map(lambda s: bool(s) and alliance_of(s) == al)] for al in ALLIANCES}, inc, f0)
         views["low"] = [al for al in views["low"] if al not in views["few"]]
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
@@ -348,6 +356,8 @@ def load_inputs(match_id: str) -> Inputs:
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps, found=found))
+    if gaps:
+        inp.extra.update(over=over, gaps=gaps)
     if use_views and views["alliances"]:
         inp.extra["throws_seen"] = FV.throws_seen(match_id, views, fm, f0, len(frames))
     screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
@@ -729,8 +739,8 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
         b = betas_for(inp, C, K, al, cfg.eff, med_lag)
         betas[al] = {k: v for k, v in b.items() if k != "_b"}
         E = weighted_evidence(inp, C, al, b)
-        W = conv_k(E, K)
-        Wt = conv_k(E, Kt)
+        W = CG.explained(conv_k, E, K, CG.over(inp, al))
+        Wt = CG.explained(conv_k, E, Kt, CG.over(inp, al))
         Wd[al], Wtd[al] = W, Wt
         Ws = W.sum(0)
         y = inp.inc[al]
@@ -759,7 +769,7 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
         if al in seen_als:       # the counter's launches: a ball goes to a robot and a period together (_by_period)
             cells[al], rows, inc_int = _by_period(inp, al, E, K, Kt, P, caps, med_lag)
         if al in (thrown := inp.extra.get("throws_seen", {})):
-            rows, inc_int = _thrown(inp, S, thrown[al], K, rows, inc_int)
+            rows, inc_int = _thrown(inp, S, thrown[al], K, rows, inc_int, CG.over(inp, al))
         balls[al] = pd.DataFrame(rows, columns=["c", "src", "launch_est", "p", "p_max"])
         cum[al] = np.cumsum(inc_int, axis=1)
         assert (cum[al].sum(0) == np.cumsum(y)).all()
@@ -797,7 +807,7 @@ def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarra
     W, Wt = np.zeros((len(S), len(names), inp.n)), np.zeros((len(S), len(names), inp.n))
     for q in range(len(names)):
         if (E[:, at == q] > 0).any():
-            W[:, q], Wt[:, q] = conv_k(E * (at == q), K), conv_k(E * (at == q), Kt)
+            W[:, q], Wt[:, q] = (CG.explained(conv_k, E * (at == q), k, CG.over(inp, al)) for k in (K, Kt))
     Ws = W.sum((0, 1))
     human = [FV.throws(E[S.index("HP"), at == q].sum()) for q in range(len(names))]
     full = np.array([[caps[s][n] for n in names] for s in S if s != "HP"] + [human])      # (S, periods, 2): count, high
@@ -836,10 +846,12 @@ def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarra
     return W, rows, inc
 
 
-def _thrown(inp: Inputs, names: list, throws: np.ndarray, K: np.ndarray, rows: list, inc: np.ndarray) -> tuple[list, np.ndarray]:
+def _thrown(inp: Inputs, names: list, throws: np.ndarray, K: np.ndarray, rows: list, inc: np.ndarray, over: np.ndarray | None = None) -> tuple[list, np.ndarray]:
     """Fuel that no attempt explains (unattributed) goes to the human player where the counter saw one of its throws in the time that fits (fuel_views.throws_seen).
     All other fuel stays where it is, so no robot gains or loses any."""
     near, out, inc = np.convolve(throws, K > 0)[:len(throws)] > 0.5, [], inc.copy()
+    if over is not None:
+        near = near & ~over
     for r in rows:
         i = r[0] - int(inp.frames[0])
         if r[1] == "unattributed" and near[i]:
@@ -892,7 +904,7 @@ def range_bounds(inp: Inputs, est: Result, odds: float = RANGE_ODDS, unseen: flo
     h = int(round(RANGE_WIN_S * cfg.FPS))
     out = {}
     for al in ALLIANCES:
-        W, Wt, y = est.W[al], est.Wt[al], inp.inc[al].astype(float)
+        W, Wt, y = est.W[al], est.Wt[al], CG.told(inp, al).astype(float)
         Ws = W.sum(0)
         has = Ws > 1e-12
         P = np.zeros_like(W)
@@ -1517,6 +1529,11 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         rep["bar_standstill"] = dict(balls_moved=bar["moved"], stretches=[
             dict(seconds=round((s["to"] - s["from"]) / cfg.FPS, 1), clock=s["clock"], frames=[int(to_video(s["from"])), int(to_video(s["to"]))])
             for s in bar["stretches"]])
+    if "gaps" in inp.extra:                       # seconds missing from the recording, and the fuel that came in over them
+        to_v = (lambda f: f) if inp.extra["fm"].empty else inp.extra["fm"].to_v
+        w = 1 + int(CG.WITH_S * cfg.FPS)
+        rep["clock_gaps"] = [{**g, "frame": int(to_v(g["frame"])), "fuel": {al: int(inp.inc[al][max(g["frame"] - inp.f0, 0):][:w].sum()) for al in ALLIANCES}}
+                             for g in inp.extra["gaps"]]
     if "bar_fell" in inp.extra:
         to_v = (lambda f: f) if inp.extra["fm"].empty else inp.extra["fm"].to_v
         rep["bar_fell_back"] = {al: {**x, "frame": int(to_v(x["frame"]))} for al, x in inp.extra["bar_fell"].items()}

@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import clock_gap as CG
+
 METHOD = "shared_v1"
 #        FLOOR, SHARED, TOGETHER, UNSEEN, ADDED
 MATCH = (6.0, 0.7, 0.0, 0.0, 0.0)
@@ -69,7 +71,7 @@ def uncounted(inp, est, al: str, attempts: np.ndarray) -> np.ndarray:
     from ... import config as cfg
 
     h, lag = int(round(STRETCH_S / 2 * cfg.FPS)), est.med_lag
-    y = steady(inp.inc[al])
+    y = steady(CG.told(inp, al))
     Y = np.concatenate([y[lag:], np.zeros(lag)])                  # by the launch frame
     scored, seen = _box(Y, h), _box(attempts, h + int(round(cfg.FPS / 3)))
     bare = _box((scored >= STRETCH_BALLS) & (seen < STRETCH_SEEN * scored), h) > 0
@@ -170,7 +172,7 @@ def widths(inp, est, rb: dict, al: str, j: int, more: dict) -> tuple[dict, np.nd
     from .fuel import period_of_frame
 
     names = [p[0] for p in inp.periods]
-    y = inp.inc[al].astype(float)
+    y = CG.told(inp, al).astype(float)
     W = est.W[al]
     Ws = W.sum(0)
     p = np.divide(W[j], Ws, out=np.zeros(inp.n), where=Ws > 1e-12)

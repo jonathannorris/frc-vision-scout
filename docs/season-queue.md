@@ -217,6 +217,8 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 - One stage has no time limit of its own here; `"FRC_STAGE_LIMIT": 4` under `env` in `queue.json` gives it one
   (on by default on rented machines, `docs/vast-rematch.md`).
 - A match that fails twice in the same phase is left out and listed in `ctl status` (`state.json`, `left_out`).
+- A match whose recording lacks more than 10 s is finished like any other, but the log and `ctl status` name it ("look at ...", `state.json` `looks`), so that the decision to keep
+  it does not wait for the event's end.
 - If the daemon is killed, `... season_queue --root <root> unlock` gives back its GPU lock (never someone else's). The unit does this itself.
 
 ## Settings worth knowing

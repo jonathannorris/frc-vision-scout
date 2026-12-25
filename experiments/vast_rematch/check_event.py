@@ -4,7 +4,7 @@
   --site         the site's folders of the same matches (data/dashboard; read only)
   --data         the pipeline's own out folder (data/out): stages and camera checks
   --other        a second run of some of the same matches, for example the rehearsal
-Checks: every stage ok; nothing the site has is lacking; match length; names against the site; time unseen; every ball of the score bar given to somebody or marked as
+Checks: every stage ok; nothing the site has is lacking; match length; no piece of the match missing from the recording; names against the site; time unseen; every ball of the score bar given to somebody or marked as
 without a source, and no unusual share of a match without one; the delay between launch and score bar not at a limit (--data); attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
 robots seen enough; the video shows the play the official result is of; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
 """
@@ -19,6 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "src")]
+GAP_S = 10          # s of the match missing from the recording: more is a fault
 
 
 def fuel(meta: dict) -> dict:
@@ -85,6 +86,31 @@ def without_source(meta: dict, fit: dict | None = None, fps: float = 30) -> tupl
         if bar >= 100 and not 2.3 <= middle <= 3.7:
             look.append(f"delay to the score bar {middle:.1f} s")
     return share, look
+
+
+def gaps(meta: dict, frames: dict) -> list[str]:
+    """[] or a line for every piece of the match that is missing from the recording (frc_vision_scout.clock_gap, read from the clock itself, so it also finds those of
+    matches made before that rule). Over GAP_S in the middle of the match is a fault: decide whether the match stays. At the buzzer it is a look: the last seconds
+    of a recording are missing at whole events (Windsor 2026)."""
+    import pandas as pd
+
+    from frc_vision_scout import stalls as ST
+    from frc_vision_scout.seasons.y2026 import clock_gap as CG
+
+    fps, n = float(meta["fps"]), int(frames.get("frames") or meta["frames"])
+    v, S = [None] * n, (frames.get("overlay") or {}).get("timer_s") or []
+    for (a, x), b in zip(S, [y[0] for y in S[1:]] + [n]):
+        v[a:b] = [x] * (min(b, n) - a)
+    T, ev = pd.DataFrame({"frame": range(n), "timer_s": pd.Series(v, dtype=float)}), dict(meta["events"])
+    fm = ST.frame_map_of(meta.get("broadcast_stalls"))
+    if not fm.empty:
+        T, ev = fm.to_match_rows(T, keep_unseen=True), {k: int(fm.to_m(x)) if isinstance(x, int) else x for k, x in ev.items()}
+    out = []
+    for g in CG.find(T.set_index("frame")["timer_s"], ev, fps):
+        end = g["frame"] >= ev["match_end"] - fps
+        out.append(f"{'FAULT' if g['missing_s'] > GAP_S and not end else 'look'} {g['missing_s']:.0f} s missing from the recording{' at the buzzer' if end else ''}, "
+                   f"clock {CG.clock(g['clock'][0])} to {CG.clock(g['clock'][1])}")
+    return out
 
 
 def other_play(meta: dict, frames: dict) -> list[str]:
@@ -181,7 +207,7 @@ def main() -> int:
         r["no_source"], odd = without_source(meta, (rep.get("kernel") or {}).get("fit"), float(meta["fps"]))
         n += [f"look {x}" for x in odd]
         bad, look = periods(meta)
-        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look] + other_play(meta, fr)
+        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look] + other_play(meta, fr) + gaps(meta, fr)
         gone = {s for s, x in meta["robots"].items() if x.get("absent") or x.get("identity_method") == "absent" or x.get("doubtful")}
         h = (fr.get("headings") or {}).get("robots") or {}
         r["angle"] = round(sum(c in "fa" for t in h.values() for c in t["sure"]) / max(1, sum(len(t["sure"]) for t in h.values())), 3)

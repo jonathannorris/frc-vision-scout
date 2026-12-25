@@ -717,6 +717,13 @@ def screen_note(x: dict) -> dict:
 THROWS_NOTE_INDEX = ("No camera shows the {alliance} human player's throws here, so each {alliance} robot's auto fuel is probably too high, often by 2 to 3.")
 
 
+def gaps_note(gaps: list[dict]) -> list[dict]:
+    """fuel_report.json's clock_gaps for meta.json, each with one sentence for the page ("note")"""
+    from .seasons.y2026 import clock_gap as CG
+
+    return [{**g, "note": CG.note(g)} for g in gaps]
+
+
 def throws_note(alliances: list[str]) -> dict:
     """fuel_report.json's human_throws_not_shown for meta.json: {alliance: one sentence for the page}"""
     return {al: f"No camera shows the {al} human player's throws here, so {al} robots' auto fuel may be a little too high." for al in alliances}
@@ -1168,6 +1175,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "shift_changes": osum.get("shift_changes"),
         # stretches in which the broadcast's score bar stood still (standstill.py), only in matches with one
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
+        # seconds missing from the recording (clock_gap.py): the clock and the fuel before and after, each with the page's sentence
+        **({"clock_gaps": gaps_note(rep["clock_gaps"])} if rep.get("clock_gaps") else {}),
         # the results screen after the match (results_screen.py): per alliance its fuel, what the bar showed and how much was added; or why it was not used
         **({"results_screen": screen_note(rep["results_screen"])} if rep.get("results_screen") else {}),
         # {alliance: [attempts, fuel]}: more attempts counted than there can have been, so none are shown (fuel_views.too_many)

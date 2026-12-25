@@ -12,7 +12,7 @@ src/frc_vision_scout/
   seasons/
     __init__.py     FRC_SEASON=2025 picks seasons/y2025; unset = 2026. `game` is that folder; a match of another year is refused
     parts.py        what every field.py builds from (inch, rectangle)
-    y2026/          REBUILT:    __init__.py (clock, layouts, stages), field.py, and its scoring: shots*, view_launches, view_balls, view_passes, fuel*, standstill, results_screen, right_play
+    y2026/          REBUILT:    __init__.py (clock, layouts, stages), field.py, and its scoring: shots*, view_launches, view_balls, view_passes, fuel*, standstill, clock_gap, results_screen, right_play
     y2025/          REEFSCAPE:  the same, plus overlay_templates.npz (its bar's digits)
     y2024/          CRESCENDO:  the same
   field_geometry.py the picked season's field.py, and what is the same for every field (tag corners, guardrail and floor lines)
@@ -62,7 +62,7 @@ Line counts are those of 24 Dec 2026; the column "tied by" names the constants t
 | Match length, seconds after the buzzer | `match_window` | trimming yes | `FINAL_MAX_S`; knows every fuel and shift file by name |
 | Headings | `headings` | nearly | which side is the front is learnt from scoring at the hub |
 | Fuel in flight, attempts, passes | in `seasons/y2026/`: `shots*`, `view_launches`, `view_balls`, `view_passes`; kernels in `native` | no | yellow, ball radius, hub place and height, human players' places |
-| Fuel per robot | in `seasons/y2026/`: `fuel*`, `standstill`, `results_screen`, `right_play` | no | counters, shifts at 0, 10, 35, 60, 85, 110 s, hub arrows |
+| Fuel per robot | in `seasons/y2026/`: `fuel*`, `standstill`, `clock_gap`, `results_screen`, `right_play` | no | counters, shifts at 0, 10, 35, 60, 85, 110 s, hub arrows |
 | Defence, dead time | `defence`, `dead_time` | rules yes, zones no | the opponents' side comes from 2026's zones |
 | Site data | `dashboard_export`, `dashboard_season`, `dashboard_extras`, `render` | half | tracks, names and distances are generic; periods, fuel, lanes past the hub and `field.json` are not |
 | Blue Alliance, ratings | `tba`, `statbotics`, `epa` (`PARTS`, `slim_side`) | yes | `hubScore` in the score breakdown |
