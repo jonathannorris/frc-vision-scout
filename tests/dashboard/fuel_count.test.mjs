@@ -1,7 +1,7 @@
 // The official fuel count beside ours (dashboard/js/fuelcount.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchCounts, countsHtml, diffWords, ourCount, countCell, hasCounts, countKey } from "../../dashboard/js/fuelcount.js";
+import { matchCounts, countsHtml, diffWords, ourCount, skippedNote, countCell, hasCounts, countKey } from "../../dashboard/js/fuelcount.js";
 
 const meta = (r, b) => ({ tba: { red: { hub: { totalCount: 219 } }, blue: { hub: { totalCount: 249 } } }, final: { red_fuel: r, blue_fuel: b } });
 const rows = [{ t: { id: "a" } }, { t: { id: "b" } }, { t: null }], figs = { matches: { a: { off: [219, 249], bar: [218, 244] }, b: { off: [30, 40], bar: [30, null] } } };
@@ -37,4 +37,11 @@ test("the result screen in the video: used where the pipeline used it, and said"
   assert.deepEqual(ourCount({ ...meta(210, 240), results_screen: { why: "no results screen in the video" } }, "red"), { n: 210, screen: false });
   assert.deepEqual(ourCount({ ...S(ok(219), ok(249)), final: { red_fuel: 210, blue_fuel: null } }, "blue"), { n: 249, screen: true }, "the bar unread at the end, the screen read");
   const lost = countsHtml(meta(null, null)); assert.match(lost, /could not be read to the end/); assert.doesNotMatch(lost, /null|NaN|>0</);
+});
+test("a recording that skips the end of the match: said from 2 seconds, not for a bar that stood still", () => {
+  const W = (s, red = 17, more = {}) => ({ match_window: { bar: { clock_vs_video_s: s, blind_s: 0 }, closing: { red: { balls: red }, blue: { balls: 0 } }, ...more } });
+  assert.match(skippedNote(W(12.2)), /about the last 12 seconds of this match\. The score bar still gives each alliance's total.*split between the robots by estimate\.$/);
+  assert.equal(skippedNote(W(8.8, 0)), "The recording skips about the last 9 seconds of this match.", "no fuel came in those seconds");
+  assert.match(skippedNote(W(2.3)), /last 2 seconds/);
+  assert.deepEqual([W(1.5), W(-5), W(0), W(null), W(12.2, 17, { applied: false }), {}, { match_window: { bar: null } }].map(skippedNote), ["", "", "", "", "", "", ""]);
 });

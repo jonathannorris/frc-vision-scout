@@ -10,6 +10,17 @@ const AL = [["red", "Red"], ["blue", "Blue"]];
 export const REPLAYED = "This match was played twice. The video and the robots' numbers are from the first play, the official score is from the replay.";
 export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 
+// A recording that skips the end of the match: the bar's clock jumps from, say, 0:13 to 0:00 and the picture to the field after the
+// match. meta.match_window.bar.clock_vs_video_s is how many seconds are missing; below 0 it is a bar that stood still, not a skip.
+// From 2 seconds, as match_window.py noteworthy(). The fuel of those seconds comes on the bar at once (closing.<alliance>.balls).
+const SKIP_S = 2;
+export function skippedNote(meta) {
+  const w = meta.match_window || {}, s = (w.bar || {}).clock_vs_video_s;
+  if (w.applied === false || !fin(s) || s < SKIP_S) return "";
+  const fuel = AL.some(([a]) => ((w.closing || {})[a] || {}).balls > 0);
+  return `The recording skips about the last ${Math.round(s)} seconds of this match.${fuel ? " The score bar still gives each alliance's total, but the video does not show who scored in those seconds, so that fuel is split between the robots by estimate." : ""}`;
+}
+
 // {n, screen} of an alliance: our count, and whether it is the result screen's. A screen the pipeline did not use ("why") is not used here
 export function ourCount(meta, a) {
   const x = (meta.results_screen || {})[a], bar = (meta.final || {})[`${a}_fuel`];

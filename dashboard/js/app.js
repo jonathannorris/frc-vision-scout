@@ -8,7 +8,7 @@
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
-import { countsHtml, isReplayed, REPLAYED } from "./fuelcount.js";
+import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
 import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow } from "./playback.js";
@@ -185,7 +185,7 @@ class App {
       this.pb.layout();
       if (frame !== null) this.pb.seekFrame(frame);
     }
-    $("playOfficial").innerHTML = `${officialResult(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
+    $("playOfficial").innerHTML = `${officialResult(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}${skippedNote(m.meta) ? `<p class="note small">${skippedNote(m.meta)}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
     this.renderDetail();
     this.field3d.showMatch(m); // mounts the 3D view (or keeps it) unless the visitor chose 2D
   }
@@ -253,7 +253,8 @@ class App {
     $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta, figs)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods && !isReplayed(meta) ? `<h3>Shift by shift, official and the score bar</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
     $("robotsMaps").innerHTML = mapsHtml(meta);
     $("robotsCount").innerHTML = countsHtml(meta);
-    $("robotsCamera").textContent = cameraNote(meta); $("robotsCamera").hidden = !cameraNote(meta);
+    const missing = [skippedNote(meta), cameraNote(meta)].filter(Boolean).join(" ");
+    $("robotsCamera").textContent = missing; $("robotsCamera").hidden = !missing;
     this.drawRobots(); this.drawRobotMaps();
   }
   drawRobots() {
