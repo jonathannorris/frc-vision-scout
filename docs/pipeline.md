@@ -1725,6 +1725,14 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   cut-outs, not the frames, and at most 32 batches wait for it; after that the detector waits. Before, whole batches of 1080p frames (100 MB each) waited, without a limit.
   In a normal run nothing waits (at most 1 batch, two Tallahassee matches on the Mac), so memory and time stay the same; with a helper made 20 times slower the
   process stayed at 1.0 GB, where the old code was over 1.7 GB after 2.5 seconds and growing. Same features and pictures to the byte.
+- **What the detector's own thread no longer does** (experiment 106, 25 Dec 2026). On the PC that thread was 87 to 97 % busy while the processor as a whole
+  was not, so it set the pace: 38 % of it was copying pictures, 21 % OpenCV, 15 % Python. `FRC_DETECT_OFFLOAD` (unset = all, `off` = none, or a comma list)
+  names what goes to helper threads: `card` (the batch is filled into one pinned buffer by three threads, instead of into a new array that the driver
+  copies again), `after` (what the parts of `one_pass.Taps` do with a batch's frames, at most two batches late), `headings` (cutting and packing the robots'
+  pictures) and `finish` (writing the parts' files side by side). Always on: boxes turned into rows a batch at a time, the views' band copied once, 40
+  instead of 64 frames decoded ahead. A part's `finish()` that may still run the detector has to be named in `Taps.ON_CARD`. The files are the same either
+  way; on two matches (one camera; side views) with stored boxes instead of the network its own work fell from 12.6 to 2.4 and
+  from 6.5 to 1.4 s a match on the Mac. The gain in time has to be measured on the PC.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are

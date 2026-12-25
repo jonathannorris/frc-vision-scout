@@ -535,23 +535,22 @@ class Tap:
         return self.cutter.tiles
 
     def _keep(self, vp) -> None:
-        import cv2
+        self.kept.update(pack(self._seen(vp)))
 
+    def _seen(self, vp) -> list:
+        """the frames waiting in which the views' detector found a robot; none waits afterwards"""
         seen, first = set(), self.pending[0][0]
         for r in reversed(vp.rows):
             if r["frame"] < first:
                 break
             if r["conf"] >= MIN_CONF:
                 seen.add(r["frame"])
-        for i, im in self.pending:
-            if i in seen:
-                self.kept[i] = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 95])[1]
+        got = [(i, im) for i, im in self.pending if i in seen]
         self.pending.clear()
+        return got
 
     def finish(self, vp) -> dict:
         """after ViewPass.finish (view_detections.csv and view_cameras.json are written)"""
-        import cv2
-
         t = time.time()
         self._keep(vp) if self.pending else None
         T, info = boxes(self.match_id, self.step)
@@ -559,24 +558,53 @@ class Tap:
         c.tiles[(T.cam == 0).to_numpy()] = self.field_tiles(T)
         views_only = {f: i[c.cam[i] > 0] for f, i in c.by.items() if (c.cam[i] > 0).any()}
         c.by = views_only
-        im = np.zeros((1080, 1920, 3), np.uint8)
-        for f in views_only:
-            if f in self.kept:
-                im[self.y0:] = cv2.imdecode(self.kept[f], 1)
-                c.add(f, im)
+        self._unpack(c, [f for f in views_only if f in self.kept])
         out = _finish(self.match_id, T, c.tiles, info, self.looker, self.t0, "the view pass")
         out["added_s"] = round(self.busy + time.time() - t, 1)
         print(f"{self.match_id}: headings added {out['added_s']} s to the view pass", flush=True)
         return out
 
+    def _unpack(self, c: Cutter, frames: list) -> None:
+        """Cuts the views' robots out of the kept frames: every frame fills its own rows of c.tiles, so the order of the threads does not matter."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        import cv2
+
+        from .parallel import offload
+
+        def some(fs):
+            im = np.zeros((1080, 1920, 3), np.uint8)
+            for f in fs:
+                im[self.y0:] = cv2.imdecode(self.kept[f], 1)
+                c.add(f, im)
+
+        n = UNPACK_THREADS if offload("headings") else 1
+        with ThreadPoolExecutor(n) as pool:
+            for j in [pool.submit(some, frames[k::n]) for k in range(n)]:
+                j.result()
+
+
+UNPACK_THREADS = 3
+
+
+def pack(frames: list) -> dict:
+    """{frame: its picture as JPEG}"""
+    import cv2
+
+    return {i: cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 95])[1] for i, im in frames}
+
 
 class LiveTap(Tap):
     """Tap in the detector's own pass (one_pass.py): the field picture's robots are only known when their frames have been through the
-    detector, so its looked-at frames wait for that. lay None: a layout without alliance views, the field picture alone."""
+    detector, so its looked-at frames wait for that. lay None: a layout without alliance views, the field picture alone. Cutting and packing
+    are done by a helper thread; at most WAIT groups of frames wait for it."""
 
     GROUP = 24      # frames cut at a time (3 MB each)
+    WAIT = 4
 
     def __init__(self, match_id: str, lay: dict | None, looker: Looker, step: int = LOOK_STEP):
+        from .one_pass import helper
+
         self.t0, self.busy = time.time(), 0.0
         self.match_id, self.looker, self.step = match_id, looker, step
         self.info = boxes(match_id, step, views=False, det=pd.DataFrame(columns=["frame", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]).astype(
@@ -586,6 +614,7 @@ class LiveTap(Tap):
         self.kept: dict[int, np.ndarray] = {}
         self.wait: list = []          # (frame, picture, its detections)
         self.done: list = []          # (table, tiles) per group
+        self.work = helper("headings", self.WAIT)
 
     def _looked_at(self, i: int) -> bool:
         return (i - self.info["phase"]) % self.step == 0 and self.info["start"] <= i < self.info["end"]
@@ -608,20 +637,31 @@ class LiveTap(Tap):
             self._cut()
         self.busy += time.time() - t
 
+    def _keep(self, vp) -> None:
+        if got := self._seen(vp):
+            self.work.give(pack, got)
+
     def _cut(self) -> None:
+        if any(w[2] for w in self.wait):
+            self.work.give(self._cut_group, self.wait)
+        self.wait = []
+
+    def _cut_group(self, wait: list) -> tuple[pd.DataFrame, np.ndarray]:
         from .detect import table
 
-        rows = [r for w in self.wait for r in w[2]]
-        if rows:
-            T = boxes(self.match_id, self.step, views=False, det=table(rows))[0]
-            c = Cutter(self.match_id, T)
-            for i, im, _ in self.wait:
-                c.add(i, im)
-            self.done.append((T, c.tiles))
-        self.wait.clear()
+        T = boxes(self.match_id, self.step, views=False, det=table([r for w in wait for r in w[2]]))[0]
+        c = Cutter(self.match_id, T)
+        for i, im, _ in wait:
+            c.add(i, im)
+        return T, c.tiles
+
+    def drop(self) -> None:
+        self.work.drop()
 
     def field_tiles(self, T: pd.DataFrame) -> np.ndarray:
         self._cut()
+        for r in self.work.results():       # in the order given: tables and tiles of the groups, packed frames of the views
+            self.kept.update(r) if isinstance(r, dict) else self.done.append(r)
         F = T[T.cam == 0]
         L = pd.concat([d[0] for d in self.done], ignore_index=True) if self.done else F.iloc[:0]
         cols = ["frame", "bu", "bv", "ppm"]
