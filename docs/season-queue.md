@@ -112,9 +112,19 @@ The tools are in `experiments/pc_rematch/`.
 3. Two readers look at them independently. Neither gets the key or a list of teams. Each answers per file: the number; certain, likely or cannot tell; in which pictures it is
    readable; which other digits are possible; whether all pictures show the same robot. The first reader's answers are written down before anybody opens the key.
 4. `eye_agree.py` picks what is entered: (a) both certain, same number, a team of the alliance; (b) the first certain, the second likely with the same number, and no alternative the
-   second names is another team of the match. Only pictures both name. Where the two differ, nothing is entered.
+   second names is another team of the match. Only pictures both name. Where the two differ, nothing is entered, except by these rules:
+   - (c) By elimination among three: the team lies, digit by digit, within what both readers leave open; no other team of the alliance lies within what either leaves open, and each
+     differs from the team in two digits or more, or in length; two files of different matches agree.
+   - (d) Both readers name the same whole number first, it is a team of the alliance, and no alternative of either is another team of the match: one match is enough.
+   - A main-session look at the pictures can enter a file that only one reader's digits allow, if no other team of the alliance fits. Each entry says by which rule it came in.
+   - **"Certain" means certain of the shape, the alliance decides the rest.** At Israel one reader was certain of 7716 in two files. No such team was there: it was 3316, whose 3 is flat
+     on top and open to the left. The other reader had left both open.
+   - Look-alike files influence a reader. The question asks to read each file for itself.
 5. `hand_reads.py` enters them where they were read, whatever name the path had there, and takes the photos. The records say who read them; two agents are not a person.
 6. Then the second pass, with a list of every path that changed its name.
+
+For small or blurred pictures `eye_tracks.py digits=1 per=12` picks the moments with white marks of a digit's size on the bumper. At Israel, whose videos are only 1280 x 720, the choice by
+the reader's score or by sharpness gave nothing readable; with `digits=1` 8 of 11 teams got a number in two rounds (24 Dec 2026).
 
 At Mid-Atlantic 28 of the 36 teams got a number this way. A team without one stays without; a second round with other matches comes before the second pass.
 
