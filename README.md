@@ -193,6 +193,9 @@ As of 24 Dec 2026 the site has 2,794 matches, 974 teams and 31 official in-seaso
   names confirmed. Fuel per robot fits the official ratings well (correlation 0.95). 3.3% of the fuel has no source, because robots score
   from behind their own hub, where the camera cannot see them. In 80 matches the camera shows only part of a human player's throws. In
   seven alliances too few scoring attempts were seen, and in qualification 61 the split of only 78 fuel is weak (grade D for all robots).
+  Where 2992 and 6647 play together (qualification 41, playoffs 1, 7 and 11, both finals), 2992 probably gets too little fuel and 6647 too
+  much: 2992 scores from behind in a high arc, and the software mostly sees the robot in front. 2992 averages 99 fuel in those six matches
+  and 199 with other partners. Found with the official ratings and a Claude agent's look at one of the matches.
 - **Hemlock** (a division of Michigan's state championship): 91% of its names are confirmed. One camera, so no scoring attempts are
   counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.87), because few scoring attempts are seen
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
