@@ -226,7 +226,7 @@ export class DataView {
       <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">Runs on</th><th scope="col">Time</th></tr></thead><tbody>${STEPS.map(([what, where, t]) => `<tr><th scope="row">${what}</th><td>${where}</td><td>${t} s</td></tr>`).join("")}</tbody></table>
       <ul class="dt-notes">
         <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
-        <li>Times are averages from two events in December 2026, 211 matches.</li>
+        <li>Times are averages over 211 matches from two events, processed in December 2026.</li>
         <li>Events where we also use the two alliance cameras take longer.</li>
         <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>
