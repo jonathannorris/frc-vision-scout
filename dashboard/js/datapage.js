@@ -18,6 +18,17 @@ export const PAGES_ABOUT = [
   ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
   ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
 ];
+// Seconds a match, [step, where, seconds]: means of the PC's own logs for Chesapeake and Indiana (211 matches, 24 and 25 Dec 2026), rounded, timed
+// while other steps ran beside them. The fuel in flight is from Chesapeake only and the score bar from Indiana only: the other's log has no time for it.
+export const STEPS = [
+  ["Find the robots in the video", "Graphics card", 75],
+  ["Read the clock, score and fuel off the score bar", "Processor", 60],
+  ["Look for fuel in the air", "Processor", 50],
+  ["Read the bumper numbers", "Graphics card", 40],
+  ["Compare each robot with photos of its team's robot", "Graphics card", 12],
+  ["Follow each robot across the field", "Processor", 20],
+  ["Work out fuel and totals, and write the files", "Processor", 30],
+];
 const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
 const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
 const ft = (v, dp = 1) => n(toFt(v), dp);
@@ -73,9 +84,9 @@ export const POSITION_COLUMNS = [
   ["alliance", "red or blue"],
   ["slot", "The robot's place in the match files"],
   ["x_ft", "Feet from the blue wall, toward the red wall (0 to 54.3)"],
-  ["y_ft", "Feet across the field, toward the main camera (0 to 26.5)"],
+  ["y_ft", "Feet across the field, from right to left as the blue drivers see it (0 to 26.5)"],
   ["speed_ft_s", "Speed, in feet per second"],
-  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 toward the main camera. Empty where unknown, and in older matches"],
+  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 to the blue drivers' left. Empty where unknown, and in older matches"],
   ["seen", "yes: a camera saw it in this frame; no: the position is estimated"],
 ];
 export const sizeOf = (bytes) => (bytes >= 1e6 - 5e4 ? `${+(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
@@ -149,24 +160,42 @@ function save(name, text) {
 }
 const columns = (title, cols) => `<details class="dt-cols"><summary>${title}</summary><dl>${cols.map(([k, what]) => `<div><dt>${k}</dt><dd>${esc(what)}</dd></div>`).join("")}</dl></details>`;
 const get = (kind) => `<span>Download </span>${kind}`;
+// the simulated matches (img/landing/sim.json, dashboard/sim_matches.py): the video, its exact data, and the real match it follows
+export function simItem(r, event, label) {
+  const name = `${event}, ${label}`, side = (a, b) => r.teams.slice(a, b).join(", ");
+  return `<li class="dt-sim"><img src="/img/landing/sim_${esc(r.match)}.jpg" alt="" width="320" height="180" loading="lazy">
+    <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span> <b>${r.score[0]}</b><br><span class="blue">${esc(side(3, 6))}</span> <b>${r.score[1]}</b></p></div>
+    <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" href="/match/${encodeURIComponent(r.match)}" aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
+}
 const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
 
 export class DataView {
   constructor(app) { this.app = app; }
 
   async show() {
-    const el = $("view-data"), index = this.app.index, [season, figs, zips] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null)]);
+    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null), loadJSON("/img/landing/sim.json").catch(() => [])]);
     if (!figs) throw new Error("season_matches.json did not load");
     Object.assign(this, { season, figs, zips: (zips && zips.events) || {} });
     const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
     const asked = index.matches.find((m) => m.id === new URLSearchParams(location.search).get("match"));
     const options = groups.map(([name, lines]) => `<optgroup label="${esc(name)}">${lines.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join("")}</optgroup>`).join("");
+    const simList = sims.filter((r) => this.app.matchById.has(r.match)).map((r) => { const m = this.app.matchById.get(r.match); return simItem(r, eventLine(m.event_key, eventInfo(m.event_key)).name, m.tba_label || r.match); });
     el.innerHTML = `<div class="dt">
       <h1>Data</h1>
       <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far.</p>
       <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><img src="/img/landing/github.svg" alt="" width="26" height="26"><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
       <ul class="dt-about">${PAGES_ABOUT.map(([id, name, what]) => `<li><a href="https://claude.ai/artifact/${id}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
 
+      ${simList.length ? `<h2 id="dtSim">Simulated matches</h2>
+      <p>${simList.length} matches drawn in Blender to test our software. The robots follow a real match, but the scoring is made up, so don't scout from these. The data is exact, because the video was drawn from it.</p>
+      <ul class="dt-list dt-sims">${simList.join("")}</ul>
+      <details class="dt-cols"><summary>What is in a simulated match's data</summary><dl>
+        <div><dt>positions.csv</dt><dd>Every robot in every video frame: where it is, its speed and heading, how much of it the camera shows, and its box in the video. The oldest two matches have no boxes.</dd></div>
+        <div><dt>fuel.csv</dt><dd>Every piece of fuel sent: when, from where, by which robot, and whether it went in.</dd></div>
+        <div><dt>totals.csv</dt><dd>Scoring attempts, fuel scored and passes per robot.</dd></div>
+        <div><dt>match.json</dt><dd>Teams, when each part starts, and the score bar over time.</dd></div>
+      </dl></details>
+` : ""}
       <h2>Spreadsheets</h2>
       <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
       <ul class="dt-list" id="dtSheets"></ul>
@@ -191,6 +220,16 @@ export class DataView {
       <div id="dtPy"><h2>With a script</h2>
       <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
+
+      <h2 id="dtTime">How long a match takes</h2>
+      <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. The steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but several run at the same time.</p>
+      <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">Runs on</th><th scope="col">Time</th></tr></thead><tbody>${STEPS.map(([what, where, t]) => `<tr><th scope="row">${what}</th><td>${where}</td><td>${t} s</td></tr>`).join("")}</tbody></table>
+      <ul class="dt-notes">
+        <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
+        <li>Times are averages over 211 matches from two events, processed in December 2026.</li>
+        <li>Events where we also use the two alliance cameras take longer.</li>
+        <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
+      </ul>
 
       <h2>Before you use it</h2>
       <ul class="dt-notes">

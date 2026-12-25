@@ -149,13 +149,13 @@ class ViewPass:
 
     def _band(self, fr: np.ndarray) -> np.ndarray:
         b0, b1 = self.lay["band"]
-        band = fr[b0:b1].copy()
+        rows, pad = fr[b0:b1], self.lay["pad"]
+        band = np.empty((max(pad, len(rows)),) + rows.shape[1:], rows.dtype)
+        band[:len(rows)], band[len(rows):] = rows, 0
         for mx0, my0, mx1, my1 in () if self.tags is not None else self.lay["masks"]:
             a, b = max(0, my0 - b0), max(0, min(b1, my1) - b0)
             if a < b:
                 band[a:b, mx0:mx1] = 0
-        if band.shape[0] < self.lay["pad"]:
-            band = np.vstack([band, np.zeros((self.lay["pad"] - band.shape[0],) + band.shape[1:], band.dtype)])
         return band
 
     def add(self, i: int, fr: np.ndarray) -> None:

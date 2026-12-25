@@ -96,7 +96,7 @@ def which(names: list[str], every: list[str]) -> str:
     rest = [x for x in every if x not in names]
     if len(every) > 1 and not rest:
         return "every event"
-    return f"every event but {joined(rest)}" if len(rest) <= 4 and len(names) > 2 and len(names) > len(rest) else joined(names)
+    return f"every event but {joined(rest)}" if len(names) > 2 and len(names) > 2 * len(rest) else joined(names)
 
 
 def merge(rows: list[dict], n: dict[str, Counter]) -> list[tuple[dict, Counter]]:

@@ -1511,7 +1511,7 @@ function build(field = null) {
     const vo = D.objects.new('cam_' + v.name, vd);
     col.objects.link(vo);
     vo.matrix_world = Matrix(v.matrix_world);
-    vd.clip_start = 0.05;
+    vd.clip_start = v.clip_start ?? 0.05;
     vd.clip_end = 300.0;
     vd.sensor_fit = 'HORIZONTAL';
     vd.sensor_width = v.lens.sensor_width_mm;
@@ -2063,6 +2063,9 @@ function setView(v) {                       // call after setPass; returns the f
   r.pixel_aspect_x = v.lens.pixel_aspect[0];
   r.pixel_aspect_y = v.lens.pixel_aspect[1];
   for (const o of HALL) o.hide_render = false;
+  // v.hide: a pattern of object names this camera does not draw (what it is mounted on)
+  const without = v.hide ? Array.from(D.objects).filter(o => !o.hide_render && new RegExp(v.hide).test(o.name)) : [];
+  for (const o of without) o.hide_render = true;
   // view_samples (unset: the picture's samples): the views' own sample count; takes effect where the scene's settings
   // are used as they stand (order 'sequence', or direct)
   const keepSamples = scene.cycles.samples;
@@ -2075,6 +2078,7 @@ function setView(v) {                       // call after setPass; returns the f
     scene.view_settings.exposure = FIELD_EV;
     [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y] = keep;
     for (const o of HALL) o.hide_render = true;
+    for (const o of without) o.hide_render = false;
   };
 }
 // One shared shader reads the object ID for every end-view ray. Use a

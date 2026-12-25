@@ -935,6 +935,23 @@ async function drawingSuite() {
   h.pause(); await sleep(100);
   const back = await drawnBy(h, () => stage.scrollIntoView({ block: "center" }), 300);
   check("back in view while paused: a new picture", back > 0 && h.debugDraw().inView, `${back}`);
+  // host clock, sent whole video frames (30 a second) while it plays, as the site does: every picture moves on, evenly
+  h = await fresh({ clock: "host", time: 20 }); await h.ballsReady; await still(h);
+  let hostT = 20, sentT = 20, was = null; const steps = [], off = [];
+  h.play();
+  await new Promise((done) => { const step = (now) => {
+    const dt = was === null ? 0 : (now - was) / 1000, before = steps.at_ ?? 20, at = h.getTime(); was = now; steps.at_ = at;
+    hostT += dt;
+    if (hostT > 20.5 && dt) { steps.push((at - before) / dt); off.push(Math.abs(at - hostT)); }
+    const f = Math.floor(hostT * 30 + 1e-6) / 30; if (f !== sentT) { sentT = f; h.seek(f); }
+    if (hostT < 24) requestAnimationFrame(step); else done();
+  }; requestAnimationFrame(step); });
+  const stood = steps.filter((v) => v < 0.5).length, worst = Math.max(...off);
+  check("host clock sent whole video frames: every picture moves on, close to the page's time", steps.length > 20 && stood <= 0.03 * steps.length && worst < 0.06, `${stood} of ${steps.length} pictures stood still, at most ${(worst * 1000).toFixed(0)} ms off`);
+  h.seek(60); check("host clock: a seek while playing is drawn at once", Math.abs(h.getTime() - 60) < 1e-6, `${h.getTime()}`);
+  await sleep(700); const held = h.getTime();
+  check("host clock: without news from the page it waits", held > 60.2 && held < 60.4, `${held.toFixed(2)} s`);
+  h.pause(); check("host clock: paused at exactly the time sent", Math.abs(h.getTime() - 60) < 1e-6, `${h.getTime()}`);
   // paused at a time the simulation has not reached yet: the balls come by themselves
   h = await fresh({ time: 0 });
   h.seek(h.range.end - 5);

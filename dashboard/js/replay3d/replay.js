@@ -71,6 +71,33 @@ function bodyMotion(T, shoot, fps, f0) {
   };
 }
 
+// The path a robot is drawn on. The site's positions are rounded to a centimetre, a fifth of a robot's step from one video
+// frame to the next: the picture shakes when the camera follows it. So each drawn position (and heading) is a mean of the
+// frames around it (weights of a bell curve, 2.2 frames wide). Never across a jump or into a gap: the window shrinks
+// there, so the ends stay where they are. For the picture only: the fuel simulation and the numbers use the track itself.
+const PATH_W = Array.from({ length: 6 }, (_, k) => Math.exp(-0.5 * (k / 2.2) ** 2));
+function drawnPath(T) {
+  const { n, ns } = T, turn = (d) => Math.atan2(Math.sin(d), Math.cos(d));
+  const smooth = (step, get) => {       // step(i): from frame i to i + 1, or NaN where the path breaks
+    const out = new Float64Array(n), d = new Float64Array(n), room = new Uint8Array(n), R = PATH_W.length - 1;
+    for (let i = 0; i < n - 1; i++) d[i] = ns[i] !== ns[i + 1] ? NaN : step(i);
+    for (let i = 1; i < n; i++) room[i] = d[i - 1] === d[i - 1] ? Math.min(R, room[i - 1] + 1) : 0;
+    for (let i = n - 1, k = 0; i >= 0; i--) { k = i < n - 1 && d[i] === d[i] ? Math.min(R, k + 1) : 0; room[i] = Math.min(room[i], k); }
+    for (let i = 0; i < n; i++) {
+      let sum = 0, w = PATH_W[0], a = 0, b = 0;
+      for (let k = 1; k <= room[i]; k++) { a += d[i + k - 1]; b -= d[i - k]; sum += PATH_W[k] * (a + b); w += 2 * PATH_W[k]; }
+      out[i] = get(i) + sum / w;
+    }
+    return out;
+  };
+  const jump = (i) => Math.hypot(T.x[i + 1] - T.x[i], T.y[i + 1] - T.y[i]) > 0.3;
+  return {
+    x: smooth((i) => (jump(i) ? NaN : T.x[i + 1] - T.x[i]), (i) => T.x[i]),
+    y: smooth((i) => (jump(i) ? NaN : T.y[i + 1] - T.y[i]), (i) => T.y[i]),
+    h: smooth((i) => { const v = turn(T.head[i + 1] - T.head[i]); return Math.abs(v) > 0.5 ? NaN : v; }, (i) => T.head[i]),
+  };
+}
+
 function fmtClock(s) {
   if (s === null || s === undefined || !Number.isFinite(+s)) return "–:––";
   s = Math.max(0, Math.floor(s));
@@ -723,10 +750,11 @@ export async function mount(rootEl, opts = {}) {
   // ------------------------------------------------------------------ robots
   // fine: rounder parts and more small ones; left out in a phone-size view, where they are not seen
   const fine = Math.min(rect0.width || 800, rect0.height || 600) >= 340, netMap = netTexture();
-  const robots = {}, motion = {};
+  const robots = {}, motion = {}, path = {};
   for (const s of SLOTS) {
     const r = D.robots[s];
     robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap, event: D.eventKey });
+    path[s] = drawnPath(D.tracks[s]);
     if (!absent[s]) motion[s] = bodyMotion(D.tracks[s], D.shoot[s], fps, D.f0);
     robots[s].root.visible = !absent[s];
     // did not play: never drawn, labelled, ringed or flashed (root hidden; its parts too, in case anything shows root)
@@ -947,9 +975,9 @@ export async function mount(rootEl, opts = {}) {
     if (name === "follow") {
       if (!selected) select(present[0], "side");
       const s = selected;
-      const p = poseAt(D, s, t);
+      const p = drawnPose(s, t);
       ctl.goTo({ target: [p.x, p.y, 0.3], radius: small ? 7 : 6, az: Math.PI / 2, pol: 0.92, fov: lensFov() }, dur); // from the audience side, high: never behind a wall
-      ctl.setFollow(() => { const q = poseAt(D, s, t); return new THREE.Vector3(q.x, q.y, 0.3); });
+      ctl.setFollow(() => { const q = drawnPose(s, t); return new THREE.Vector3(q.x, q.y, 0.3); });
     } else {
       ctl.follow = null;
       const v = view(name);
@@ -979,6 +1007,23 @@ export async function mount(rootEl, opts = {}) {
 
   // ------------------------------------------------------------------ time
   let t = tFirst, playing = false, speed = 1;
+  // Host clock: the page sends whole video frames, 30 a second and not evenly spaced, and a video player's own reports
+  // jump a little. Drawn as they come the robots move at half the rate of the camera. So while it plays the drawn time
+  // runs on by itself at the page's speed and is steered (a few per cent faster or slower) to the time last sent. A seek
+  // (further off than HOST_JUMP_S) and everything while paused is drawn exactly as sent; without news it stops.
+  const HOST_JUMP_S = 0.2, HOST_WAIT_S = 0.3;
+  const sent = { t: tFirst, at: NaN };
+  function hostSeek(f) {
+    sent.t = f; sent.at = NaN;
+    if (!playing || Math.abs(f - t) > HOST_JUMP_S * fps * Math.max(1, speed)) t = f;
+  }
+  function hostRun(now, dt) {
+    if (!(sent.at === sent.at)) sent.at = now;
+    const since = Math.max(0, now - sent.at) / 1000, rate = fps * speed;
+    const goal = Math.min(tEnd, sent.t + Math.min(since, HOST_WAIT_S) * rate);
+    const next = t + dt * rate * (1 + Math.max(-0.5, Math.min(0.5, (3 * (goal - t)) / rate)));
+    t = since > HOST_WAIT_S ? goal : Math.min(tEnd, next);
+  }
   getState = () => ({ playing, rate: speed });
   let lastEmit = -1, lastEmitT = NaN;
   function emitTime(force) {
@@ -1100,6 +1145,7 @@ export async function mount(rootEl, opts = {}) {
     playing = p;
     playBtn.textContent = p ? "❚❚" : "▶";
     playBtn.setAttribute("aria-label", p ? "Pause" : "Play");
+    if (hostClock) { sent.at = NaN; if (!p) t = sent.t; }
     if (changed) { emitState(); emitTime(true); }
   }
   const togglePlay = () => {
@@ -1338,12 +1384,20 @@ export async function mount(rootEl, opts = {}) {
   // from its ghost spot to the detected position, or a seek crosses a gap) the Follow camera eases over 0.6 s with the
   // cubic ease of the other camera moves instead of its usual quick catch-up
   let followNs = null;
+  // poseAt() on the drawn path
+  function drawnPose(s, tt) {
+    const p = poseAt(D, s, tt), P = path[s], n = D.tracks[s].n, u = Math.max(0, Math.min(n - 1, tt - D.f0)) - p.i, j = Math.min(n - 1, p.i + 1);
+    const dh = P.h[j] - P.h[p.i];
+    p.x = P.x[p.i] + (P.x[j] - P.x[p.i]) * u; p.y = P.y[p.i] + (P.y[j] - P.y[p.i]) * u;
+    p.h = P.h[p.i] + Math.atan2(Math.sin(dh), Math.cos(dh)) * u;
+    return p;
+  }
   function updateScene(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
     const B = tt <= sim.upTo ? sim.S : NO_BALLS;      // no balls where the simulation has not been yet
     // robots
     for (const s of SLOTS) {
-      const p = poseAt(D, s, tt), R = robots[s];
+      const p = drawnPose(s, tt), R = robots[s];
       poses[s] = p;
       if (absent[s]) { p.shooting = false; p.carry = 0; continue; }
       const c = Math.cos(p.h), sn = Math.sin(p.h);
@@ -1652,6 +1706,7 @@ export async function mount(rootEl, opts = {}) {
       if (t >= tEnd) { t = tEnd; setPlaying(false); }
       emitTime(false);
     }
+    if (hostClock && playing && !scrubbing) hostRun(now, dt);
     if (window.devicePixelRatio !== pixelRatio) { pixelRatio = window.devicePixelRatio; redraw(); }
     const show = inView(), moved = t !== drawn.t;
     if (show && (stale || moved)) updateScene(t);
@@ -1682,9 +1737,10 @@ export async function mount(rootEl, opts = {}) {
     play: () => setPlaying(true),
     pause: () => setPlaying(false),
     isPlaying: () => playing,
-    // host clock: called every frame; sets the time the next frame draws (no events, no layout, no allocation)
+    // host clock: called every frame; sets the time the next frame draws, or steers to it while playing (hostRun); no
+    // events, no layout, no allocation
     seek: hostClock
-      ? (sec) => { if (!scrubbing && sec === +sec && sec - sec === 0) t = toFrame(sec); }
+      ? (sec) => { if (!scrubbing && sec === +sec && sec - sec === 0) hostSeek(toFrame(sec)); }
       : (sec) => { if (Number.isFinite(+sec)) seekFrame(toFrame(+sec)); },
     whenBalls: (sec) => (status.balls === "done" || status.balls === "failed" || toSec(sim.upTo) >= sec ? null : new Promise((done) => { ballWaits.push({ sec, done }); })),
     getTime: () => toSec(t),

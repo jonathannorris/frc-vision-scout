@@ -1,7 +1,7 @@
 """Printed graphics on the field, made from FIRST's own files: the game graphic on the tower wall and on the hub's
 side panels, and the sponsor band under each driver station's clear sheet.
 
-Nothing of FIRST's is stored in the repo. The sources are read from the folder FIRST's downloads are kept in (on the
+FIRST's files are not stored in the repo. The sources are read from the folder FIRST's downloads are kept in (on the
 NAS) and the finished textures go into the job's own tags/ folder under data/work:
 
     logos/unpacked/Digital RGB/first_age_frc_rebuilt_wordmark_rgb_black.png     the word and "presented by"
@@ -15,8 +15,8 @@ icon and word sit) is drawn here to the layout measured on FIRST's photos: red-a
 panel, full-field-high4.jpg for the hub's side panel (flattened with its two tags as the ruler; the word came out at
 the logo file's own proportions to the millimetre, which is the check on that measurement).
 
-FIRST shows no licence for these files and its brand rules limit how the logos are used: keep the textures and
-anything rendered with them private.
+FIRST shows no licence for these files and its brand rules limit how the logos are used: keep the textures
+private. Finished videos and their stills show them by the owner's choice (README.md in this folder).
 """
 from __future__ import annotations
 

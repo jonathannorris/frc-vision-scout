@@ -30,13 +30,13 @@ def enabled() -> bool:
 
 
 class Behind:
-    """One helper thread behind the detector. At most WAIT batches wait for it; then give() waits, and the detector with it. What is given must own
+    """One helper thread behind the detector. At most WAIT batches (or `wait`) wait for it; then give() waits, and the detector with it. What is given must own
     its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory."""
 
     WAIT = 32
 
-    def __init__(self):
-        self.pool, self.jobs, self.room = ThreadPoolExecutor(1), [], threading.Semaphore(self.WAIT)
+    def __init__(self, wait: int | None = None):
+        self.pool, self.jobs, self.room = ThreadPoolExecutor(1), [], threading.Semaphore(wait or self.WAIT)
 
     def give(self, fn, *a):
         self.room.acquire()
@@ -56,6 +56,28 @@ class Behind:
 
     def drop(self):
         self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+class Inline:
+    """Behind's stand-in: the work is done at once, in the thread that gives it (parallel.offload)."""
+
+    def __init__(self):
+        self.got = []
+
+    def give(self, fn, *a):
+        self.got.append(fn(*a))
+
+    def results(self) -> list:
+        return self.got
+
+    def drop(self):
+        pass
+
+
+def helper(part: str, wait: int | None = None):
+    from .parallel import offload
+
+    return Behind(wait) if offload(part) else Inline()
 
 
 class Views:
@@ -97,6 +119,10 @@ class Views:
             self.tap.finish(self.vp)
         print(f"{self.m}: alliance views {out or 'none in this layout'}, headings {'yes' if self.tap else 'off'}, in the detector's pass", flush=True)
         return "ok" if self.vp is not None else "layout has none"
+
+    def drop(self):
+        if self.tap is not None:
+            self.tap.drop()
 
 
 class Colours:
@@ -151,11 +177,12 @@ class Balls:
         self.col = SD.BlobCollector(m)
 
     def add(self, i, fr):
-        if self.lo <= i < self.hi:
-            self.col.give(i, fr)
+        pass
 
     def flushed(self, idx, frames, rows):
-        pass
+        for i, fr in zip(idx, frames):
+            if self.lo <= i < self.hi:
+                self.col.give(i, fr)
 
     def finish(self):
         from .seasons.y2026 import shots_detect as SD
@@ -172,13 +199,19 @@ class Balls:
 
 
 class Taps:
-    """What detect.run feeds: every part, each on its own feet."""
+    """What detect.run feeds: every part, each on its own feet. add() runs in the detector's thread; flushed() in one helper thread behind it, at most
+    WAIT batches of frames (100 MB each) late, so a part must not share what its two methods change."""
+
+    WAIT = 2
+    ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
+    lock = threading.Lock()
 
     def __init__(self, m: str, det, looker=None):
         from .seasons.y2026 import shots_detect as SD
 
         cfg.use_match(m)
         self.m, self.parts, self.out = m, [], {}
+        self.after = helper("after", self.WAIT)
         make = [("views", lambda: Views(m, det, looker)), ("colours", lambda: Colours(m))]
         if SD.keep_enabled() and not SD.above_window_rows(m):
             make.append(("balls", lambda: Balls(m)))
@@ -195,8 +228,11 @@ class Taps:
         try:
             return fn()
         except Exception as e:  # noqa: BLE001 - the part's own stage does the work instead
-            if part is not None and part in self.parts:
-                self.parts.remove(part)
+            if part is not None:
+                with self.lock:
+                    if part not in self.parts:      # the other thread has given it up already
+                        return None
+                    self.parts.remove(part)
                 getattr(part, "drop", lambda: None)()
             if gpu_share.full(e):
                 self.drop()
@@ -209,18 +245,27 @@ class Taps:
             self._try(p.name, lambda p=p: p.add(i, fr), p)
 
     def flushed(self, idx, frames, rows):
+        self.after.give(self._flushed, idx, frames, rows)
+
+    def _flushed(self, idx, frames, rows) -> None:
         for p in list(self.parts):
             self._try(p.name, lambda p=p: p.flushed(idx, frames, rows), p)
 
     def finish(self) -> dict:
         """After detections.csv is written."""
-        for p in list(self.parts):
-            r = self._try(p.name, p.finish, p)
-            if r is not None:
-                self.out[p.name] = r
+        self.after.results()
+        parts = list(self.parts)
+        files = helper("finish")                # the parts that only write, one after the other beside those that use the card
+        for p in parts:
+            if p.name not in self.ON_CARD:
+                files.give(lambda p=p: (p, self._try(p.name, p.finish, p)))
+        got = {p.name: self._try(p.name, p.finish, p) for p in parts if p.name in self.ON_CARD}
+        got.update({p.name: r for p, r in files.results()})
+        self.out.update({p.name: got[p.name] for p in parts if got[p.name] is not None})
         return self.out
 
     def drop(self):
+        self.after.drop()
         for p in self.parts:
             getattr(p, "drop", lambda: None)()
         self.parts = []

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FRC Vision Scout: open scouting data from FRC match videos</title>
-<meta name="description" content="AI models and code watch broadcasts of FIRST Robotics Competition matches, find every robot, and trace where it drives and what it scores. The result is an open scouting dataset that anyone can use.">
+<meta name="description" content="Vision models and code watch broadcasts of FIRST Robotics Competition matches, find every robot, and trace where it drives and what it scores. The result is an open scouting dataset that anyone can use.">
 <meta name="theme-color" content="#121316">
 <script src="js/front-door.js"></script>
 <link rel="icon" href="img/landing/mark.svg" type="image/svg+xml">
@@ -52,6 +52,7 @@
   <nav class="bar-nav" aria-label="Site">
     <a href="/events">Events</a>
     <a href="/teams">Teams</a>
+    <a class="bar-gh" href="/data" title="Get the data and the code" aria-label="Get the data and the code"><img src="img/landing/github.svg" alt="" width="20" height="20"></a>
   </nav>
 </header>
 
@@ -60,8 +61,8 @@
   <!-- ============================================================ 1. what this is -->
   <section class="say wrap">
     <h1>We turn FRC match videos into open scouting data.</h1>
-    <p class="lead">AI models and code find each robot in the broadcast, then trace where it drives and what it scores. Anyone can use the data:
-      <b id="nMatches">2,973</b> matches and <b id="nTeams">1,037</b> teams so far.</p>
+    <p class="lead">Vision models and code find each robot in the broadcast, then trace where it drives and what it scores. Anyone can use the data:
+      <b id="nMatches">3,063</b> matches and <b id="nTeams">1,063</b> teams so far.</p>
   </section>
 
   <!-- ============================================================ 2. the proof: the real broadcast, the same moment on the
@@ -252,11 +253,14 @@
   <section class="how wrap" id="how">
     <div class="how-say">
       <h2>How it works</h2>
-      <p><b>Three AI models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
+      <p><b>Three vision models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
         on its bumper, the other compares how it looks with photos of that team's robot.</p>
       <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored the fuel, and reads
         clock, score and fuel off the score bar.</p>
       <p><b>A simulation adds the fuel.</b> Each match is rebuilt in 3D from the data. Nobody can track hundreds of pieces of fuel, so how each one flies and rolls is worked out to fit the score.</p>
+      <!-- 24 and 25 Dec 2026, home PC, whole events (detection of one group beside the naming of another): 45 to 51 matches an hour at best, about 106 s
+           a match over one night with an event that needs the alliance cameras. Camera set-up and checks by hand are not in it. -->
+      <p><b>It is quicker than the match.</b> Our PC, with one AMD Radeon RX 9070 XT graphics card, takes about 1.5 to 2 minutes per match when it works through an event.</p>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>

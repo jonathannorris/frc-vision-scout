@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
+import { simItem, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
 import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
 
 const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
@@ -50,4 +50,15 @@ test("/data is a page; the files under it are not", () => {
   assert.ok(isAppPath("/data")); for (const p of ["/data/", "/data/index.json", "/data/x/meta.json", "/database"]) assert.ok(!isAppPath(p), p);
   const server = readFileSync(new URL("../../dashboard/server.py", import.meta.url), "utf8").match(/EXACT_PAGES = \{([^}]*)\}/)[1];
   assert.deepEqual([...server.matchAll(/"([a-z]+)"/g)].map((m) => m[1]), EXACT_PAGES);
+});
+test("the simulated matches: each has its still, video, data and score, and one place in the list", () => {
+  const dir = new URL("../../dashboard/img/landing/", import.meta.url), rows = JSON.parse(readFileSync(new URL("sim.json", dir), "utf8"));
+  assert.equal(new Set(rows.map((r) => r.match)).size, rows.length);
+  for (const r of rows) {
+    assert.ok(readFileSync(new URL(`sim_${r.match}.jpg`, dir)).length > 1000, r.match);
+    assert.match(r.video, new RegExp(`^https://[^/]+/sim_${r.match}_[a-z0-9]+_broadcast_1080p\\.mp4$`)); assert.match(r.data, new RegExp(`/sim_${r.match}_data\\.zip$`));
+    assert.equal(r.teams.length, 6); assert.ok(r.score.every(Number.isInteger));
+  }
+  const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
+  assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
 });

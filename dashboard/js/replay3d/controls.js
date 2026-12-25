@@ -181,7 +181,7 @@ export class OrbitCam {
           const u = Math.min(1, a.t / a.dur);
           this.target.lerpVectors(a.from, goal, ease3(u));
           if (u >= 1) this._fe = null;
-        } else this.target.lerp(goal, Math.min(1, dt * 6));
+        } else this.target.lerp(goal, 1 - Math.exp(-6 * dt));
       }
     }
     const sp = Math.sin(this.pol);

@@ -13,7 +13,8 @@ score or passed, and roughly how much fuel each robot scored. It publishes the r
 player, a field view synced to the video, a 3D replay and season-wide team rankings.
 
 **What you can do with this repository:** read how it works, run the tests, and reuse the code. To run it on
-a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). If you only want
+a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). To help, start with
+[CONTRIBUTING.md](CONTRIBUTING.md): it says what runs without them. If you only want
 the data, it is ready to download at [frcscout.app/data](https://frcscout.app/data).
 
 **See it:** the live site, [frcscout.app](https://frcscout.app), then the
@@ -145,7 +146,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 25 Dec 2026 the site has 2,973 matches, 1,037 teams and 33 official in-season events:
+As of 25 Dec 2026 the site has 3,063 matches, 1,063 teams and 34 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -155,8 +156,9 @@ As of 25 Dec 2026 the site has 2,973 matches, 1,037 teams and 33 official in-sea
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
 | Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
+| Indiana State Championship (Indiana) | 90 of 92 | Version 4 | two-way | 90 | none | none | 75 / 15 / 10% | 7.7% |
 | Chesapeake District Championship (Chesapeake) | 121 of 123 | Version 4 | two-way | 121 | 118 | 121 | 76 / 13 / 11% | 7.8% |
-| Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 73 / 18 / 9% | 4.7% |
+| Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 77 / 16 / 7% | 4.4% |
 | Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | Hemlock (Michigan) | 96 of 97 | Version 4 | two-way | 96 | none | none | 91 / 5 / 5% | 3.7% |
@@ -173,13 +175,13 @@ As of 25 Dec 2026 the site has 2,973 matches, 1,037 teams and 33 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Chesapeake District Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
-  Fuel split by counted scoring attempts: every event but Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 2,973 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
-  576 matches are flagged for a check of the names.
-- **Robots that did not play:** 181 in 168 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 178, by the owner 1). 31 more in 29 matches "may not have played" and are left out of averages.
-- **Not on the site:** 133 of 3,106 official matches (57 in Houston, 48 in Ontario, 17 in Israel, 4 in California, 2 in Utah, 2 in Chesapeake, 2 in Florida, 1 in Michigan).
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
+  Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
+- **Names:** over the 3,063 matches with grades 81 / 9 / 10% of named time is confirmed, probable and unknown.
+  652 matches are flagged for a check of the names.
+- **Robots that did not play:** 182 in 169 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 179, by the owner 1). 32 more in 30 matches "may not have played" and are left out of averages.
+- **Not on the site:** 135 of 3,198 official matches (57 in Houston, 48 in Ontario, 17 in Israel, 4 in California, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Michigan).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -198,6 +200,13 @@ As of 25 Dec 2026 the site has 2,973 matches, 1,037 teams and 33 official in-sea
   Where 2992 and 6647 play together (qualification 41, playoffs 1, 7 and 11, both finals), 2992 probably gets too little fuel and 6647 too
   much: 2992 scores from behind in a high arc, and the software mostly sees the robot in front. 2992 averages 99 fuel in those six matches
   and 199 with other partners. Found with the official ratings and a Claude agent's look at one of the matches.
+- **Indiana State Championship:** 90 of 92 matches; qualification 57 has no video, and in 4 the camera view does not fit. One camera, so no scoring
+  attempts are counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.93). 175 of 180 alliance totals are exactly the
+  official ones; the other five (qualification 42, playoff 9 and final 3) are 4 to 12 fuel too low, because the results screen could not be used.
+  Human players get 7.1% of the fuel and 3.4% has no source. 75% of the names are confirmed. That took Claude agents, who read 66 numbers in the side cameras and
+  a few in the main picture (two agents each) and named six teams whose numbers were never read (45, 135, 1024, 3940, 5484 and 9491) by elimination;
+  no person confirmed them. The weakest are qualifications 9 (47%), 34 (55%) and 69 and playoff 11 (58%). In qualification 21 3176 stood still beside
+  the hub all match, as two Claude agents judged, so its numbers are left out. Robots are unseen for 11.6% of the time with the short gaps counted.
 - **Chesapeake District Championship:** 121 of 123 matches; qualifications 46 and 78 have no video. 238 of 242 alliance totals are exactly
   the official ones. The other four (qualifications 12, 44 and 104) are 5 to 13 fuel too low, because their videos end before the results
   screen. Fuel per robot fits the official ratings well (correlation 0.95). Human players get 9.8% of the fuel, more than at most events.
@@ -207,8 +216,9 @@ As of 25 Dec 2026 the site has 2,973 matches, 1,037 teams and 33 official in-sea
 - **Israel District Championship** (July 2026): 58 of 75 matches, with every alliance total exactly the official one, and fuel per robot
   that fits the official ratings very well (correlation 0.98). Qualifications 1 and 2 and the 13 playoff matches before the finals have no
   video on The Blue Alliance; the two finals are left out because red glass spoils their pictures. The videos are small (1280 x 720, but for qualification 43),
-  so the names are weaker: 73% confirmed. The numbers of 8 teams were read by eye by Claude agents, and no person confirmed them.
-  4744 has no confirmed name at all and is unknown for 42% of its time; 5614 and 11480 are weak too. The side cameras are used in one match only.
+  so the names are weaker: 77% confirmed. Claude agents read the numbers of 8 teams by eye, and later more numbers in the side cameras (43 moments,
+  two agents each); no person confirmed them. That put right swapped or wrong names in qualifications 32 and 57. 5614 (67% confirmed) and 11480 (71%)
+  stay weak. The absences of 11390 (qualification 7), 9303 (33 and 57) and 8223 (47) were judged by Claude agents too. The software itself uses the side cameras in one match only.
   The red wall in the camera fit is off by 3 to 4 inches. Robots are out of sight for 8.5% of the time with the short gaps counted.
 - **Hemlock** (a division of Michigan's state championship): 91% of its names are confirmed. One camera, so no scoring attempts are
   counted. Fuel per robot fits the official ratings less well than at most events (correlation 0.87), because few scoring attempts are seen
@@ -246,13 +256,13 @@ Honest limits:
   for eight high scorers. **Robot passes are not counted at present**, so the site shows none: on 41 clips of the
   hardest event the older way found 13 where an AI count has 312. A new pass counter finds about half of those, but in one whole
   match about a quarter of what it counted were no passes.
-- **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville, Hemlock and the Mid-Atlantic District Championship, whose broadcasts have no alliance views, nor in 23
+- **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville, Hemlock, the Mid-Atlantic District Championship and the Indiana State Championship, whose broadcasts have no alliance views, nor in 23
   matches at Durham, ten at Humber and one at Half Moon Bay, nor for blue in Chesapeake's qualifications 16, 90, 99 and 105; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
   scored while hardly any attempt was counted, the ranges are wider: 9 of 1,236 alliances at nine Ontario events.
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
   it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
-  video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.8% of the official
-  count goes to no robot: human players get 4.2%, 1.5% has no source, and 0.2% is not read. At Cabarrus it is 25%, mostly given to human players.
+  video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.9% of the official
+  count goes to no robot: human players get 4.3%, 1.5% has no source, and 0.2% is not read. At Cabarrus it is 25%, mostly given to human players.
   In 1,107 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
   there, often by 2 to 3 each; the match and team pages say so.
   One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
@@ -307,6 +317,8 @@ uv run python -m pytest tests                                    # the pipeline,
 node --test tests/dashboard/*.mjs tests/hosting/*.mjs            # the website, a second
 ```
 
+The website also runs with public data only: `python3 dashboard/get_data.py` fetches one event, then `python3 dashboard/server.py`.
+
 The scripts in `experiments/pc_rematch/`, `experiments/vast_rematch/` and parts of `experiments/synthetic/` are made for the author's own
 computers (`steammachine` is the home PC) and rented machines. They are here as a record, not as tools for others.
 
@@ -331,6 +343,7 @@ existing TBA cache, but schedules and results cannot be fetched.
 
 ## Documentation
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to help, and what runs without the models.
 - [docs/README.md](docs/README.md): index of the docs.
 - [docs/architecture.md](docs/architecture.md): stages, models, machines, site, hosting, 3D replay, lessons.
 - [docs/pipeline.md](docs/pipeline.md): running reference.
@@ -353,8 +366,10 @@ use Ultralytics. The website does not run it.
 
 Not ours, so not covered by the MIT licence:
 
-- **Pictures and clips from broadcasts** (`docs/images/`, `dashboard/img/landing/`, `experiments/synthetic/images/`) belong to the
-  event broadcasters.
+- **Pictures and clips from broadcasts** (`docs/images/`, `dashboard/img/landing/clip*`, `experiments/synthetic/images/`), and the score bar
+  characters cut from them (the `*_templates.npz` files, `tests/nccab_shift_box.png`), belong to the event broadcasters.
+- **FIRST's REBUILT artwork** belongs to FIRST. It can be seen in the broadcast pictures and in the simulated matches
+  (`experiments/synthetic/sim_matches_images/`, `dashboard/img/landing/sim_*.jpg`).
 - **Team icons** (`dashboard/img/teams/avatars.png`) belong to the teams. They come from The Blue Alliance.
 - **`src/frc_vision_scout/epa.py`** follows the code of [Statbotics](https://github.com/avgupta456/statbotics) (MIT, Copyright (c) 2020 Abhijit Gupta): its licence is in [THIRD_PARTY.md](THIRD_PARTY.md).
 - **`experiments/synthetic/baku_hip.diff`** changes files of [Baku](https://github.com/anomalyco/baku) and is under its licence, GPL-3.0-or-later.

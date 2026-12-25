@@ -48,6 +48,7 @@ import json
 import math
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -208,6 +209,14 @@ def _no_gpu_queries(torch) -> None:
     torch.cuda.device_count = lambda: 0
 
 
+FILLERS = 3
+
+
+def _fill(a: np.ndarray, crops: list, k: int) -> None:
+    for i in range(k, len(crops), FILLERS):
+        np.copyto(a[i], crops[i])
+
+
 class YoloRobotDetector:
     def __init__(self, weights: Path = DEFAULT_WEIGHTS, conf: float = 0.01, imgsz: int = 1920,
                  device: str | None = None, iou: float = 0.5, band: tuple[int, int] | None = None,
@@ -267,6 +276,25 @@ class YoloRobotDetector:
         v = os.environ.get("FRC_DETECT_BATCH")
         return int(v) if v else (FAST_BATCH if self.fast else DEFAULT_BATCH)
 
+    def to_card(self, crops: list[np.ndarray], torch):
+        """The batch on the card. One fixed (pinned) buffer, filled by helper threads: a fresh array was filled here and then copied a second time by
+        the driver, together a third of this thread's time (experiment 106). The copy to the card is waited for, so the buffer is free again."""
+        from .parallel import offload
+
+        if not offload("card"):
+            return torch.from_numpy(np.stack(crops)).to(self.dev)
+        n, shape = crops[0].size, crops[0].shape
+        if any(c.shape != shape for c in crops):
+            raise ValueError("the pictures of a batch have different sizes")
+        if getattr(self, "_buffer", None) is None or self._buffer.numel() < n * len(crops):
+            self._buffer = torch.empty(n * len(crops), dtype=torch.uint8, pin_memory=self.dev.type == "cuda")
+            self._fillers = getattr(self, "_fillers", None) or ThreadPoolExecutor(FILLERS)
+        t = self._buffer[:n * len(crops)].view(len(crops), *shape)
+        a = t.numpy()
+        for j in [self._fillers.submit(_fill, a, crops, k) for k in range(FILLERS)]:
+            j.result()
+        return t.to(self.dev)
+
     def _detect_batch_fast(self, crops: list[np.ndarray]) -> list[np.ndarray]:
         """Per frame an (n, 8) float32 array x0, y0, x1, y1, conf, cls, kx, ky (band coordinates). Same selection as
         ultralytics non_max_suppression (best class, conf > self.conf, class-aware NMS at self.iou, max_det 300),
@@ -276,7 +304,7 @@ class YoloRobotDetector:
 
         h, w = crops[0].shape[:2]
         with torch.inference_mode():
-            x = torch.from_numpy(np.stack(crops)).to(self.dev)
+            x = self.to_card(crops, torch)
             x = x.flip(-1).permute(0, 3, 1, 2).contiguous()  # BGR->RGB, BCHW
             x = (x.half() if self.half else x.float()).div_(255)
             p = self.net(x)
@@ -328,23 +356,19 @@ class YoloRobotDetector:
 
     @staticmethod
     def _to_dicts(b, c, k, kp, CROP_Y0: int) -> list[dict]:
-        dets = []
-        for i in range(len(b)):
-            x0, y0, x1, y1 = b[i]
-            if kp is not None and kp[i, 0] > 0:
-                bx, by = kp[i]
-            else:
-                bx, by = (x0 + x1) / 2, y1 - 0.3 * (x1 - x0)
-            # keep the bumper point inside the box
-            bx = float(np.clip(bx, x0, x1))
-            by = float(np.clip(by, y0, y1))
-            dets.append(dict(x0=float(x0), y0=float(y0) + CROP_Y0, x1=float(x1),
-                             y1=float(y1) + CROP_Y0, alliance=NAMES[int(k[i])], conf=float(c[i]),
-                             bx=bx, by=by + CROP_Y0))
-        return dets
+        if not len(b):
+            return []
+        x0, y0, x1, y1 = b.T
+        bx, by = (x0 + x1) / 2, y1 - 0.3 * (x1 - x0)
+        if kp is not None:
+            has = kp[:, 0] > 0
+            bx, by = np.where(has, kp[:, 0], bx), np.where(has, kp[:, 1], by)
+        bx, by = np.clip(bx, x0, x1), np.clip(by, y0, y1)      # keep the bumper point inside the box
+        return [dict(x0=a, y0=e + CROP_Y0, x1=f, y1=g + CROP_Y0, alliance=NAMES[int(q)], conf=p, bx=u, by=v + CROP_Y0)
+                for a, e, f, g, q, p, u, v in zip(*(z.tolist() for z in (x0, y0, x1, y1, k, c, bx, by)))]
 
 
-def _prefetched(it, depth: int = 64):
+def _prefetched(it, depth: int = 40):
     """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
     network. Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
     keeps its frames in memory (experiment 105)."""

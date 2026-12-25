@@ -224,7 +224,8 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
   what it needs and changes nothing; `js/data.js` keeps only the last loaded `frames.json`, for any other match the
   replay gets the file's versioned URL), `field.json`, and `replay3d/team_types.json?v=<version>` (season robot types,
   tall or low; below). Without the team types every robot is drawn tall.
-- The page drives time. The replay is mounted with `clock: "host"` (it never advances time itself, and no call the
+- The page drives time. The replay is mounted with `clock: "host"` (while playing it runs on between the frames the page sends
+  and steers to them, so the picture moves at the screen's rate, not at 30 frames a second; paused it shows exactly the frame sent; no call the
   page makes on it fires a callback, so nothing echoes), `keyboard: "none"` (the page's keys work everywhere, also in
   full screen) and `ui: {scoreBar: "fullscreen", timeline: "fullscreen", chips: "fullscreen"}`: its own score bar,
   play / scrub / speed row and team chips are hidden in the page (which has its own score strip, transport, timeline
@@ -233,7 +234,8 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
   - Page to replay, on every render of Playback (each frame change, and each play / pause / speed change of the
     page's player, which re-renders): `seek(sec)` to the frame shown, in seconds from the match start (`meta.json`
     `events.match_start`, else the first tracked frame, as the replay counts), and `play()` / `pause()` / `setRate(x)`
-    when the player's state differs from what was last given, so its full-screen controls show the truth.
+    when the player's state differs from what was last given: they start, stop and pace the replay's time between
+    frames, and its full-screen controls show the truth.
   - Replay to page: its controls only ask. `onRequestPlay` / `onRequestPause` play or pause the page's player;
     `onRequestSeek(sec)` seeks the page to that frame (light "scrub" seeks while asked repeatedly, one full seek
     200 ms after the last, then the frame is sent back, because the replay ignores `seek()` while its bar is dragged);
@@ -375,6 +377,11 @@ and a short Python script that takes the ZIPs. The spreadsheets are made in the 
 Files are in metres, spreadsheets in feet. Passes are left out of the spreadsheets (`PASS_NOTE` in `js/data.js`). `/data` is the page
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
 itself, because Cloudflare refuses Python's default name.
+
+**Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
+real match it follows. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
+--from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
+site: upload a new match's ZIP before the page that links to it goes live.
 
 **The ZIPs** are made by `python3 dashboard/event_zips.py`, after an export and before `hosting/sync.py`: `data/dashboard/downloads/<event>.zip`
 and the list of them, `downloads/index.json` (version = hash of the file, asked for with `?v=`). A rerun makes only the events that
@@ -814,6 +821,7 @@ dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall 
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
+dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json)
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
@@ -839,6 +847,7 @@ src/frc_vision_scout/dashboard_library.py  robot photo library -> data/dashboard
 src/frc_vision_scout/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,
                                       match-input helper
 dashboard/server.py                   local server
+dashboard/get_data.py                 fetches one event's public data from frcscout.app, for people without an export of their own
 src/frc_vision_scout/dashboard_export.py   exporter
 src/frc_vision_scout/dashboard_season.py   season aggregate and per-match figures for the list pages
                                       (data/dashboard/season.json, data/dashboard/season_matches.json)
