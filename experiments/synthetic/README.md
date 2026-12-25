@@ -2983,7 +2983,7 @@ cameras (`clip_start` and `hide`, a pattern of object names a camera does not dr
 - `cad25.py` turns FIRST's 2025 field CAD into a small file with a surface per part, and takes out the six cages, which hang and
   swing. The CAD and what is made from it stay out of the repository.
 - `field25.py` adds what the CAD lacks: carpet, tags, displays, barge prints, coral, algae and where each piece sits.
-  `venue25.py` is the hall, `robots25.py` the six robots with moving lifts, arms and intakes, built by hand from the broadcast.
+  `venue25.py` is the hall, `robots25.py` the six robots with moving lifts, arms and intakes, modelled from the broadcast.
 - `layout25.py` draws that broadcast's screen (it is not this season's), and `finish25.py` puts the pictures into it.
 - `build25.py` makes a job from a list of moments. For now it makes stills only: `stills_2025oncmp_f1m1.json` has four, with
   robots and pieces placed by Claude from the video.
@@ -2993,5 +2993,12 @@ two cage cameras that replace them in the last 20 seconds. In a full-size still,
 same pixel as in the real broadcast. Colours follow a curve per camera measured on the four real frames; of twelve
 patches of carpet, wall and floor checked, most end within 15 levels (of 255); the station wall and one carpet patch are 25 to 35 off. One card (RTX 4090, OptiX) drew the stills.
 
+The robots were rebuilt the same day by an outside model (GPT-6.3 Astra) from real close-ups, with its own test renders on a rented
+card (about $0.43): 12,000 to 25,000 faces each instead of 1,600 to 3,700, cloth bumpers with seams, each team's own number
+style, printed boards with invented lettering, more moving parts (inner lift stages, wrist, folding intake and funnel).
+`robots25_parts.py` holds the shared parts and `robots25_preview.py` the flat preview. It compared 22 views with the video. Checked again
+by Claude: every shape valid, every surface known, the same result on every build, and nothing below the floor over 90 poses
+per robot. Collisions between a robot's own parts were not tested.
+
 Not done: robots that move from tracks, truth files for a whole match, clips. Known differences: people do not stand where the
-real ones stood, the far crowd is less dense, and robots carry no sponsor boards.
+real ones stood, the far crowd is less dense, robots look cleaner than the real ones, and the LED strips do not change colour.

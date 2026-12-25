@@ -166,7 +166,7 @@ def algae_map(path):
     w, h = 1024, 512
     rng = np.random.default_rng(5)
     base = np.empty((h, w, 3), "f")
-    base[:] = (74, 176, 138)
+    base[:] = (104, 190, 158)
     yy, xx = np.mgrid[0:h, 0:w]
     base *= (1 + .035 * np.sin(xx * .55 + yy * .3) * np.sin(yy * .55) + .02 * rng.standard_normal((h, w)))[:, :, None]
     im = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
