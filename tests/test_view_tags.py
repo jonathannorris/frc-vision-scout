@@ -190,3 +190,65 @@ def test_place_reads_glaring_tags_only_after_darkening(monkeypatch):
     monkeypatch.setenv(VT.ENV, "normal")
     old, seen2 = VT.place(frames, MATCH, IE.solve_view)
     assert old == IE.solve_view(seen2) and "method" not in old
+
+
+def _place_of(p):
+    import cv2
+
+    return (-cv2.Rodrigues(p[3:6])[0].T @ p[6:9]).ravel().tolist()
+
+
+def test_one_tag_is_enough_when_the_cameras_place_is_known():
+    p, lib = _camera(), VT.library(MATCH)
+    at = _place_of(p)
+    far = [16.54 - at[0], 8.07 - at[1], at[2]]      # the other alliance's corner is offered too
+    for tags in ((26,), (25,), (25, 26)):
+        fit = VT.held_fit(_quads(p, tags), lib, [far, at], SIZE)
+        assert VT.check(fit, lib, SIZE, min_tags=1) is None and VT.check(fit, lib, SIZE) is not None      # fewer than three tags: only this step may use it
+        assert np.linalg.norm(np.subtract(fit["camera_xyz_m"], at)) < 0.1 and _off(fit, p) < 3.0, tags
+    assert VT.held_fit(_quads(p, (26,)), lib, [[8.0, 4.0, 3.0]], SIZE) is None                  # no such camera stands there
+
+
+def test_place_uses_the_events_places_last(monkeypatch):
+    p = _camera()
+    q = _quads(p, (26,))
+    blank = np.zeros((4, 540, 956, 3), np.uint8)
+    glare = lambda frames: {"reads": [(k, VT.GLARE_GAMMA, 2, t, x) for k in range(4) for t, x in q.items()], "squares": []}      # noqa: E731
+    solve = lambda tags: {"ok": False, "why": f"{len(tags)} tags"}      # noqa: E731
+    monkeypatch.setattr(VT, "scan", lambda frames: {"reads": [], "squares": []})
+    monkeypatch.setattr(VT, "scan_glare", glare)
+    monkeypatch.setattr(VT, "view_places", lambda m: [])
+    assert not VT.place(blank, MATCH, solve, "split", SIZE)[0]["ok"]                              # one tag and no place: no camera, as before
+    monkeypatch.setattr(VT, "view_places", lambda m: [_place_of(p)])
+    fit = VT.place(blank, MATCH, solve, "split", SIZE)[0]
+    assert fit["ok"] and fit["method"] == "place" and fit["glare"] and _off(fit, p) < 3.0
+    out = VT.settle({"blue": fit}, {}, {}, 30)["blue"]                                            # and no robots to compare: not used
+    assert not out["ok"] and "only 0 robots" in out["why"]
+
+
+def test_glare_reading_sees_the_red_channel():
+    """White that has run over a tag's black squares in blue and green, but not in red."""
+    import cv2
+
+    d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    tag = cv2.copyMakeBorder(cv2.resize(cv2.aruco.generateImageMarker(d, 26, 8), (40, 40), interpolation=cv2.INTER_NEAREST), 8, 8, 8, 8, cv2.BORDER_CONSTANT, value=255)
+    f = np.full((120, 160, 3), 60, np.uint8)
+    f[30:86, 50:106] = np.dstack([np.full_like(tag, 255), np.full_like(tag, 250), np.where(tag > 0, 255, 150)])
+    got = VT.scan_glare([f])
+    assert {r[3] for r in got["reads"]} == {26}
+
+
+def test_no_camera_is_borrowed_where_the_cameras_are_turned(tmp_path, monkeypatch):
+    import json
+
+    from frc_vision_scout import config as cfg, views
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    monkeypatch.setenv(views.POOL_ENV, str(tmp_path))
+    d = tmp_path / "2026xx_qm2"
+    d.mkdir()
+    (d / views.CAMERAS_FILE).write_text(json.dumps({"layout": "split", "cameras": {"blue": {"ok": True, "dist_ok": True, "camera_xyz_m": [1, 8, 1]}}}))
+    monkeypatch.setattr(VT, "view_places", lambda m: [])
+    assert set(views.event_camera_pool("2026xx_qm1", "split")) == set(views.event_cameras("2026xx_qm1", "split")) == {"blue"}
+    monkeypatch.setattr(VT, "view_places", lambda m: [[1, 8, 1]])
+    assert not views.event_camera_pool("2026xx_qm1", "split") and not views.event_cameras("2026xx_qm1", "split")
