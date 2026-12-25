@@ -378,6 +378,11 @@ Files are in metres, spreadsheets in feet. Passes are left out of the spreadshee
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
 itself, because Cloudflare refuses Python's default name.
 
+**Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
+real match it follows. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
+--from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
+site: upload a new match's ZIP before the page that links to it goes live.
+
 **The ZIPs** are made by `python3 dashboard/event_zips.py`, after an export and before `hosting/sync.py`: `data/dashboard/downloads/<event>.zip`
 and the list of them, `downloads/index.json` (version = hash of the file, asked for with `?v=`). A rerun makes only the events that
 changed; `--check` compares every ZIP with the match files, byte for byte. Where the site has newer matches than a ZIP, the page says so;
@@ -816,6 +821,7 @@ dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall 
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
+dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json)
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
