@@ -8,6 +8,8 @@ pass (no video kept in memory) and cached in data/work/<match>/track/appearance.
 """
 from __future__ import annotations
 
+import os
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -165,8 +167,9 @@ def crop_box(img, x0, y0, x1, y1, pad=0.25, scale=3, out_hw=(270, 330)):
 
 
 def pick_sheet_frames(tr: pd.DataFrame, slot: str, n: int = 10, min_sep_m: float = 1.5,
-                      min_conf: float = 0.5) -> list[int]:
-    """n frames spread across the match where the slot is confidently detected and isolated."""
+                      min_conf: float = 0.5, among=None) -> list[int]:
+    """n frames spread across the match where the slot is confidently detected and isolated. among: only these frames; a part of the match in which
+    none of them is isolated then takes one that is not."""
     s = tr[tr.slot == slot].set_index("frame")
     pos = tr.pivot(index="frame", columns="slot", values=["x_m", "y_m"])
     others = [o for o in tr.slot.unique() if o != slot]
@@ -183,6 +186,10 @@ def pick_sheet_frames(tr: pd.DataFrame, slot: str, n: int = 10, min_sep_m: float
     out = []
     for a, b in zip(edges[:-1], edges[1:]):
         c = ok[(ok.index >= a) & (ok.index < b)]
+        if among is not None:
+            c = c[c.index.isin(among)]
+            if not len(c):
+                c = s[(s.index >= a) & (s.index < b) & (s.status == "detected") & s.index.isin(among)]
         if len(c):
             # prefer large (near-side) boxes with high confidence
             score = c.det_conf + 0.004 * (c.x1 - c.x0)
@@ -190,13 +197,32 @@ def pick_sheet_frames(tr: pd.DataFrame, slot: str, n: int = 10, min_sep_m: float
     return out
 
 
+SHEET_KEYS = 25      # key frames in the match from which the sheet makes do with them
+
+
+def sheet_pictures(match_id: str, tr: pd.DataFrame, slots: list[str], n: int) -> tuple[dict, dict]:
+    """({slot: frames}, {frame: picture}). From the video's key frames, which can be decoded alone (a second instead of the whole match); from any
+    frame, in one pass over the video, with FRC_SHEET_FRAMES=all, with too few key frames, or when that fails."""
+    from .video import key_frames, read_key_frames
+
+    if os.environ.get("FRC_SHEET_FRAMES", "").strip().lower() != "all":
+        try:
+            keys = sorted(set(key_frames(match_id)) & set(tr.frame))
+            if len(keys) >= SHEET_KEYS:
+                picks = {s: pick_sheet_frames(tr, s, n, among=keys) for s in slots}
+                return picks, {f: x[:540] for f, x in read_key_frames(match_id, {f for v in picks.values() for f in v}).items()}
+        except Exception as e:  # noqa: BLE001 - the video has every frame
+            print(f"identity sheet: key frames not used ({type(e).__name__}: {e})"[:300], flush=True)
+    picks = {s: pick_sheet_frames(tr, s, n) for s in slots}
+    return picks, grab_frames(match_id, [f for v in picks.values() for f in v])
+
+
 def identity_sheet(match_id: str, tr: pd.DataFrame, ident: dict, n: int = 10):
     if not cfg.video_path(match_id).exists():      # a later run from the kept results (docs/vast-rematch.md)
         print("identity sheet: no video, not drawn", flush=True)
         return
     slots = ["R1", "R2", "R3", "B1", "B2", "B3"]
-    picks = {s: pick_sheet_frames(tr, s, n) for s in slots}
-    imgs = grab_frames(match_id, [f for v in picks.values() for f in v])
+    picks, imgs = sheet_pictures(match_id, tr, slots, n)
     CH, CW = 270, 330
     LW = 170
     sheet = np.full((len(slots) * (CH + 24), LW + n * CW, 3), 255, np.uint8)

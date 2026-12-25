@@ -7,7 +7,11 @@ it the detector's pass (one_pass.py) does the same work on the same pictures and
               detections.csv, as always (identity.select_crops); the exact crop is then cut from the cut-out.
   end views   identity_endview.EndViews itself, with the detector that is already loaded: boxes, crops, cameras.
 take() hands them over once and removes the file. Anything that does not fit (no file, another match period, video, layout, weights or setting, a box
-without a cut-out) gives None, and the reader takes everything from the video as before."""
+without a cut-out) gives None, and the reader takes everything from the video as before.
+
+The matcher (identity_match_model.one_match) reads the video too, for a picture of every tracked robot twice a second. Its boxes are the detector's own,
+and it takes every picture through a JPEG, so Looks keeps that JPEG of every box on those frames (work/<match>/matcher/kept_looks.pkl, some 15 MB) and
+take_looks() hands them over once, with the same rules."""
 from __future__ import annotations
 
 import os
@@ -150,3 +154,97 @@ def exact(main: dict, d):
         crops.append(c.copy())
         cx[j], cy[j] = xa, ya
     return crops, cx, cy
+
+
+# ------------------------------------------------------------------ the matcher's pictures
+RATE = 2.0      # a second, as identity_match_model.one_match
+
+
+def looks_path(m: str):
+    return cfg.WORK_DIR / m / "matcher" / "kept_looks.pkl"
+
+
+def looks_key(m: str, a: int, b: int, rate: float) -> dict:
+    import cv2
+
+    from . import detect, identity_match_model as MM, interlace
+    from .layout import match_spec
+    from .video import video_frame_step
+
+    v, w = cfg.video_path(m), detect.weights_for(m)
+    return {"version": VERSION, "period": (int(a), int(b)), "step": int(round(MM.FPS / rate)), "cut": (MM.PX, MM.SIDE_K, MM.SIDE_MIN, MM.FW, MM.FH),
+            "opencv": cv2.__version__, "video": (v.name, v.stat().st_size), "frame_step": video_frame_step(m), "layout": repr(match_spec(m)),
+            "woven": repr(interlace.parts(m)), "weights": (w.name, w.stat().st_size)}
+
+
+class Looks:
+    """The part of one_pass.Taps."""
+
+    name = "looks"
+
+    def __init__(self, m: str):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from .overlay import require_events
+
+        looks_path(m).unlink(missing_ok=True)
+        ev, self.m = require_events(m), m
+        self.a, self.b = int(ev["match_start"]), int(ev["match_end"])
+        self.key = looks_key(m, self.a, self.b, RATE)
+        self.pool, self.jobs = ThreadPoolExecutor(1), []
+
+    def add(self, i, fr):
+        pass
+
+    def flushed(self, idx, frames, rows):
+        from .detect import table
+
+        d = table(rows)      # the boxes as detections.csv, and with it tracks.csv, has them
+        d = d[d.frame.between(self.a, self.b) & ((d.frame - self.a) % self.key["step"] == 0)]
+        if len(d):
+            at = dict(zip(idx, frames))
+            self.jobs.append(self.pool.submit(jpegs, {int(f): at[f] for f in d.frame.unique()}, d[["frame", "x0", "y0", "x1", "y1"]].to_numpy(float)))
+
+    def finish(self):
+        doc = {"key": self.key, "jpeg": {k: v for j in self.jobs for k, v in j.result().items()}}
+        self.pool.shutdown()
+        p = looks_path(self.m)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(f".tmp{os.getpid()}")
+        try:
+            with open(tmp, "wb") as f:
+                pickle.dump(doc, f, protocol=5)
+            os.replace(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return f"ok: {len(doc['jpeg'])} pictures, {p.stat().st_size / 1e6:.0f} MB"
+
+    def drop(self):
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def jpegs(at: dict, boxes) -> dict:
+    from . import identity_match_model as MM
+
+    return {(int(f), *b): MM.encoded(MM.cut(at[int(f)][:MM.FH], b)[0]) for f, *b in boxes.tolist()}
+
+
+def take_looks(m: str, a: int, b: int, rate: float, rows: list[dict]):
+    """The JPEG of every row (frame, box) of one_match, or None = take them from the video. The file is gone afterwards."""
+    p = looks_path(m)
+    if not p.exists():
+        return None
+    try:
+        with open(p, "rb") as f:
+            doc = pickle.load(f)
+        why = None if doc["key"] == looks_key(m, a, b, rate) else "made for other settings"
+        got = None if why else [doc["jpeg"].get((r["frame"], *map(float, r["box"]))) for r in rows]
+        if got is not None and any(x is None for x in got):
+            why = f"{sum(x is None for x in got)} of {len(got)} boxes without a picture"
+    except Exception as e:  # noqa: BLE001 - the video has everything
+        why = f"{type(e).__name__}: {e}"
+    p.unlink(missing_ok=True)
+    if why:
+        print(f"[match] kept pictures not used ({why}); taken from the video", flush=True)
+        return None
+    return got

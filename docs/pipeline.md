@@ -1707,6 +1707,18 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   average, 4.1 more at Ontario's Technology division with its alliance views. All 581 accepted reads were the same, and with two streams the
   lowest free memory was no lower (5,722 MB against 5,490). As the files wait on the disk until the match is read, detection should not run far ahead:
   the queue there keeps it to 60 matches.
+- **The matcher's pictures from the same pass** (`kept_crops.Looks`, same switch, 24 Dec 2026). The matcher needs a picture of every tracked robot
+  twice a second and read the whole video for them. Its boxes are the detector's own and it takes each picture through a JPEG anyway, so the detector's pass
+  keeps those JPEGs (`data/work/<match>/matcher/kept_looks.pkl`, about 20 MB, removed when used; anything that does not fit: from the video as before).
+  On two matches of Tallahassee every batch the model gets was equal to the byte; the step without the models took 5.0 and 4.1 seconds instead of 11.5
+  and 14.9 on the Mac, and detection about one second more. Not yet timed on the home PC.
+- **The check sheet from key frames** (`video.read_key_frames`, `track_appearance.sheet_pictures`, the default). `identity_sheet` shows ten pictures of each
+  robot for a person to look at, and drawing it decoded the match once more. It now takes frames that the video can show without the ones
+  before them (with at least 25 of them in the match), so the sheet shows other moments than before. `FRC_SHEET_FRAMES=all`: any frame, as before; also
+  when the key frames cannot be used.
+- **Passes of one tracking run share their first steps** (`track._once`): detections, tracklets and the matcher's scores are made once, not in every pass with
+  and without the alliance views. With the sheet the final tracking took 5.7 and 10.0 seconds instead of 16.8 and 21.3 on the Mac; tracks and identities
+  the same.
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.

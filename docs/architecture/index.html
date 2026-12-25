@@ -1048,7 +1048,10 @@ const RUNS = [
     chips: [["never read before, now named", "218 of 634"], ["named wrongly", "0"], ["names confirmed without photos, 60 matches", "50%, now 63%"], ["with photos", "88.7%, unchanged"], ["Mid-Atlantic, robots read by eye", "10 of 20"]] },
   { when: "24 Dec 2026", tag: "speed", title: "The score bar is read in half the time",
     text: "Reading the score bar was a step of plain code that turned every whole picture of the video into colours, to look at a few small boxes. Now only the rows of the bar are taken out of the video, and a small program in Blood reads them. Where a digit is too close to call, the old reader decides. On 14 matches of all kinds of broadcast the result is the same to the byte. The graphics card's video chip was tried for the decoding too: also exact, but slower.",
-    chips: [["14 matches, five at once", "122 s, now 53 s"], ["one match alone", "13 to 17 s, now 6 to 11 s"], ["results", "the same"]] }
+    chips: [["14 matches, five at once", "122 s, now 53 s"], ["one match alone", "13 to 17 s, now 6 to 11 s"], ["results", "the same"]] },
+  { when: "24 Dec 2026", tag: "speed", title: "Fewer trips through the same video",
+    text: "Two more steps read the whole video again for a few small pictures. The comparison of the robots' looks now gets its pictures from the robot detector, which has seen every frame already. The sheet that lets a person check the names is drawn from frames the video can show on their own. And tracking, which goes over a match more than once, does its first steps only once.",
+    chips: [["looks, without the model", "11.5 s, now 5.0 s (Mac)"], ["final tracking", "16.8 s, now 5.7 s (Mac)"], ["tracks and names", "the same"]] }
 ];
 
 /* Detection time per match. seconds = bar length; range = [low, high] if a range was measured;

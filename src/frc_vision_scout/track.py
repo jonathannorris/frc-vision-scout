@@ -949,7 +949,33 @@ def _video_tl(tl: pd.DataFrame, fm) -> pd.DataFrame:
     return out
 
 
-def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
+_SAME: dict | None = None      # what every pass of one run() makes alike, pickled; None outside run()
+
+
+def _once(name: str, make):
+    """make(), or a fresh copy of what it gave an earlier pass of the same run()."""
+    import pickle
+
+    if _SAME is None:
+        return make()
+    if name not in _SAME:
+        got = make()
+        _SAME[name] = pickle.dumps(got, protocol=pickle.HIGHEST_PROTOCOL)
+        return got
+    return pickle.loads(_SAME[name])
+
+
+def run(match_id: str, *args, **kw) -> dict:
+    """run_passes(); the steps its passes have in common are done once (the detections, the tracklets, the matcher's scores)."""
+    global _SAME
+    _SAME = {}
+    try:
+        return run_passes(match_id, *args, **kw)
+    finally:
+        _SAME = None
+
+
+def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
         auto_identity: bool | None = None, position_offset: float | None = None,
         identity_source: str | None = None) -> dict:
     """Track one match (see _run for the arguments).
@@ -1123,11 +1149,16 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         print(f"broadcast stalls: {fm.total} frames cut ({', '.join(f'{a}-{b - 1}' for a, b in fm.cuts)}); tracking "
               f"match frames {f_lo}..{f_end}", flush=True)
 
-    d = prepare_detections(match_id, v_lo, v_end, cal, log, offset_m=position_offset, fmap=fm)
-    if not fm.empty:   # match frames from here on; vframe keeps the video frame
-        d["vframe"] = d.frame.to_numpy()
-        d["frame"] = fm.to_m(d.frame.to_numpy())
-    tracks = build_tracklets(d)
+    def start():
+        lg: dict = {}
+        d = prepare_detections(match_id, v_lo, v_end, cal, lg, offset_m=position_offset, fmap=fm)
+        if not fm.empty:   # match frames from here on; vframe keeps the video frame
+            d["vframe"] = d.frame.to_numpy()
+            d["frame"] = fm.to_m(d.frame.to_numpy())
+        return d, build_tracklets(d), lg
+
+    d, tracks, lg = _once("start", start)
+    log.update(lg)
     if split:
         tracks = split_at_events(tracks, d, log)
     from . import track_joint as TJ
@@ -1295,7 +1326,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         from . import identity_combine as IC
 
         if IC.picture_weight() > 0:
-            pic_cost = IC.picture_cost(fm.reads_to_match(IC.crop_scores(match_id)), tracks, d, teams,
+            pic_cost = IC.picture_cost(fm.reads_to_match(_once("crop_scores", lambda: IC.crop_scores(match_id))), tracks, d, teams,
                                        IC.picture_weight())
             log["picture_cost"] = {"weight": IC.picture_weight(), "tracklets": len({t for t, _ in pic_cost})}
 
