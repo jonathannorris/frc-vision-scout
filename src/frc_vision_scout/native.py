@@ -298,8 +298,9 @@ def ball_open(fg: np.ndarray, mask: tuple) -> tuple[np.ndarray, np.ndarray]:
     return out, half
 
 
-def ball_pieces(opened: np.ndarray, area) -> tuple[np.ndarray, np.ndarray]:
-    """The balls of an opened picture: (rows u, v, radius, piece x, y, area, width, height, cores in it; core length, cos, sin of each)."""
+def ball_pieces(opened: np.ndarray, area) -> tuple[np.ndarray, np.ndarray] | None:
+    """The balls of an opened picture: (rows u, v, radius, piece x, y, area, width, height, cores in it; core length, cos, sin of each). None: a
+    piece in it is for Python."""
     from .seasons.y2026 import view_balls as V
     h, (_, _, wide, whole) = opened.size // 240, ball_tables(V.LOW, V.HIGH)
     room, pixels = 4096, max(int(np.bitwise_count(opened).sum()) * 3, 1)
@@ -309,6 +310,8 @@ def ball_pieces(opened: np.ndarray, area) -> tuple[np.ndarray, np.ndarray]:
         if n != -1:
             break
         room *= 4
+    if n == -3:
+        return None
     if n < 0:
         raise KernelError("ball_pieces: a piece larger than it has round shapes for")
     core, c = core[:n], core[:n, [9, 10, 10, 11]].copy()

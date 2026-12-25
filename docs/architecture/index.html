@@ -1051,7 +1051,10 @@ const RUNS = [
     chips: [["14 matches, five at once", "122 s, now 53 s"], ["one match alone", "13 to 17 s, now 6 to 11 s"], ["results", "the same"]] },
   { when: "24 Dec 2026", tag: "speed", title: "Fewer trips through the same video",
     text: "Two more steps read the whole video again for a few small pictures. The comparison of the robots' looks now gets its pictures from the robot detector, which has seen every frame already. The sheet that lets a person check the names is drawn from frames the video can show on their own. And tracking, which goes over a match more than once, does its first steps only once.",
-    chips: [["looks, without the model", "11.5 s, now 5.0 s (Mac)"], ["final tracking", "16.8 s, now 5.7 s (Mac)"], ["tracks and names", "the same"]] }
+    chips: [["looks, without the model", "11.5 s, now 5.0 s (Mac)"], ["final tracking", "16.8 s, now 5.7 s (Mac)"], ["tracks and names", "the same"]] },
+  { when: "24 Dec 2026", tag: "speed", title: "Fuel in the air is found with less work",
+    text: "To see which robot scores, every frame is searched for moving yellow. That search now runs in Blood. The first version differed from the old one in the last digit of 5 radii out of 826,798, because the PC's picture library rounds large shapes in its own way; such shapes now go to the old code, and the results are the same.",
+    chips: [["one match alone", "31 s, now 18 s"], ["four at once", "47 s, now 29 s"], ["results", "the same"]] }
 ];
 
 /* Detection time per match. seconds = bar length; range = [low, high] if a range was measured;

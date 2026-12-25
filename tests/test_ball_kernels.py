@@ -56,6 +56,13 @@ def test_pieces_of_every_shape(monkeypatch):
         m1, b1 = V._frame_balls(3, fg, V.FIELD)
         m2, b2 = V._packed_balls(3, np.packbits(fg), V.FIELD)
         assert len(b1) > 20 and np.array_equal(m1, m2) and b1.tobytes() == b2.tobytes()
+    fg = np.zeros((540, 1920), np.uint8)                    # large and thick: Intel's library rounds these otherwise
+    for k in range(9):
+        cv2.ellipse(fg, (150 + 200 * k, 270), (20 + 14 * k, 30 + 12 * k), 17 * k, 0, 360, 1, -1)
+        cv2.circle(fg, (190 + 200 * k, 200), 12 + 5 * k, 1, -1)
+    m1, b1 = V._frame_balls(3, fg, V.FIELD)
+    m2, b2 = V._packed_balls(3, np.packbits(fg), V.FIELD)
+    assert b1[:, 4].max() > 40 and np.array_equal(m1, m2) and b1.tobytes() == b2.tobytes()
     m, b = V._packed_balls(3, np.zeros(540 * 240, np.uint8), V.FIELD)
     assert not m.any() and b.shape == (0, len(V.COLUMNS))
 

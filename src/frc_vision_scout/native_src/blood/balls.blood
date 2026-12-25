@@ -413,7 +413,8 @@ fn half_even(x: f64) -> i64 {
 
 /// view_balls._frame_balls: the balls of an opened picture (packed). set: rows, least piece, greatest piece, whole (distance), room for cores, room for
 /// pixels. core: u, v, radius, piece x, y, area, width, height, cores in the piece; then the spread xx, xy, yy and 1 where its last digits can turn an answer. px: the
-/// cores' pixels x, y in the piece, row by row; at: where each core's begin. Returns the number of cores, -1 without room, -2 a round shape too large.
+/// cores' pixels x, y in the piece, row by row; at: where each core's begin. Returns the number of cores, -1 without room, -2 a round shape too large,
+/// -3 a piece so thick that Intel's library rounds its distances otherwise (never seen under 32, 88,000 shapes): Python does this frame.
 @export("ball_pieces") @overflow(wrap)
 pub fn ball_pieces(a: [u8], set: [i64], wide: [i32], mut core: [f64], mut px: [i32], mut at: [i64]) -> i64 {
     let h = set[0].to_u64()
@@ -480,6 +481,7 @@ pub fn ball_pieces(a: [u8], set: [i64], wide: [i32], mut core: [f64], mut px: [i
                 for depth in 0..3u64 {
                     let top = distance(m, w, hh, set[3] != 0, mut ti, mut d).to_f64()
                     if top < 1.9 { break }
+                    if set[3] == 0 && top >= 32.0 { return -3 }
                     let thr = std.f64.max(0.7 * top, 1.2).to_f32()
                     for q in 0..cells { lab[q] = if d[q] > thr { 1 } else { 0 } }
                     let c = label(mut lab, w, hh, mut spare).to_u64()

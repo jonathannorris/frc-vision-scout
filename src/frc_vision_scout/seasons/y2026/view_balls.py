@@ -157,7 +157,9 @@ def _packed_balls(f: int, bits: np.ndarray, area_: Area) -> tuple[np.ndarray, np
 
     def fast():
         b, mask = native.ball_open(bits, area_.mask)
-        o, shape = native.ball_pieces(b, area_)
+        if (p := native.ball_pieces(b, area_)) is None:
+            return None
+        o, shape = p
         right = (o[:, 3] + o[:, 6] / 2 >= area_.middle).astype(int) if len(area_.left) > 1 else np.zeros(len(o), int)
         return mask, np.c_[np.full(len(o), float(f)), right, o[:, 0] + o[:, 3] - np.array(area_.left)[right], o[:, 1] + o[:, 4], o[:, 2], shape,
                            o[:, 5:9]].astype(np.float32).reshape(-1, len(COLUMNS))
