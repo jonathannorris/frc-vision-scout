@@ -266,6 +266,10 @@ match frames. Frame numbers stay video frames everywhere (the page seeks the vid
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
+
+A stretch in which the camera's fit does not hold, such as a broadcast camera that still zooms in when the match starts (2026nytr_qm6), is entered by
+hand in the match's `match.json`: `"no_picture": [{"frames": [first, end], "why": "...", "checked_by": "..."}]`. It stays match time, but the field camera's
+detections and launches there are not used, so there are no positions, speeds or attempts from it. `meta.json` `broadcast_stalls` lists it with its reason.
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.

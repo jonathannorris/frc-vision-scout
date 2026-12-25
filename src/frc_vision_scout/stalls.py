@@ -794,6 +794,20 @@ def freezes(ov, events: dict, fps: float, det, cuts=()) -> list[dict]:
 _CACHE: dict = {}
 
 
+def no_picture(entries: list | None) -> list[dict]:
+    """match.json "no_picture", entered by hand: stretches of the match in which the camera's fit does not hold, such as a broadcast camera that
+    still zooms in when the match starts (2026nytr_qm6). [{"frames": [first, end), "why": ..., "checked_by": ...}]. They stay match time, but
+    nothing is measured there: no detections, positions, speeds or attempts of the field camera."""
+    out = []
+    for e in entries or []:
+        a, b = (int(x) for x in e["frames"])
+        if b <= a or not e.get("why") or not e.get("checked_by"):
+            raise ValueError(f"no_picture: frames [first, end), why and checked_by are needed: {e}")
+        out.append({"kind": "no_picture", "period": None, "first_frame": a, "end_frame": a, "frames": 0, "seconds": 0.0, "unseen": [a, b], "applied": True,
+                    "clock": {}, "how": f"{e['why']} (checked by {e['checked_by']}): match time without a usable picture, nothing cut"})
+    return out
+
+
 def for_match(match_id: str, od: Path | None = None) -> dict:
     """The rule's result for a match from its output folder (overlay.csv, overlay_summary.json, detections.csv):
     detect()'s dict plus "applied" (False with FRC_STALL_CUT off, or when the inputs are missing) and "reason".
@@ -805,7 +819,7 @@ def for_match(match_id: str, od: Path | None = None) -> dict:
     if not enabled():
         return {"rule": RULE, "applied": False, "reason": f"{ENV} off", "stalls": [], "cuts": [], "unseen": [],
                 "cut_frames": 0, "cut_s": 0.0, "notes": []}
-    files = [d / "overlay.csv", d / "overlay_summary.json", d / "detections.csv"]
+    files = [d / "overlay.csv", d / "overlay_summary.json", d / "detections.csv", d / "match.json"]
     key = (str(d), tuple((p.stat().st_size, p.stat().st_mtime_ns) if p.exists() else None for p in files))
     if key in _CACHE:
         return _CACHE[key]
@@ -818,6 +832,10 @@ def for_match(match_id: str, od: Path | None = None) -> dict:
         det = pd.read_csv(files[2], usecols=["frame", "x0", "y0", "x1", "y1"]) if files[2].exists() else None
         fps = _fps(summ)
         res = {**detect(ov, summ.get("events"), fps, det), "applied": True, "reason": "", "fps": fps}
+        hand = no_picture(json.loads(files[3].read_text()).get("no_picture") if files[3].exists() else None)
+        if hand:
+            res["stalls"], res["unseen"] = res["stalls"] + hand, sorted(res["unseen"] + [x["unseen"] for x in hand])
+            res["notes"] = res["notes"] + [f"frames {x['unseen'][0]} to {x['unseen'][1] - 1}: {x['how']}" for x in hand]
     _CACHE.clear()
     _CACHE[key] = res
     return res
