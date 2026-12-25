@@ -134,7 +134,7 @@ def test_a_part_that_fails_is_left_out_and_a_full_card_is_not(monkeypatch):
             self.dropped = True
     t = one_pass.Taps.__new__(one_pass.Taps)
     good, bad = Part("views"), Part("colours", ValueError("no"))
-    t.m, t.parts, t.out = "m", [good, bad], {}
+    t.m, t.parts, t.out, t.after = "m", [good, bad], {}, one_pass.Inline()
     for i in range(5):
         t.add(i, None)
     assert good.n == 5 and bad.n == 3 and bad.dropped
@@ -290,3 +290,72 @@ def test_the_parts_hand_on_no_view_of_a_frame(monkeypatch, tmp_path):
     want = [TA.crop_feature(fr, *b) for b in boxes[:3]]
     assert len(f) == 3 and all(a.tobytes() == b.tobytes() for a, b in zip(f, want))
     assert all(not np.shares_memory(MM.cut_square(fr, b)[0], fr) for b in boxes)
+
+
+def test_boxes_to_rows_equal_one_by_one():
+    import numpy as np
+
+    from frc_vision_scout.detect import NAMES, YoloRobotDetector as Y
+
+    r = np.random.default_rng(3)
+    b = (r.random((400, 4)) * 900).astype(np.float32)
+    b[:, 2:] += b[:, :2]
+    c, k = r.random(400).astype(np.float32), r.integers(0, 2, 400)
+    kp = (r.random((400, 2)) * 1900 - 200).astype(np.float32)
+    for q in (kp, None):
+        want = []
+        for i in range(400):
+            x0, y0, x1, y1 = b[i]
+            bx, by = q[i] if q is not None and q[i, 0] > 0 else ((x0 + x1) / 2, y1 - 0.3 * (x1 - x0))
+            want.append(dict(x0=float(x0), y0=float(y0) + 160, x1=float(x1), y1=float(y1) + 160, alliance=NAMES[int(k[i])], conf=float(c[i]),
+                             bx=float(np.clip(bx, x0, x1)), by=float(np.clip(by, y0, y1)) + 160))
+        assert Y._to_dicts(b, c, k, q, 160) == want
+    assert Y._to_dicts(b[:0], c[:0], k[:0], kp[:0], 0) == []
+
+
+def test_batch_for_the_card_is_the_same_from_the_fixed_buffer(monkeypatch):
+    import numpy as np
+    import torch
+
+    from frc_vision_scout.detect import YoloRobotDetector as Y
+
+    d, r = object.__new__(Y), np.random.default_rng(1)
+    d.dev = torch.device("cpu")
+    for n, h in ((16, 64), (5, 64), (16, 32), (16, 96)):        # a short last batch, another band, a band that needs a larger buffer
+        crops = [r.integers(0, 255, (h, 48, 3), np.uint8) for _ in range(n)]
+        monkeypatch.setenv("FRC_DETECT_OFFLOAD", "off")
+        want = d.to_card(crops, torch).numpy()
+        monkeypatch.delenv("FRC_DETECT_OFFLOAD")
+        assert np.array_equal(d.to_card(crops, torch).numpy(), want) and np.array_equal(want, np.stack(crops))
+
+
+def test_finish_keeps_the_card_in_one_thread(monkeypatch):
+    import threading
+
+    from frc_vision_scout import one_pass
+
+    class Part:
+        def __init__(self, name):
+            self.name, self.seen, self.at = name, [], None
+
+        def flushed(self, idx, frames, rows):
+            self.seen += idx
+            if self.name == "looks":
+                raise ValueError("no")
+
+        def finish(self):
+            self.at = threading.current_thread()
+            return "ok"
+
+    for v in ("off", ""):
+        monkeypatch.setenv("FRC_DETECT_OFFLOAD", v)
+        t = object.__new__(one_pass.Taps)
+        parts = [Part(n) for n in ("views", "colours", "balls", "crops", "looks")]
+        t.m, t.parts, t.out, t.after = "m", list(parts), {}, one_pass.helper("after", 2)
+        for k in range(6):
+            t.flushed([2 * k, 2 * k + 1], [None, None], [])
+        out = t.finish()
+        assert [p.seen for p in parts[:4]] == [list(range(12))] * 4 and parts[4].seen == [0, 1]
+        assert list(out)[0] == "looks" and "ValueError" in out["looks"] and [out[p.name] for p in parts[:4]] == ["ok"] * 4
+        here = threading.current_thread()
+        assert [p.at is here for p in parts[:4]] == ([True] * 4 if v == "off" else [True, False, False, True])
