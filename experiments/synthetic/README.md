@@ -55,7 +55,7 @@ the live detector found.*
 | `robot_kit.py` | Robots built from parts to look like the real teams' robots, one profile per team written from the robot photo library; second version with drive base, mechanisms, hoppers and heaped fuel; also draws a robot flat-shaded without a render (section 8) |
 | `robot_compare.py` | Puts each simulated robot beside library photos of the same team, to judge the likeness by eye |
 | `ride_sim.py`, `contact_sim.py` | How robots ride over the bumps, and how they press against structures and each other instead of passing through |
-| `field_art.py` | Makes the printed graphics (tower wall, hub side panels, sponsor band) from FIRST's logo pack and field photos, into the job's own folder; nothing of FIRST's is stored in the repo |
+| `field_art.py` | Makes the printed graphics (tower wall, hub side panels, sponsor band) from FIRST's logo pack and field photos, into the job's own folder; FIRST's files are not in the repo |
 | `step_to_glb.py` | Converts FIRST's field CAD (STEP) to a mesh file the renderer can load; needs its own Python environment (section 8) |
 | `fuel_sim.py` | Simple top-down physics for the floor fuel: robots push, scatter and collect it. Invented, for looks and exact truth |
 | `shot_sim.py` | Launched fuel as balls with mass: flight with air drag, bounces, the hub's funnel and net, the trip through the hub and out onto the carpet, where `fuel_sim.py` takes over |
@@ -570,8 +570,8 @@ frame takes 3.7 s plus 0.7 s for the ID pass, against 1.9 s plus 0.2 s with the 
 done: a whole clip with the CAD field, scores on CAD-field frames, the overlay check against the CAD, and EEVEE with the
 CAD field. `contact_sim.py` and `ride_sim.py` still use the hand-built dimensions for what a robot can touch or climb.
 
-The CAD is FIRST's, with no licence shown and its drawings marked proprietary, so the converted file stays on the NAS
-and stills rendered from it stay out of the repo and off the public site.
+The CAD is FIRST's, with no licence shown and its drawings marked proprietary, so the converted file stays on the NAS.
+Pictures rendered with it are public only as the finished videos and small stills of them (`sim_matches_images/`, `dashboard/img/landing/sim_*.jpg`), by the owner's choice.
 
 ### Launched fuel that scores, and the look items of 12 December
 
@@ -2055,7 +2055,7 @@ with their paths made relative to the repo, and `start_parts.sh` and `pc/overlay
 names as arguments where the originals had them fixed; none has been run again since, only syntax-checked. Two
 project skills walk through each job from start to finish: `.claude/skills/render-sim-match/` and
 `.claude/skills/overlay-video/`. Still outside the repo, on purpose: job folders, pictures, videos and truth files
-(`data/work/` and the NAS), FIRST's CAD and artwork and anything made from them, the Baku build (NAS
+(`data/work/` and the NAS), FIRST's CAD and artwork and the textures made from them, the Baku build (NAS
 `synthetic_20261212/vast_kit/`), and the renting rules themselves (the user's `vast-gpu` skill).
 
 ```bash
@@ -2901,8 +2901,9 @@ view and its truth (no hub views) would be about 0.68 s a frame with the Workben
   position and size are good to about an inch or two. The signs' backs (what the drivers see), the stack lights'
   blinking states and the hub lights' warning pulse are not drawn. `cv_render.py` was not updated for the picture
   panels and was not re-run.
-- FIRST shows no licence for the logo pack, photos or manuals, and its brand rules limit logo use: the textures and
-  every still or clip rendered with them stay private (job folders under `data/work`, never the repo or the site).
+- FIRST shows no licence for the logo pack, photos or manuals, and its brand rules limit logo use: the files and
+  the textures stay private (job folders under `data/work`, never the repo or the site). The finished videos and the small
+  stills of them show the artwork and are public by the owner's choice; it is FIRST's and not under this repository's licence.
 - The hub's net is drawn darker and coarser than the real one looks on the broadcast, where it is close to invisible.
 - FIRST's evergreen field drawings (109 pages, read with `pdf_read.swift`) cover the perimeter parts and say nothing
   about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
