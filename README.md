@@ -145,7 +145,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,566 matches, 893 teams and 29 official in-season events:
+As of 24 Dec 2026 the site has 2,713 matches, 936 teams and 30 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -155,6 +155,7 @@ As of 24 Dec 2026 the site has 2,566 matches, 893 teams and 29 official in-seaso
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
 | Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
+| Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | Hemlock (Michigan) | 96 of 97 | Version 4 | two-way | 96 | none | none | 91 / 5 / 5% | 3.7% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
@@ -169,13 +170,13 @@ As of 24 Dec 2026 the site has 2,566 matches, 893 teams and 29 official in-seaso
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
-  Fuel split by counted scoring attempts: every event but Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 2,566 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
-  398 matches are flagged for a check of the names.
-- **Robots that did not play:** 167 in 154 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 164, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
-- **Not on the site:** 112 of 2,678 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah, 1 in Michigan).
+- **Newest versions:** made with detector version 4: Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
+  Fuel split by counted scoring attempts: every event but Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
+- **Names:** over the 2,713 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
+  505 matches are flagged for a check of the names.
+- **Robots that did not play:** 168 in 155 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 165, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
+- **Not on the site:** 112 of 2,825 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah, 1 in Michigan).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -192,6 +193,11 @@ As of 24 Dec 2026 the site has 2,566 matches, 893 teams and 29 official in-seaso
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
   are 4 to 17 fuel too low. Qualification 35 is left out: its video skips 43 seconds of the match. A Claude agent entered team 33's
   number in three matches; no person confirmed it.
+- **Mid-Atlantic District Championship:** all 147 matches, with every alliance total exactly the official one. One camera, so no scoring
+  attempts are counted; a team's fuel still fits the official ratings well (correlation 0.95). The bumper reader could not read the
+  numbers of 32 teams in about 37 matches: two Claude agents read them by eye, and no person confirmed them. 107 matches are flagged for
+  a check of the names. Red human players' throws are hardly in the picture. 98 videos begin with the match itself, and in 18 of them up to
+  1.4 seconds of autonomous are missing. Robots are out of sight for 3.8% of the time in gaps longer than a second, 7.3% with the short gaps.
 - Every robot has a team number, given by software; no person has confirmed them.
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
@@ -218,7 +224,7 @@ Honest limits:
   for eight high scorers. **Robot passes are not counted at present**, so the site shows none: on 41 clips of the
   hardest event the older way found 13 where an AI count has 312. A new pass counter finds about half of those, but in one whole
   match about a quarter of what it counted were no passes.
-- **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville and Hemlock, whose broadcasts have no alliance views, nor in 23
+- **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville, Hemlock and the Mid-Atlantic District Championship, whose broadcasts have no alliance views, nor in 23
   matches at Durham, ten at Humber and one at Half Moon Bay; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
   scored while hardly any attempt was counted, the ranges are wider: 9 of 1,236 alliances at nine Ontario events.
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
