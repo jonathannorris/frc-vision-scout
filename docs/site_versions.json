@@ -7,6 +7,7 @@
     {"name": "San Francisco", "region": "California", "events": ["2026casnf"], "detector": "houston", "scoring": "two-way"},
     {"name": "Utah", "region": "Utah", "events": ["2026utwv"], "detector": "houston", "scoring": "two-way"},
     {"name": "Sacramento", "region": "California", "events": ["2026casac"], "detector": "houston", "scoring": "two-way"},
+    {"name": "Chesapeake District Championship", "region": "Chesapeake", "events": ["2026chcmp"], "detector": "v4", "scoring": "two-way"},
     {"name": "Israel District Championship", "region": "Israel", "events": ["2026iscmp"], "detector": "houston", "scoring": "two-way"},
     {"name": "Tallahassee", "region": "Florida", "events": ["2026flta"], "detector": "houston", "scoring": "two-way"},
     {"name": "Mid-Atlantic District Championship", "region": "Mid-Atlantic", "events": ["2026mrcmp"], "detector": "v4", "scoring": "two-way"},
