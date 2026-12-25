@@ -880,6 +880,43 @@ qm30, 65 % of the slices read): 12.3 seconds cutting out the crops and 29.5 scor
 itself and 47 beside a second job. The full reading took 45 to 50 and 66 seconds at `2026micmp3`: another event with another
 picture, so no exact before and after. A group of ten matches takes 700 seconds instead of 940, about 51 matches named an hour instead of 38.
 
+**Note of 25 Dec 2026 on the table above:** "confirmed time" there also counted moments in which a robot is briefly hidden, but was divided by the time it is
+seen. The levels are therefore some points too high. The differences between the rows are not affected in kind.
+
+## The small reader (experiment 106, 25 Dec 2026; off by default)
+
+`FRC_IDENTITY_SMALL=<weights file>` (`identity_small.py`) replaces the big text model by a network of 2.5 million parameters. It looks once at the whole
+bumper strip (48 x 192 pixels) and gives the digits along its width. Each of the match's six numbers gets the exact probability of its digits, so
+a team it has never seen is compared like any other. The rest of the stage is unchanged. The rule of the short reading does not apply to it.
+
+**Training.** 234,491 strips with a confirmed name from 293 matches of five events (`2026chcmp`, `incmp`, `flta`, `iscmp`, `mrcmp`), 7,000 steps, 80 minutes on
+the Mac. The names are the pipeline's own, not confirmed by a person. The teams of the first two test events are left out of training, and so are the
+reserved test matches. The first try learned the robots' looks instead of the digits: 39 % right on unseen teams where the big model reads a number, with 33 % by
+chance. What helped was a random number painted on a bumper over the real strip, in all strips of the first quarter of the training and half of them after.
+
+**Single strips**, 48,169 of two unseen events: at 0.2 % of answers against the final name the big model (all four slices) reads 36 % and the small one 62 %.
+
+**Whole matches**, replayed on stored crops through tracker, end views and grades. Share of the time robots are seen:
+
+| Event | Matches | Reader | Confirmed | Probable | Unknown |
+|---|---|---|---|---|---|
+| Hemlock (`2026micmp3`), one camera | 14 | big, all slices | 93.1 % | 4.8 % | 2.1 % |
+| | | big, short reading (the default) | 91.5 % | 6.2 % | 2.4 % |
+| | | small | 97.4 % | 2.0 % | 0.6 % |
+| Utah (`2026utwv`) | 14 | big, all slices | 94.0 % | 5.5 % | 0.5 % |
+| | | big, short reading (the default) | 93.8 % | 5.5 % | 0.7 % |
+| | | small | 97.4 % | 1.9 % | 0.7 % |
+| Southern California (`2026cascmp`) | 24 | big, short reading, as in the season run | 83.3 % | 12.9 % | 3.9 % |
+| | | small | 86.1 % | 9.9 % | 4.0 % |
+
+The cut (a margin of 7 counts as a read) was chosen on the first two events with an earlier state of the network; Southern California took no part in any choice.
+
+**Names that changed:** 0.02 % of the time in the first two events, 0.13 % in Southern California. In no place are both names confirmed. A Claude agent looked at all 21
+stretches of 0.4 s or more, knowing both names: the bumper speaks for the new name in 8, for the old one in 3, and does not decide in 10.
+
+**Limits.** "Confirmed" is the pipeline's own grade, and more reads raise it by themselves; it is no measure against a truth. No comparison with numbers read by a person yet. The
+replay keeps the photo matcher's answers of the season run, whose photos came from the big reader. Not run on the home PC's card yet.
+
 ## A team without a photo (24 Dec 2026)
 
 The same-robot matcher compares a robot with photos of the alliance's three teams. Photos come from bumper numbers the reader has accepted. A team whose number is
