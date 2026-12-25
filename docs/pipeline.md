@@ -2147,7 +2147,8 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
 
   A throw is one ball: people get no more fuel than throws were seen, plus the share the search misses (`fuel_views.THROWS_FOUND`); what nobody explains goes to nobody. Where neither camera shows an alliance's throws,
   `meta.json` says so with a sentence for the page: `human_throws_not_shown` (Ontario 2026: red at Technology). Matches exported before that have it from a table, `throws_not_shown.json` (each match's own camera fit; most of Houston, 2026cahal, red at 2026utwv): `index.json` lists the
-  alliances per match and the sentence once, under `notes`. **What it costs**, from Houston's eight divisions, whose camera is framed differently from match to match (auto, per alliance and match): where 16 frames or more of a throw are
+  alliances per match and the sentence once, under `notes`. Where the
+  counter saw some of the throws and people got fuel for them (2026flta), the field is `human_throws_partly_shown` with a sentence that says so; the index does not list those. **What it costs**, from Houston's eight divisions, whose camera is framed differently from match to match (auto, per alliance and match): where 16 frames or more of a throw are
   shown (355 alliances) people get 11.2 fuel and nobody 0.5; where 8 or fewer are (1,132), 1.0 and 4.2, and much the same among alliances with 70 to 110 fuel on the bar. So the three robots together keep about 7 fuel too many there, 2 to 3 each. The same teams
   say it, too: the framing changed after the first day (up to about qm62), and of 893 alliances whose teams played under both, the later ones score 4.9 more on the bar, but their robots get 12.3 more, people 10.9 less and nobody 3.5
   more: 7.4 too many for the robots (95 % range of the people's part: 10.0 to 11.5). It takes for granted that people threw as well on the later days.

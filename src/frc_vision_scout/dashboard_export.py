@@ -31,6 +31,7 @@ Writes data/dashboard/:
                           per-frame fuel are left out, and alliance_fuel gets "robots_in_doubt"; robots[s].hidden: true
                           when someone saw that it stood on the field, hidden all match (no_show_checks.json "hidden")
                           "human_throws_not_shown": {alliance: sentence} where no camera shows a human player's throws
+                          "human_throws_partly_shown": {alliance: sentence} where the camera shows some of them and people got fuel for those
   <match>/frames.json     per-frame data indexed by video frame: positions, boxes, status, zone, shooting,
                           fuel estimates, score-bar values, launches
 
@@ -721,6 +722,12 @@ def throws_note(alliances: list[str]) -> dict:
     return {al: f"No camera shows the {al} human player's throws here, so {al} robots' auto fuel may be a little too high." for al in alliances}
 
 
+def throws_partly_note(alliances: list[str]) -> dict:
+    """fuel_report.json's human_throws_partly_shown for meta.json. index.json does not list these alliances for the team page, whose words on "1 to 3 too high" are
+    measured at Houston: at 2026flta the robots' share of the auto fuel is no higher than where all throws are seen."""
+    return {al: f"The camera shows only part of the {al} human player's throws here: people may have scored more than shown, and {al} robots' auto fuel may be a little too high." for al in alliances}
+
+
 def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dict, osum: dict, fps: float,
                 tables: dict, team_of: dict, warnings: list[str],
                 fm=None, screen: dict | None = None) -> tuple[str | None, str | None, dict | None, str]:
@@ -1167,6 +1174,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"attempts_impossible": rep["attempts_impossible"]} if rep.get("attempts_impossible") else {}),
         # alliances whose human player's throws neither the field camera nor a side view shows (fuel_views.throws_not_shown), each with the page's sentence
         **({"human_throws_not_shown": throws_note(rep["human_throws_not_shown"])} if rep.get("human_throws_not_shown") else {}),
+        **({"human_throws_partly_shown": throws_partly_note(rep["human_throws_partly_shown"])} if rep.get("human_throws_partly_shown") else {}),
         # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)
         **({"video_of_replayed_play": True} if right_play.known(match_id, (youtube or {}).get("id")) else {}),
         **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),

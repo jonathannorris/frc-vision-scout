@@ -532,10 +532,10 @@ export const DOUBT_TEXT = "may not have played";
 // field of its own (robots[s].hidden); files from before 24 December 2026 say it only in the note's first words
 export const isHidden = (r) => !!r && r.doubtful === true && (r.hidden === true || /^On the field\b/.test(r.doubt_note || ""));
 export const HIDDEN_TEXT = "on the field, but out of sight";
-// Where no camera shows an alliance's human player's throws: the sentence for each such alliance, else "". The match's own field
-// comes first (human_throws_not_shown); older exports have it in index.json, as a list per match and the sentence once in its notes
+// Where no camera shows an alliance's human player's throws, or only part of them: the sentence for each such alliance, else "". The match's own
+// fields come first (human_throws_not_shown, human_throws_partly_shown); older exports have it in index.json, as a list per match and the sentence once in its notes
 export function throwsNote(meta, index = indexCache) {
-  const own = meta.human_throws_not_shown || {}, list = ((index && index.matches || []).find((m) => m.id === meta.id) || {}).human_throws_not_shown || [], say = index && index.notes && index.notes.human_throws_not_shown;
+  const own = { ...meta.human_throws_partly_shown, ...meta.human_throws_not_shown }, list = ((index && index.matches || []).find((m) => m.id === meta.id) || {}).human_throws_not_shown || [], say = index && index.notes && index.notes.human_throws_not_shown;
   return ["red", "blue"].map((a) => own[a] || (list.includes(a) && typeof say === "string" ? say.replaceAll("{alliance}", a) : "")).filter((t) => t && typeof t === "string").join(" ");
 }
 export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);

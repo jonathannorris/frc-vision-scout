@@ -1523,7 +1523,12 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     if "people" in inp.extra:                     # human players' throws from the alliance view: {alliance: [the field camera's, the view's]}
         rep["human_throws_from_view"] = {al: list(v) for al, v in inp.extra["people"].items()}
     if inp.extra.get("views") and (dark := FV.throws_not_shown(match_id)):
-        rep["human_throws_not_shown"] = dark
+        # where the counter saw some of them and fuel went to people for it (_thrown), the sentence is another one
+        part = [al for al in dark if al in inp.extra.get("throws_seen", {}) and af[(af.alliance == al) & (af.period == "total")].human_player.iloc[0] > 0]
+        if dark := [al for al in dark if al not in part]:
+            rep["human_throws_not_shown"] = dark
+        if part:
+            rep["human_throws_partly_shown"] = part
     if "screen" in inp.extra:
         rep["results_screen"] = inp.extra["screen"]
     rep["bursts"] = bursts(inp, results["est"])
