@@ -228,7 +228,7 @@ export class DataView {
         <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
         <li>Times are averages from two events in December 2026, 211 matches.</li>
         <li>Events where we also use the two alliance cameras take longer.</li>
-        <li>Not included: downloading the videos, setting up the cameras once per event, and checking the results.</li>
+        <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>
 
       <h2>Before you use it</h2>
