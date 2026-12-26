@@ -1922,6 +1922,13 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **A card that miscalculates without an error is caught** (`detect.py`, 26 Dec 2026). In 2026miken_qm29 the card gave one robot no position in one
+  picture; with that, no double box was removed in the whole batch of 16. Asked again it gave the right numbers, and the kernel log was empty. A batch
+  with numbers that are none is now computed again (`batches_again` in status.json), and the stage fails when that does not help. Ten batches of every
+  match, drawn by chance, go through the network twice (`FRC_DETECT_TWICE=N`, on the card only); other numbers for the same pictures make the
+  stage fail, so that the match is detected anew. In one process the same pictures give the same numbers to the last digit. Between two processes
+  they do not have to: about 1 row in 500 differs by 0.0001 in its confidence. All 3,793 matches on the site were searched for this kind of fault
+  afterwards (boxes without a position, doubles left in): none.
 - **Four threads for the video decoder** (`video.open_video`, `FRC_DECODE_THREADS=N`, 0 = as before). OpenCV used one per processor thread: about
   40 % more processor time for the same pictures.
 - **The shot counter's balls are looked for early**, on a processor worker while the card reads the match (`batch.task_balls`). Needs

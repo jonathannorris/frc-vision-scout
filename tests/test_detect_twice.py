@@ -1,0 +1,72 @@
+"""The detector's two guards against a card that miscalculates without an error (2026miken_qm29, 26 Dec 2026): a batch with numbers that are none is
+computed again, and ten batches of every match are given to the network twice and must come out the same. No video, no network."""
+import numpy as np
+import pytest
+
+from frc_vision_scout import detect
+
+FRAMES = 160
+
+
+def _bare(answers):
+    d = detect.YoloRobotDetector.__new__(detect.YoloRobotDetector)
+    d._batch_once = lambda crops: answers.pop(0)
+    return d
+
+
+def test_a_batch_with_impossible_numbers_is_computed_again():
+    good = [np.zeros((1, 8), np.float32)]
+    d = _bare([([], False), (good, True)])
+    assert d._detect_batch_fast(["picture"]) is good and d.computed_again == 1
+    d = _bare([(good, True)])
+    assert d._detect_batch_fast(["picture"]) is good and not hasattr(d, "computed_again")
+    with pytest.raises(ArithmeticError, match="three times"):
+        _bare([([], False)] * 3)._detect_batch_fast(["picture"])
+
+
+def test_the_batches_drawn_are_whole_and_the_same_every_time():
+    a = detect.drawn_twice("2026miken_qm29", 32, 5000, 16, True)
+    assert len(a) == 10 and a == detect.drawn_twice("2026miken_qm29", 32, 5000, 16, True)
+    assert all(f % 16 == 0 and 32 <= f <= 4984 for f in a) and a != detect.drawn_twice("2026miken_qm30", 32, 5000, 16, True)
+    assert detect.drawn_twice("m", 0, 40, 16, True) == {0, 16}            # the last one is not full: 32 is never drawn
+    assert detect.drawn_twice("m", 0, 5000, 16, False) == set()
+
+
+class _Det:
+    band, fast = None, True
+
+    def __init__(self, wrong=()):
+        self.calls, self.wrong = [], set(wrong)
+
+    def default_batch(self):
+        return 16
+
+    def detect_batch(self, frames):
+        f = [int(x[0, 0, 0]) for x in frames]
+        self.calls.append(f[0])
+        off = 0.0001 if f[0] in self.wrong and self.calls.count(f[0]) == 2 else 0.0
+        return [[dict(x0=1.0, y0=1.0, x1=5.0, y1=5.0, alliance="red", conf=0.5 + off, bx=3.0, by=4.0)] for _ in f]
+
+
+@pytest.fixture
+def video(tmp_path, monkeypatch):
+    monkeypatch.setattr(detect, "out_dir", lambda m: tmp_path)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": FRAMES})
+    monkeypatch.setattr(detect, "other_camera_frames", lambda m: set())
+    monkeypatch.setattr(detect, "detect_band", lambda m: (92, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, **k: ((i, np.full((2, 2, 3), i, np.uint8)) for i in want))
+    return tmp_path
+
+
+def test_the_second_answer_is_compared_and_not_written(video, monkeypatch):
+    monkeypatch.setenv("FRC_DETECT_TWICE", "3")
+    det = _Det()
+    p = detect.run("m", det=det, prefetch=False)
+    twice = detect.drawn_twice("m", 0, FRAMES, 16, True)
+    assert len(p.read_text().splitlines()) == FRAMES + 1 and len(det.calls) == 13 and {f for f in det.calls if det.calls.count(f) == 2} == twice
+    assert detect.LAST_RUN["batches_twice"] == 3 and detect.LAST_RUN["batches_again"] == 0
+    p.unlink()
+    f = max(twice)
+    with pytest.raises(ArithmeticError, match=f"m, frames {f} to {f + 15}"):
+        detect.run("m", det=_Det(wrong=[f]), prefetch=False)
+    assert not p.exists()
