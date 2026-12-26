@@ -213,6 +213,9 @@ def main():
     ap.add_argument("--late-from", type=float, default=139.5, help="video second at which the end views change to the cage cameras")
     a = ap.parse_args()
     spec, cams = json.loads(Path(a.motion).read_text()), json.loads(Path(a.cameras).read_text())
+    global R25
+    B.screen(spec["layout"])                                          # another broadcast's screen, hall and robots, when the motion file names them
+    R25 = B.robots(spec.get("robots_from"))
     a.out.mkdir(parents=True, exist_ok=True)
     if a.people:
         people_kit.use(a.people)

@@ -27,9 +27,12 @@ def font(size, heavy=False):
     return ImageFont.load_default()
 
 
-def cut_marks(still, out):
+def cut_marks(still, out, auto=None):
+    """auto: a frame of the autonomous period, for its own little mark."""
     out.mkdir(parents=True, exist_ok=True)
     im = Image.open(still).convert("RGB")
+    if auto:
+        Image.open(auto).convert("RGB").crop(MARKS["pad"]).save(out / "auto.png")
     for name, box in MARKS.items():
         im.crop(box).save(out / f"{name}.png")
     (out / "index.json").write_text(json.dumps(dict(source=Path(still).name, note="small static marks of one real frame; local use only")))
@@ -77,11 +80,13 @@ def bar(state, marks):
             box(a, 967, b, 1034, RED if al == "red" else BLUE)
             put((a + b) / 2 - (0 if al == "red" else 4), 1002, "Amplified!", font(35, True), narrow=.96)
             box(n, 967, n + 67, 1034, (255, 255, 255))
-            put(n + 33, 1003, str(int(np.ceil(left))), font(27), INK)
+            put(n + 33, 1003, str(int(np.ceil(max(.1, left - .15)))), font(27), INK)
             d.arc([n + 7, 974, n + 60, 1027], 180 if al == "red" else 90, (180 if al == "red" else 90) + 360 * min(1, left / 10.), fill=(*(RED if al == "red" else BLUE), 255), width=5)
     put(960, 1019, s["bar"]["clock"], font(28, True), INK, narrow=.93)
     if marks:
         for name, (x, y, _, _) in MARKS.items():
+            if name == "pad" and s["bar"].get("auto") and (Path(marks) / "auto.png").exists():      # a small robot instead of the game pad
+                name = "auto"
             im.paste(Image.open(Path(marks) / f"{name}.png"), (x, y))
     a = np.asarray(im, np.float32)
     return a[..., 3:] / 255, a[..., :3]
@@ -102,5 +107,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="cut the small marks out of one real frame (local use)")
     ap.add_argument("--still", required=True)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--auto", help="a frame of the autonomous period")
     A = ap.parse_args()
-    cut_marks(A.still, A.out)
+    cut_marks(A.still, A.out, A.auto)

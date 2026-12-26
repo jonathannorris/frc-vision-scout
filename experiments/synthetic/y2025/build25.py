@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -32,6 +33,30 @@ AWAY = [0., 0., -40.]
 FIELD = dict(size=[1920, 634], window_y0=90)
 VIEWS = {"red": dict(place=[0, 646], size=[955, 434]), "blue": dict(place=[970, 646], size=[950, 434])}
 LOOK = dict(exposure=-4.2, view_exposure={}, clear_ids=True, acrylic=dict(opacity=1.0, tint=[.72, .76, .83]), tag_gain=4.2)
+LENS = None                                                         # "polynomial": the field camera drawn through its own fisheye
+SCREENS = {                                                         # another broadcast: its field picture, end views, hall module and robots
+    "einstein2025": dict(field=dict(size=[1920, 725], window_y0=0), hall="venue25_einstein", lens="polynomial",
+                         views={"blue": dict(place=[0, 735], size=[953, 345]), "red": dict(place=[964, 735], size=[956, 345]), "blue_late": dict(place=[0, 735], size=[565, 345]),
+                                "red_late": dict(place=[1360, 735], size=[560, 345]), "mid_late": dict(place=[576, 735], size=[773, 345])}),
+}
+
+
+def screen(name):
+    """Turn this module to another broadcast's screen and hall (the Ontario final's is the one it starts with)."""
+    global FIELD, VIEWS, V25, LOOK, LENS
+    s = SCREENS.get(name)
+    if s:
+        FIELD, VIEWS, V25 = s["field"], s["views"], importlib.import_module(s["hall"])
+        LOOK = {**LOOK, **getattr(V25, "LOOK", {})}
+        LENS = s.get("lens")
+
+
+def robots(name):
+    """Another match's machines: a module beside robots25.py with the same interface."""
+    global R25
+    if name:
+        R25 = importlib.import_module(name)
+    return R25
 
 
 def shifted(cam, dx, dy):
@@ -42,14 +67,16 @@ def camera_blocks(cams):
     full = cams["field"]
     window = shifted(full, 0, FIELD["window_y0"])
     plan = SC.pinhole_plan(full, supersample=1.3, out_size=tuple(FIELD["size"]))
-    cam = dict(matrix_world=SC.blender_matrix_world(full).tolist(), pinhole=plan.to_dict(), cycles_polynomial=SC.cycles_polynomial(window), fitted=window,
+    cam = dict(matrix_world=SC.blender_matrix_world(full).tolist(), pinhole=plan.to_dict(), cycles_polynomial=SC.cycles_polynomial(window, tuple(FIELD["size"])), fitted=window,
                fitted_from="tags, reefs and barge of the broadcast's median picture", screen=dict(FIELD, fitted=full))
+    if LENS:
+        cam["lens"] = LENS
     views = []
-    for name in ("red", "blue", "red_late", "blue_late"):
+    for name in ("red", "blue", "red_late", "blue_late", "mid_late"):
         c = cams.get(name)
         if c is None:
             continue
-        box = VIEWS[name.split("_")[0]]
+        box = VIEWS.get(name) or VIEWS[name.split("_")[0]]
         (x0, y0), (w, h) = box["place"], box["size"]
         sq = c["fx"] / c["fy"]                                         # drawn with square pixels, then pressed to the view's own height
         c = shifted(c, x0, y0)
@@ -169,6 +196,8 @@ def main():
     a = ap.parse_args()
     spec = json.loads(Path(a.scenes).read_text())
     cams = json.loads(Path(a.cameras).read_text())
+    screen(spec["layout"])
+    robots(spec.get("robots_from"))
     a.out.mkdir(parents=True, exist_ok=True)
     if a.people:
         people_kit.use(a.people)
@@ -235,7 +264,7 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
                        for i, s in enumerate(order)],
                keys=keys, id_colors=ids, dynamic_text=texts, overlay=dict(bar=bar, teams=spec["bar"], title=spec["title"], names=spec["names"]))
     if a.people:
-        print("people", people_kit.finish(job, a.out, dict(gain=.95, dim=.30)))
+        print("people", people_kit.finish(job, a.out, dict(gain=getattr(V25, "GAIN", .95), dim=getattr(V25, "DIM", .30))))
     (a.out / "job.json").write_text(json.dumps(job))
     (a.out / "truth3d.json").write_text(json.dumps(dict(match=spec["match"], simulated=True, frames=truth), indent=1))
     print(f"{len(static)} still objects, {len(movers)} moving pieces, field plan {cam['pinhole']['width']} x {cam['pinhole']['height']},",

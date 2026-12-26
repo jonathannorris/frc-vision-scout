@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -24,7 +25,6 @@ import robot_kit as RK  # noqa: E402
 import synth_camera as SC  # noqa: E402
 import venue as VN  # noqa: E402
 import y2024.field24 as F24  # noqa: E402
-import y2024.venue24 as V24  # noqa: E402
 import y2025.field25 as F25  # noqa: E402
 import y2025.venue25 as V25  # noqa: E402
 from y2024.cad24 import MATRIX, RULES  # noqa: E402
@@ -36,17 +36,25 @@ try:
 except ImportError:                                                   # the field alone can be drawn before the robots exist
     R24 = None
 
-FIELD = dict(size=[1920, 540], window_y0=0)
-VIEWS = {"red": dict(place=[5, 549], size=[950, 526]), "blue": dict(place=[965, 549], size=[950, 526])}
 LOOK = dict(exposure=-4.2, view_exposure={}, clear_ids=True, acrylic=dict(opacity=1.0, tint=[.72, .76, .83]), tag_gain=3.2)
+# one entry a broadcast: the field picture's size, the end views' boxes, the hall's module (scene, LIGHTS, MATERIALS, and what it changes of LOOK), how bright the people are
+SCREENS = {
+    "oncmp2024": dict(field=dict(size=[1920, 540], window_y0=0), views={"red": dict(place=[5, 549], size=[950, 526]), "blue": dict(place=[965, 549], size=[950, 526])},
+                      hall="venue24", dim=.32),
+    "einstein2024": dict(field=dict(size=[1920, 520], window_y0=0), views={"red": dict(place=[956, 526], size=[956, 541]), "blue": dict(place=[17, 526], size=[930, 541])},
+                         hall="venue24_einstein", dim=.32, lens="polynomial"),
+}
 SURFACES = sorted({m.format(al=al) for _, m in RULES for al in ("red", "blue")} | {"panel_white"})
 
 
-def camera_blocks(cams):
+def camera_blocks(cams, screen="oncmp2024"):
+    FIELD, VIEWS = SCREENS[screen]["field"], SCREENS[screen]["views"]
     full = cams["field"]
     plan = SC.pinhole_plan(full, supersample=1.3, out_size=tuple(FIELD["size"]))
-    cam = dict(matrix_world=SC.blender_matrix_world(full).tolist(), pinhole=plan.to_dict(), cycles_polynomial=SC.cycles_polynomial(full), fitted=full,
+    cam = dict(matrix_world=SC.blender_matrix_world(full).tolist(), pinhole=plan.to_dict(), cycles_polynomial=SC.cycles_polynomial(full, tuple(FIELD["size"])), fitted=full,
                fitted_from="the pipeline's calibration of this match", screen=dict(FIELD, fitted=full))
+    if SCREENS[screen].get("lens"):                                  # drawn through the fitted fisheye itself: straight lines would need five times the pixels
+        cam["lens"] = SCREENS[screen]["lens"]
     views = []
     for name, box in VIEWS.items():
         c = cams[name]
@@ -148,6 +156,8 @@ def main():
 def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, bar, clock=None):
     """job.json and truth3d.json: the hall, the field and its cameras round the given robots and pieces."""
     teams = spec["teams"]
+    screen = SCREENS[spec["layout"]]
+    V24 = importlib.import_module(f"y2024.{screen['hall']}")
     F25.plate_map(a.out / "tags" / "plate.png")
     plate = cv2.imread(str(a.out / "tags" / "plate.png")).astype("f")
     cv2.imwrite(str(a.out / "tags" / "plate.png"), np.clip((plate - 158) * .95 + 104, 0, 255).astype("uint8"))      # this hall's plates look darker: they mirror a dark room
@@ -155,7 +165,7 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
     static = F24.scene(a.out, teams) + V24.scene(teams, spec.get("seed", 1), clock)
     movers = [s for s in static if s["kind"] == "mover"] + moving
     static = [s for s in static if s["kind"] != "mover"]
-    cam, views = camera_blocks(cams)
+    cam, views = camera_blocks(cams, spec["layout"])
     mats = copy.deepcopy({**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS, **V25.MATERIALS, **PARTS, **F24.MATERIALS, **V24.MATERIALS, **(R24.MATERIALS if R24 else {})})
     mats["floor24"].update(weave_map=F24.carpet_map(a.out / "surfaces" / "floor.png"), pile=.17, depth=.0016, sheen=.02, occlusion=[.12, .55])
     for m, q in spec.get("materials", {}).items():
@@ -163,14 +173,14 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
     order = ["R1", "R2", "R3", "B1", "B2", "B3"] if bots else []
     ids = {f"robot_{s}": [round(v, 4) for v in c] for s, c in zip(order, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
     job = dict(match=spec["match"], simulated=True, year=2024, fps=30, layout=spec["layout"], blender_frames=frames, source_frames=source,
-               camera=cam, views=views, materials=mats, lights=V24.LIGHTS, world=dict(color=[.02, .02, .025], strength=.5), event_look={**LOOK, **spec.get("look", {})},
+               camera=cam, views=views, materials=mats, lights=V24.LIGHTS, world=dict(color=[.02, .02, .025], strength=.5), event_look={**LOOK, **getattr(V24, "LOOK", {}), **spec.get("look", {})},
                cad=dict(path=a.cad, matrix=MATRIX, split_x=F24.CX, recolor=[], rules=[[f"^mat~{m}~", m] for m in SURFACES]),          # surfaces of cad24.py
                static=static, movers=movers, floor_balls=dict(r=.075, mat="fuel", points=[[0, 0, -30.]], gone_at=[None], tracks={}), flight_balls=[], visible={},
                robots=[dict(name=f"robot_{s}", team=bots[s]["team"], alliance=bots[s]["alliance"], parts=bots[s]["parts"], joints=bots[s]["joints"], slot=s, id=i + 1)
                        for i, s in enumerate(order)],
                keys=keys, id_colors=ids, dynamic_text=texts, overlay=dict(bar=bar, teams=spec["bar"], names=spec["names"]))
     if a.people:
-        print("people", people_kit.finish(job, a.out, dict(gain=.95, dim=.32)))
+        print("people", people_kit.finish(job, a.out, dict(gain=getattr(V24, "GAIN", .95), dim=getattr(V24, "DIM", screen["dim"]))))
     (a.out / "job.json").write_text(json.dumps(job))
     (a.out / "truth3d.json").write_text(json.dumps(dict(match=spec["match"], simulated=True, frames=truth), indent=1))
     print(f"{len(static)} still objects, {len(movers)} moving pieces, field plan {cam['pinhole']['width']} x {cam['pinhole']['height']},",

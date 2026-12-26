@@ -202,6 +202,25 @@ def render_border(camera: dict, percentage: int, guard: int = 16):
     return dict(percentage=percentage,raster_px=[w,h],border_px=rect,guard=guard)
 
 
+def polynomial_maps(cam: dict, lens: dict, raster: tuple[int, int], out_size=(OUT_W, OUT_H)):
+    """(map_x, map_y) for cv2.remap: output pixel of the fitted camera -> its place in a picture of `raster` size drawn with
+    `lens` (cycles_polynomial). Takes the padding off and undoes what Blender's fourth-degree polynomial misses."""
+    W, H = out_size
+    Wp, Hp = lens["render_size"]
+    mm = lens["sensor_width_mm"] / Wp
+    u, v = np.meshgrid(np.arange(W, dtype=float), np.arange(H, dtype=float))
+    x, y = (u - cam["cx"]) / cam["fx"], (v - cam["cy"]) / cam["fy"]
+    thd = np.hypot(x, y)
+    grid = np.linspace(0, min(thd.max() * 1.001, kb_distort(kb_valid_theta(cam["k"]), cam["k"]) * .999), 4000)
+    theta = np.interp(thd, grid, kb_undistort(grid, cam["k"]))
+    r = np.linspace(0, thd.max() * cam["fx"] * mm * 1.15, 6000)
+    th = -sum(k * r ** i for i, k in enumerate(lens["fisheye_polynomial"]))
+    up = np.maximum.accumulate(th)
+    far = np.interp(theta, up, r) / mm / np.maximum(thd, 1e-9)            # pixels of the full-size picture per unit of the distorted ray
+    sx, sy = raster[0] / Wp, raster[1] / Hp
+    return (((Wp / 2 + x * far) * sx - .5).astype(np.float32), ((Hp / 2 + y * far / lens["pixel_aspect"][1]) * sy - .5).astype(np.float32))
+
+
 def cycles_polynomial(cam: dict, out_size=(OUT_W, OUT_H), sensor_width: float = 36.0) -> dict:
     """Blender Cycles FISHEYE_LENS_POLYNOMIAL settings approximating the fitted lens.
 
