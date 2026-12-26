@@ -172,3 +172,43 @@ def test_shifts_from_the_clock_only_where_none_is_shown():
     held.loc[EV["auto_end"] - 270:TS + 16 * F - 1, "timer_s"] = 9.0
     h = SS.from_clock(held, EV, F)
     assert {q: int(h.frame[h.shift_num == q].iloc[0]) for q in range(1, 7)} == got and h.shift_num.dropna().is_monotonic_increasing
+
+
+def _late(jump, n, start, to):
+    """The graphic holds from start to `to`; the clock thaws then, red's fuel jumps only at `jump`."""
+    o, ch = _bar(freeze=[(start, to)])
+    o.loc[jump:, "red_fuel"] += n
+    o.loc[jump:, "red_score"] += n
+    return o, ch
+
+
+def test_fuel_that_comes_after_the_thaw_while_the_hub_is_off_belongs_to_the_last_active_shift():
+    # shift 4 (red on) is held from 1:15 on, shift 5 (red off) begins at 0:55 inside the stretch; thaw at 0:50, the 40 come 4 s later
+    a, b, j = TS + 1950, TS + 2700, TS + 2820
+    o, ch = _late(j, 40, a, b)
+    s = SS.find(o.timer_s, EV, F)
+    assert len(s) == 1 and s[0]["from"] == a and s[0]["to"] == b
+    raw = np.diff(o.red_fuel.to_numpy(), prepend=0.0).astype(int)
+    m, _ = SS.mend(o, ch, EV, F, s)
+    on = SS.counts(SS._true(m.red_arrow), F)
+    assert not on[j] and SS.catch_up(raw, 0, s[0], F) is None and SS.catch_up(raw, 0, s[0], F, on)[1:] == (j, 40)
+    off5 = TS + 2550                                                      # shift 5 begins
+    got = m.red_fuel.to_numpy()
+    assert got[off5 + int(SS.TAIL_S * F)] == 40 and got[a - 1] == 0 and got[-1] == 40 and (np.diff(got) >= 0).all() and (np.diff(got) <= 1).all()
+    inc = np.diff(m.red_fuel.to_numpy(), prepend=0.0).round().astype(int)
+    none = SS.by_attempts(inc, raw, 0, np.zeros(N), SS._true(m.red_arrow).astype(float), F, s)
+    assert none.sum() == 40 and none[off5 + int(SS.TAIL_S * F) + 1:].sum() == 0 and none[:a].sum() == 0
+    shots = np.zeros(N)
+    shots[TS + 2100] = 5                                                  # with attempts it goes where they would have counted
+    some = SS.by_attempts(inc, raw, 0, shots, SS._true(m.red_arrow).astype(float), F, s)
+    assert some.sum() == 40 and some[TS + 2100:TS + 2100 + 8 * F].sum() == 40
+
+
+def test_late_fuel_of_an_active_hub_or_much_later_is_left_where_it_is():
+    a, b = TS + 1950, TS + 2700
+    for al, j in (("red", b + int(SS.LATE_S * F) + 30), ("blue", TS + 2820)):        # too late; blue's hub counts in shift 5
+        o, ch = _bar(freeze=[(a, b)])
+        o.loc[j:, f"{al}_fuel"] += 40
+        s = SS.find(o.timer_s, EV, F)
+        m, _ = SS.mend(o, ch, EV, F, s)
+        assert (m[f"{al}_fuel"] == o[f"{al}_fuel"]).all()

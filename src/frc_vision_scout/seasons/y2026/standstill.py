@@ -24,6 +24,7 @@ FILE = "bar_mended.json"
 LEAST_S, THAW_S, LOST_S, LOST = 2.0, 2.5, 2.5, 0.12       # shortest; the parts of the graphic thaw within; error of the lost time: s, share
 AUTO_S, TELEOP_S = 20, 140
 SHIFTS = (0, 10, 35, 60, 85, 110)                         # s of teleop at which shift 1..6 begins
+LATE_S, LATE_LEAST = 8.0, 3                               # a jump this long after the thaw, while the hub counts nothing, is still the catch-up; its least fuel
 TAIL_S = 2.0                                              # balls still counted after a hub's arrow went off (most of them)
 DELAY = (5.0, 0.335, 1.10)                                # usual delay from a launch to the bar: gamma shape, scale and shift (s); mean 2.8 s
 COLUMNS = ("timer_s", "shift_num", "shift_timer_s", "red_fuel", "blue_fuel", "red_score", "blue_score", "red_arrow", "blue_arrow")
@@ -65,21 +66,41 @@ def find(timer, ev: dict, fps: float) -> list[dict]:
     return out
 
 
-def catch_up(inc: np.ndarray, f0: int, s: dict, fps: float) -> tuple[int, int, int] | None:
+def counts(arrow: np.ndarray, fps: float) -> np.ndarray:
+    """Per frame whether the hub counts: while its arrow is on, and a moment longer."""
+    return np.convolve(arrow, np.ones(int(TAIL_S * fps)))[:len(arrow)] > 0
+
+
+def catch_up(inc: np.ndarray, f0: int, s: dict, fps: float, on: np.ndarray | None = None) -> tuple[int, int, int] | None:
     """(first frame, catch-up frame, balls) of one alliance's increments (per match frame from f0) in the stretch s: the balls of
-    the catch-up belong to the frames first..catch-up. None when the count went on meanwhile, or nothing was caught up."""
+    the catch-up belong to the frames first..catch-up. None when the count went on meanwhile, or nothing was caught up. on: counts() of its
+    arrow. A jump up to LATE_S after the thaw is the catch-up too when the hub counts nothing then: it cannot have been scored there."""
     a, b, since = s["from"] - f0, s["to"] - f0, s.get("since", s["from"]) - f0
     lo, hi = max(a + int(fps), 0), min(b + int(THAW_S * fps), len(inc) - 1, s.get("until", len(inc) + f0) - f0 - 1)      # until: a gap in the recording (clock_gap.py)
     early = max(b - int(THAW_S * fps), lo)
     if lo >= hi or inc[lo:early].any():
         return None
     c = np.flatnonzero(inc[early:hi + 1])
+    if not len(c) and on is not None:                    # the clock thawed, the fuel only later (Durham qm46: 55, 3.3 s after the clock)
+        end = min(b + int(LATE_S * fps), len(inc) - 1, s.get("until", len(inc) + f0) - f0 - 1)
+        c = np.flatnonzero(inc[early:end + 1])[:1]
+        if len(c) and (on[early + c[0]] or inc[early + c[0]] < LATE_LEAST or not on[max(a, 0):early + c[0]].any()):
+            return None
     if not len(c):
         return None
     c = early + int(c[0])
     p = np.flatnonzero(inc[:c])
     first = max(int(p[-1]) + 1 if len(p) else 0, since, 0)
     return (first, c, int(inc[c])) if c > first else None
+
+
+def last_on(on: np.ndarray) -> np.ndarray:
+    """on, but only its last run: the last shift in which the hub was active."""
+    i = np.flatnonzero(on)
+    if not len(i):
+        return on
+    off = np.flatnonzero(~on[:i[-1]])
+    return on & (np.arange(len(on)) > (off[-1] if len(off) else -1))
 
 
 def spread(n: int, w: np.ndarray) -> np.ndarray:
@@ -195,11 +216,11 @@ def mend(ov, changes: list, ev: dict, fps: float, stretches: list[dict]) -> tupl
         inc, was = np.diff(y, prepend=0).round().astype(int), y.copy()
         on = np.ones(len(full), bool)
         if f"{al}_arrow" in arrows:                  # the hub counts while its arrow is on, and a moment longer
-            on = np.convolve(arrows[f"{al}_arrow"][np.searchsorted(f, full, side="right") - 1], np.ones(int(TAIL_S * fps)))[:len(full)] > 0
+            on = counts(arrows[f"{al}_arrow"][np.searchsorted(f, full, side="right") - 1], fps)
         for s in stretches:
-            c = catch_up(inc, int(f[0]), s, fps)
+            c = catch_up(inc, int(f[0]), s, fps, on)
             if c is not None:
-                inc[c[0]:c[1] + 1] = spread(c[2], on[c[0]:c[1] + 1])
+                inc[c[0]:c[1] + 1] = spread(c[2], last_on(on[c[0]:c[1] + 1]) if not on[c[1]] else on[c[0]:c[1] + 1])
         y = np.cumsum(inc)
         add = (y - was)[f - f[0]]
         if add.any():
@@ -217,7 +238,7 @@ def expected(attempts: np.ndarray, arrow: np.ndarray, fps: float) -> np.ndarray:
     n = len(attempts)
     t, soon = (np.arange(int(8 * fps)) + 0.5) / fps, int(DELAY[2] * fps)
     in_time = np.r_[arrow[soon:], np.repeat(arrow[-1:], soon)][:n]
-    on = np.convolve(arrow, np.ones(int(TAIL_S * fps)))[:n] > 0
+    on = counts(arrow, fps)
     return np.convolve(attempts * in_time, gamma.pdf(t, DELAY[0], loc=DELAY[2], scale=DELAY[1]) / fps)[:n] * on
 
 
@@ -226,10 +247,10 @@ def by_attempts(inc: np.ndarray, raw: np.ndarray, f0: int, attempts: np.ndarray,
     """inc (the mended increments) with every catch-up's balls where the attempts of the stretch would have counted. raw: the
     increments as the bar showed them. teleop, auto: the frame teleop starts at and the auto fuel of the results screen, when there is one: a
     stretch across that frame then gets exactly the balls before it that the screen says."""
-    due = expected(attempts, arrow, fps)
+    due, on = expected(attempts, arrow, fps), counts(arrow, fps)
     out = inc.copy()
     for s in stretches:
-        c = catch_up(raw, f0, s, fps)
+        c = catch_up(raw, f0, s, fps, on)
         if c is None:
             continue
         a, b, n = c
@@ -238,7 +259,10 @@ def by_attempts(inc: np.ndarray, raw: np.ndarray, f0: int, attempts: np.ndarray,
             first = int(np.clip(auto - out[:a].sum(), 0, n))
             out[a:k], out[k:b + 1] = spread(first, due[a:k]), spread(n - first, due[k:b + 1])
         else:
-            out[a:b + 1] = spread(n, due[a:b + 1])
+            w = due[a:b + 1]
+            if w.sum() <= 1e-9 and not on[b]:            # no attempt to go by, and the hub counts nothing when the bar catches up
+                w = last_on(on[a:b + 1])
+            out[a:b + 1] = spread(n, w)
     return out
 
 

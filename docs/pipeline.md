@@ -301,7 +301,8 @@ that fuel went to whoever had fired in the last seconds, and a shift that began 
 
 `standstill.py` finds it by the clock alone: it holds one value for over 2 s and has lost that time afterwards (after a frozen *video* it goes on
 where it stopped). The fuel stage then works with a mended bar: the clock runs on, shifts begin where it has them, arrows are the shift's, and
-the fuel of the catch-up goes to the attempts of the stretch by the usual delay, only while the hub counted. The bar's total never changes.
+the fuel of the catch-up goes to the attempts of the stretch by the usual delay, only while the hub counted. In three matches the clock thawed 3 to 8 s
+before the fuel did, when that alliance's hub had long been off: such a jump is the catch-up too, and without attempts to go by it belongs to the last shift in which the hub was active. The bar's total never changes.
 `overlay.csv` stays as read. The stage writes `bar_mended.json`, and the export takes the same bar from it (clock, fuel, shifts, the comparison
 with the official count by period); `meta.json` `bar_standstills` and `fuel_report.json` `bar_standstill` name the stretches. A match where nothing was
 caught up and no shift is affected stays byte for byte the same.

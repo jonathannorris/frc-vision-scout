@@ -369,7 +369,7 @@ def load_inputs(match_id: str) -> Inputs:
         C = contributions(inp, Config())
         tried = {al: np.where(np.arange(len(frames)) < end, evidence(inp, C, al).sum(0), 0.0) for al in ALLIANCES}
     if screen and tele is not None:
-        across = {al: any(s["from"] < tele <= s["to"] and SS.catch_up(shown_inc[al], f0, s, cfg.FPS) for s in stood) for al in ALLIANCES}
+        across = {al: any(s["from"] < tele <= s["to"] and SS.catch_up(shown_inc[al], f0, s, cfg.FPS, SS.counts(arrow[al], cfg.FPS)) for s in stood) for al in ALLIANCES}
         why = RS.agrees(screen, {al: (screen[al]["auto_fuel"] if across[al] and al in screen else int(inc[al][:tele - f0].sum()), int(inc[al].sum()))
                                  for al in ALLIANCES})
         inp.extra["screen"] = {"why": why} if why else {al: dict(screen[al], bar=int(inc[al].sum())) for al in ALLIANCES}
@@ -379,9 +379,9 @@ def load_inputs(match_id: str) -> Inputs:
         for al in ALLIANCES:
             inp.inc[al] = SS.by_attempts(inc[al], shown_inc[al], f0, tried[al], arrow[al], cfg.FPS, stood, tele, screen[al]["auto_fuel"] if fits else None)
             inp.counter[al] = np.cumsum(inp.inc[al]).astype(float)
-            moved[al] = sum(c[2] for s in stood if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS)))
+            moved[al] = sum(c[2] for s in stood if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS, SS.counts(arrow[al], cfg.FPS))))
         for s in stood:
-            ends = [f0 + c[1] for al in ALLIANCES if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS))]
+            ends = [f0 + c[1] for al in ALLIANCES if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS, SS.counts(arrow[al], cfg.FPS)))]
             s["last"] = max([s["to"] - 1, *ends])
         inp.extra["bar"] = dict(ov=ov, changes=summ["shift_changes"], stretches=stood, moved=moved)
     seen = {c: shown[c].reindex(frames).to_numpy(float) for c in ("timer_s", "red_fuel", "blue_fuel") if c in shown}
