@@ -55,6 +55,10 @@ test("a part the broadcast did not show is named, and nobody's fuel in it is giv
   assert.equal(skippedNote(ns("auto", "shift1")), "The broadcast did not show auto and the transition, so each robot's fuel and distance for the whole match are not known.");
   assert.match(skippedNote(ns("shift4", "shift5", "shift6")), /did not show shift 3, shift 4 and the end game, so/);
   assert.equal(skippedNote({ ...ns("auto"), broadcast_stalls: { stalls: [{ note: "The main camera was black." }] } }).indexOf("The main camera was black. The broadcast did not show auto, so"), 0);
+  // a second or more of a part was shown: most of it is missing; the parts that are missing whole come first
+  const some = (shown_s) => skippedNote({ not_shown: { periods: Object.keys(shown_s), shown_s } }).split(", so")[0];
+  assert.equal(some({ auto: 5.4 }), "The broadcast did not show most of auto"); assert.equal(some({ auto: 0.9 }), "The broadcast did not show auto");
+  assert.equal(some({ auto: 5.4, shift1: 0 }), "The broadcast did not show the transition and most of auto");
   // the recording lacks the whole end game: its fuel is given to nobody, so the sentence on splitting it is left out
   const end = { match_window: { bar: { clock_vs_video_s: 30 }, closing: { red: { balls: 9 } } }, ...ns("shift6") };
   assert.match(skippedNote(end), /^The recording skips about the last 30 seconds of this match\. The broadcast did not show the end game, so/);
