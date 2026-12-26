@@ -202,3 +202,59 @@ def test_without_keeping_the_field_picture_rides_along_when_asked(drawn, monkeyp
     monkeypatch.setattr(VB, "_HELD", {})
     assert _same(VB.search(M, 0, 639, field_too=True), split) and _same(VB.search(M, 0, 639, area=VB.FIELD), field)
     assert len(reads) == 1 and (VB.kept_grey(M)[20:60, 410:1490] == 255).all()
+
+
+def _content(f):
+    """A kept file's arrays, the packed yellow unpacked: how hard it was packed does not matter."""
+    import zlib
+
+    import numpy as np
+
+    with np.load(f, allow_pickle=False) as z:
+        got = {k: (z[k].dtype.str, z[k].shape, z[k].tobytes()) for k in z.files if k not in ("yellow", "ends")}
+        if "yellow" in z.files:
+            y, e = z["yellow"].tobytes(), np.r_[0, z["ends"]]
+            got["yellow"] = [zlib.decompress(y[a:b]) if b > a else b"" for a, b in zip(e, e[1:])]
+    return got
+
+
+@pytest.mark.parametrize("raw", [False, True])
+def test_frames_that_another_reads_give_the_same_files(drawn, monkeypatch, raw):
+    from frc_vision_scout import video
+    from frc_vision_scout import view_balls as VB
+
+    root, _ = drawn
+    monkeypatch.setattr(video, "_iter_raw", lambda m, step, start, stop: ((f, _frame(f)) for f in range(start, min(stop, 700))))
+    monkeypatch.setattr(VB, "woven", lambda *a: False)
+    area, shots = VB.field_area() if raw else VB.SPLIT, root / "work" / M / "shots"
+    VB.search(M, 200, 500, area=area, raw=raw)
+    want = {f.name: _content(f) for f in shots.glob("*_sightings.npz")}
+    assert len(want) == (1 if raw else 2)
+    for f in shots.glob("*_sightings.npz"):
+        f.unlink()
+    s = VB.Sightings(M, 200, 500, area, raw)
+    for i in range(16, 690):
+        f = _frame(i)
+        s.add(i, f if raw else None, None if raw else f)
+    s.finish()
+    assert {f.name: _content(f) for f in shots.glob("*_sightings.npz")} == want
+    s = VB.Sightings(M, 200, 500, area, raw)                      # not all of the match, or not from its beginning
+    for i in range(16, 480):
+        s.add(i, _frame(i), _frame(i))
+    with pytest.raises(ValueError):
+        s.finish()
+    with pytest.raises(ValueError):
+        VB.Sightings(M, 200, 500, area, raw).add(90, _frame(90), _frame(90))
+
+
+def test_what_is_kept_is_not_looked_for_again(drawn, monkeypatch):
+    from frc_vision_scout import batch, layout, views
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    monkeypatch.setattr(VL, "_match_frames", lambda m: (0, 639))
+    monkeypatch.setattr(layout, "match_spec", lambda m: layout.STANDARD)
+    monkeypatch.setattr(views, "match_views", lambda m: {})
+    monkeypatch.setenv("FRC_VIEW_LAUNCHES_WORKERS", "1")
+    assert batch.balls_early(M, 2)
+    VL.find_balls(M)
+    assert not batch.balls_early(M, 2)

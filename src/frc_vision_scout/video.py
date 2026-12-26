@@ -137,12 +137,13 @@ def iter_frames_above(match_id: str, rows: int, start: int = 0, stop: int | None
 
 def iter_frames_selected(
     match_id: str, frames: set[int] | frozenset[int] | list[int],
-    start: int | None = None, stop: int | None = None, side_views: bool = False,
+    start: int | None = None, stop: int | None = None, side_views: bool = False, seen=None,
 ) -> Iterator[tuple[int, np.ndarray]]:
     """Yield (frame_index, canonical BGR frame) only for analysis frames in `frames`, decoding sequentially.
 
     Calls cap.grab() on every file frame (no per-frame seeking, so decoded pixels are bit-for-bit identical to
     iter_frames), and only calls cap.retrieve() and layout.normalise() on frames in `frames` (side_views: as there).
+    seen(frame_index, frame as broadcast, canonical frame): called for each before it is yielded; it must not change them.
     """
     want = frozenset(int(f) for f in frames)
     if not want:
@@ -151,7 +152,10 @@ def iter_frames_selected(
     hi = (max(want) + 1) if stop is None else int(stop)
     spec = match_spec(match_id)
     for idx, frame in _iter_raw(match_id, 1, lo, hi, want=want):
-        yield idx, (frame if spec.standard else normalise(frame, spec, side_views))
+        fr = frame if spec.standard else normalise(frame, spec, side_views)
+        if seen is not None:
+            seen(idx, frame, fr)
+        yield idx, fr
 
 
 def key_frames(match_id: str) -> dict[int, int]:

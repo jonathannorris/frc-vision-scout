@@ -99,3 +99,19 @@ def test_a_kept_answer_of_another_file_is_not_used(match, tmp_path):
     f.parent.mkdir(parents=True)
     f.write_text(json.dumps({"video": "other.mp4", "bytes": 1, "comb": {}, "woven": []}))
     assert interlace.parts(name) == (FIELD, VIEWS)
+
+
+def test_a_picture_known_to_be_normal_is_not_measured_again(match, tmp_path, monkeypatch):
+    from frc_vision_scout.seasons.y2026 import view_balls as V
+
+    name, _ = match([scene(i) for i in range(40)])
+    assert interlace.parts(name) == () and interlace.plain(name) and interlace.plain(name, "views")
+    monkeypatch.setattr(V, "row_comb", lambda a, b: 1 / 0)
+    assert not V.woven(name, 0, 39, V.field_area())
+    f = tmp_path / "work" / name / "interlace.json"
+    d = json.loads(f.read_text())
+    for comb, video_ in ((0.9, d["video"]), (None, d["video"]), (0.5, "other.mp4")):      # not sure, not known, another file
+        f.write_text(json.dumps({**d, "comb": {"field": comb, "views": 0.5}, "video": video_}))
+        assert not interlace.plain(name)
+    monkeypatch.setenv("FRC_DEINTERLACE", "0")
+    assert not interlace.plain(name)

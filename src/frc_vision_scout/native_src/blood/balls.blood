@@ -8,132 +8,239 @@ const ROW: u64 = 240
 const W: u64 = 1920
 
 @inline
-fn yes(b: bool) -> u8 { if b { 1u8 } else { 0u8 } }
+fn v8(x: u8) -> simd<u8, 16> { std.simd.u8x16.splat(x) }
 
-/// One more frame. img: its rows, BGR. table: one bit a colour (blue + 256 green + 65536 red), what cv2 calls yellow. blank: boxes x0, y0, x1, y1 without
-/// yellow. old: the yellow of the frame that leaves the window (empty: none). short: how often each pixel was yellow in the window; moving: pixels yellow
-/// in fewer than `most` frames of it (both are carried from frame to frame). now: its yellow. small: the picture 4 times narrower and about 5 times
-/// lower (empty: not wanted). from, to, part: which row goes to which of its rows with which weight, in order; without them exactly 5 rows make one,
-/// mean: the 5101 averages.
-@export("ball_step") @overflow(wrap)
-pub fn ball_step(img: [u8], table: [u8], blank: [i32], old: [u8], most: i64, mean: [u8], from: [i32], to: [i32], part: [f32], mut short: [u8], mut now: [u8], mut moving: [u8], mut small: [u8]) {
-    let h = now.len() / ROW
-    let lim = most.to_u8()
-    let sums: [u16; 1440] = [0u16; 1440]
-    let may: [u8; 1920] = [0u8; 1920]
-    let line: [f32; 1440] = [0.0; 1440]
-    let sum: [f32; 1440] = [0.0; 1440]
-    let quarter: f32 = 0.25
-    let e: u64 = 0
-    for y in 0..h {
-        let p = y * 5760
-        let s = y * W
-        let o = y * ROW
-        let row = img[p..p + 5760]
-        for x in 0..W {
-            let b = row[3 * x]
-            let g = row[3 * x + 1]
-            let r = row[3 * x + 2]
-            may[x] = yes(b < g) & yes(b < r) & (yes(g >= 80) | yes(r >= 80))
-        }
-        for i in 0..ROW {
-            let c = may[8 * i] | may[8 * i + 1] | may[8 * i + 2] | may[8 * i + 3] | may[8 * i + 4] | may[8 * i + 5] | may[8 * i + 6] | may[8 * i + 7]
-            let v: u8 = 0
-            if c != 0 {
-                for j in 0..8u64 {
-                    let bit: u8 = 0
-                    if may[8 * i + j] != 0 {
-                        let q = 3 * (8 * i + j)
-                        let k = row[q].to_u64() | (row[q + 1].to_u64() << 8) | (row[q + 2].to_u64() << 16)
-                        bit = (table[k >> 3] >> (k & 7).to_u8()) & 1
-                    }
-                    v = (v << 1) | bit
-                }
+@inline
+fn at16(a: [u8], i: u64) -> simd<u8, 16> { std.simd.u8x16.load_slice(a, i) }
+
+@inline
+fn s16(x: i16) -> simd<i16, 16> { std.simd.i16x16.splat(x) }
+
+@inline
+fn mix(a: simd<u8, 16>, b: simd<u8, 16>, c: simd<u8, 16>, ia: simd<u8, 16>, ib: simd<u8, 16>, ic: simd<u8, 16>) -> simd<u8, 16> {
+    std.simd.u8x16.swizzle(a, ia) | std.simd.u8x16.swizzle(b, ib) | std.simd.u8x16.swizzle(c, ic)
+}
+
+/// Sixteen pixels, one bit each from the lowest: (certainly cv2's yellow, perhaps). Saturation from 70 of 255 and hue from 12 to 37 are straight lines in
+/// g - b and r - b; the limits (of 128) are the closest ones with all of cv2's yellow on one side, and none but it on the other (ball_colours, native.ball_tables).
+@inline
+fn yellow(b: simd<u8, 16>, g: simd<u8, 16>, r: simd<u8, 16>) -> (u32, u32) {
+    let low = std.simd.i16x16.widen_u8(b)
+    let p = std.simd.i16x16.widen_u8(g) - low
+    let q = std.simd.i16x16.widen_u8(r) - low
+    let m = std.simd.i16x16.max(p, q)
+    let top = m + low
+    let mm = m * s16(128)
+    let pp = p * s16(128)
+    let qq = q * s16(128)
+    let any = (p > s16(0)) & (q > s16(0)) & (top >= s16(80))
+    let may = any & (mm >= top * s16(34)) & (pp >= q * s16(49)) & (qq >= p * s16(95))
+    let sure = any & (mm >= top * s16(35)) & (pp >= q * s16(50)) & (qq >= p * s16(97))
+    (std.simd.boolx16.bitmask(sure), std.simd.boolx16.bitmask(may))
+}
+
+/// yellow() for every colour, blue + 256 green + 65536 red, a bit each from the lowest.
+@export("ball_colours") @overflow(wrap)
+pub fn ball_colours(mut sure: [u8], mut may: [u8]) {
+    for r in 0..256u64 {
+        for g in 0..256u64 {
+            for k in 0..16u64 {
+                let line: [u8; 16] = [0u8; 16]
+                for j in 0..16u64 { line[j] = (16 * k + j).to_u8() }
+                let (s, m) = yellow(std.simd.u8x16.from_array(line), v8(g.to_u8()), v8(r.to_u8()))
+                let o = 2 * (k + 16 * g + 4096 * r)
+                sure[o] = s.to_u8()
+                sure[o + 1] = (s >> 8).to_u8()
+                may[o] = m.to_u8()
+                may[o + 1] = (m >> 8).to_u8()
             }
-            now[o + i] = v
-        }
-        let k: u64 = 0
-        while k + 3 < blank.len() {
-            if y >= blank[k + 1].to_u64() && y < blank[k + 3].to_u64() {
-                for x in blank[k].to_u64()..blank[k + 2].to_u64() { now[o + x / 8] &= 255u8 ^ (128u8 >> (x % 8).to_u8()) }
-            }
-            k += 4
-        }
-        for i in 0..ROW {
-            let v = now[o + i]
-            let w: u8 = if old.len() > 0 { old[o + i] } else { 0u8 }
-            if v == w { continue }                     // the counts of these eight pixels stay
-            let mv: u8 = 0
-            for j in 0..8u64 {
-                let e = (7 - j).to_u8()
-                let c = short[s + 8 * i + j] + ((v >> e) & 1) - ((w >> e) & 1)
-                short[s + 8 * i + j] = c
-                mv = (mv << 1) | yes(c < lim)
-            }
-            moving[o + i] = mv
-        }
-        if small.len() > 0 && from.len() > 0 {
-            for i in 0..480u64 {
-                let q = 12 * i
-                line[3 * i] = (row[q].to_u32() + row[q + 3].to_u32() + row[q + 6].to_u32() + row[q + 9].to_u32()).to_f32() * quarter
-                line[3 * i + 1] = (row[q + 1].to_u32() + row[q + 4].to_u32() + row[q + 7].to_u32() + row[q + 10].to_u32()).to_f32() * quarter
-                line[3 * i + 2] = (row[q + 2].to_u32() + row[q + 5].to_u32() + row[q + 8].to_u32() + row[q + 11].to_u32()).to_f32() * quarter
-            }
-            while e < from.len() && from[e].to_u64() == y {
-                let f = part[e]
-                if e == 0 || to[e] != to[e - 1] { for i in 0..1440u64 { sum[i] = line[i] * f } }
-                else { for i in 0..1440u64 { sum[i] += line[i] * f } }
-                if e + 1 == from.len() || to[e + 1] != to[e] {
-                    let t = to[e].to_u64() * 1440
-                    for i in 0..1440u64 { small[t + i] = half_even(sum[i].to_f64()).to_u8() }
-                }
-                e += 1
-            }
-        } else if small.len() > 0 {
-            if y % 5 == 0 { for i in 0..1440u64 { sums[i] = 0 } }
-            for i in 0..480u64 {
-                let q = 12 * i
-                sums[3 * i] += row[q].to_u16() + row[q + 3].to_u16() + row[q + 6].to_u16() + row[q + 9].to_u16()
-                sums[3 * i + 1] += row[q + 1].to_u16() + row[q + 4].to_u16() + row[q + 7].to_u16() + row[q + 10].to_u16()
-                sums[3 * i + 2] += row[q + 2].to_u16() + row[q + 5].to_u16() + row[q + 8].to_u16() + row[q + 11].to_u16()
-            }
-            if y % 5 == 4 { for i in 0..1440u64 { small[(y / 5) * 1440 + i] = mean[sums[i].to_u64()] } }
         }
     }
 }
 
-/// The yellow of a frame that is not background. long: how often each pixel was yellow in the n samples around (n 0: too few); seldom: under so many;
-/// total: the sum of their small pictures; rows: the row of the small picture for each of the frame; differs: a colour so far from the pixel's average counts all the same.
+/// Counts from 0 up, a bit plane each (planes: the lowest first, each as large as a packed picture): one more where add has a bit, one less where sub has.
+/// A count never leaves what the planes can hold. add, sub: may be empty.
+@export("ball_count") @overflow(wrap)
+pub fn ball_count(add: [u8], sub: [u8], mut planes: [u8]) {
+    let n = if add.len() > 0 { add.len() } else { sub.len() }
+    if n == 0 { return }
+    let deep = planes.len() / n
+    for i in 0..n / 16 {
+        let up = if add.len() > 0 { at16(add, 16 * i) } else { v8(0) }
+        let down = if sub.len() > 0 { at16(sub, 16 * i) } else { v8(0) }
+        for k in 0..deep {
+            let c = at16(planes, k * n + 16 * i)
+            let d = c ^ up
+            up = c & up
+            let e = d ^ down
+            down = down & (d ^ v8(255))
+            std.simd.u8x16.store_slice(e, mut planes, k * n + 16 * i)
+        }
+    }
+}
+
+/// Which of 128 counts are under lim.
+@inline
+fn under(planes: [u8], deep: u64, n: u64, i: u64, lim: u64) -> simd<u8, 16> {
+    let less = v8(0)
+    let same = v8(255)
+    for kk in 0..deep {
+        let k = deep - 1 - kk
+        let c = at16(planes, k * n + i)
+        if (lim >> k) & 1 != 0 {
+            less = less | (same & (c ^ v8(255)))
+            same = same & c
+        } else { same = same & (c ^ v8(255)) }
+    }
+    less
+}
+
+/// One more frame. img: its rows, BGR. table: one bit a colour (blue + 256 green + 65536 red), what cv2 calls yellow. blank: boxes x0, y0, x1, y1 without
+/// yellow. old: the yellow of the frame that leaves the window (empty: none). short: how often each pixel was yellow in the window, four bit planes
+/// (ball_count), brought up to date; moving: pixels yellow in fewer than `most` (up to 15) frames of it. now: its yellow. small: the picture 4 times
+/// narrower and about 5 times lower (empty: not wanted). from, to, part: which row goes to which of its rows with which weight, in order; without them
+/// exactly 5 rows make one, mean: the 5101 averages.
+@export("ball_step") @overflow(wrap)
+pub fn ball_step(img: [u8], table: [u8], blank: [i32], old: [u8], most: i64, mean: [u8], from: [i32], to: [i32], part: [f32], mut short: [u8], mut now: [u8], mut moving: [u8], mut small: [u8]) {
+    let z: u8 = 255
+    let b0 = std.simd.u8x16.from_array([0, 3, 6, 9, 12, 15, z, z, z, z, z, z, z, z, z, z])
+    let b1 = std.simd.u8x16.from_array([z, z, z, z, z, z, 2, 5, 8, 11, 14, z, z, z, z, z])
+    let b2 = std.simd.u8x16.from_array([z, z, z, z, z, z, z, z, z, z, z, 1, 4, 7, 10, 13])
+    let g0 = std.simd.u8x16.from_array([1, 4, 7, 10, 13, z, z, z, z, z, z, z, z, z, z, z])
+    let g1 = std.simd.u8x16.from_array([z, z, z, z, z, 0, 3, 6, 9, 12, 15, z, z, z, z, z])
+    let g2 = std.simd.u8x16.from_array([z, z, z, z, z, z, z, z, z, z, z, 2, 5, 8, 11, 14])
+    let r0 = std.simd.u8x16.from_array([2, 5, 8, 11, 14, z, z, z, z, z, z, z, z, z, z, z])
+    let r1 = std.simd.u8x16.from_array([z, z, z, z, z, 1, 4, 7, 10, 13, z, z, z, z, z, z])
+    let r2 = std.simd.u8x16.from_array([z, z, z, z, z, z, z, z, z, z, 0, 3, 6, 9, 12, 15])
+    let h = now.len() / ROW
+    let none = std.simd.u32x4.splat(0)
+    let ones = v8(1)
+    let whole = from.len() == 0
+    let sums: [u32; 1440] = [0u32; 1440]              // 480 of blue, of green, of red
+    let line: [u32; 1440] = [0u32; 1440]
+    let sum: [f32; 1440] = [0.0; 1440]
+    let mid: [f32; 1440] = [0.0; 1440]
+    let near: [u32; 1440] = [0u32; 1440]
+    let quarter: f32 = 0.25
+    let e: u64 = 0
+    for y in 0..h {
+        let p = y * 5760
+        let o = y * ROW
+        for i in 0..120u64 {
+            let u = at16(img, p + 48 * i)
+            let v = at16(img, p + 48 * i + 16)
+            let w = at16(img, p + 48 * i + 32)
+            let b = mix(u, v, w, b0, b1, b2)
+            let g = mix(u, v, w, g0, g1, g2)
+            let r = mix(u, v, w, r0, r1, r2)
+            let (yes, may) = yellow(b, g, r)
+            let left = may & (yes ^ 65535u32)
+            while left != 0 {
+                let k = left.trailing_zeros()
+                left &= left - 1
+                let q = p + 48 * i + 3 * k.to_u64()
+                let c = img[q].to_u64() | (img[q + 1].to_u64() << 8) | (img[q + 2].to_u64() << 16)
+                yes |= ((table[c >> 3] >> (c & 7).to_u8()) & 1).to_u32() << k
+            }
+            let t = yes.to_u16().reverse_bits()
+            now[o + 2 * i] = (t >> 8).to_u8()
+            now[o + 2 * i + 1] = t.to_u8()
+            if small.len() > 0 {                       // four pixels side by side
+                std.simd.u32x4.store_slice(std.simd.u8x16.udot(none, b, ones), mut line, 4 * i)
+                std.simd.u32x4.store_slice(std.simd.u8x16.udot(none, g, ones), mut line, 480 + 4 * i)
+                std.simd.u32x4.store_slice(std.simd.u8x16.udot(none, r, ones), mut line, 960 + 4 * i)
+            }
+        }
+        let k: u64 = 0
+        while k + 3 < blank.len() {
+            if y >= blank[k + 1].to_u64() && y < blank[k + 3].to_u64() {
+                let x0 = blank[k].to_u64()
+                let x1 = blank[k + 2].to_u64()
+                if x0 < x1 {
+                    for i in x0 / 8..(x1 - 1) / 8 + 1 {
+                        let gone = 255u8
+                        if i == x0 / 8 { gone &= 255u8 >> (x0 & 7).to_u8() }
+                        if i == (x1 - 1) / 8 { gone &= 255u8 << (7 - ((x1 - 1) & 7)).to_u8() }
+                        now[o + i] &= 255u8 ^ gone
+                    }
+                }
+            }
+            k += 4
+        }
+        if small.len() > 0 && !whole {
+            for i in 0..360u64 {
+                std.simd.f32x4.store_slice(std.simd.u32x4.to_f32(std.simd.u32x4.load_slice(line, 4 * i)) * std.simd.f32x4.splat(quarter), mut mid, 4 * i)
+            }
+            while e < from.len() && from[e].to_u64() == y {
+                let f = std.simd.f32x8.splat(part[e])
+                let new = e == 0 || to[e] != to[e - 1]
+                for i in 0..180u64 {
+                    let v = std.simd.f32x8.load_slice(mid, 8 * i) * f
+                    std.simd.f32x8.store_slice(if new { v } else { std.simd.f32x8.load_slice(sum, 8 * i) + v }, mut sum, 8 * i)
+                }
+                if e + 1 == from.len() || to[e + 1] != to[e] {
+                    let t = to[e].to_u64() * 1440
+                    let even = std.simd.f32x4.splat(8388608.0)          // rounds to the nearest whole number, halves to the even one
+                    for i in 0..360u64 {
+                        std.simd.u32x4.store_slice(std.simd.f32x4.to_u32((std.simd.f32x4.load_slice(sum, 4 * i) + even) - even), mut near, 4 * i)
+                    }
+                    for i in 0..480u64 { for c in 0..3u64 { small[t + 3 * i + c] = near[480 * c + i].to_u8() } }
+                }
+                e += 1
+            }
+        } else if small.len() > 0 {
+            if y % 5 == 0 { for i in 0..1440u64 { sums[i] = line[i] } } else { for i in 0..1440u64 { sums[i] += line[i] } }
+            if y % 5 == 4 {
+                let t = (y / 5) * 1440
+                for i in 0..480u64 { for c in 0..3u64 { small[t + 3 * i + c] = mean[sums[480 * c + i].to_u64()] } }
+            }
+        }
+    }
+    ball_count(now, old, mut short)
+    let n = now.len()
+    for i in 0..n / 16 { std.simd.u8x16.store_slice(under(short, 4, n, 16 * i, most.to_u64()), mut moving, 16 * i) }
+}
+
+/// The yellow of a frame that is not background. long: how often each pixel was yellow in the n samples around, in bit planes (n 0: too few); seldom: under
+/// so many; total: the sum of their small pictures; rows: the row of the small picture for each of the frame; differs: a colour so far from the pixel's
+/// average counts all the same.
 @export("ball_moving") @overflow(wrap)
 pub fn ball_moving(now: [u8], moving: [u8], long: [u8], seldom: i64, small: [u8], total: [f32], rows: [i32], n: i64, differs: f64, mut out: [u8]) {
-    let h = now.len() / ROW
+    let size = now.len()
+    let h = size / ROW
+    let deep = long.len() / size
+    let lim = seldom.to_u64()
     let nf = n.to_f64().to_f32()
     let far = differs.to_f32()
+    let off: [u8; 1440] = [0u8; 1440]
+    let other: [u8; 240] = [0u8; 240]                  // four pixels of a cell of the small picture: half a byte
+    let done: i64 = -1
     for y in 0..h {
-        for i in 0..ROW {
-            let v = now[y * ROW + i]
-            let a = moving[y * ROW + i]
-            if v == 0 || n == 0 {
-                out[y * ROW + i] = v & a
+        let o = y * ROW
+        for i in 0..15u64 {
+            let v = at16(now, o + 16 * i)
+            if n == 0 {
+                std.simd.u8x16.store_slice(v & at16(moving, o + 16 * i), mut out, o + 16 * i)
                 continue
             }
-            let keep: u8 = 0
-            for half in 0..2u64 {                       // a cell of the small picture is four pixels wide
-                let part = (v >> (4 - 4 * half).to_u8()) & 15
-                if part == 0 { continue }
-                let q = rows[y].to_u64() * 1440 + 3 * (2 * i + half)
-                let other = false
-                for c in 0..3u64 { if !(std.f32.abs(small[q + c].to_f64().to_f32() - total[q + c] / nf) <= far) { other = true } }
-                if other {
-                    keep |= part << (4 - 4 * half).to_u8()
-                    continue
-                }
-                for j in 0..4u64 {
-                    let bit = 128u8 >> (4 * half + j).to_u8()
-                    if v & a & bit != 0 && long[y * W + 8 * i + 4 * half + j].to_i64() < seldom { keep |= bit }
+            if !std.simd.boolx16.any(v != v8(0)) {
+                std.simd.u8x16.store_slice(v, mut out, o + 16 * i)
+                continue
+            }
+            if rows[y].to_i64() != done {
+                done = rows[y].to_i64()
+                let q = done.to_u64() * 1440
+                let a = small[q..q + 1440]
+                let b = total[q..q + 1440]
+                for x in 0..1440u64 { off[x] = if std.f32.abs(a[x].to_f32() - b[x] / nf) <= far { 0u8 } else { 1u8 } }
+                for x in 0..240u64 {
+                    let l = off[6 * x] | off[6 * x + 1] | off[6 * x + 2]
+                    let r = off[6 * x + 3] | off[6 * x + 4] | off[6 * x + 5]
+                    other[x] = 240 * l + 15 * r
                 }
             }
-            out[y * ROW + i] = keep
+            let few = at16(moving, o + 16 * i) & under(long, deep, size, o + 16 * i, lim)
+            std.simd.u8x16.store_slice(v & (few | at16(other, 16 * i)), mut out, o + 16 * i)
         }
     }
 }
@@ -160,167 +267,157 @@ fn round3(a: Vec<u8>, w: u64, h: u64, most: bool, mut o: Vec<u8>) {
     }
 }
 
+/// The least (or, with most, the greatest) of the 3 x 3 pixels around each of 128, in three rows put together: line has a byte more on either side.
+@inline
+fn around(line: [u8], i: u64, most: bool) -> simd<u8, 16> {
+    let c = at16(line, i + 1)
+    let a = (c >> v8(1)) | (at16(line, i) << v8(7))
+    let b = (c << v8(1)) | (at16(line, i + 2) >> v8(7))
+    if most { a | b | c } else { a & b & c }
+}
+
 /// The same on packed rows: opened yellow (least, then greatest), and its half-size picture: two or more of 2 x 2 pixels.
 @export("ball_open") @overflow(wrap)
 pub fn ball_open(a: [u8], mut out: [u8], mut half: [u8]) {
     let h = a.len() / ROW
-    let t: Vec<u8> = Vec.with_capacity<u8>(a.len())
-    for i in 0..a.len() { t.push(0) }
+    let line: [u8; 242] = [0u8; 242]
+    let t = Vec.zeroed_u8(a.len())                         // rows without a pixel stay empty
+    let some: Vec<bool> = Vec.with_capacity<bool>(h)      // rows of t with a pixel
     for y in 0..h {
         let y0 = if y > 0 { y - 1 } else { y }
         let y1 = if y + 1 < h { y + 1 } else { y }
-        let left: u8 = 1
-        for i in 0..ROW {
-            let v = a[y0 * ROW + i] & a[y * ROW + i] & a[y1 * ROW + i]
-            let next = if i + 1 < ROW { a[y0 * ROW + i + 1] & a[y * ROW + i + 1] & a[y1 * ROW + i + 1] } else { 255u8 }
-            t[y * ROW + i] = v & ((v >> 1) | (left << 7)) & ((v << 1) | (next >> 7))
-            left = v & 1
+        let any = v8(0)
+        for i in 0..15u64 {
+            let v = at16(a, y0 * ROW + 16 * i) & at16(a, y * ROW + 16 * i) & at16(a, y1 * ROW + 16 * i)
+            any = any | v
+            std.simd.u8x16.store_slice(v, mut line, 16 * i + 1)
         }
+        line[0] = 255
+        line[241] = 255
+        let there = std.simd.boolx16.any(any != v8(0))
+        some.push(there)
+        if there { for i in 0..15u64 { std.simd.u8x16.store_slice(around(line, 16 * i, false), mut t, y * ROW + 16 * i) } }
     }
     for y in 0..h {
         let y0 = if y > 0 { y - 1 } else { y }
         let y1 = if y + 1 < h { y + 1 } else { y }
-        let left: u8 = 0
-        for i in 0..ROW {
-            let v = t[y0 * ROW + i] | t[y * ROW + i] | t[y1 * ROW + i]
-            let next = if i + 1 < ROW { t[y0 * ROW + i + 1] | t[y * ROW + i + 1] | t[y1 * ROW + i + 1] } else { 0u8 }
-            out[y * ROW + i] = v | (v >> 1) | (left << 7) | (v << 1) | (next >> 7)
-            left = v & 1
+        if !(some[y0] || some[y] || some[y1]) {
+            for i in 0..15u64 { std.simd.u8x16.store_slice(v8(0), mut out, y * ROW + 16 * i) }
+            continue
         }
+        for i in 0..15u64 {
+            std.simd.u8x16.store_slice(at16(t, y0 * ROW + 16 * i) | at16(t, y * ROW + 16 * i) | at16(t, y1 * ROW + 16 * i), mut line, 16 * i + 1)
+        }
+        line[0] = 0
+        line[241] = 0
+        for i in 0..15u64 { std.simd.u8x16.store_slice(around(line, 16 * i, true), mut out, y * ROW + 16 * i) }
     }
     let rows = half.len() / 120
     for y in 0..rows {
-        for i in 0..120u64 {
-            let v: u8 = 0
-            for k in 0..2u64 {
-                let p = out[2 * y * ROW + 2 * i + k]
-                let q = out[(2 * y + 1) * ROW + 2 * i + k]
-                if p | q == 0 {
-                    v = v << 4
-                    continue
-                }
-                for j in 0..4u64 {
-                    let s = (6 - 2 * j).to_u8()
-                    let c = ((p >> s) & 1) + ((p >> (s + 1)) & 1) + ((q >> s) & 1) + ((q >> (s + 1)) & 1)
-                    v = (v << 1) | (if c >= 2 { 1u8 } else { 0u8 })
-                }
+        for i in 0..30u64 {
+            let p = std.bytes.load_u64_be(out, 2 * y * ROW + 8 * i)
+            let q = std.bytes.load_u64_be(out, (2 * y + 1) * ROW + 8 * i)
+            let v: u64 = 0
+            if p | q != 0 {
+                let p1 = p >> 1
+                let q1 = q >> 1
+                v = ((p & p1) | (q & q1) | ((p | p1) & (q | q1))) & 0x5555555555555555u64
+                v = (v | (v >> 1)) & 0x3333333333333333u64
+                v = (v | (v >> 2)) & 0x0f0f0f0f0f0f0f0fu64
+                v = (v | (v >> 4)) & 0x00ff00ff00ff00ffu64
+                v = (v | (v >> 8)) & 0x0000ffff0000ffffu64
+                v = v | (v >> 16)
             }
-            half[y * 120 + i] = v
+            half[y * 120 + 4 * i] = (v >> 24).to_u8()
+            half[y * 120 + 4 * i + 1] = (v >> 16).to_u8()
+            half[y * 120 + 4 * i + 2] = (v >> 8).to_u8()
+            half[y * 120 + 4 * i + 3] = v.to_u8()
         }
     }
 }
 
-/// OpenCV's distance to the nearest 0 (5 x 5 mask) of a picture with an empty border; returns the greatest. whole: its own steps in whole numbers;
-/// otherwise those of Intel's library in 32-bit numbers.
-@overflow(wrap)
-fn distance(m: Vec<u8>, w: u64, h: u64, whole: bool, mut ti: Vec<i32>, mut d: Vec<f32>) -> f32 {
-    let s = w + 4
-    let size = s * (h + 4)
+// The library's own min and max look for what is no number first; here there is none.
+@inline
+fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+
+@inline
+fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+
+@inline
+fn low8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(a < b, a, b) }
+
+/// The least of the seven distances that come from the two rows beside row p, one step of s elements away (back: the rows below, seen from the other end).
+@inline
+fn beside(t: [f32], p: u64, s: u64, back: bool, a: simd<f32, 8>, b: simd<f32, 8>, c: simd<f32, 8>) -> simd<f32, 8> {
+    let one = if back { p + s } else { p - s }
+    let two = if back { p + 2 * s } else { p - 2 * s }
+    let u = std.simd.f32x8.load_slice(t, one) + a
+    u = low8(u, low8(std.simd.f32x8.load_slice(t, one - 1), std.simd.f32x8.load_slice(t, one + 1)) + b)
+    let v = low8(std.simd.f32x8.load_slice(t, one - 2), std.simd.f32x8.load_slice(t, one + 2))
+    let w = low8(std.simd.f32x8.load_slice(t, two - 1), std.simd.f32x8.load_slice(t, two + 1))
+    low8(u, low8(v, w) + c)
+}
+
+/// The step from the pixel on the left; m: the row's pixels, 0 = no distance.
+@inline
+fn from_left(m: [u8], one: f32, far: f32, mut t: [f32]) {
+    let left = far
+    for x in 0..t.len() {
+        left = if m[x] == 0 { 0.0 } else { low(t[x], left + one) }
+        t[x] = left
+    }
+}
+
+/// The step from the pixel on the right; d: the row in pixels. Returns its greatest.
+@inline
+fn from_right(one: f32, far: f32, unit: f32, mut t: [f32], mut d: [f32]) -> f32 {
+    let right = far
     let top: f32 = 0.0
-    let unit: f32 = 0.0000152587890625
-    if whole {
-        while ti.len() < size { ti.push(0) }
-        for i in 0..size { ti[i] = 1000000000 }
-        for y in 0..h {
-            for x in 0..w {
-                let p = (y + 2) * s + x + 2
-                if m[y * w + x] == 0 {
-                    ti[p] = 0
-                    continue
-                }
-                let t = ti[p - 1] + 65536
-                let u = ti[p - 2 * s - 1] + 143976
-                if u < t { t = u }
-                u = ti[p - 2 * s + 1] + 143976
-                if u < t { t = u }
-                u = ti[p - s - 2] + 143976
-                if u < t { t = u }
-                u = ti[p - s - 1] + 91750
-                if u < t { t = u }
-                u = ti[p - s] + 65536
-                if u < t { t = u }
-                u = ti[p - s + 1] + 91750
-                if u < t { t = u }
-                u = ti[p - s + 2] + 143976
-                if u < t { t = u }
-                ti[p] = t
-            }
-        }
-        for yy in 0..h {
-            let y = h - 1 - yy
-            for xx in 0..w {
-                let x = w - 1 - xx
-                let p = (y + 2) * s + x + 2
-                let t = ti[p]
-                if t > 65536 {
-                    let u = ti[p + 1] + 65536
-                    if u < t { t = u }
-                    u = ti[p + 2 * s + 1] + 143976
-                    if u < t { t = u }
-                    u = ti[p + 2 * s - 1] + 143976
-                    if u < t { t = u }
-                    u = ti[p + s + 2] + 143976
-                    if u < t { t = u }
-                    u = ti[p + s + 1] + 91750
-                    if u < t { t = u }
-                    u = ti[p + s] + 65536
-                    if u < t { t = u }
-                    u = ti[p + s - 1] + 91750
-                    if u < t { t = u }
-                    u = ti[p + s - 2] + 143976
-                    if u < t { t = u }
-                    ti[p] = t
-                }
-                let v = t.to_f64().to_f32() * unit
-                d[y * w + x] = v
-                if v > top { top = v }
-            }
-        }
-        return top
+    let w = t.len()
+    for xx in 0..w {
+        let x = w - 1 - xx
+        right = low(t[x], right + one)
+        t[x] = right
+        d[x] = right * unit
+        top = high(top, right)
     }
-    let tf: Vec<f32> = Vec.with_capacity<f32>(size)
-    for i in 0..size { tf.push(1000000.0) }
-    let a: f32 = 1.0
-    let b: f32 = 1.4
-    let c: f32 = 2.1969
+    top * unit
+}
+
+/// OpenCV's distance to the nearest 0 (5 x 5 mask) of a picture with an empty border; returns the greatest. whole: its own steps in whole numbers (of
+/// 65536; in 32-bit numbers they stay whole up to 255 pixels); otherwise those of Intel's library.
+@overflow(wrap)
+fn distance(m: Vec<u8>, w: u64, h: u64, whole: bool, mut t: Vec<f32>, mut d: Vec<f32>) -> f32 {
+    let s = w + 12                                     // two elements before a row, ten behind it: eight at once may run over its end
+    let size = s * (h + 4)
+    let far: f32 = 1000000000.0
+    while t.len() < size { t.push(far) }
+    for i in 0..2 * s { t[i] = far }
+    for i in size - 2 * s..size { t[i] = far }
+    let one: f32 = if whole { 65536.0 } else { 1.0 }
+    let a = std.simd.f32x8.splat(one)
+    let b = std.simd.f32x8.splat(if whole { 91750.0 } else { 1.4 })
+    let c = std.simd.f32x8.splat(if whole { 143976.0 } else { 2.1969 })
+    let unit: f32 = if whole { 0.0000152587890625 } else { 1.0 }
+    let eight = (w + 7) / 8
     for y in 0..h {
-        for x in 0..w {
-            let p = (y + 2) * s + x + 2
-            if m[y * w + x] == 0 {
-                tf[p] = 0.0
-                continue
-            }
-            let t = tf[p - 1] + a
-            t = std.f32.min(t, tf[p - 2 * s - 1] + c)
-            t = std.f32.min(t, tf[p - 2 * s + 1] + c)
-            t = std.f32.min(t, tf[p - s - 2] + c)
-            t = std.f32.min(t, tf[p - s - 1] + b)
-            t = std.f32.min(t, tf[p - s] + a)
-            t = std.f32.min(t, tf[p - s + 1] + b)
-            t = std.f32.min(t, tf[p - s + 2] + c)
-            tf[p] = t
-        }
+        let p = (y + 2) * s + 2
+        for i in 0..eight { std.simd.f32x8.store_slice(beside(t, p + 8 * i, s, false, a, b, c), mut t, p + 8 * i) }
+        from_left(m[y * w..y * w + w], one, far, mut std.Vec.slice_mut(mut t, p, p + w))
+        t[p - 2] = far
+        t[p - 1] = far
+        for i in p + w..p + s - 2 { t[i] = far }
     }
+    let top: f32 = 0.0
     for yy in 0..h {
         let y = h - 1 - yy
-        for xx in 0..w {
-            let x = w - 1 - xx
-            let p = (y + 2) * s + x + 2
-            let t = tf[p]
-            if t > a {
-                t = std.f32.min(t, tf[p + 1] + a)
-                t = std.f32.min(t, tf[p + 2 * s + 1] + c)
-                t = std.f32.min(t, tf[p + 2 * s - 1] + c)
-                t = std.f32.min(t, tf[p + s + 2] + c)
-                t = std.f32.min(t, tf[p + s + 1] + b)
-                t = std.f32.min(t, tf[p + s] + a)
-                t = std.f32.min(t, tf[p + s - 1] + b)
-                t = std.f32.min(t, tf[p + s - 2] + c)
-                tf[p] = t
-            }
-            d[y * w + x] = t
-            if t > top { top = t }
+        let p = (y + 2) * s + 2
+        for i in 0..eight {
+            let q = p + 8 * i
+            std.simd.f32x8.store_slice(low8(std.simd.f32x8.load_slice(t, q), beside(t, q, s, true, a, b, c)), mut t, q)
         }
+        top = high(top, from_right(one, far, unit, mut std.Vec.slice_mut(mut t, p, p + w), mut std.Vec.slice_mut(mut d, y * w, y * w + w)))
+        for i in p + w..p + s - 2 { t[i] = far }
     }
     top
 }
@@ -330,7 +427,7 @@ fn distance(m: Vec<u8>, w: u64, h: u64, whole: bool, mut ti: Vec<i32>, mut d: Ve
 pub fn ball_distance(a: [u8], w: i64, whole: i64, mut out: [f32]) {
     let m: Vec<u8> = Vec.with_capacity<u8>(a.len())
     let d: Vec<f32> = Vec.with_capacity<f32>(a.len())
-    let ti: Vec<i32> = Vec.with_capacity<i32>(4096)
+    let ti: Vec<f32> = Vec.with_capacity<f32>(4096)
     for i in 0..a.len() {
         m.push(a[i])
         d.push(0.0)
@@ -411,6 +508,18 @@ fn half_even(x: f64) -> i64 {
     if r > 0.5 || (r == 0.5 && k % 2 != 0) { k + 1 } else { k }
 }
 
+struct Piece { key: u64, x0: u64, x1: u64, y0: u64, y1: u64, area: u64, first: u64, last: u64 }
+
+@inline @overflow(wrap)
+fn root(mut up: Vec<u64>, k: u64) -> u64 {
+    let q = k
+    while up[q] != q {
+        up[q] = up[up[q]]
+        q = up[q]
+    }
+    q
+}
+
 /// view_balls._frame_balls: the balls of an opened picture (packed). set: rows, least piece, greatest piece, whole (distance), room for cores, room for
 /// pixels. core: u, v, radius, piece x, y, area, width, height, cores in the piece; then the spread xx, xy, yy and 1 where its last digits can turn an answer. px: the
 /// cores' pixels x, y in the piece, row by row; at: where each core's begin. Returns the number of cores, -1 without room, -2 a round shape too large,
@@ -418,53 +527,106 @@ fn half_even(x: f64) -> i64 {
 @export("ball_pieces") @overflow(wrap)
 pub fn ball_pieces(a: [u8], set: [i64], wide: [i32], mut core: [f64], mut px: [i32], mut at: [i64]) -> i64 {
     let h = set[0].to_u64()
-    let img: Vec<i32> = Vec.with_capacity<i32>(h * W)
-    for i in 0..h * W { img.push(0) }
-    for i in 0..h * ROW {
-        let v = a[i]
-        if v != 0 { for j in 0..8u64 { img[8 * i + j] = ((v >> (7 - j).to_u8()) & 1).to_i32() } }
-    }
     let rads = std.f64.floor(wide.len().to_f64().sqrt() + 0.5).to_i64()
-    let todo: Vec<u64> = Vec.with_capacity<u64>(4096)
     let spare: Vec<u64> = Vec.with_capacity<u64>(4096)
     let m: Vec<u8> = Vec.with_capacity<u8>(4096)
     let rest: Vec<u8> = Vec.with_capacity<u8>(4096)
     let tmp: Vec<u8> = Vec.with_capacity<u8>(4096)
     let lab: Vec<i32> = Vec.with_capacity<i32>(4096)
     let d: Vec<f32> = Vec.with_capacity<f32>(4096)
-    let ti: Vec<i32> = Vec.with_capacity<i32>(4096)
+    let ti: Vec<f32> = Vec.with_capacity<f32>(4096)
     let size: Vec<u64> = Vec.with_capacity<u64>(64)
     let great: Vec<f32> = Vec.with_capacity<f32>(64)
     let n: u64 = 0
     let used: u64 = 0
-    let z: i32 = 2
-    let by: u64 = 0
-    while by < h {
-        for i in 0..ROW {
-            if a[by * ROW + i] == 0 && (by + 1 >= h || a[(by + 1) * ROW + i] == 0) { continue }
-            for k in 0..16u64 {
-                let x = 8 * i + 2 * (k >> 2) + (k & 1)
-                let y = by + ((k >> 1) & 1)
-                if y >= h || img[y * W + x] != 1 { continue }
-                flood(mut img, W, h, x, y, z, mut todo)
-                z += 1
-                let area = todo.len()
-                if area.to_i64() < set[1] { continue }
-                let x0 = W
-                let y0 = h
-                let x1: u64 = 0
-                let y1: u64 = 0
-                for q in 0..area {
-                    let cx = todo[q] & 65535
-                    let cy = todo[q] >> 16
-                    if cx < x0 { x0 = cx }
-                    if cx > x1 { x1 = cx }
-                    if cy < y0 { y0 = cy }
-                    if cy > y1 { y1 = cy }
+    // the rows' stretches of pixels, 65536 first + last, and which hang together (up: a stretch before it in the same piece, or itself)
+    let run: Vec<u64> = Vec.with_capacity<u64>(1024)
+    let up: Vec<u64> = Vec.with_capacity<u64>(1024)
+    let line: Vec<u64> = Vec.with_capacity<u64>(1024)
+    let above: u64 = 0
+    for y in 0..h {
+        let begin = run.len()
+        let open: u64 = 0                                  // 1 + first pixel of a stretch that goes on
+        for i in 0..30u64 {
+            let v = std.bytes.load_u64_be(a, y * ROW + 8 * i)
+            let e = v ^ (v >> 1) ^ (if open != 0 { 1u64 << 63 } else { 0u64 })      // where a stretch begins or has ended
+            while e != 0 {
+                let k = e.leading_zeros()
+                e &= 18446744073709551615u64 >> 1 >> k
+                let x = 64 * i + k
+                if open == 0 { open = x + 1 } else {
+                    run.push(((open - 1) << 16) | (x - 1))
+                    open = 0
                 }
+            }
+        }
+        if open != 0 { run.push(((open - 1) << 16) | (W - 1)) }
+        let q = above
+        for k in begin..run.len() {
+            line.push(y)
+            up.push(k)
+            let first = run[k] >> 16
+            let last = run[k] & 65535
+            while q < begin && (run[q] & 65535) + 1 < first { q += 1 }
+            let p = q
+            while p < begin && (run[p] >> 16) <= last + 1 {
+                let u = root(mut up, p)
+                let v = root(mut up, k)
+                if u < v { up[v] = u } else { up[u] = v }
+                p += 1
+            }
+        }
+        above = begin
+    }
+    // the pieces: their place in OpenCV's order (the first 2 x 2 block with a pixel of theirs), box, size, and their stretches one after the other
+    let many = run.len()
+    let who: Vec<Piece> = Vec.with_capacity<Piece>(64)
+    let num: Vec<u64> = Vec.with_capacity<u64>(many)
+    let next: Vec<u64> = Vec.with_capacity<u64>(many)
+    for k in 0..many {
+        let first = run[k] >> 16
+        let last = run[k] & 65535
+        let y = line[k]
+        let key = ((y >> 1) << 16) | (first >> 1)
+        let u = root(mut up, k)
+        next.push(many)
+        if u == k {
+            num.push(who.len())
+            who.push(Piece { key: key, x0: first, x1: last, y0: y, y1: y, area: last - first + 1, first: k, last: k })
+            continue
+        }
+        let g = num[u]
+        num.push(g)
+        next[who[g].last] = k
+        who[g].last = k
+        if key < who[g].key { who[g].key = key }
+        if first < who[g].x0 { who[g].x0 = first }
+        if last > who[g].x1 { who[g].x1 = last }
+        who[g].y1 = y
+        who[g].area += last - first + 1
+    }
+    let order: Vec<u64> = Vec.with_capacity<u64>(who.len())
+    for g in 0..who.len() {
+        let pw = who[g].x1 - who[g].x0 + 1
+        let ph = who[g].y1 - who[g].y0 + 1
+        if who[g].area.to_i64() < set[1] || pw.to_i64() > set[2] || ph.to_i64() > set[2] { continue }
+        order.push(g)
+        let k = order.len() - 1
+        while k > 0 && who[order[k - 1]].key > who[g].key {      // (nearly in order as they are)
+            order[k] = order[k - 1]
+            k -= 1
+        }
+        order[k] = g
+    }
+    for g in 0..order.len() {
+                let it = order[g]
+                let area = who[it].area
+                let x0 = who[it].x0
+                let y0 = who[it].y0
+                let x1 = who[it].x1
+                let y1 = who[it].y1
                 let pw = x1 - x0 + 1
                 let ph = y1 - y0 + 1
-                if pw.to_i64() > set[2] || ph.to_i64() > set[2] { continue }
                 let w = pw + 2
                 let hh = ph + 2
                 let cells = w * hh
@@ -476,7 +638,12 @@ pub fn ball_pieces(a: [u8], set: [i64], wide: [i32], mut core: [f64], mut px: [i
                     d.push(0.0)
                 }
                 for q in 0..cells { m[q] = 0 }
-                for q in 0..area { m[((todo[q] >> 16) - y0 + 1) * w + (todo[q] & 65535) - x0 + 1] = 1 }
+                let k = who[it].first
+                while k < many {
+                    let o = (line[k] - y0 + 1) * w + 1
+                    for x in (run[k] >> 16) - x0..(run[k] & 65535) - x0 + 1 { m[o + x] = 1 }
+                    k = next[k]
+                }
                 let from = n
                 for depth in 0..3u64 {
                     let top = distance(m, w, hh, set[3] != 0, mut ti, mut d).to_f64()
@@ -602,9 +769,6 @@ pub fn ball_pieces(a: [u8], set: [i64], wide: [i32], mut core: [f64], mut px: [i
                     if left < 14 { break }
                 }
                 for q in from..n { core[13 * q + 8] = (n - from).to_f64() }
-            }
-        }
-        by += 2
     }
     n.to_i64()
 }

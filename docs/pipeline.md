@@ -1140,7 +1140,8 @@ Known limits:
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 
 `view_launches.find_balls(match)` does the search of the video ahead of time (it needs the score bar's events and the layout, no tracks);
-with `FRC_KEEP_SIGHTINGS=1` the counter later finds its results (10 s on `2026onbar_qm18`). The files are the same either way.
+with `FRC_KEEP_SIGHTINGS=1` the counter later finds its results (10 s on `2026onbar_qm18`). The files are the same either way. In the season queue the
+detector's pass [does it](#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026).
 
 ### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, on by default)
 
@@ -1446,6 +1447,13 @@ goes to Python there. On the Mac the balls and masks were equal to the byte in a
 decoding took about 5 ms a frame instead of 11 (`2026flta_qm57`). On the home PC all balls and masks of four matches
 of Israel (`2026iscmp`) were equal to the byte to the season's own files; one match alone took 18 seconds instead of 31, four at once 28 to 29 instead of 46 to 47
 (processor time 68 seconds a match instead of 105). `tests/test_ball_kernels.py` compares both.
+
+**The same search, 128 pixels at once** (experiment 106, 25 Dec 2026). The counts of yellow frames are kept in bit planes, the yellow is found by three straight
+lines in g - b and r - b (checked at the start against OpenCV for all 16.7 million colours; one pixel in a hundred that lies too close to a line is looked up), and
+the pieces are put together from stretches of a row instead of single pixels. Balls, masks and yellow of six matches of four events (field camera and side views) are equal to the byte.
+Processor time of the search without the decoding, a frame on the Mac: 6.0 -> 3.4 ms for the side views with the field picture's yellow, 5.0 -> 2.8 ms for the field camera.
+The kept files are packed with less effort (`view_balls.PACK`): 5 to 12 % larger, the arrays in them the same (`yellow` once unpacked). A picture that
+`interlace.py` has found to be normal is not measured a second time (2.5 s a match of the field-camera layouts).
 
 These times are from before the prices of the [stitching solve](#stitching-solve-frc_milp_fast), which took most of what was
 left. With them, the same stages on a busy Mac (one run each, wall clock, 33 of 33 files identical): `2026onnob_sf7m1` 65.9 s to
@@ -1754,6 +1762,24 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   a plain `batch run`). The detector's pass hands its frames on, so the alliance views with the headings, the tracker's colour features and, with
   `FRC_KEEP_SIGHTINGS=1`, the field camera's moving balls are done in it. `status.json` says so under `detect.result.one_pass`. A part that fails is
   left to its own stage, which reads the video as before.
+- **The scoring counter's fuel from the same pass** (`one_pass.Fuel`, experiment 106, 25 Dec 2026; on wherever the pass runs with `FRC_KEEP_SIGHTINGS=1`, the counter on and
+  the Blood kernels there; `FRC_ONE_PASS_FUEL=0` switches it off). `view_launches.find_balls` read the whole video again, on a worker while the
+  card read the bumpers. With the small bumper reader the card is done sooner than that, and the fuel stage waited for it (28 s a match on the home PC). Now every frame
+  goes to the search as it is decoded, in a helper thread at most 8 frames behind; `balls_early` then finds the files and starts nothing. Processor time a match on the
+  Mac, the queue's search before and what the pass takes longer now:
+
+  | Match | Layout | Before | Now |
+  |---|---|---|---|
+  | `2026micmp2_sf4m1` | field camera | 66 s | 25 s |
+  | `2026micmp2_qm10` | field camera | 64 s | 22 s |
+  | `2026cancmp_qm114` | field camera | 73 s | 24 s |
+  | `2026cancmp_qm31` | field camera | 74 s | 20 s |
+  | `2026oncmp2_qm27` | side views | 46 s | 9 s |
+  | `2026onwat_qm22` | side views | 54 s | 12 s |
+
+  (The first three with the second measuring of the stripes still in it, about 6 s.) The kept files are equal, see above. The pass on its own, decoding only, took 4 to 6 seconds
+  longer a match; the detector is slower than that. The detection process
+  grows by 0.5 to 0.7 GB; the two worker processes that held the same tables are no longer started. Not yet timed on the home PC, and not tried on an interlaced video.
 - **What may wait behind the detector** (`one_pass.Behind`): the colours and the matcher's pictures are worked out by a helper thread each. It gets copies of the
   cut-outs, not the frames, and at most 32 batches wait for it; after that the detector waits. Before, whole batches of 1080p frames (100 MB each) waited, without a limit.
   In a normal run nothing waits (at most 1 batch, two Tallahassee matches on the Mac), so memory and time stay the same; with a helper made 20 times slower the
@@ -1762,7 +1788,7 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   was not, so it set the pace: 38 % of it was copying pictures, 21 % OpenCV, 15 % Python. `FRC_DETECT_OFFLOAD` (unset = all, `off` = none, or a comma list)
   names what goes to helper threads: `card` (the batch is filled into one pinned buffer by three threads, instead of into a new array that the driver
   copies again), `after` (what the parts of `one_pass.Taps` do with a batch's frames, at most two batches late), `headings` (cutting and packing the robots'
-  pictures) and `finish` (writing the parts' files side by side). Always on: boxes turned into rows a batch at a time, the views' band copied once, 40
+  pictures), `finish` (writing the parts' files side by side) and `fuel` (the search for fuel in flight). Always on: boxes turned into rows a batch at a time, the views' band copied once, 40
   instead of 64 frames decoded ahead. A part's `finish()` that may still run the detector has to be named in `Taps.ON_CARD`. The files are the same either
   way; on two matches (one camera; side views) with stored boxes instead of the network its own work fell from 12.6 to 2.4 and
   from 6.5 to 1.4 s a match on the Mac. On the PC, 2026cascmp, two runs each (the old code beside the naming stream: one): detection alone 41.9 -> 33.8 s a match; beside the

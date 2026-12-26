@@ -448,7 +448,8 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
             buf_f.clear()
 
         first, last = frames_to_read(match_id, n_total, batch) if stop is None else (0, stop)
-        frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None)
+        frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None,
+                                      seen=getattr(taps, "seen", None))
         for i, fr in (_prefetched(frames) if prefetch else frames):
             n_read += 1
             if taps is not None:
