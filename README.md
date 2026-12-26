@@ -146,7 +146,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 26 Dec 2026 the site has 3,793 matches, 1,227 teams and 41 official in-season events:
+As of 26 Dec 2026 the site has 3,888 matches, 1,260 teams and 42 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -164,7 +164,8 @@ As of 26 Dec 2026 the site has 3,793 matches, 1,227 teams and 41 official in-sea
 | Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | South Florida (Florida) | 94 of 94 | Houston weights | two-way | 94 | 94 | 94 | 95 / 1 / 4% | 3.3% |
-| Apollo (Texas) | 98 of 105 | Version 4 | two-way | 98 | none | none | 78 / 10 / 12% | 9.4% |
+| Rocket City (Alabama) | 94 of 95 | Houston weights | two-way | 94 | 45 | 94 | 94 / 2 / 5% | 3.8% |
+| Apollo (Texas) | 99 of 105 | Version 4 | two-way | 99 | none | none | 78 / 10 / 12% | 9.4% |
 | Aptiv (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 84 / 6 / 10% | 7.2% |
 | DTE Energy Foundation (Michigan) | 94 of 95 | Version 4 | two-way | 94 | none | none | 92 / 3 / 5% | 4.0% |
 | Consumers Energy (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 92 / 4 / 5% | 3.7% |
@@ -182,13 +183,13 @@ As of 26 Dec 2026 the site has 3,793 matches, 1,227 teams and 41 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 3,793 matches with grades 81 / 8 / 10% of named time is confirmed, probable and unknown.
-  728 matches are flagged for a check of the names.
-- **Robots that did not play:** 205 in 192 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 202, by the owner 1). 35 more in 33 matches "may not have played" and are left out of averages.
-- **Not on the site:** 160 of 3,953 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 7 in Texas, 6 in Michigan, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida).
+- **Names:** over the 3,888 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
+  736 matches are flagged for a check of the names.
+- **Robots that did not play:** 208 in 195 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 205, by the owner 1). 35 more in 33 matches "may not have played" and are left out of averages.
+- **Not on the site:** 160 of 4,048 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 6 in Texas, 6 in Michigan, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Alabama).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -256,7 +257,13 @@ As of 26 Dec 2026 the site has 3,793 matches, 1,227 teams and 41 official in-sea
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
   are 4 to 17 fuel too low. Qualification 35 is left out: its video skips 43 seconds of the match. A Claude agent entered team 33's
   number in three matches; no person confirmed it.
-- **Apollo** (a division of the Texas District Championship): the first event from Texas. Qualifications 60 and 88 are left out, and qualification 6 follows: its
+- **Rocket City** (Huntsville, Alabama): 94 of 95 matches, the first event from Alabama. There is no video of qualification 38. 94% of the names are confirmed,
+  and fuel per robot fits the official ratings well (correlation 0.97 over the qualification matches). 186 of 188 alliance totals are exactly the official ones; the
+  other two (playoff 5) are 7 and 9 fuel too low, because its video has no results screen. In eight matches the video shows another picture during the first
+  0.6 to 14.6 seconds, so those robots have no starting place. In qualification 11 that is most of the autonomous period: what its robots did there is given as
+  not known, not as 0. In qualification 69 two red robots were stuck behind the blue hub for a long time, so that match has the most time
+  unseen. That 5125 (qualification 3), 3492 (42) and 5842 (63) were absent was judged by two Claude agents each; no person confirmed it.
+- **Apollo** (a division of the Texas District Championship): the first event from Texas. Qualifications 60 and 88 are left out. In qualification 6 the
   main camera was black for the first 44 seconds, so what its robots did then is given as not known, not as 0. The
   numbers on the bumpers are small and blurred there, so more names than usual stay open: 78% are confirmed and 12% unknown. Of 40 confirmed stretches drawn by
   chance, a Claude agent found 39 right by eye; one could not be judged. All alliance totals are exactly the official ones. One camera, so no scoring attempts are
