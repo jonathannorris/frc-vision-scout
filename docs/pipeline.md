@@ -2092,6 +2092,13 @@ matcher never saw is not measured. The weights are model files outside the repos
 - Every new fit goes through `field.check_camera` (plausible height, distance, focal length, residual, at least half
   the field in view, a one-to-one field-to-image mapping). A refused fit writes `calibration_refused.json` and no
   `calibration.json`; if every try is refused the verdict is `needs_calibration`.
+- The alliance walls are checked at every new fit (`field.wall_tag_misses`, `wall_plates.py`): the tags 13 to 16 and 29 to
+  32 are the only fixed points at the edge of the picture, where a wrong lens shows first, while the middle and the
+  residual still look good. Every wall tag that was read counts, also one the fit threw out; tags too small to read are
+  measured by their white plates in `reference_field.png`. A miss of more than 10 px (`WALL_TAG_MAX_PX`) refuses the
+  fit like a `check_camera` failure. If a look at the picture shows that the tag was misread, name it in
+  `landmarks.json` (`"wall_tags_misread": [29]`) and fit again. `camera_check` in `calibration.json` keeps the numbers;
+  `walls_not_checked` names a wall where neither tags nor plates were found: look at that one yourself.
 - A new fit that is not pinned must also put the camera where the event's other fits do
   (`field.check_event_camera`): its camera centre within the larger of 3 m and 15% of the camera distance of the
   nearest trusted fit of the event, or of any other own fit when none is trusted yet. A broadcast camera stays on

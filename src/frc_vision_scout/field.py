@@ -676,6 +676,45 @@ LENS_MARGIN_RAD = 0.05             # the lens polynomial must keep increasing th
 COMPOSITE_LIMITS = dict(abs_log_aspect=0.06)
 
 
+# The tags on the two alliance walls are the only points that hold the lens at the left and right edge of the picture. A
+# fit that misses them is still good in the middle and has a small residual, because it threw them out: 2026arc_qm38 had
+# four of them 250 px away and more among its rejected landmarks, went live, and put robots 8 to 24 in off within 3 ft
+# of the walls (26 Dec 2026). So every wall tag that was read counts here, used in the fit or not. In 3 to 5 matches of each of
+# 29 events the good fits miss the walls by 0 to 9 px, the bad Houston ones by 16 to 45 px.
+WALL_TAG_MAX_PX = 10.0
+WALL_TAGS = (13, 14, 15, 16, 29, 30, 31, 32)
+
+
+def wall_tag_misses(cam: Camera, pts: list[dict]) -> dict[int, float]:
+    """{tag: px} between the middle of every alliance wall tag among the point landmarks (rejected and check-only ones
+    too) and where the camera puts it. The middle of the four corners, or of the "_c" landmark: a tag whose corners were
+    read in the wrong order still has the right middle."""
+    got: dict[int, list] = {}
+    for p in pts:
+        tag, _, corner = str(p.get("key", "")).removeprefix("tag").partition("_")
+        if tag.isdigit() and int(tag) in WALL_TAGS and corner in ("tl", "tr", "br", "bl", "c"):
+            got.setdefault(int(tag), []).append((corner, np.asarray(p["uv"], float).ravel()))
+    out = {}
+    for tag, v in sorted(got.items()):
+        c = [uv for k, uv in v if k == "c"]
+        if not c and len({k for k, _ in v}) < 4:
+            continue                                    # three corners or fewer have no middle to compare
+        d = np.mean(c or [uv for _, uv in v], axis=0) - cam.project(G.tag_corners(tag)["c"][None])[0]
+        out[tag] = round(float(np.hypot(*d)), 1) if np.isfinite(d).all() else float("inf")
+    return out
+
+
+def wall_tag_problems(misses: dict[int, float], misread=()) -> list[str]:
+    """Why a fit must be looked at before it is used; empty = the walls hold. `misread`: tags somebody has looked at and
+    found read wrongly (landmarks.json "wall_tags_misread")."""
+    bad = {t: px for t, px in misses.items() if px > WALL_TAG_MAX_PX and t not in {int(m) for m in misread}}
+    if not bad:
+        return []
+    return ["alliance wall tag" + ("s " if len(bad) > 1 else " ") + ", ".join(f"{t} ({px:.0f} px)" for t, px in bad.items()) +
+            f" missed by more than {WALL_TAG_MAX_PX:.0f} px: the lens is wrong at the edge of the picture, or the tag was "
+            "misread (then name it in landmarks.json \"wall_tags_misread\")"]
+
+
 def composite_camera_limits(match_id: str) -> dict | None:
     """check_camera limits that differ for a match drawn in a composite layout (COMPOSITE_LIMITS), else None."""
     from . import layout as LAYOUT
@@ -1281,6 +1320,15 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
     problems, numbers = check_camera(cam, (summ["all"].get("residual_px") or {}).get("rms"), limits)
     if limits:
         numbers["limits_changed"] = limits
+    numbers["wall_tags_px"] = wall_tag_misses(cam, pts_all)
+    # most broadcasts show these tags too small to be read: their white plates are measured in the usual picture instead
+    from . import wall_plates
+
+    numbers["wall_plates_px"] = wall_plates.misses(ref, cam) if ref is not None else {}
+    numbers["walls_not_checked"] = [side for side, tags in (("red", range(13, 17)), ("blue", range(29, 33)))
+                                    if not any(t in numbers["wall_plates_px"] or t in numbers["wall_tags_px"] for t in tags)]
+    problems = problems + wall_tag_problems({**numbers["wall_plates_px"], **numbers["wall_tags_px"]},
+                                            meta.get("wall_tags_misread") or ())
     cal["camera_check"] = dict(problems=problems, **numbers)
     if pin:
         cal["pinned_to"] = {k: v for k, v in pin.items()}
