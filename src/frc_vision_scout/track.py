@@ -193,12 +193,13 @@ def shift_from_camera(xy: np.ndarray, cam_xy, offset_m: float) -> np.ndarray:
 
 
 def prepare_detections(match_id: str, f_lo: int, f_hi: int, cal, log: dict,
-                       offset_m: float | None = None, fmap=None) -> pd.DataFrame:
+                       offset_m: float | None = None, fmap=None, raw: pd.DataFrame | None = None) -> pd.DataFrame:
     """offset_m: position offset correction in metres (None = the setting, position_offset_m()). fmap: a
-    stalls.FrameMap; detections in its cut (and unseen) frames are left out (frame numbers stay video frames)."""
+    stalls.FrameMap; detections in its cut (and unseen) frames are left out (frame numbers stay video frames). raw: these detections
+    instead of load_detections'."""
     if offset_m is None:
         offset_m = position_offset_m()
-    d = load_detections(match_id)
+    d = load_detections(match_id) if raw is None else raw
     d = d[(d.frame >= f_lo) & (d.frame <= f_hi) & (d.conf >= MIN_CONF)].reset_index(drop=True)
     n_frames = f_hi - f_lo + 1
     if fmap is not None and not fmap.empty:   # broadcast stalls (stalls.py): not match time, or no picture
@@ -1832,6 +1833,7 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
     files += [work_dir(match_id, "track") / "appearance.npz"]
+    files += [p for p in (od / "box_colours.json",) if p.exists()]      # only where there is one: the other matches' fingerprints stay
     if extra and source == "matcher":   # matcher first: the matcher reads and the code that made them
         files += [src / "identity_match.py", od / "match_reads.json"]
     elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too

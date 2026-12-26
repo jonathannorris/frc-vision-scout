@@ -870,7 +870,9 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     last = tr.iloc[-1]
     fps = float(last.frame) / float(last.t) if last.t > 0 else 30.0     # from the tracks: the video may be gone
     frame, cam, xy = z["frame"].astype(int), z["cam"].astype(int), np.c_[z["x"], z["y"]].astype(float)
-    slot = link(frame, z["al"].astype(int), cam, xy, tr[tr.frame.isin(set(frame.tolist()))])
+    from .box_colours import looks
+
+    slot = link(frame, looks(od, frame, z["al"].astype(int), cam, xy), cam, xy, tr[tr.frame.isin(set(frame.tolist()))])
     P = (z["p"].astype(np.float32) / 255.0) ** 2
     P /= np.maximum(P.sum(1, keepdims=True), 1e-9)
     rel, _, own, qf = summary(P)

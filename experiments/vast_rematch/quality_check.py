@@ -149,11 +149,16 @@ def measure_data(r: dict, o: Path | None, ev: dict) -> None:
         pass
     n = defaultdict(lambda: [0, 0])
     try:
+        new = {}
+        if (o / "box_colours.json").exists():       # boxes whose colour was corrected (frc_vision_scout/box_colours.py)
+            c = json.loads((o / "box_colours.json").read_text())
+            if c["detections_bytes"] == (o / "detections.csv").stat().st_size:
+                new = {i: al for al, rows in c["rows"].items() for i in rows}
         with open(o / "detections.csv", newline="") as fh:
-            for x in csv.DictReader(fh):
+            for i, x in enumerate(csv.DictReader(fh)):
                 f = int(x["frame"])
                 if float(x["conf"]) >= 0.5 and ev["match_start"] <= f < ev["match_end"]:
-                    n[f][x["alliance"] == "blue"] += 1
+                    n[f][new.get(i, x["alliance"]) == "blue"] += 1
         r["extra_robot"] = round(sum(max(v) > 3 for v in n.values()) / max(ev["match_end"] - ev["match_start"], 1), 4)
     except OSError:
         pass

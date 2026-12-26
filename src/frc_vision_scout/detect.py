@@ -490,8 +490,11 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
 
 
 def load_detections(match_id: str) -> pd.DataFrame:
-    """Read data/out/<match>/detections.csv (columns: COLUMNS)."""
-    return pd.read_csv(out_dir(match_id) / "detections.csv")
+    """Read data/out/<match>/detections.csv (columns: COLUMNS), with the alliance colours that count (box_colours.py)."""
+    from .box_colours import correct
+
+    od = out_dir(match_id)
+    return correct(pd.read_csv(od / "detections.csv"), od)
 
 
 def main():
