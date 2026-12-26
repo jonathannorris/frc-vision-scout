@@ -5,6 +5,7 @@ import json
 import pytest
 
 from frc_vision_scout import dashboard_season as S
+from frc_vision_scout import match_window as MW
 from frc_vision_scout import not_shown as NS
 from test_match_window import AE, ME, MS, SLOTS, TS, _export, make_source
 from test_season_attempts import _meta, build  # noqa: F401  (build is a fixture)
@@ -76,6 +77,15 @@ def test_the_given_match_is_not_changed_and_a_second_run_does_nothing(monkeypatc
     a, b, gone = NS.apply(m, fr)
     assert gone == ["auto"] and (m, fr) == (m0, f0) and a != m
     assert NS.apply(a, b)[:2] == (a, b)
+
+
+def test_installing_a_marked_match_changes_nothing(monkeypatch, tmp_path):
+    m, fr = _match(monkeypatch, tmp_path)
+    m["broadcast_stalls"] = {"rule": "x", "cuts": [], "unseen": [[MS, AE - 5]]}      # a little of auto was shown
+    a, b, gone = NS.apply(m, fr)
+    assert gone == ["auto"]
+    x, y, info = MW.match_trim(a, b)
+    assert x == a and y == b and info["applied"] and not info["changed"]
 
 
 def test_robots_that_did_not_or_may_not_have_played_keep_their_mark(monkeypatch, tmp_path):
