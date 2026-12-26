@@ -1378,6 +1378,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     # "doubtful" in identities.json / identity.json so their numbers stay off the site (dashboard_export.py)
     doubt = {al: {"teams": r["doubtful_teams"], "note": r.get("note"), "reason": r["reason"]}
              for al, r in noshow.items() if r["decision"] == "flag" and r.get("doubtful_teams")}
+    doubt |= {al: r["doubt"] for al, r in noshow.items() if r.get("doubt")}      # one team absent, another nobody could settle
     # one team, or two when the checked list names two
     absent = {al: absent_teams(r) for al, r in noshow.items() if r["decision"] == "empty"}
     if absent:   # reads of an absent team (only possible for a listed team) can no longer constrain a chain
@@ -1473,7 +1474,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             log[f"{slot}_tracklets"] = len(p)
             if team in absent.get(al, {}):
                 absent_slots[slot] = {"team": int(team), "reason": absent[al][team]["reason"],
-                                      "basis": noshow[al].get("basis"), "note": absent[al][team]["note"]}
+                                      "basis": absent[al][team].get("basis") or noshow[al].get("basis"), "note": absent[al][team]["note"]}
 
     slot_tied: dict = {}
     if joint is not None:   # the view boxes tied to the chain's field pieces: frame -> rows of dv

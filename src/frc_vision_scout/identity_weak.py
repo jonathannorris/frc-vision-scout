@@ -20,7 +20,7 @@ without names (season_queue). It can run again: it first takes back what it did.
 
 FRC_IDENTITY_WEAK = 1 (the rule RULE) or block_s:voices:share:lo. 2:3:0.8:3 names more and makes more mistakes (docs/identity.md).
 
-Lone reads (FRC_IDENTITY_LONE, 26 Dec 2026; off): where numbers are blurred, a piece may hang on one read by chance. A team's only read on a piece, with a
+Lone reads (FRC_IDENTITY_LONE, 26 Dec 2026; on in `batch run` and the single-match command with the small reader): a piece may hang on one read by chance. A team's only read on a piece, with a
 gap under LONE_MAX, does not count when the gaps of another team's crops on the piece add up to more. It is taken out of auto_reads.json (kept there under
 "lone") and gets a counts_as just under the read margin. 1 = LONE_MAX, or another gap.
 """

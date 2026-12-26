@@ -1032,10 +1032,11 @@ second time as a weak vote. All steps read these files through `identity_weak.ef
 `was`; both forms are understood.) Such reads can confirm a name. This happens at the start of the track stage, from files alone, because the
 season queue reads the numbers before the tracker's pass without names exists.
 
-**Lone reads** (`FRC_IDENTITY_LONE=1`, 26 Dec 2026, off by default). Where numbers are small and blurred, a piece of track can hang on one read by chance. A team's only read on a piece,
+**Lone reads** (`FRC_IDENTITY_LONE`, 26 Dec 2026; on by default with the small reader, `0` = off). A piece of track can hang on one read by chance. A team's only read on a piece,
 with a gap under 15, then does not count when the gaps of another team's crops on the same piece add up to more. It leaves `auto_reads.json` (kept there under `lone`) and goes on as a weak
 voice. At the Texas Apollo division it takes out 30 of 28,635 reads in 99 matches; an agent looked at all 30 without knowing which number had been read, could name the robot in 12, and 8 of those 12 reads
-were wrong. At the Michigan DTE division, with clear numbers, it would be 29 of 68,663, not looked at. For events with blurred numbers only.
+were wrong. At the Michigan DTE division, with clear numbers, it is 29 of 68,663: 18 could be judged in the same way, and 12 of them were wrong. More than half at both events, so it is the default for the small reader.
+The big text model was not looked at in this way and keeps such reads.
 
 **Photos.** Until now the event's photo store took pictures beside every accepted read, without asking further. Beside weak reads it takes them only when no crop
 of the piece named another team, no read of another team lies on the robot within the piece, and the team has no photo beside an ordinary read in that match.
