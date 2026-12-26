@@ -55,7 +55,7 @@ def camera_detail(rgb, detail):
     return np.rint(np.clip(rgb + boost[:, :, None], 0, 255)).astype(np.uint8)
 
 
-def broadcast_response(rgb, cfg, rng):
+def broadcast_response(rgb, cfg, rng, exposure=None):
     """Lens and sensor first, then a luma detail circuit and subsampled video."""
     if "detail" not in cfg:
         return respond(rgb, cfg, rng)
@@ -63,6 +63,8 @@ def broadcast_response(rgb, cfg, rng):
         return camera_detail(respond(rgb, cfg, rng), cfg["detail"])
     smooth = cv2.GaussianBlur
     x = rgb.astype("f")
+    if exposure is not None:
+        exposure.lamps(x)
     if cfg["blur"]:
         x = smooth(x, (0, 0), cfg["blur"])
     if cfg.get("distance_blur"):
@@ -140,7 +142,10 @@ def broadcast_response(rgb, cfg, rng):
     if cfg.get("shot"):
         signal = np.clip((y - 50) / 83, 0, 1) * np.clip((240 - y) / 73, 0, 1)
         sigma = np.sqrt(sigma**2 + cfg["shot"]**2 * signal)
-    y += rng.standard_normal(y.shape, dtype=np.float32) * sigma
+    if exposure is None:
+        y += rng.standard_normal(y.shape, dtype=np.float32) * sigma
+    else:
+        exposure.residual(y,sigma,rng)
     rgb = np.clip(y[..., None] + cfg["sat"] * chroma + .5, 0, 255).astype("uint8")
     # Quantize the camera feeds separately, before the clean graphics key.
     encoded = cv2.imencode(".jpg", rgb[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, cfg["quality"]])[1]
@@ -162,6 +167,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     R = json.loads(a.response.read_text()) if a.response else dict(field=PLAIN, view=PLAIN)
     LY = y2024.layout24_einstein if job["layout"].startswith("einstein") else y2024.layout24
+    live = job["layout"]=="oncmp2024" and job["match"]=="2024oncmp_f1m1" and R.get("motion")
+    if live:
+        from y2024.video24 import Exposure, audience, projector
+        rows = json.loads((a.job/"truth3d.json").read_text())["frames"]
     cam = job["camera"]
     plan = SC.PinholePlan(**{k: cam["pinhole"][k] for k in ("width", "height", "f_px", "supersample")})
     mx, my = SC.warp_maps(cam["screen"]["fitted"], plan, out_size=tuple(cam["screen"]["size"]))
@@ -177,17 +186,26 @@ def main():
             name, bf = (d.name, p.stem.split("_")[-1]) if d != rd else p.stem.rsplit("_b", 1)
             p.rename(rd / f"{name}_{job['blender_frames'].index(int(bf)):05d}.png")
     for i in sorted(int(p.stem.split("_")[1]) for p in rd.glob("beauty_*.png")) if todo is None else todo:
-        rng = np.random.default_rng([2024, i])
+        rng = np.random.default_rng([2024, job["source_frames"][i] if live else i])
         raw = cv2.imread(str(find("beauty", i)))[..., ::-1]
         if maps is None:
             maps = SC.polynomial_maps(cam["screen"]["fitted"], cam["cycles_polynomial"], raw.shape[1::-1], tuple(cam["screen"]["size"])) if cam.get("lens") == "polynomial" else SC.raster_maps(mx, my, plan, raw.shape[1::-1])
-        field = broadcast_response(cv2.remap(raw, *maps, cv2.INTER_LINEAR), R["field"], rng)
+        wide = cv2.remap(raw, *maps, cv2.INTER_LINEAR)
+        if live:
+            audience(wide,job["source_frames"][i])
+        field = broadcast_response(wide, R["field"], rng, Exposure(job,rows,i) if live else None)
         o = job["overlay"]
         now = o["bar"][i]
+        if live:
+            now = LY.ontario_feed(now,job["source_frames"][i])
         views = []
         for v in job["views"]:
             q = cv2.imread(str(find(v["name"], i)))[..., ::-1]
-            views.append((v["place"], broadcast_response(BC.view_picture(q, v, q.shape[1] / v["lens"]["render_size"][0]), R.get(v["name"], R.get("view", PLAIN)), rng)))
+            feed = BC.view_picture(q, v, q.shape[1] / v["lens"]["render_size"][0])
+            if live and v["name"] == "view_red":
+                projector(feed,field)
+            views.append((v["place"], broadcast_response(feed, R.get(v["name"], R.get("view", PLAIN)), rng,
+                                                         Exposure(job,rows,i,v) if live else None)))
         full = LY.compose(field, views, dict(names=o["names"], teams=o["teams"], bar={k: q for k, q in now.items() if k != "t"}), a.marks)
         if a.whole:
             cv2.imwrite(str(out / f"part{a.share[0]}.jpg"), full[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 97, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])

@@ -1,4 +1,5 @@
 {
+ "motion": true,
  "field": {
   "blur": 0.85,
   "noise": 0.837,

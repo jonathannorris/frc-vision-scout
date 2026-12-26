@@ -8,6 +8,7 @@ import numpy as np
 import venue as VN
 import y2024.field24 as F24
 from people import look, person
+from y2024.action24 import actor
 from y2025.venue25 import crowd
 
 L, W, CX, CY = F24.L, F24.W, F24.CX, F24.CY
@@ -33,7 +34,8 @@ for sign in (-1, 1):
         dict(loc=[CX + sign * 3.32, 7.56, 3.02], angles=[-1.18, 0, 0], size=.18, size_y=.11, power=42., spread=1.34, color=[1., .985, .96]),
     ]
 LOOK = dict(detail=dict(field=dict(panels=dict(other=dict(base=.084, gain=.90, metal=.55, rough=.083, tint=[.69, .76, .9])))),
-            view_exposure=dict(view_blue=-4.02, view_red=-4.29))
+            view_exposure=dict(view_blue=-4.02, view_red=-4.29),
+            view_shutter=dict(view_red=.59, view_blue=.59))
 DIM = .205
 GAIN = .83
 
@@ -94,6 +96,10 @@ def equipment(bag, rng, x0, x1):
         bag.box("skirt", x, -4.52, .012, .28, .042, .73, rng.uniform(-.16, .16))
 
 
+def live():
+    return bool(VN.Bag.clock and "tracks" in VN.Bag.clock)
+
+
 def far_side(rng):
     bag, folk = VN.Bag(), VN.Bag()
     up = np.pi / 2
@@ -127,12 +133,23 @@ def far_side(rng):
             lk.update(lean=.19, turn=.37, arms="tablet", top="tee")
         elif kind:
             lk.update(lean=-.055, arms="folded")
-        crew = person(folk, rng, x, y, yaw, "stand", lk)
+        badge = bag
+        if live() and s == "shirt_red":
+            # The aisle in front of the scorer's table, clear of its cart.
+            crew = actor(folk,rng,x,y,up,lk,"marshal","4678",limits=(-.84,1.13))
+            badge = VN.Bag()
+        elif live() and s=="shirt_yellow":
+            crew = actor(folk,rng,x,y,up,lk,"desk","4039")
+            badge = VN.Bag()
+        else:
+            crew = person(folk, rng, x, y, yaw, "stand", lk)
         if kind:
             h = crew.lk["h"]
             path = [crew.F((.085, -.08, h * .82)), crew.F((.169, 0, h * .64)), crew.F((.085, .08, h * .82))]
-            bag.tube("device_dark", path, [.012] * 3)
-            bag.box("tape_label", *path[1][:2], h * .64 - .13, .094, .019, .134, crew.F.yaw - up)
+            badge.tube("device_dark", path, [.012] * 3)
+            badge.box("tape_label", *path[1][:2], h * .64 - .13, .094, .019, .134, crew.F.yaw - up)
+            if badge is not bag:
+                crew.wear("torso",badge)
     # The rolling console in front of the scoring table. Uneven stacks,
     # hanging credentials and cables interrupt the straight edge of the table.
     for x in (7.97, 8.62):
@@ -166,6 +183,8 @@ def far_side(rng):
         x = props.uniform(2., 15.)
         bag.box("device_dark", x, -.83, .01, .48, .46, .36, props.uniform(-.3, .3))
         bag.box("tape_label", x, -.58, .14, .085, .005, .038)
+    # Keep whole seated meshes in the still instance collection. The
+    # distant movements are applied upstream of the wide lens response.
     return bag.objects("far") + folk.objects("farfolk")
 
 
@@ -188,7 +207,13 @@ def ends(rng, teams):
                     lk.update(shirt="shirt_red", hat="shirt_red", style="cap")
                 if t == "8729":
                     lk.update(top="tee", h=min(1.69, lk["h"]))
-                person(folk, rng, m(-.62 - rng.uniform(0, .2)), c + d + rng.normal(0, .06), yaw + rng.normal(0, .12), "stand", lk)
+                at = m(-.62 - rng.uniform(0, .2)), c + d + rng.normal(0, .06), yaw + rng.normal(0, .12)
+                if live():
+                    if j == 2:
+                        lk["arms"] = "down"
+                    actor(folk, rng, *at, lk, "coach" if j==2 else "drive", t)
+                else:
+                    person(folk, rng, *at, "stand", lk)
         # human player and feeder at the source of the other alliance, behind the clear front
         for k in range(2):
             person(folk, rng, m(.55 + k * .75), -.55 + .42 * -k + rng.normal(0, .05), np.pi / 2 - (.5 if al == "blue" else -.5), "stand",
@@ -235,36 +260,73 @@ def near_side(rng):
 
     def stand(x, y, yaw, kind=None, shirt=None, **k):
         return person(folk, rng, x, y, yaw, "stand", look(rng, shirt=shirt, kind=kind, **k))
-    stand(15.83, 9.12, N + .83, "staff", "shirt_black", arms="down", pants="pants_black")
-    stand(.98, 8.95, N - .25, "student", "shirt_yellow", arms="behind", pants="pants_black")
-    official = stand(12.24, 8.98, N, "staff", "shirt_yellow", arms="behind", pants="pants_black")
+    if live():
+        for x, y, team, shirt in ((14.85, 9.19, "2056", "shirt_blue"), (1.57, 9.14, "4476", "shirt_yellow")):
+            lk = look(rng, kind="staff", shirt=shirt, arms="down", pants="pants_black")
+            lk.update(h=1.75, top="tee", hair="hair_black", dark=True)
+            actor(folk, rng, x, y, N, lk, "feed", team)
+        pack = VN.Bag()
+        lk = look(rng, kind="staff", shirt="shirt_yellow", arms="down", pants="pants_black")
+        lk.update(h=1.74, top="tee", hair="hair_black", dark=True)
+        official = actor(folk, rng, 12.12, 9.04, N, lk, "marshal", "2056", limits=(-1.46,.82))
+    else:
+        pack = bag
+        stand(15.83, 9.12, N + .83, "staff", "shirt_black", arms="down", pants="pants_black")
+        stand(.98, 8.95, N - .25, "student", "shirt_yellow", arms="behind", pants="pants_black")
+        official = stand(12.24, 8.98, N, "staff", "shirt_yellow", arms="behind", pants="pants_black")
     # Soft radio pack, harness and headset on the rail official.
     frame = official.F
     h = official.lk["h"]
-    bag.tube("tripod", [frame((-.16, 0, h * t)) for t in (.51, .55, .74, .80)], [.087, .154, .159, .083], 12)
+    pack.tube("tripod", [frame((-.16, 0, h * t)) for t in (.51, .55, .74, .80)], [.087, .154, .159, .083], 12)
     for side in (-1, 1):
         path = [frame((x, side * d, h * t)) for x, d, t in ((-.23, .11, .6), (-.14, .128, .735), (-.03, .119, .84), (.068, .121, .821), (.123, .136, .75))]
-        bag.tube("device_dark", path, [.022] * len(path))
-        bag.ball("tripod", frame((0, side * .083, h * .926)), .057)
-    bag.box("tape_label", 12.24, 9.302, h * .586, .07, .006, .017)
-    stand(3.94, 9.10, N + .30, "staff", "shirt_yellow", arms="tablet", pants="pants_black")
+        pack.tube("device_dark", path, [.022] * len(path))
+        if not live():
+            pack.ball("tripod", frame((0, side * .083, h * .926)), .057)
+    pack.box("tape_label", frame.o[0], frame.o[1]+.32, h * .586, .07, .006, .017)
+    if live():
+        official.wear("torso",pack)
+        lk = look(rng, kind="staff", shirt="shirt_yellow", arms="down", pants="pants_black")
+        lk.update(h=1.79, top="tee", hair="hair_black", dark=True)
+        actor(folk, rng, 3.91, 9.08, N, lk, "marshal", "4476", limits=(-.69,.63))
+    else:
+        stand(3.94, 9.10, N + .30, "staff", "shirt_yellow", arms="tablet", pants="pants_black")
     for x, y, s in ((13.99, 9.22, "shirt_green"), (2.69, 9.10, "shirt_black")):
         # Volunteers perched on low padded cases beside their tablets.
         yaw = N + rng.normal(0, .15) + (.42 if x > CX else -.55)
         lk = look(rng, shirt=s, kind="staff", arms="tablet")
         lk.update(sit="forward", top="hoodie", b=1.17)
-        person(folk, rng, x, y, yaw, "sit", lk, seat=.23)
+        if live():
+            actor(folk,rng,x,y,yaw,lk,"desk","2056" if x>CX else "4476",pose="sit",seat=.23)
+        else:
+            person(folk, rng, x, y, yaw, "sit", lk, seat=.23)
         bag.box("device_dark", x, y, .007, .30, .37, .189, yaw)
         bag.box("rubber_mat", x, y, .196, .31, .38, .036, yaw)
         for side in (-1, 1):
             pt = VN.Frame(x, y, yaw)((-.152, side * .097, .109))
             bag.box("bezel", *pt, .009, .027, .041, yaw)
     for x, y, yaw in ((8.32, 9.04, N - .28), (5.21, 9.30, N - .77)):
-        VN.camera_rig(bag, x, y - .45, yaw)
+        if live():
+            yaw = N + (.46 if x > 7 else -.42)
+            mount = VN.Frame(x,y-.45,yaw)
+            top = mount((0,0,1.30))
+            for theta in np.arange(3)*2*np.pi/3:
+                foot = mount((.48*np.cos(theta),.48*np.sin(theta),.064))
+                bag.tube("tripod", [foot, top], [.015,.022], 6, (0,0,1))
+                bag.tube("tripod", [foot, mount((0,0,.064))], [.011,.011], 6, (0,0,1))
+                bag.ball("tripod", foot-[0,0,.022], .042, 6, 4)
+            bag.box("tripod",x,y-.45,1.26,.15,.15,.11,yaw)
+        else:
+            VN.camera_rig(bag, x, y - .45, yaw)
         frame = VN.Frame(x, y - .45, yaw)
         grips = [frame((-.21, .115, 1.46)), frame((-.49, -.23, 1.11))]
         lk = look(rng, kind="staff", shirt="shirt_black", pants="pants_black", arms="operate")
         lk.update(grips=grips, lean=.21, h=1.76, top="tee", woman=False, stride=False, turn=0.)
+        if live():
+            actor(folk,rng,*frame((-.68,.044,0))[:2],yaw,lk,"camera","9785" if x>7 else "4476",tripod=(x,y-.45))
+            bag.tube("device_dark",[frame((-.05+.054*np.sin(t*10),.055,1.34-1.32*t))
+                                    for t in np.linspace(0,1,26)],[.009]*26,6)
+            continue
         operator = person(folk, rng, *frame((-.69, .06, 0))[:2], yaw, "stand", lk, motion="operate")
         for side in (-1, 1):
             bag.ball("tripod", operator.F((.155, side * .093, 1.622)), .057)
@@ -353,6 +415,23 @@ def near_side(rng):
             z = rng.uniform(-.03, .105) if row else 0.
             if row == 0 and j in (0, 2):
                 lk["arms"] = "photo"
+            if live() and row < 2:
+                # Give each spectator an independent stream without moving the rows.
+                role = "watch"
+                if not row:
+                    role = ("phone","clap","watch","phone")[j]
+                elif j in (3,13):
+                    role, rising = "rise",True
+                elif j in (1,10):
+                    role = "clap"
+                elif j == 4:
+                    role = "phone"
+                lk.pop("cheering",None)
+                lk.update(arms="down" if role in ("phone","clap") else "folded",sit="lap")
+                actor(fans,np.random.default_rng([67,row,j]),x,yy,yaw,lk,role,
+                      ("2056","4476","4678","4039","9785","8729")[j%6],
+                      pose="stand" if rising else "sit", z=z)
+                continue
             who = person(fans, rng, x, yy, yaw, "stand" if rising else "sit", lk, low=True, z=z)
             if row == 0 and j == 3:
                 hand = who.F(who.rest["j"][1]["Wr"])
@@ -379,6 +458,8 @@ def people_light(job):
     """Control spill separately at the desks, driver line and front row.
     Keep the kit images shared, including between lit and shaded instances.
     """
+    if any(m["name"].endswith("_pan") for m in job["movers"]):
+        fixed_instances(job)
     mats = job["materials"]
     for obj in job["static"] + job["movers"]:
         prefix = obj["name"].split("_")[0]
@@ -409,3 +490,54 @@ def people_light(job):
                     person["dye"] = ((c * .84 + c.mean() * .16) * amount).tolist()
                 mats[new] = dict(mats[name], person=person, specular=.035 if prefix == "fans" else .17)
             obj["mats"][i] = new
+
+
+def fixed_instances(job):
+    """Use the still instance table for rigid holds and sample moving soles
+    at each picture. Other animation and game piece keys are unchanged."""
+    for piece in job["movers"]:
+        if not piece["name"].startswith(("nearfolk_", "farfolk_", "endfolk_", "fans_")):
+            continue
+        if all(rows.count(rows[0]) == len(rows) for rows in (piece["loc"], piece["quat"])):
+            for field in ("frames", "loc", "quat"):
+                piece[field] = piece[field][:1]
+        elif "_boot" in piece["name"]:
+            # At the first moving shutter after a dead hold the sequence
+            # renderer can compound the world transform of an instance.
+            # Bake the fixed shoe rotation into the mesh. Keep transforms
+            # distinct through a hold with sub-millimetre sole compression.
+            # The planted X,Y coordinates remain exactly as solved by IK.
+            w, _, _, z = piece["quat"][0]
+            yaw = 2.*np.arctan2(z,w)
+            c,s = np.cos(yaw),np.sin(yaw)
+            piece["verts"] = (np.asarray(piece["verts"]) @ [[c,s,0],[-s,c,0],[0,0,1]]).round(6).tolist()
+            times = piece["frames"]
+            grid = np.arange(times[0], times[-1]+1)
+            loc = np.array([np.interp(grid,times,v) for v in np.asarray(piece["loc"]).T]).T
+            loc[:,2] += .00012*(1.+np.sin(grid*.41+loc[0,0]))
+            piece.update(frames=grid.tolist(),loc=loc.round(7).tolist(),quat=[[1.,0.,0.,0.]]*len(grid))
+
+
+def robot_surfaces(mats):
+    """Key the emitters in linear RGB. The camera restores the variable
+    diffuser colours from these saturated, visibility-tested sources."""
+    for name, color, power in (
+        ("led_lilac", [.041,.0025,1.], 355.),
+        ("led_ice", [.046,.108,1.], 234.),
+        ("led_mint", [.002,1.,.067], 305.),
+        ("led_hotred", [1.,.003,.007], 277.),
+        ("led_amber", [1.,.146,.009], 491.),
+    ):
+        mats[name].update(color=color, emission=power)
+    # Narrow the highlight on cut edges and keep a broader lobe on the
+    # brushed flats. Use the existing worn/coat and angle-dependent shaders.
+    for name, rough, metal in (("rb_silver",.296,.57), ("rb_bright",.154,.74),
+                               ("rb_brushed",.273,.60), ("rb_satin",.222,.59)):
+        mat = mats[name]
+        mat.update(rough=rough, metallic=metal)
+        mat["worn"]["rough"] *= .72
+    for name in ("rb_clear","rb_smoke","rb_guard","rb_tint"):
+        mat = mats[name]
+        mat["rough"] *= .66
+        mat["sheet"].update(power=2.65, gain=.98, wave=.085)
+        mat.update(coat=.43, coat_rough=.075)

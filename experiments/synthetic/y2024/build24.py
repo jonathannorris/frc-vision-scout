@@ -24,7 +24,6 @@ import robot_kit as RK  # noqa: E402
 import synth_camera as SC  # noqa: E402
 import venue as VN  # noqa: E402
 import y2024.field24 as F24  # noqa: E402
-import y2025.venue25 as V25  # noqa: E402
 from y2024.cad24 import MATRIX, RULES  # noqa: E402
 from y2025.build25 import AWAY, GAP, HOLD, shifted  # noqa: E402
 from y2025.robots25_parts import MATERIALS as PARTS  # noqa: E402
@@ -43,6 +42,14 @@ SCREENS = {
                          hall="venue24_einstein", dim=.32, lens="polynomial"),
 }
 SURFACES = sorted({m.format(al=al) for _, m in RULES for al in ("red", "blue")} | {"panel_white"})
+
+
+# The three hall surfaces both seasons began with. Not venue25's own list: that one follows the 2025 Ontario hall and names pictures this season has not got.
+HALL = {
+    "hall_beige": dict(color=(0.33, 0.315, 0.255), rough=0.9, emission=7.0),
+    "dark_floor": dict(color=(0.075, 0.075, 0.08), rough=0.45),
+    "ramp_yellow": dict(color=(0.62, 0.44, 0.03), rough=0.55),
+}
 
 
 def camera_blocks(cams, screen="oncmp2024"):
@@ -156,14 +163,18 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
     teams = spec["teams"]
     screen = SCREENS[spec["layout"]]
     V24 = importlib.import_module(f"y2024.{screen['hall']}")
+    if spec["layout"] == "oncmp2024" and clock and bots:
+        from y2024.action24 import sightlines
+        clock = sightlines(clock, truth, bar)
     static = F24.scene(a.out, teams) + V24.scene(teams, spec.get("seed", 1), clock)
     movers = [s for s in static if s["kind"] == "mover"] + moving
     static = [s for s in static if s["kind"] != "mover"]
     cam, views = camera_blocks(cams, spec["layout"])
-    mats = copy.deepcopy({**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS, **V25.MATERIALS, **PARTS, **F24.MATERIALS, **V24.MATERIALS, **(R24.MATERIALS if R24 else {})})
+    mats = copy.deepcopy({**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS, **HALL, **PARTS, **F24.MATERIALS, **V24.MATERIALS, **(R24.MATERIALS if R24 else {})})
     mats["floor24"].update(weave_map=F24.carpet_map(a.out / "surfaces" / "floor.png"), pile=.29, depth=.0024, sheen=.014, occlusion=[.12, .55])
     mats.update(V24.field_materials(a.out, static, spec.get("seed", 1)) if hasattr(V24, "field_materials") else getattr(V24, "FIELD_MATERIALS", {}))
     if spec["layout"] == "oncmp2024" and R24:
+        V24.robot_surfaces(mats)
         # Keep the shaded chassis legible under pools of overhead light.
         for name in ("rb_silver", "rb_bright", "rb_brushed", "rb_satin"):
             mats[name]["emission"] = mats[name].get("emission", 0.) + .94

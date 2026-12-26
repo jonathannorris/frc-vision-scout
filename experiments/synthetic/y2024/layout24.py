@@ -20,6 +20,36 @@ MARKS = dict(first=(555, 923, 735, 967), game=(1185, 923, 1365, 967), pad=(943, 
 NUMBERS = dict(red=(609, 679, 749), blue=(1171, 1241, 1311))                    # middles of the team numbers
 
 
+def ontario_feed(state, frame):
+    """Timing measured on the programme output, independent of the field timers.
+    frame is the source picture, so a partial render uses the same clock.
+    """
+    i = frame - 162
+    if i < 452:
+        seconds = 0 if i < 30 else max(0, 15-i//30)
+    else:
+        # The feed loses twelve pictures in small steps during driver control.
+        delay = sum(n for start,n in ((1714,1),(2016,2),(2587,1),(2619,2),
+                                      (2890,1),(2922,2),(3553,1),(3825,2)) if i >= start-n)
+        seconds = min(135, max(0, 135-(i-543-delay)//30))
+    # The score operator clears the mode icon during the pause.
+    q = dict(state, clock=f"{seconds//60}:{seconds%60:02}", ontario=True,
+             hide_mode=452<=i<543)
+    for al,windows in (("red", ((1067,1367),(2147,2451),(3040,3344),(3985,4289))),
+                       ("blue", ((1697,2001),(3006,3314),(3898,4203)))):
+        key = al+"_amp"
+        q.pop(key,None)
+        for start,end in windows:
+            if start <= i < end+7:
+                age, remain = i-start, end-i
+                extend = (75,149,217,274,320,352,367)
+                retract = (328,254,183,118,65,26,7)
+                q[key+"_width"] = extend[min(age,6)] if remain>0 else retract[-remain]
+                q[key+"_opacity"] = min(1.,max(0.,min(age-6.5,remain-.5)/4.5))
+                q[key] = max(0.,min(10.,(remain-7)/30.))
+    return q
+
+
 def font(size, heavy=False):
     for p, i in (("/System/Library/Fonts/HelveticaNeue.ttc", 1 if heavy else 0), ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0)):
         if Path(p).exists():
@@ -75,16 +105,33 @@ def bar(state, marks):
         for t, x in zip(s["teams"][al], NUMBERS[al], strict=True):
             put(x, 1016, t, font(23), narrow=.93)
         left = s["bar"].get(f"{al}_amp")                                            # seconds of amplification left
-        if left:
+        if left is not None and (left or s["bar"].get(al+"_amp_width")):
             a, b, n = (255, 555, 188) if al == "red" else (1365, 1665, 1665)
-            box(a, 967, b, 1034, RED if al == "red" else BLUE)
-            put((a + b) / 2 - (0 if al == "red" else 4), 1002, "Amplified!", font(35, True), narrow=.96)
-            box(n, 967, n + 67, 1034, (255, 255, 255))
-            put(n + 33, 1003, str(int(np.ceil(max(.1, left - .15)))), font(27), INK)
-            d.arc([n + 7, 974, n + 60, 1027], 180 if al == "red" else 90, (180 if al == "red" else 90) + 360 * min(1, left / 10.), fill=(*(RED if al == "red" else BLUE), 255), width=5)
+            color = RED if al=="red" else BLUE
+            width = s["bar"].get(al+"_amp_width",367)
+            opacity = s["bar"].get(al+"_amp_opacity",1.)
+            if al=="red":
+                a,n = min(b,b-width+67),b-width
+            else:
+                b = min(b,a+width)
+            if b>a:
+                box(a,967,b,1034,color)
+            if al=="red" or width>300:
+                box(n,967,min(n+67,555 if al=="red" else 1365+width),1034,(255,255,255))
+            if opacity:
+                def fade(c,bg):
+                    return tuple(round(u*opacity+v*(1-opacity)) for u,v in zip(c,bg))
+                white = (255,255,255)
+                put((a+b)/2,1001,"Amplified!",font(35,True),fade(white,color),narrow=.96)
+                put(n+33,1002,str(int(np.ceil(left))),font(29,True),fade(INK,white))
+                if left>0:
+                    d.arc([n+4,970,n+63,1029],135,135+270*min(1,left/10.),
+                          fill=(*fade(color,white),255),width=6)
     put(960, 1019, s["bar"]["clock"], font(28, True), INK, narrow=.93)
     if marks:
         for name, (x, y, _, _) in MARKS.items():
+            if name == "pad" and s["bar"].get("hide_mode"):
+                continue
             if name == "pad" and s["bar"].get("auto") and (Path(marks) / "auto.png").exists():      # a small robot instead of the game pad
                 name = "auto"
             im.paste(Image.open(Path(marks) / f"{name}.png"), (x, y))
