@@ -697,7 +697,10 @@ def r2056(scoring=False):
     lamp(k, np.array([.035, .215, .687]))
     k.box(CF, -.059, 0, .114, .34, .574, .052)
     truss(k, "rb_brushed", (.051, -.185, .218), (.051, .185, .218), (0, 0, .079), .01, 9)
-    if scoring:
+    if scoring == "passive":
+        import scoring25 as score
+        score.fork(r.joint("outlet", (.522, 0, .61)), BK, SH, GR)
+    elif scoring:
         # The tube turns across the arm as the shoulder swings down.
         head = r.joint("outlet", (.522, 0, .61))
         rolls(head, BK, .012, .091, .156, 2, .035, .042, 4)

@@ -3117,7 +3117,7 @@ A first version led every tube from the claw to the pipe along the easiest path.
 outside model (GPT-6.3 Astra) then studied all 12 robots in the three videos frame by frame, read what teams have published, and rebuilt it. Its notes are in [y2025/MECHANISMS.md](y2025/MECHANISMS.md).
 
 **`y2025/coral25.py`** takes a motion file and writes one with the scoring in it: `python y2025/coral25.py match.json --out scored.json --report report.json` (15 seconds to two minutes, needs a C compiler).
-`y2025/scoring25.py` says for each robot and level how it scores: roller shot (3683, 4476, 1285, 4272, 2073), arm swing and dunk (2056, 4414), hook then feed (4678, 2910, 1323), suction cup let go on the
+`y2025/scoring25.py` says for each robot and level how it scores: roller shot (3683, 4476, 1285, 4272, 2073), hook and withdraw (2056, 4414: see below), hook then feed (4678, 2910, 1323), suction cup let go on the
 pipe (1690), short feed (7902), and the low ways into the trough. The tube stays in its claw until that robot lets go, the wheels push it out along its own axis at the speed read from the
 video, and from then on only physics acts: `coral_sim.c` moves hollow tubes with gravity, hard contact and friction against the pipes, the trough with its lip and the carpet of FIRST's drawings, and
 against each other, at 6,000 steps a second. Small variations of the release are tried until the tube ends where it belongs. Robots are brought to where their claw reaches, and none may stand in another
@@ -3132,12 +3132,17 @@ or in the field (`apart25.py`). The path is the piece's last step, `"sim"`, whic
 Checked by Claude: two of the three runs give the same file again, every tube at rest recomputed from the written files, and the comparison clip looked at beside the real video for all 12 robots.
 The three `y2025/match_*.json` hold the version with scoring; `coral25.py` starts from `play25.py`'s file, not from these.
 
+**2056 and 4414 do not spit the coral out** (owner, 26 December: "it just hooks and the wheels come off as its arm comes down"). `y2025/passive25.py`: the arm carries the tube over, its open end catches
+the branch, the arm keeps going down and the wheels slide off along the tube. No wheel speed at all: only tyre contact and friction, the pipe and gravity. All 41 of their branch scores work this way; what
+they do at the trough is hidden in the video and still a short feed. The other ten robots kept their accepted motion to the byte: `--reference <accepted motion>` freezes them. To make the three files again
+from the motion files without physics, take the reference from commit 8b48511.
+
 Known limits:
 
 - Speeds and angles are read from blurred pictures (±0.5 m/s, 5 to 15 degrees). Clearly seen: 3683, 4476, 1285 on level 3, 2056 on level 4, 4678 on level 2, 1690, 2073 on level 3, 4272 on level 2. The rest, above all
   level 1 and 7902 on level 4, is assumed from the same robot elsewhere.
-- Where a track was wrong the robot is moved: by more than half a metre at ten releases, and by up to 2 m on the way to one (4414, late in the Einstein final).
-- A few lifts rise faster than a real one could (2056 twice, 2910 twice, 7902 twice; up to 13 m/s), mostly because the tracks leave too little time between pickup and score. Older than this change.
+- Where a track was wrong the robot is moved: by more than half a metre at nine releases, and by up to 1.4 m on the way to one.
+- A few lifts rise faster than a real one could (2910 twice, 7902 twice; up to 11.5 m/s), mostly because the tracks leave too little time between pickup and score. Older than this change.
 - Coral does not touch algae, and wheels do not spin.
 
 **Black flashes.** In 2024 provincials final 1 black slabs came and went on the speaker 105 times, in final 2 nine times. FIRST's drawings have clear sheets lying exactly on metal. A ray that passes the sheet
@@ -3160,3 +3165,17 @@ both on one RTX 4090 with an i9-14900KF. Field picture only, 2250 x 753, motion 
 So we stay with Cycles. Bloodshot also needed changes to draw the scene at all (cloth sheen off, a higher memory limit, shadows through clear
 sheets, a denoiser), and it has no fisheye lens for the end views. Equal noise was judged on one picture. `people_instances` (the moving
 people as grouped instances) is what made Cycles about six times faster that day, with a mean difference of 0.4 of 255.
+
+### Bumper pictures with random numbers (26 December)
+
+For training a number reader: `bumper_set.py job` takes a finished look job, keeps the field, light, fuel and the people beside the field, and puts six random robot models with random numbers where the match's
+robots stood at that moment, each turned by a random quarter. Digits, cut (block, narrow, thin, outlined), size, place on the pad (middle, beside the corner, split round the intake) and cloth are drawn apart
+from the model, so a model's looks say nothing about its number. `bumper_set.py cut` warps the pictures, gives each its own sharpness, grain and H.264 pass, and writes one crop a robot with `labels.jsonl` (number,
+box, heading, and for each side what is on it, how far it faces the camera and the share left open by everything in front, the robot's own parts included) and a sheet.
+
+- Sample: 9 pictures, 47 crops, 2026 provincials camera. 7.1 s a picture on the home PC's card beside a running training: 1.4 s a crop. At most about 4 GB of card memory and under 4 GB of main memory (`--parts`,
+  the light field mesh, no audience).
+- One of eight parts crashed on the card (page fault in its own process, no reset).
+- The full event look was too soft: beside real crops of the same camera, soft .74 lost the figures. The crops use 0 to .45 with more sharpening.
+- The visible share does not count blur or slant. Robots under 20% are left out (`--min-visible`).
+- These are simulated: keep them marked as such.

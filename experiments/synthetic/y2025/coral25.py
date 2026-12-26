@@ -1,10 +1,10 @@
 """Fit a robot's score to the film and run the free tube against the reef.
 
-    python y2025/coral25.py <match.json> --out <match.json> [--report <file.json>]
+    python y2025/coral25.py <match.json> --out <match.json> [--report <file.json>] [--reference <accepted.json>]
 
-The robot drives every sample through the last roller contact. Only the
-release state goes to the integrator. A failed attempt changes that state,
-never a sample on the free trajectory.
+For a paired base/ and round1/ replay, keep the accepted neighbours.
+Passive forks hand off at capture with moving tyre contacts. Driven
+rollers hand off when the trailing edge clears the nip.
 """
 from __future__ import annotations
 
@@ -95,16 +95,21 @@ def lib():
         _LIB.setup.argtypes = [ctypes.c_double] * 3 + [ctypes.c_int, D, ctypes.c_int, D]
         _LIB.setup(F25.CORAL_L, F25.CORAL_R, F25.CORAL_HOLE, len(_BALLS), _BALLS.ctypes.data_as(D), len(_LINE), _LINE.ctypes.data_as(D))
         _LIB.overlap.argtypes, _LIB.overlap.restype = [D], ctypes.c_double
-        _LIB.run.argtypes = [ctypes.c_int, D, ctypes.POINTER(ctypes.c_int), ctypes.c_double, ctypes.c_int, ctypes.c_int, D, D]
+        _LIB.run.argtypes = [ctypes.c_int, D, ctypes.POINTER(ctypes.c_int), ctypes.c_double, ctypes.c_int, ctypes.c_int, D, D, ctypes.c_int, D, D]
     return _LIB
 
 
-def run(state, awake, pictures):
+def run(state, awake, pictures, fork=None, trace=None):
     """Advance all bodies together, including any earlier coral they wake."""
     s, w = np.array(state, float).reshape(-1, 13), np.array(awake, np.int32)
     out, deep = np.zeros((pictures + 1, len(s), 7)), ctypes.c_double()
     D = ctypes.POINTER(ctypes.c_double)
-    n = lib().run(len(s), s.ctypes.data_as(D), w.ctypes.data_as(ctypes.POINTER(ctypes.c_int)), DT, pictures * EVERY, EVERY, out.ctypes.data_as(D), ctypes.byref(deep))
+    steps, centres, log = 0, None, None
+    if fork is not None:
+        assert fork.shape[1:] == (4, 3) and fork.flags.c_contiguous and fork.dtype == float
+        assert trace.shape == ((len(fork)-1)*EVERY, 2) and trace.flags.c_contiguous and trace.dtype == float
+        steps, centres, log = len(fork)-1, fork.ctypes.data_as(D), trace.ctypes.data_as(D)
+    n = lib().run(len(s), s.ctypes.data_as(D), w.ctypes.data_as(ctypes.POINTER(ctypes.c_int)), DT, pictures * EVERY, EVERY, out.ctypes.data_as(D), ctypes.byref(deep), steps, centres, log)
     out[n:] = s[:, :7]
     if n > pictures or not w.any():
         out[min(n, pictures)] = s[:, :7]
@@ -218,7 +223,7 @@ class Driver:
         if t == "4272":
             kx = self.x + .144*np.clip((h-.185)/.43, 0, 1) + x*np.cos(a)
         out = p @ job.o + kx
-        legal = (h >= 0) & (h <= self.top) & (out >= CLEAR + (.046 if t == "2056" and job.level == 4 else 0)) & (self.dz > .05)
+        legal = (h >= 0) & (h <= self.top) & (out >= CLEAR) & (self.dz > .05)
         if not legal.any():
             return
         dr = out - (b[:2] - job.c[:2]) @ job.o[:2]
@@ -376,12 +381,6 @@ class Score:
             dh = back*u[2]/d.dz[k]
             rows[:, 3] += dh
             rows[:, :2] += (back*np.cos(a)+dh*d.dx[k])[:, None]*self.o[:2]
-            if t == "2056":
-                da = back * (90 if self.level == 4 else 65)
-                rows[:, 4] += da
-                a0, a1 = np.radians(final[4]), np.radians(rows[:, 4])
-                rows[:, 3] -= .47*(np.sin(a1)-np.sin(a0))
-                rows[:, :2] += (.47*(np.cos(a1)-np.cos(a0)))[:, None]*self.o[:2]
             if np.max(rows[:, 3]) > d.top+.0001 or np.min(rows[:, 3]) < 0:
                 return
         samples = []
@@ -569,6 +568,8 @@ def process(spec):
         if piece["kind"] == "coral" and "scores it on level" in piece.get("note", ""):
             before, last = piece["steps"][-2:]
             al = last["node"][0] if "node" in last else ("blue" if last["at"][0] < F25.CX else "red")
+            if before["held"] in S.HOOK and "node" in last:
+                continue
             rng = np.random.default_rng([25, before["f"][1], int(before["held"])])
             todo.append(Score(piece, drivers[before["held"]], al, rng, S.LANES.get(spec.get("match"), {})))
     # A pair sharing the same face needs room to trade places. Use
@@ -693,17 +694,65 @@ def save(spec, drivers, todo, passes=3):
     return [j.row for j in todo]
 
 
+def accepted(base, src):
+    spec = json.loads(src.read_text())
+    report = json.loads(src.with_suffix(".report.json").read_text())
+    same = ("match", "clip", "layout", "teams")
+    if any(base.get(k) != spec.get(k) for k in same) or base["robots"].keys() != spec["robots"].keys():
+        raise ValueError("wrong reference match")
+    if any(r.get("passive") for r in spec["robots"].values()):
+        raise ValueError("expected the accepted motion before the passive fork update")
+    markers = set()
+    for p, q in zip(base["pieces"], spec["pieces"], strict=True):
+        if p["kind"] != q["kind"] or p.get("note") != q.get("note"):
+            raise ValueError("reference pieces in different order")
+        if p["kind"] == "coral" and "scores it on level" in p.get("note", ""):
+            st, last = p["steps"][-2:]
+            old, sim = q["steps"][-2:]
+            if st["held"] != old["held"] or last.get("node") != sim.get("node") or "sim" not in sim:
+                raise ValueError("different reference placement")
+            markers.add((st["held"], st["f"][1], int(p["note"][-1])))
+    if markers != {(r["team"], r["frame"], r["level"]) for r in report}:
+        raise ValueError("different reference score markers")
+    print("keeping accepted neighbours from", src)
+    return spec, report
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("motion")
     ap.add_argument("--out", required=True)
     ap.add_argument("--report")
+    ap.add_argument("--reference", type=Path, help="accepted tracks, defaults to the matching round1/ file beside base/")
     args = ap.parse_args()
     spec = json.loads(Path(args.motion).read_text())
     if any("sim" in s for p in spec["pieces"] for s in p["steps"]):
         raise SystemExit("this file already has physics in it")
-    drivers, todo = process(spec)
-    report = save(spec, drivers, todo)
+    import copy
+    import passive25
+    base = spec
+    src = args.reference
+    motion = Path(args.motion).resolve()
+    if src is None and motion.parent.name == "base" and S.HOOK.keys() & base["robots"].keys():
+        # The exact surrounding traffic and growing L1 pile are part of
+        # the input to a revision. Don't accidentally refit them all.
+        paired = motion.parent.parent / "round1" / motion.name
+        if paired.is_file():
+            src = paired
+    if src:
+        spec, report = accepted(base, src)
+    else:
+        spec = copy.deepcopy(base)
+        drivers, todo = process(spec)
+        report = save(spec, drivers, todo)
+        for p in spec["pieces"]:
+            if "scores it on level" in p.get("note", "") and "node" in p["steps"][-1]:
+                st, last = p["steps"][-2:]
+                if st["held"] in S.HOOK:
+                    al, n, lv = last["node"]
+                    report.append(dict(team=st["held"], frame=st["f"][1], alliance=al, level=lv, branch=n))
+        report.sort(key=lambda r: r["frame"])
+    passive25.apply(base, spec, report)
     print(sum(r["seated"] for r in report), "of", len(report), "seated")
     Path(args.out).write_text(json.dumps(spec, separators=(",", ":")))
     if args.report:
@@ -711,4 +760,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules["coral25"] = sys.modules[__name__]
     main()

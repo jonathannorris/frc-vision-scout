@@ -104,9 +104,51 @@ static double contact(double deep, const double n[3], const double v[3], double 
     return fn;
 }
 
-/* state: 13 numbers a body (place, turn wxyz, speed, spin), awake: 1 moves, 0 asleep until it is pushed.
+/* Two treads on each cheek of the fork. Their centres follow the arm.
+   Soft tyre, Coulomb-limited drag at the tube surface. There is no motor
+   velocity and no desired position, direction or speed for the coral. */
+static void fork_contact(double *s, double *m, double *F, double *T,
+                         const double *a, double u, double dt, double *log) {
+    double shear = 0, touches = 0;
+    for (int j = 0; j < 4; j++, a += 3) {
+        double d[3], vel[3], x[3], nl[3], r[3], n[3], slip[3], f[3];
+        for (int k = 0; k < 3; k++) {
+            double step = a[12+k]-a[k];
+            d[k] = a[k]+step*u-s[k];
+            vel[k] = step/dt;
+        }
+        for (int k = 0; k < 3; k++) x[k] = m[k]*d[0]+m[3+k]*d[1]+m[6+k]*d[2];
+        double depth = .033-tube(x, nl);
+        if (depth <= 0) continue;
+        for (int k = 0; k < 3; k++) {
+            n[k] = -(m[3*k]*nl[0]+m[3*k+1]*nl[1]+m[3*k+2]*nl[2]);
+            r[k] = d[k]+(.033-depth)*n[k];
+        }
+        double vn = 0, speed = 0, axial = 0;
+        for (int k = 0; k < 3; k++) {
+            int h = (k+1)%3, l = (k+2)%3;
+            slip[k] = s[7+k]+s[10+h]*r[l]-s[10+l]*r[h]-vel[k];
+            vn += slip[k]*n[k];
+            axial += slip[k]*m[k*3];
+        }
+        double fn = fmax(0., 4200*depth-18*vn);
+        for (int k = 0; k < 3; k++) {
+            slip[k] -= vn*n[k];
+            speed += slip[k]*slip[k];
+        }
+        double drag = fmin(40., .55*fn/(sqrt(speed)+1.e-7));
+        for (int k = 0; k < 3; k++) f[k] = fn*n[k]-drag*slip[k];
+        push(F, T, r, f);
+        log[0] = fmax(log[0], depth);
+        shear += axial;
+        touches++;
+    }
+    if (touches) log[1] = shear/touches;
+}
+
+/* state: 13 numbers a body (place, turn wxyz, speed, spin), awake: 1 moves, 0 asleep until it is pushed, -1 fixed reference, -2 moving reference.
    Writes the place and turn of all bodies every `every` steps; returns the steps made (it stops when all are asleep). deepest: largest overlap seen at the end. */
-int run(int n, double *state, int *awake, double dt, int steps, int every, double *out, double *deepest) {
+int run(int n, double *state, int *awake, double dt, int steps, int every, double *out, double *deepest, int frames, const double *fork, double *trace) {
     I1 = (R * R + H * H) / 2; I2 = (3 * (R * R + H * H) + 4 * L2 * L2) / 12;
     double *still = calloc(n, sizeof(double)), *age = calloc(n, sizeof(double)), *xa = calloc((size_t)n * npipe * 3, sizeof(double)), *xb = calloc((size_t)n * NP * 6, sizeof(double));
     int *near = malloc(sizeof(int) * n * NEAR), *nn = calloc(n, sizeof(int)), rows = 0, i, st;
@@ -114,12 +156,15 @@ int run(int n, double *state, int *awake, double dt, int steps, int every, doubl
     for (st = 0; st < steps; st++) {
         int any = 0;
         *deepest = 0;
-        for (i = 0; i < n; i++) { mat(state + 13 * i + 3, M + 9 * i); F[3 * i] = F[3 * i + 1] = 0; F[3 * i + 2] = -G; T[3 * i] = T[3 * i + 1] = T[3 * i + 2] = 0; any |= awake[i]; }
+        for (i = 0; i < n; i++) { mat(state + 13 * i + 3, M + 9 * i); F[3 * i] = F[3 * i + 1] = 0; F[3 * i + 2] = -G; T[3 * i] = T[3 * i + 1] = T[3 * i + 2] = 0; any |= awake[i] > 0; }
         if (st % every == 0) { for (i = 0; i < n; i++) memcpy(out + (rows * n + i) * 7, state + 13 * i, 7 * sizeof(double)); rows++; }
         if (!any) break;
         for (i = 0; i < n; i++) {
-            if (!awake[i]) continue;
+            if (awake[i] <= 0) continue;
             double *s = state + 13 * i, *m = M + 9 * i, f[3], nw[3];
+            if (i == n-1 && st/every < frames)
+                fork_contact(s, m, F+3*i, T+3*i, fork+12*(st/every),
+                             (st%every)/(double)every, dt*every, trace+st*2);
             if (st % 24 == 0 || nn[i] < 0) {
                 nn[i] = 0;
                 for (int k = 0; k < npipe && nn[i] < NEAR; k++) {
@@ -167,14 +212,27 @@ int run(int n, double *state, int *awake, double dt, int steps, int every, doubl
                     double vr[3] = {v[0] - o[7] - o[11] * d[2] + o[12] * d[1], v[1] - o[8] - o[12] * d[0] + o[10] * d[2], v[2] - o[9] - o[10] * d[1] + o[11] * d[0]};
                     double fn = contact(-g, nw, vr, MU_TUBE, 0, dt, f), back[3] = {-f[0], -f[1], -f[2]};
                     push(F + 3 * i, T + 3 * i, r, f);
-                    if (awake[j]) push(F + 3 * j, T + 3 * j, d, back);
-                    else if (fn > 6) { awake[j] = 1; still[j] = age[j] = 0; nn[j] = -1; }
+                    if (awake[j] > 0) push(F + 3 * j, T + 3 * j, d, back);
+                    else if (!awake[j] && fn > 6) { awake[j] = 1; still[j] = age[j] = 0; nn[j] = -1; }
                 }
             }
         }
         for (i = 0; i < n; i++) {
-            if (!awake[i]) continue;
+            if (awake[i] <= 0 && awake[i] != -2) continue;
             double *s = state + 13 * i, *m = M + 9 * i, t[3], w[3];
+            if (awake[i] == -2) {
+                /* Replay a neighbouring score with its exported translation
+                   and world spin. This body may push but cannot be moved. */
+                for (int k = 0; k < 3; k++) s[k] += dt*s[7+k];
+                double *q = s+3, a = q[0], b = q[1], c = q[2], d = q[3];
+                double x = s[10]*dt/2, y = s[11]*dt/2, z = s[12]*dt/2;
+                double norm = 1./sqrt(1+x*x+y*y+z*z);
+                q[0] = norm*(a-x*b-y*c-z*d);
+                q[1] = norm*(b+x*a+y*d-z*c);
+                q[2] = norm*(c+y*a+z*b-x*d);
+                q[3] = norm*(d+z*a+x*c-y*b);
+                continue;
+            }
             for (int a = 0; a < 3; a++) { t[a] = m[a] * T[3 * i] + m[3 + a] * T[3 * i + 1] + m[6 + a] * T[3 * i + 2]; w[a] = m[a] * s[10] + m[3 + a] * s[11] + m[6 + a] * s[12]; }
             double g1 = (I2 - I2) * w[1] * w[2], g2 = (I2 - I1) * w[2] * w[0], g3 = (I1 - I2) * w[0] * w[1];
             w[0] += dt * (t[0] + g1) / I1; w[1] += dt * (t[1] + g2) / I2; w[2] += dt * (t[2] + g3) / I2;

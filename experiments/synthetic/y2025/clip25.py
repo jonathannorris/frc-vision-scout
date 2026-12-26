@@ -85,12 +85,14 @@ class Robot:
     def __init__(self, team, spec, F):
         self.scoring = "coral_pitch" in spec
         self.team, self.F = team, F
-        self.model = R25.build(team, scoring=True) if self.scoring else R25.build(team)
+        passive = self.scoring and spec.get("passive", False)
+        head = "passive" if passive else True
+        self.model = R25.build(team, scoring=head) if self.scoring else R25.build(team)
         loc = {j["name"]: j["loc"] for j in self.model["joints"]}
         p = curve(spec["path"], F)
         self.at = np.c_[p[:, :3], p[:, 3] if p.shape[1] > 3 else np.zeros(len(F))]
         self.v = {k: curve(spec.get(k, [[0, 0.]]), F)[:, 0] for k in ("lift", "arm", "intake")}
-        make = (lambda *v: S.pose(R25, *v)) if self.scoring else R25.pose
+        make = (lambda *v: S.pose(R25, *v, passive=passive)) if self.scoring else R25.pose
         self.joints = [make(team, *(self.v[k][i] for k in ("lift", "arm", "intake")), loc) for i in range(len(F))]
 
         if self.scoring:
@@ -125,6 +127,9 @@ class Robot:
         across = st.get("across", False)
         slide = st.get("feed", [0.])
         x = slide[max(0, self.F[i] - st["f"][1] + len(slide) - 1)]
+        if "grip" in st:
+            grip = S.HEAD[self.team][0], (st["grip"]+x, 0., 0.), (1., 0., 0.)
+            return held(self.team, self.at[i], self.joints[i], kind, grip=grip)
         return held(self.team, self.at[i], self.joints[i], kind, 0., S.grip_at(self.team, across, x + st.get("out", 0.)))
 
 
@@ -150,7 +155,7 @@ def travel(piece, F, bots, rng):
                         q = qmul(np.r_[np.cos(w), np.sin(w) * np.array([-d[1], d[0], 0]) / n], q)
                 P[f - f0], Q[f - f0] = [*xy[i, :2], xy[i, 2] if xy.shape[1] > 2 else F25.ALGAE_R], q
             turn = q
-        elif "sim" in st:                                             # physics: a path frame by frame, starting where the claw let go
+        elif "sim" in st:                                             # physics begins at capture for passive forks, at exit for driven rollers
             r = np.array(st["sim"], float)
             a, b = max(st["f"][0], f0), min(st["f"][1], F[-1])
             g = np.clip(np.arange(a, b + 1), r[0, 0], r[-1, 0])
@@ -307,7 +312,7 @@ def main():
         # the accelerating feed and the boundary with free motion.
         held_keys = []
         for st in piece["steps"]:
-            if "feed" in st:
+            if "feed" in st or "grip" in st:
                 held_keys = np.flatnonzero((F >= st["f"][0]) & (F <= st["f"][1]))
                 P[F >= st["f"][0]] = original[F >= st["f"][0]]
         for i in range(1, len(Q)):

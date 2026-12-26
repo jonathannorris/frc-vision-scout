@@ -816,7 +816,14 @@ def r2073(scoring=False):
 def r4414(scoring=False):
     r = Robot('4414', .69)
     k = r.base
-    m, n, c, a, w, i = r.moving(_REST[r.team])
+    passive = scoring == "passive"
+    rest = _REST[r.team]
+    if passive:
+        import scoring25 as score
+        rest = dict(rest, wrist=(.681, 0, .875))
+    m, n, c, a, w, i = r.moving(rest)
+    if passive:
+        score.fork(w, 'tyre', CF, GR)
     for s in SIDES:
         # Slightly raked carbon lift with a teal end plate. Little
         # triangular outriggers carry the outboard camera blocks.
@@ -859,21 +866,29 @@ def r4414(scoring=False):
         drive(c, s*.128, (.064, -.111), (.102, 0), .027)
         cable(c, BK, [(.064, y, -.145), (.041, y, -.194), (.033, s*.134, -.24), (.021, s*.181, -.183),
                     (.026, s*.182, -.044)], .007, X)
-        # Chain drive runs along the boom to the small articulating jaw.
-        a.bar(CF, (0, s*.024, 0), (.489, s*.024, 0), .018, .047)
-        drive(a, s*.037, (.014, 0), (.489, 0), .019, .009)
-        for x in (.045, .177, .312, .454):
-            a.box(BK, x, s*.024, -.026, .014, .028, .052)
-            bolts(a, [(x, s*.039, 0)], s*Y, .0033)
-        y = s*.085
-        w.bar(BK, (0, 0, 0), (.032, y, 0), .023)
-        plate(w, CF, [(.014, .006), (.05, .053), (.162, .066), (.181, .033), (.068, -.019), (.024, -.016)], y, .009)
-        w.bar(BK, (.022, y, 0), (.132, y, -.065), .016)
-        w.bar(GR, (.06, y, .04), (.135, y, .067), .009)
-        for z in (-.065, .064):
-            wheel(w, .14, s*(.057 if scoring else .067), z, .036, .023, 'tyre', CF)
-            pulley(w, (.14, y, z), s, .015, BK)
-        drive(w, s*.092, (.029, 0), (.14, -.065), .013, .009)
+        if passive:
+            # The last section of the black boom straddles the pipe.
+            a.bar(CF, (0, s*.079, 0), (.59, s*.079, 0), .017, .046)
+            drive(a, s*.095, (.014, 0), (.59, 0), .019, .009)
+            for x in (.045, .177, .312, .454, .559):
+                a.box(BK, x, s*.08, -.016, .014, .022, .042)
+                bolts(a, [(x, s*.095, 0)], s*Y, .0033)
+        else:
+            # Chain drive runs along the boom to the small articulating jaw.
+            a.bar(CF, (0, s*.024, 0), (.489, s*.024, 0), .018, .047)
+            drive(a, s*.037, (.014, 0), (.489, 0), .019, .009)
+            for x in (.045, .177, .312, .454):
+                a.box(BK, x, s*.024, -.026, .014, .028, .052)
+                bolts(a, [(x, s*.039, 0)], s*Y, .0033)
+            y = s*.085
+            w.bar(BK, (0, 0, 0), (.032, y, 0), .023)
+            plate(w, CF, [(.014, .006), (.05, .053), (.162, .066), (.181, .033), (.068, -.019), (.024, -.016)], y, .009)
+            w.bar(BK, (.022, y, 0), (.132, y, -.065), .016)
+            w.bar(GR, (.06, y, .04), (.135, y, .067), .009)
+            for z in (-.065, .064):
+                wheel(w, .14, s*(.057 if scoring else .067), z, .036, .023, 'tyre', CF)
+                pulley(w, (.14, y, z), s, .015, BK)
+            drive(w, s*.092, (.029, 0), (.14, -.065), .013, .009)
         # Cable bundle, rigging lines and compact gearboxes at the foot.
         k.cyl(BK, (.307, s*.305, .184), (.001, s*.178, .689), .0055, 10)
         truss(k, CF, (.312, s*.236, .189), (.033, s*.182, .373), (.026, 0, .049), .009, 6)
@@ -921,10 +936,13 @@ def r4414(scoring=False):
         # Black anodized pivot covers and two side rails on the bridge.
         pulley(c, (.102, s*.139, .0), s, .032, CF)
         a.box(BK, .071, s*.029, 0, .048, .03, .032)
-        cable(a, BK, [(.011, .049*s, -.013), (.075, .038*s, -.026), (.227, s*.032, -.029),
-              (.363, s*.036, -.023), (.489, s*.057, .006)], .003)
+        if passive:
+            cable(a, BK, [(.011, .081*s, -.013), (.227, s*.08, -.029), (.59, s*.085, .006)], .003)
+        else:
+            cable(a, BK, [(.011, .049*s, -.013), (.075, .038*s, -.026), (.227, s*.032, -.029),
+                  (.363, s*.036, -.023), (.489, s*.057, .006)], .003)
         for x in (.028, .157, .337):
-            bolts(a, [(x, s*.034, .021)], Z, .003)
+            bolts(a, [(x, s*(.081 if passive else .034), .021)], Z, .003)
         k.bar(TEAL, (-.137, s*.178, 1.024), (-.025, s*.178, 1.024), .048, .03)
         k.box('rb_mica', -.119, s*.15, 1.04, .038, .031, .004)
         bolts(k, [(-.119, s*.15, 1.044)], Z, .003)
@@ -945,7 +963,8 @@ def r4414(scoring=False):
             cable(k, (BK, GR, CF, BK, GR, BK, CF)[j], [(.023, s*.163, .429), (.087, s*.167, .38),
                   (x, s*.212, .276+.018*j), (.184, s*.256, .231), (.117, s*.29, .163)], .004)
         k.cyl(SH, (.046, s*.25, .22), (.231, s*.162, .36), .008, 10)
-        w.bar(BK, (.144, s*.069, .064), (.149, s*.069, -.039), .017)
+        if not passive:
+            w.bar(BK, (.144, s*.069, .064), (.149, s*.069, -.039), .017)
     k.bar(AL, (.231, -.234, .36), (.231, .234, .36), .025, .014)
     print_blocks(k, r.rng, np.array([-.106, 0, 1.02]), Y, Z, .226, .018, BK, INK, 1, 3)
     for kit, z, h, x in ((m, .939, .136, -.089), (n, .886, .093, -.063)):
@@ -969,10 +988,16 @@ def r4414(scoring=False):
             drill(c, AL, (.067, (j-2.5)*.042, z), Y, Z, .042, .044, .015, .007)
     chain(m, (-.066, -.115, .228), (-.11, -.115, .926))
     lamp(k, np.array([.209, .297, .197]))
-    shaft(w, 0, 0, .088, .016)
-    shaft(w, .14, .064, .094, .007)
-    shaft(w, .14, -.065, .094, .007)
-    motor(w, (.035, -.06, .041), Y, .095, .018)
+    if passive:
+        for mat, verts in c.v.items():
+            pts = np.asarray(verts)
+            pts[:, 2] = np.maximum(pts[:, 2], -.18+.35*(pts[:, 2]+.18))
+            c.v[mat] = pts.tolist()
+    else:
+        shaft(w, 0, 0, .088, .016)
+        shaft(w, .14, .064, .094, .007)
+        shaft(w, .14, -.065, .094, .007)
+        motor(w, (.035, -.06, .041), Y, .095, .018)
     shaft(i, 0, 0, .324, .02, GR)
     stars(i, -.342, 0, .286, 12, .056)
     stars(i, -.203, .078, .285, 11, .055)
