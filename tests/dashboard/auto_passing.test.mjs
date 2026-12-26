@@ -2,7 +2,8 @@
 import test from "node:test"; import assert from "node:assert/strict";
 import { autoBursts, autoPoints, autoWords, quality } from "../../dashboard/js/autoview.js";
 import { decode, fuelAt, fuelActionAt, mostlyPasses, SLOTS } from "../../dashboard/js/data.js";
-import { barHtml, robotDetail, scoutingTable } from "../../dashboard/js/stats.js";
+import { allianceTable, barHtml, robotDetail } from "../../dashboard/js/stats.js";
+import { skippedNote } from "../../dashboard/js/fuelcount.js";
 
 const FPS = 30, N = 600;
 // one blue robot (own wall at x = 0): sends fuel off at frames a..b, rows = [frame, x, target]
@@ -48,4 +49,16 @@ test("null is not known, never 0", () => {
     robot_fuel: [{ ...row, period: "auto", fuel_est: null, fuel_low: null, fuel_high: null }, { ...row, period: "shift1", fuel_est: 5, fuel_low: 3, fuel_high: 9 }] } };
   const h = robotDetail(meta, "B3", "heat");
   assert.match(h, /title="Auto: not known"><b>–<\/b>/); assert.doesNotMatch(h, /null|NaN|undefined/);
+});
+test("a part the broadcast did not show is named, and nobody's fuel in it is given as 0", () => {
+  const ns = (...periods) => ({ not_shown: { periods } });
+  assert.equal(skippedNote(ns("auto", "shift1")), "The broadcast did not show auto and the transition, so each robot's fuel and distance for the whole match are not known.");
+  assert.match(skippedNote(ns("shift4", "shift5", "shift6")), /did not show shift 3, shift 4 and the end game, so/);
+  assert.equal(skippedNote({ ...ns("auto"), broadcast_stalls: { stalls: [{ note: "The main camera was black." }] } }).indexOf("The main camera was black. The broadcast did not show auto, so"), 0);
+  // the recording lacks the whole end game: its fuel is given to nobody, so the sentence on splitting it is left out
+  const end = { match_window: { bar: { clock_vs_video_s: 30 }, closing: { red: { balls: 9 } } }, ...ns("shift6") };
+  assert.match(skippedNote(end), /^The recording skips about the last 30 seconds of this match\. The broadcast did not show the end game, so/);
+  assert.deepEqual([skippedNote({}), skippedNote(ns())], ["", ""]);
+  const row = (period) => ({ alliance: "red", period, counter_balls: 42, robots_est: 0, human_player: 0, unattributed: 42 }), cells = (h) => [...h.matchAll(/<td class="n">([^<]*)/g)].map((m) => m[1].trim());
+  assert.deepEqual(cells(allianceTable({ ...ns("auto"), tables: { alliance_fuel: [row("auto"), row("shift2")] } })), ["42", "–", "–", "42", "42", "0", "0", "42"]);
 });

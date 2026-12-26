@@ -84,7 +84,7 @@ function periodBars(meta, s) {
   const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true) || (by[p] && !fin(by[p].fuel_est)) || !(meta.tables.robot_fuel || []).some((r) => r.period === p); // no robot has a row: that shift was not told apart
   const top = niceMax(Math.max(5, ...list.map((p) => (by[p] && by[p].fuel_high) || 0))), h = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const off = (p) => hub[p] !== undefined && hub[p] <= 0;
-  if (list.every(lost)) return `<p class="dim">Not known${gone ? ": the scoreboard in the video broke" : " for this match"}.</p>`;
+  if (list.every(lost)) return `<p class="dim">Not known${gone && !meta.not_shown ? ": the scoreboard in the video broke" : " for this match"}.</p>`;
   return `<div class="rb-per">${list.map((p) => { if (lost(p)) return `<div title="${PERIOD_NAME[p]}: not known"><b>–</b><span class="pl"></span><em>${PERIOD_SHORT[p]}</em></div>`;
     const r = by[p], e = est(p), lo = r ? r.fuel_low ?? e : 0, hi = r ? r.fuel_high ?? e : 0;
     return `<div class="${off(p) ? "off" : ""}" title="${esc(`${PERIOD_NAME[p]}: about ${e} fuel${r ? `, could be ${lo} to ${hi}` : ""}${off(p) ? "; its hub was not counting" : ""}`)}"><b>${e}</b><span class="pl"><i class="${p === "auto" ? "au" : ""}" style="height:${h(e)}"></i>${hi > lo ? `<u style="bottom:${h(lo)};height:${h(hi - lo)}"></u>` : ""}</span><em>${PERIOD_SHORT[p]}</em></div>`; }).join("")}</div>`;
@@ -190,10 +190,10 @@ export function allianceTable(meta) {
   if (!rows.length) return "";
   // human-player and unattributed low-high are the spread over the pipeline's alternative assumptions, not the kind of
   // range the robots have since 14 Dec 2026; beside the new robot ranges they are left out
-  const spread = !fuelMethod(meta).range;
+  const spread = !fuelMethod(meta).range, gone = (r) => ((meta.not_shown || {}).periods || []).includes(r.period); // nobody saw who scored then: a dash, not 0
   return `<table class="data"><thead><tr><th>Alliance</th><th>Period</th><th class="n">Counted</th><th class="n">Robots</th><th class="n">Human player</th><th class="n">Not known</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_NAME[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${fmt(r.robots_est)}</td>
-      <td class="n">${fmt(r.human_player)}${spread ? ` <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span>` : ""}</td>
+    ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_NAME[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${gone(r) ? "–" : fmt(r.robots_est)}</td>
+      <td class="n">${gone(r) ? "–" : fmt(r.human_player)}${spread && !gone(r) ? ` <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span>` : ""}</td>
       <td class="n">${fmt(r.unattributed)}${spread ? ` <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span>` : ""}</td></tr>`).join("")}
     </tbody></table><p class="note small">The count comes from the score on the broadcast; who scored it is our estimate. Fuel is placed in the shift it was sent in.</p>${doubtNote(rows)}`;
 }

@@ -556,7 +556,7 @@ export class AutoView {
     const ok = (s) => A.robots[s] && A.robots[s].has_track && !isAbsent(m.meta, s) && !isDoubtful(m.meta, s), full = Math.max(1, ...SLOTS.filter(ok).map((s) => (A.robots[s].fuel || {}).fuel_high || 0));
     $("aCards").innerHTML = SLOTS.map((s) => {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, absent = isAbsent(m.meta, s), doubt = isDoubtful(m.meta, s), fu = r.fuel || {};
-      const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : "Not seen in auto";
+      const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : r.not_shown ? "Not shown in the broadcast" : "Not seen in auto";
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
         <small>${why || autoWords(r, autoBursts(r, A, m), autoLead(m.meta))}</small></button>`;
