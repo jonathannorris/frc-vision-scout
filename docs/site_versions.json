@@ -14,6 +14,7 @@
     {"name": "Israel District Championship", "region": "Israel", "events": ["2026iscmp"], "detector": "houston", "scoring": "two-way"},
     {"name": "Tallahassee", "region": "Florida", "events": ["2026flta"], "detector": "houston", "scoring": "two-way"},
     {"name": "Mid-Atlantic District Championship", "region": "Mid-Atlantic", "events": ["2026mrcmp"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Consumers Energy", "region": "Michigan", "events": ["2026micmp2"], "detector": "v4", "scoring": "two-way"},
     {"name": "Hemlock", "region": "Michigan", "events": ["2026micmp3"], "detector": "v4", "scoring": "two-way"},
     {"name": "UNC Asheville", "region": "North Carolina", "events": ["2026ncash"], "detector": "v4", "scoring": "two-way"},
     {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
