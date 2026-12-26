@@ -752,7 +752,10 @@ flowchart TD
   all match looks the same to the software as one that is not there: 3176 in 2026incmp qm21 and 3309 in 2026cascmp qm25
   were on the field. A robot on the field can be disqualified as well, so that is a hint in the note, not an answer. The
   standing picture of the alliance's side view (the median over the match, compared with a neighbouring match) shows a
-  hidden robot. After the look it is entered as `"absent"`, or as `"doubtful"` with `"hidden": true`. The two exported
+  hidden robot. After the look it is entered as `"absent"`, or as `"doubtful"` with `"hidden": true`. Since 26 Dec 2026 a robot
+  entered as hidden gets no track either (basis `checked_hidden`): what the tracker had was a guess wandering over the
+  field, with other robots' fuel. Its alliance is stitched with the other two. The export still calls it doubtful and
+  hidden, never absent, so it is no no-show and enters no average. The two exported
   matches where the rule alone decided (2026cur qm68, 11304; 2026joh qm40, 6652) were looked at this way by one Claude
   agent on 25 Dec 2026, and both robots stay absent.
 - An alliance where nothing of one team was seen while its partners were (three together in under 1.0% of frames, two in

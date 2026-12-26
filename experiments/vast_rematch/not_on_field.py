@@ -20,7 +20,7 @@ def doubtful(out: Path, least: float = 0.35) -> list[dict]:
         ids, teams = ids.get("slots") or ids, json.loads((d / "match.json").read_text())["teams"]
         for s in csv.DictReader(open(d / "robot_summary.csv")):
             i, v = ids.get(s["slot"]) or {}, s.get("detected_frac")
-            rule = bool(i.get("absent")) and i.get("absent_basis") != "checked_list"
+            rule = bool(i.get("absent")) and i.get("absent_basis") not in ("checked_list", "checked_hidden")
             if rule or (v and float(v) < least and i.get("method") != "auto_read"):
                 rows.append({"match": d.name, "alliance": s["alliance"], "team": s["team"], "why": f"absent by the tracker alone ({i.get('absent_basis')})" if rule
                              else f"in sight {float(v):.0%}, named by {i.get('method')}" + (", numbers already withheld" if i.get("doubtful") else ""), "teams": teams})

@@ -226,3 +226,18 @@ if __name__ == "__main__":
         if k.startswith("test_"):
             v()
     print("ok")
+
+
+def test_a_robot_listed_as_hidden_gets_no_track_and_is_no_no_show():
+    shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    e = {"team": 333, "alliance": "red", "hidden": True, "page_note": "On the field, but it stood still."}
+    r = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, unsure={"red": [e]})["red"]
+    assert r["decision"] == "empty" and r["basis"] == "checked_hidden" and list(absent_teams(r)) == [333] and r["note"] == e["page_note"]
+    assert "on the field but hidden all match" in r["reason"] and "not having played" not in r["reason"]
+    # without a sentence of its own; beside a team nobody could settle both are flagged as before; a team listed as absent wins
+    r = decide(_presence(0.0), TEAMS, {111, 222}, shares, unsure={"red": [{"team": 333, "hidden": True}]})["red"]
+    assert r["note"].startswith("On the field")
+    r = decide(_presence(0.0), TEAMS, {111}, shares, unsure={"red": [e, {"team": 222}]})["red"]
+    assert r["decision"] == "flag" and r["doubtful_teams"] == [222, 333]
+    r = decide(_presence(0.0), TEAMS, {111}, shares, listed={222: {"team": 222}}, unsure={"red": [e]})["red"]
+    assert r["basis"] == "checked_list" and list(absent_teams(r)) == [222]
