@@ -107,15 +107,31 @@ def read(match_id: str, fm, f0: int, f1: int, unknown=None, without=()) -> dict:
     als = [a for a in ALLIANCES if (rob.alliance == a).any() and (rob[rob.alliance == a].view_fitted == 1).all() and a not in without]
     if not als:
         return none
-    ev = pd.read_csv(od / VL.EVENTS_FILE, keep_default_na=False)
+    rep = od / VL.REPORT_FILE
+    rep = json.loads(rep.read_text()) if rep.exists() else {}
+    ev = with_field(pd.read_csv(od / VL.EVENTS_FILE, keep_default_na=False), {al: q for al, q in (rep.get("still") or {}).items() if al in als}, od)
     if unknown is not None:
         ev["unsure"] = np.array([unknown(s, int(f)) for s, f in zip(ev.slot, ev.launch_frame)], bool)
     if fm is not None and not fm.empty and len(ev):
         ev = fm.to_match_rows(ev, "launch_frame")
     ev = ev[ev.alliance.isin(als) & (ev.slot != "") & (ev.launch_frame >= f0) & (ev.launch_frame <= f1)]
-    rep = od / VL.REPORT_FILE
-    source = json.loads(rep.read_text()).get("source", VL.SOURCE) if rep.exists() else VL.SOURCE
-    return dict(alliances=als, source=source, events=ev.reset_index(drop=True))
+    return dict(alliances=als, source=rep.get("source", VL.SOURCE), events=ev.reset_index(drop=True), still=rep.get("still") or {})
+
+
+def with_field(ev: pd.DataFrame, still: dict, od) -> pd.DataFrame:
+    """ev with the robots' launches at their hub taken from the field camera (launches.csv) where their alliance camera's picture stood still
+    (view_launches.still). It misses more of them, so they count as badly seen (seen_share) and as half sure: their range is wide."""
+    if not still:
+        return ev
+    L = pd.read_csv(od / "launches.csv", keep_default_na=False)
+    L = L[(L.target == "own_hub") & L.slot.isin(SLOTS)]
+    inside = lambda t, al: np.any([(t.launch_frame >= a) & (t.launch_frame < b) for a, b in still[al]], axis=0) & (t.alliance == al).to_numpy()      # noqa: E731
+    out = [ev[~np.any([inside(ev, al) for al in still], axis=0) | (ev.target != "own_hub").to_numpy()].assign(field=False)]
+    for al in still:
+        t = L[inside(L, al)]
+        out.append(pd.DataFrame(dict(launch_frame=t.launch_frame.astype(int), t=t.t, slot=t.slot, team=t.team, alliance=al, target="own_hub",
+                                     evidence=0.5, seen_by="field camera", points=t.n_points, maybe_two=0, field=True)))
+    return pd.concat([x for x in out if len(x)], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
 
 
 def seen_share(match_id: str, slot, frame, tr: pd.DataFrame) -> np.ndarray:

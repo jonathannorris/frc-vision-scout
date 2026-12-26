@@ -1,4 +1,6 @@
 """Launches counted from the alliance views (view_launches.py, view_balls.py, experiment 94). Drawn balls, no video."""
+import json
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -715,3 +717,28 @@ def test_after_autonomous_only_throws_beside_no_robots_stream():
     r = lambda f, al="blue": dict(launch_frame=f, alliance=al)      # noqa: E731
     got = VL.alone([r(105), r(970), r(1010), r(1100), r(1990), r(1990, "red")], fires, teleop=700)
     assert [(x["launch_frame"], x["alliance"]) for x in got] == [(105, "blue"), (1100, "blue"), (1990, "blue")]
+
+
+def test_where_an_alliance_camera_stands_still_the_field_camera_counts(tmp_path, monkeypatch):
+    """2026chcmp_qm5: red's side picture is frozen for the first 43 s, but for a frame now and then."""
+    from frc_vision_scout.seasons.y2026 import fuel_views as FV
+
+    busy = np.repeat(np.arange(100, 100 + 30 * 120), 40)
+    pause = busy[(busy < 100 + 30 * 20) | (busy >= 100 + 30 * 23)]                                      # 3 s after autonomous
+    frozen = np.r_[busy[(busy >= 100 + 30 * 43)], np.arange(100, 100 + 30 * 43, 8)]
+    renewed = np.r_[frozen, busy[(busy >= 100 + 30 * 24) & (busy < 100 + 30 * 25)]]
+    assert VL.still(busy, 100, 3700) == VL.still(pause, 100, 3700) == [] and VL.still(np.array([]), 100, 3700) == [[100, 3700]]
+    assert VL.still(frozen, 100, 3700) == VL.still(renewed, 100, 3700) == [[100, 100 + 30 * 43]]
+
+    monkeypatch.setattr(FV, "out_dir", lambda m: tmp_path)
+    row = lambda f, s, **k: dict(launch_frame=f, t=f / 30, slot=s, team=1, alliance="blue" if s[:1] == "B" else "red", target="own_hub") | k      # noqa: E731
+    pd.DataFrame([row(f, s, evidence=0.9, seen_by="arc", points=9, maybe_two=0) for f, s in ((200, "R1"), (200, "B1"), (2000, "R1"))]).to_csv(tmp_path / VL.EVENTS_FILE)
+    pd.DataFrame([row(f, s, n_points=9) for f, s in ((300, "R2"), (301, "R3"), (302, "B2"), (2001, "R2"))]
+                 + [row(303, "R2") | dict(target="unknown"), row(304, "")]).to_csv(tmp_path / "launches.csv")
+    pd.DataFrame([dict(slot=s, alliance=a, view_fitted=1) for s, a in (("R1", "red"), ("B1", "blue"))]).to_csv(tmp_path / VL.ROBOTS_FILE)
+    says = lambda **k: (tmp_path / VL.REPORT_FILE).write_text(json.dumps(dict(source=VL.SOURCE) | k))      # noqa: E731
+    got = lambda: [(int(f), s) for f, s in zip(*[FV.read("m", None, 0, 9999)["events"][c] for c in ("launch_frame", "slot")])]      # noqa: E731
+    says()
+    assert got() == [(200, "R1"), (200, "B1"), (2000, "R1")]
+    says(still={"red": [[100, 1390]]})
+    assert got() == [(200, "B1"), (300, "R2"), (301, "R3"), (2000, "R1")]

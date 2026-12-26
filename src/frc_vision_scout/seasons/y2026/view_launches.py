@@ -1681,6 +1681,25 @@ def alone(throws: list[dict], launches: pd.DataFrame, teleop: float) -> list[dic
     return [r for r in throws if r["launch_frame"] < teleop or not near(r)]
 
 
+STILL_BALLS, STILL_WINDOW, STILL_SHARE = 3.0, 10, 0.6     # sightings a frame over a second (30 to 60 are usual), s, share of the seconds in it
+
+
+def still(frames: np.ndarray, first: int, end: int) -> list[list[int]]:
+    """Stretches [a, b) of video frames in which an alliance camera's picture stood still while the match ran: over seconds no ball moves in it, except where
+    the picture is renewed now and then (2026chcmp_qm1 to qm5, the first four from start to end). frames: those of its sightings. The pause after
+    autonomous, about 3 s without anything moving, is none."""
+    sec = np.bincount((np.asarray(frames, int) - first) // int(FPS), minlength=int(np.ceil((end - first) / FPS)))[:int(np.ceil((end - first) / FPS))] / FPS < STILL_BALLS
+    if len(sec) < STILL_WINDOW:
+        return []
+    many = np.convolve(sec, np.ones(STILL_WINDOW), "valid") >= STILL_SHARE * STILL_WINDOW
+    out = np.zeros(len(sec), bool)
+    for i in np.flatnonzero(many):
+        q = i + np.flatnonzero(sec[i:i + STILL_WINDOW])
+        out[q[0]:q[-1] + 1] = True
+    e = np.flatnonzero(np.diff(np.r_[False, out, False].astype(int)))
+    return [[int(first + a * FPS), int(min(first + b * FPS, end))] for a, b in zip(e[::2], e[1::2])]
+
+
 def field_throws(pic: Picture) -> dict:
     """The report's throws of a match counted in its field camera: no other camera could show them."""
     return {a: dict(field_shows=round(throw_shown(pic.cam, pic.pane, al), 1), view_shows=None, found=0, counts="field_camera") for al, a in enumerate(("red", "blue"))}
@@ -1733,6 +1752,8 @@ def run(match_id: str) -> dict | None:
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
     (od / THROWS_FILE).unlink(missing_ok=True)
     rep["throws"] = field_throws(m.pics[0]) if m.field else _write_throws(od, match_id, m, flights_)
+    if not m.field and (s := {("red", "blue")[p.ends[0]]: q for p in m.pics if (q := still(p.d[:, 0], m.start, m.end))}):
+        rep["still"] = s          # its robots' launches there come from the field camera (fuel_views.read)
     if passes:
         rep["passes"] = PS.report(robots)
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))
