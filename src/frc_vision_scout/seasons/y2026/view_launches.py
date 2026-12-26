@@ -1682,12 +1682,13 @@ def alone(throws: list[dict], launches: pd.DataFrame, teleop: float) -> list[dic
 
 
 STILL_BALLS, STILL_WINDOW, STILL_SHARE = 3.0, 10, 0.6     # sightings a frame over a second (30 to 60 are usual), s, share of the seconds in it
+STILL_MOST = 0.8         # of the match: more, and the whole alliance is split without its view as before (fuel_views.too_few)
 
 
 def still(frames: np.ndarray, first: int, end: int) -> list[list[int]]:
     """Stretches [a, b) of video frames in which an alliance camera's picture stood still while the match ran: over seconds no ball moves in it, except where
-    the picture is renewed now and then (2026chcmp_qm1 to qm5, the first four from start to end). frames: those of its sightings. The pause after
-    autonomous, about 3 s without anything moving, is none."""
+    the picture is renewed now and then (2026chcmp_qm5: the first 43 s). frames: those of its sightings. The pause after
+    autonomous, about 3 s without anything moving, is none; nor is a picture that stands still nearly all the match (STILL_MOST: qm1 to qm4)."""
     sec = np.bincount((np.asarray(frames, int) - first) // int(FPS), minlength=int(np.ceil((end - first) / FPS)))[:int(np.ceil((end - first) / FPS))] / FPS < STILL_BALLS
     if len(sec) < STILL_WINDOW:
         return []
@@ -1696,6 +1697,8 @@ def still(frames: np.ndarray, first: int, end: int) -> list[list[int]]:
     for i in np.flatnonzero(many):
         q = i + np.flatnonzero(sec[i:i + STILL_WINDOW])
         out[q[0]:q[-1] + 1] = True
+    if out.mean() > STILL_MOST:
+        return []
     e = np.flatnonzero(np.diff(np.r_[False, out, False].astype(int)))
     return [[int(first + a * FPS), int(min(first + b * FPS, end))] for a, b in zip(e[::2], e[1::2])]
 

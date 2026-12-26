@@ -727,7 +727,7 @@ def test_where_an_alliance_camera_stands_still_the_field_camera_counts(tmp_path,
     pause = busy[(busy < 100 + 30 * 20) | (busy >= 100 + 30 * 23)]                                      # 3 s after autonomous
     frozen = np.r_[busy[(busy >= 100 + 30 * 43)], np.arange(100, 100 + 30 * 43, 8)]
     renewed = np.r_[frozen, busy[(busy >= 100 + 30 * 24) & (busy < 100 + 30 * 25)]]
-    assert VL.still(busy, 100, 3700) == VL.still(pause, 100, 3700) == [] and VL.still(np.array([]), 100, 3700) == [[100, 3700]]
+    assert VL.still(busy, 100, 3700) == VL.still(pause, 100, 3700) == [] and VL.still(np.array([]), 100, 3700) == []
     assert VL.still(frozen, 100, 3700) == VL.still(renewed, 100, 3700) == [[100, 100 + 30 * 43]]
 
     monkeypatch.setattr(FV, "out_dir", lambda m: tmp_path)
