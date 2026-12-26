@@ -266,6 +266,8 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
                keys=keys, id_colors=ids, dynamic_text=texts, overlay=dict(bar=bar, teams=spec["bar"], title=spec["title"], names=spec["names"]))
     if a.people:
         print("people", people_kit.finish(job, a.out, dict(gain=getattr(V25, "GAIN", .95), dim=getattr(V25, "DIM", .30))))
+        if hasattr(V25, "people_light"):
+            V25.people_light(job)
     (a.out / "job.json").write_text(json.dumps(job))
     (a.out / "truth3d.json").write_text(json.dumps(dict(match=spec["match"], simulated=True, frames=truth), indent=1))
     print(f"{len(static)} still objects, {len(movers)} moving pieces, field plan {cam['pinhole']['width']} x {cam['pinhole']['height']},",

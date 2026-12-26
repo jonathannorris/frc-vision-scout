@@ -22,6 +22,80 @@ import synth_camera as SC  # noqa: E402
 PLAIN = dict(blur=0., noise=0., glow=0., sat=1.)
 
 
+def lens_shading(img, lens):
+    """Apply protective glass defocus and lens falloff before the tone curve."""
+    h, w = img.shape[:2]
+    u = np.linspace(-1, 1, w, dtype='f')[None, :]
+    y = np.linspace(0, 1, h, dtype='f')[:, None]
+    out = img.astype('f')
+    if 'edge' in lens:
+        start, end, radius = lens['edge']
+        edge = np.clip((np.abs(u) - start)/(end - start), 0, 1)
+        if lens.get('right_only'):
+            edge *= (u > 0)
+        blurred = cv2.GaussianBlur(out, (0, 0), radius)
+        out += (blurred - out) * edge[..., None]
+    if 'focus' in lens:
+        # One common focus plane across the field. The upper audience
+        # and heads very close to the camera fall outside of it.
+        knots, weight = zip(*lens['focus'])
+        blur = cv2.GaussianBlur(out, (0, 0), 1.34)
+        out += np.interp(y, knots, weight).astype('f')[..., None] * (blur - out)
+    if 'ramp' in lens:
+        knots, gain = zip(*lens['ramp'])
+        out *= np.interp(y, knots, gain).astype('f')[..., None]
+    if 'vignette' in lens:
+        out *= (1 - np.power(u, 4) * lens['vignette'])[..., None]
+    return np.clip(out + .5, 0, 255).astype('uint8')
+
+
+def transmission(full, cfg):
+    """Light spill in the keyed border and final programme bandwidth."""
+    if cfg.get('bleed'):
+        # The coloured line is in the broadcast mix, after both lenses.
+        # Estimate the spill from the graphic layer, without sampling any
+        # part of the real broadcast or changing alignment.
+        _, art = layout25.art()
+        ink = art[384:832, :, :3]
+        strip = cv2.resize(ink, None, fx=.125, fy=.125, interpolation=cv2.INTER_AREA)
+        glow = cv2.GaussianBlur(strip, (0, 0), 1.86)
+        glow = cv2.resize(glow, ink.shape[1::-1])
+        rgb = full[384:832]
+        rgb[:] = np.minimum(255., rgb + cfg['bleed'] * glow * (1. - rgb/255.))
+    if cfg.get('blur'):
+        full = cv2.GaussianBlur(full, (5, 5), cfg['blur'])
+    return full
+
+
+def feed_response(img, r, rng):
+    """Opt into the Ontario camera model with a numeric detail gain."""
+    if isinstance(r.get('detail'), (float, int)):
+        from y2024.finish24 import broadcast_response
+        if r.get('lens'):
+            img = lens_shading(img, r['lens'])
+        if r.get('blue_spill'):
+            # Light scattering around blue-white LEDs. Select high radiance
+            # before the video knee, to leave paint and dark cloth alone.
+            small = cv2.resize(img, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA).astype('f')
+            b = small[:, :, 2]
+            excess = b - np.minimum(small[:, :, 0], small[:, :, 1])
+            source = np.clip((b-201)/47, 0, 1) * np.clip((excess-17)/46, 0, 1)
+            halo = cv2.GaussianBlur(source, (0, 0), 2.1) + 1.6 * cv2.GaussianBlur(source, (0, 0), 7.8)
+            spill = cv2.resize(halo, img.shape[1::-1])[:, :, None] * np.array([32., 38., 101.], 'f')
+            img = np.clip(img + r['blue_spill']*spill, 0, 255).astype('uint8')
+        feed = broadcast_response(img, r, rng)
+        if r.get('deblock'):
+            # Suppress fine quantization noise in smooth blocks. Leave hard
+            # outlines, mesh and lettering out of this part of the filter.
+            y = cv2.cvtColor(feed, cv2.COLOR_RGB2GRAY).astype('f')
+            fine = y - cv2.GaussianBlur(y, (5, 5), .86)
+            amount = np.clip(1. - cv2.blur(np.abs(fine), (7, 7)) / 4.6, 0., 1.)
+            correction = np.rint(r['deblock'] * fine * amount).astype('int16')
+            feed = np.clip(feed - correction[..., None], 0, 255).astype('uint8')
+        return feed
+    return respond(img, r, rng)
+
+
 def respond(img, r, rng):
     x = img.astype(np.float32) / 255
     if r["blur"]:
@@ -76,7 +150,7 @@ def main():
         raw = cv2.imread(str(find("beauty", i)))[..., ::-1]
         if maps is None:
             maps = SC.polynomial_maps(cam["screen"]["fitted"], cam["cycles_polynomial"], raw.shape[1::-1], tuple(cam["screen"]["size"])) if cam.get("lens") == "polynomial" else SC.raster_maps(mx, my, plan, raw.shape[1::-1])
-        field = respond(cv2.remap(raw, *maps, cv2.INTER_LINEAR), R["field"], rng)
+        field = feed_response(cv2.remap(raw, *maps, cv2.INTER_LINEAR), R["field"], rng)
         o = job["overlay"]
         now = o["bar"][i]
         share = float(np.clip((now["t"] - a.late_from) * job["fps"] / max(a.fade, 1e-6) + .5, 0, 1))      # how much of the late camera shows
@@ -88,7 +162,10 @@ def main():
                 continue
             q = cv2.imread(str(find(v["name"], i)))[..., ::-1]
             pic = BC.view_picture(q, v, q.shape[1] / v["lens"]["render_size"][0])
-            pic = respond(pic, R.get("view_late", R["view"]) if late else R["view"], rng)
+            cfg = R.get(v["name"]) if not einstein else None
+            if cfg is None:
+                cfg = R.get("view_late", R["view"]) if late else R["view"]
+            pic = feed_response(pic, cfg, rng)
             if einstein:                                              # three pictures after two: the whole screen fades, below
                 views.append((v["place"], pic, late))
                 continue
@@ -103,6 +180,8 @@ def main():
             full = both[0] if len(both) == 1 else np.round(both[0] * (1. - share) + both[1] * share).astype("uint8")
         else:
             full = LY.compose(field, views, said, a.marks)
+        if not einstein and R.get("transmission"):
+            full = transmission(full, R["transmission"])
         if a.whole:                                                   # near lossless and a tenth of the size: thousands of pictures
             cv2.imwrite(str(out / f"part{a.share[0]}.jpg"), full[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 97, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
             (out / f"part{a.share[0]}.jpg").rename(out / f"full_{i:05d}.jpg")
