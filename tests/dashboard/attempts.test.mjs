@@ -124,3 +124,15 @@ test("human player throws, older exports: the list in index.json with the senten
   m.human_throws_not_shown = { red: "Own words." }; assert.equal(throwsNote(m, ix(["red"])), "Own words.");
   m.human_throws_partly_shown = { blue: "Part of blue." }; assert.equal(throwsNote(m, ix([])), "Own words. Part of blue.");
 });
+
+test("the same note for both human players is said once", () => {
+  const at = { id: "2026arc_qm38", notes: { human_throws_not_shown: "No camera shows the {alliance} human player's throws here, so each {alliance} robot's auto fuel is probably too high, often by 2 to 3." } };
+  const ix = (list) => ({ matches: [{ id: at.id, human_throws_not_shown: list }], notes: at.notes });
+  assert.equal(throwsNote({ id: at.id }, ix(["red", "blue"])), "No camera shows either human player's throws here, so each robot's auto fuel is probably too high, often by 2 to 3.");
+  assert.equal(throwsNote({ id: at.id }, ix(["blue"])), "No camera shows the blue human player's throws here, so each blue robot's auto fuel is probably too high, often by 2 to 3.");
+  const part = (a) => `The camera shows only part of the ${a} human player's throws here: people may have scored more than shown, and ${a} robots' auto fuel may be a little too high.`;
+  assert.equal(throwsNote({ id: at.id, human_throws_partly_shown: { red: part("red"), blue: part("blue") } }, null),
+    "The camera shows only part of either human player's throws here: people may have scored more than shown, and robots' auto fuel may be a little too high.");
+  const none = "No camera shows the red human player's throws here.";      // two different sentences stay two
+  assert.equal(throwsNote({ id: at.id, human_throws_not_shown: { red: none }, human_throws_partly_shown: { blue: part("blue") } }, null), `${none} ${part("blue")}`);
+});
