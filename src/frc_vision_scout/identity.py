@@ -80,6 +80,8 @@ bumper colour in any horizontal strip 0.18 box heights tall, `dark` = the share 
 bumpers, so NOTHING changes for the tracker: reads and vote fill use them as before. Only the certainty grades
 (identity_certainty, rules 2) count them as weak votes instead of reads. auto_read_scores.csv gets the columns strip,
 dark and doubt, a doubted read in auto_reads.json carries "doubt": 1. End views are not measured.
+Robots of the other alliance (experiment 106, 26 Dec 2026; small reader only, on by default, FRC_IDENTITY_OTHER=0 = off): a dark blue bumper that
+the detector called red has its number read as the least bad of the three red ones. mark_other_alliance() takes such a read away; column `other`.
 Two scorings of a number (experiment 93, 22 Dec 2026; FRC_IDENTITY_SPLITS=either, the default): step 3 scores a number
 as the tokenizer cuts it (9584 = 9 + 584), but the recogniser writes some numbers in other pieces (95 + 84), so 9584 was
 almost never read. "either" also scores each number by the summed probability of all its splits into up to SPLIT_PIECES
@@ -118,7 +120,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
-            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "either", "short": "", "small": ""}
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "other": 1, "splits": "either", "short": "", "small": ""}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
 # code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
 # on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner
@@ -151,7 +153,8 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str),
         "short": ("FRC_IDENTITY_SHORT", str), "small": ("FRC_IDENTITY_SMALL", _file),
         "splits": ("FRC_IDENTITY_SPLITS", lambda v: v.strip().lower()),
-        "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
+        "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no"))),
+        "other": ("FRC_IDENTITY_OTHER", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
@@ -874,6 +877,25 @@ def mark_doubt(sc: pd.DataFrame, crops: list, S: np.ndarray, items: list, teams:
     return sc
 
 
+OTHER_LEAD, OTHER_LEAD_COLOUR, OTHER_STRIP = 7.0, 3.0, 0.30   # the small reader's scale, where a margin of 10 is a read
+
+
+def mark_other_alliance(sc: pd.DataFrame, teams: dict) -> pd.DataFrame:
+    """A robot of the other alliance that the detector gave this alliance's colour (a dark blue bumper taken for red): its number is not among the
+    three on offer, and the reader picks the least bad of them. No read (margin 0, other = 1) where the best number of the OTHER alliance beats the
+    best of this one by OTHER_LEAD, or by OTHER_LEAD_COLOUR when little of the strip is in this alliance's bumper colour (mark_doubt's strip; the end
+    views have none). Small reader only: its scores are probabilities, so that numbers of both alliances can be compared."""
+    red = (sc.alliance == "red").to_numpy()
+    r, b = (sc[[f"s{t}" for t in teams[a]]].max(axis=1).to_numpy() for a in ("red", "blue"))
+    over = np.where(red, b - r, r - b)
+    pale = (sc["strip"] < OTHER_STRIP).to_numpy() if "strip" in sc else np.zeros(len(sc), bool)
+    hit = (over >= OTHER_LEAD) | ((over >= OTHER_LEAD_COLOUR) & pale)
+    sc = sc.copy()
+    sc["other"] = hit.astype(int)
+    sc.loc[hit, "margin"] = 0.0
+    return sc
+
+
 def reads_from_scores(sc: pd.DataFrame, read_margin: float) -> list[dict]:
     s = sc[sc.margin >= read_margin]
     return [{"frame": int(r.frame), "u": round(float(r.bx), 1), "v": round(float(r.by), 1), "team": int(r.pred),
@@ -894,7 +916,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
-    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "by_splits") if c in sc] \
+    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "by_splits") if c in sc] \
         + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
     sc[cols].to_csv(od / SCORES_FILE, index=False)
     per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
@@ -996,6 +1018,8 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     sc = read_scores(d, S, items, teams, float(s["read_margin"]), s["short"]) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
     if s["doubt"] and len(items):
         sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])), s["short"])
+    if s["small"] and s["other"] and len(items):
+        sc = mark_other_alliance(sc, teams)
     sc = mark_contradicted(sc)
     end_reads, end_meta, pre = None, None, None
     if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)

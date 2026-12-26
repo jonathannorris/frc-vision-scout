@@ -176,3 +176,17 @@ def test_lone_reads_are_left_out_with_the_small_reader(tmp_path, monkeypatch):
 
     assert lone(SMALL=str(f)) == "1"
     assert lone() is None and lone(SMALL="off") is None and lone(SMALL=str(f), LONE="0") is None
+
+
+def test_a_robot_of_the_other_alliance_is_no_read():
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    row = lambda al, s, margin, strip: {"alliance": al, **{f"s{t}": v for t, v in zip(range(1, 7), s)}, "margin": margin, "pred": 1, "strip": strip}
+    sc = pd.DataFrame([row("red", (0, -12, -20, -30, -9, -40), 12, .8),        # its own number fits best: a read
+                       row("red", (-9, -21, -30, 0, -40, -40), 12, .8),        # the other alliance's fits far better: none, whatever the colour
+                       row("red", (-4, -16, -30, 0, -40, -40), 12, .8),        # a little better on a clearly red bumper: stays
+                       row("red", (-4, -16, -30, 0, -40, -40), 12, .1),        # the same with hardly any red: none
+                       row("blue", (0, -40, -40, -4, -16, -30), 12, .1)])
+    got = I.mark_other_alliance(sc, teams)
+    assert got.other.tolist() == [0, 1, 0, 1, 1] and got.margin.tolist() == [12, 0, 12, 0, 0]
+    assert I.mark_other_alliance(sc.drop(columns="strip"), teams).other.tolist() == [0, 1, 0, 0, 0]      # end views: no colour measured
+    assert sc.margin.tolist() == [12] * 5
