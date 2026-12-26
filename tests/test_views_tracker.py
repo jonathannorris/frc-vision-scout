@@ -112,6 +112,24 @@ def test_end_view_reads(tmp_path, monkeypatch):
     assert log["end_crops_on_view_tracklets"] == 2
 
 
+def test_view_pieces_do_not_take_the_reads_the_checks_left_out(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from frc_vision_scout import config as cfg
+    from frc_vision_scout import track_joint as TJ
+
+    monkeypatch.setattr(cfg, "WORK_DIR", tmp_path)
+    (tmp_path / "m1" / "identity").mkdir(parents=True)
+    box = {"x0": 100.0, "y0": 700.0, "x1": 200.0, "y1": 800.0}
+    pd.DataFrame([dict(frame=f, view="red", alliance="red", pred=p, margin=15.0, left_out=w, **box)
+                  for f, p, w in ((30, 254, None), (33, 1114, "partner"), (36, 1114, "graphic"), (39, 1114, "lone"))]).to_csv(
+        tmp_path / "m1" / "identity" / "end_scored.csv.gz", index=False)
+    o = pd.DataFrame([dict(frame=f, view="red", **box) for f in (30, 33, 36, 39)])
+    joint, log = SimpleNamespace(o=o, vtr=[{"dets": [0, 1, 2, 3]}]), {}
+    assert TJ.view_reads("m1", joint, {"red": [254, 1114, 33], "blue": [1, 2, 3]}, 10.0, log) == {0: [(30, 254, 0)]}
+    assert log["crops"] == 1
+
+
 def test_distortion_fold_check():
     from frc_vision_scout import views as V
 

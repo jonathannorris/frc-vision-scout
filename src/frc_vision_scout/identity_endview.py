@@ -447,10 +447,16 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
     return out
 
 
+def kept(sc: pd.DataFrame) -> pd.DataFrame:
+    """The scored end-view crops without those side_checks left out (another robot's number, a graphic, one read against all others
+    near it). Everything that counts end_scored.csv.gz as evidence for a name reads it through this: the reads, the votes of the
+    grades (identity_certainty.attach_votes) and the tracker's view pieces (track_joint.view_reads)."""
+    return sc[sc.left_out.fillna("") == ""] if "left_out" in sc else sc
+
+
 def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     A = A[(A.margin >= margin) & (A["assign"] == "ok")]
-    if "left_out" in A:
-        A = A[A.left_out == ""]
+    A = kept(A)
     tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
     out = []
     for r in A.itertuples():

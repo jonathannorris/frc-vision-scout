@@ -553,12 +553,13 @@ def view_reads(match_id: str, joint: Joint, teams: dict, margin: float, log: dic
     robot by the interim tracks, only where one robot is near and the field camera sees it; the view piece needs
     neither. Crops partly under another robot's box are left out."""
     from .config import work_dir
+    from .identity_endview import kept
     from .identity_weak import effective
 
     p = work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not p.exists():
         return {}
-    sc = effective(pd.read_csv(p))
+    sc = kept(effective(pd.read_csv(p)))
     sc = sc[sc.margin >= margin]
     if fmap is not None and not fmap.empty:
         sc = fmap.to_match_rows(sc)

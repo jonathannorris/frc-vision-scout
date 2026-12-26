@@ -197,3 +197,14 @@ def test_doubted_reads_are_votes_only():
     assert _cls2(T, d + [_read(70, 2.0, 11)], _votes())["R1"] == "h"
     assert _cls2(T, [{**_read(50, 2.0, 12), "doubt": 1}, _read(60, 2.0, 11)], _votes())["R1"] == "h"   # and contradict nothing
     assert set(IC.grade(T, d, None, joins={}).query("slot == 'R1'").cls) == {"b"}   # rules 1 as before
+
+
+def test_end_view_crops_the_checks_left_out_do_not_vote(monkeypatch):
+    from frc_vision_scout import identity_endview as IE
+
+    monkeypatch.setattr(IE, "assign", lambda E, pose, t: E.assign(slot="R1", assign="ok"))
+    E = pd.DataFrame({"frame": [5, 6, 7, 8, 9], "alliance": "red", "pred": [11, 12, 12, 12, 11], "margin": 6.0,
+                      "left_out": ["", "partner", "graphic", "lone", None]})
+    V = IC.attach_votes(_tracks(20), None, E, {"red": {"ok": True}})
+    assert V.frame.tolist() == [5, 9] and set(V.ev_team) == {11}
+    assert len(IC.attach_votes(_tracks(20), None, E.drop(columns="left_out"), {"red": {"ok": True}})) == 5   # files of layouts without the checks

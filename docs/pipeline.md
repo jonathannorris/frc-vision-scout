@@ -584,6 +584,8 @@ view pass use them with these rules:
    quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
    follows on the robot within 2 s.
+   Since 26 Dec 2026 they don't count anywhere (`identity_endview.kept`). Before, the two-way naming (`track_joint.view_reads`), the reads it hands to
+   the grades (`identity_joins.json`) and the grades' weak votes still used them.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the

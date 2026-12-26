@@ -367,7 +367,8 @@ def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame
                  pose: dict | None = None, iou_min: float = 0.6) -> pd.DataFrame:
     """Rules 2: the scored bumper crops with VOTE_LO <= margin < VOTE_HI tied to the final tracks. Field crops
     (auto_read_scores.csv): the detected box of the same alliance they overlap best, IoU >= iou_min; doubted
-    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose."""
+    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose;
+    those the identify stage left out (identity_endview.side_checks: another robot's number, a graphic, a lone read) do not vote."""
     out = []
     def pick(S):
         d = S.doubt == 1 if "doubt" in S else False
@@ -382,9 +383,9 @@ def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame
         J["iou"] = ix / ((J.x1 - J.x0) * (J.y1 - J.y0) + (J.x1_t - J.x0_t) * (J.y1_t - J.y0_t) - ix)
         out.append(J[J.iou >= iou_min].sort_values("iou", ascending=False).drop_duplicates("k"))
     if end is not None and len(end) and pose and any(p.get("ok") for p in pose.values()):
-        from .identity_endview import assign
+        from .identity_endview import assign, kept
 
-        E = pick(end).drop(columns=["slot", "slot_team", "d1", "d2", "assign"], errors="ignore").reset_index(drop=True)
+        E = pick(kept(end)).drop(columns=["slot", "slot_team", "d1", "d2", "assign"], errors="ignore").reset_index(drop=True)
         t = T[T.x_m.notna() & (T.status == "detected")]
         if len(E) and len(t):
             A = assign(E, pose, t)
