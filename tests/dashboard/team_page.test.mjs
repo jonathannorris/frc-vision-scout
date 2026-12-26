@@ -41,6 +41,7 @@ test("averages at some events: weighed by matches, passes by the matches they we
 
 test("autos by start: most used first, an unknown lane counted at the hub, no estimate left out of the average", () => {
   const a = (lane, fuel) => ({ r: { start: { lane } }, fuel });
+  assert.deepEqual(byStart([a("hub", 10), { r: { start: { lane: null, not_shown_s: 14.6 } }, fuel: 9 }]).map((s) => [s.lane, s.list.length, s.fuel]), [["hub", 1, 10]]); // the broadcast did not show the start
   assert.deepEqual(byStart([a("hub", 10), a("depot_trench", 30), a("depot_trench", null), a("depot_trench", 40), a("odd", 20)]).map((s) => [s.lane, s.list.length, s.fuel]), [["depot_trench", 3, 35], ["hub", 2, 15]]);
 });
 
