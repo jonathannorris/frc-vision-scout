@@ -51,6 +51,7 @@ def algstand(t,al,i):
     else: p=np.r_[ST[i-6][:2],F25.CORAL_L+F25.ALGAE_R-.012]; o=None; far=.62
     l,a,x,e=hold(t,p[2],'algae',None,far=far); return p,o,l,a,x
 CO,AL_=events(M,O,TS)
+CO=[e for e in CO if e[1] not in HA.get('drop',{}).get(e[0],[])]             # counts on the bar that no robot can have scored then
 def balance(c):
     n={2:0,3:0,4:0}; tot=len(c); cap=12
     for e in c:                                                            # no more than twelve branches a level

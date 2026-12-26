@@ -21,7 +21,7 @@ echo "round $r from $(date +%T)"
 draw() {                                                              # one match in one worker's session
   local w=$1 m=$2 JD=$TOP/$2 P t R; cd $JD || { stop "no set $m"; return 1; }
   [ -f part$r.json ] || { echo "$m has no part $r"; return 0; }
-  for t in $(seq 1 60); do [ $(free_mb) -ge 7000 ] && break; [ -e $TOP/ALONE ] && [ $w = b ] && return 2; [ $t = 60 ] && { stop "too little memory for 20 minutes"; return 1; }; sleep 20; done
+  for t in $(seq 1 60); do [ $(free_mb) -ge 6400 ] && break; [ $w = b ] && { [ -e $TOP/ALONE ] || [ $t = 9 ]; } && return 2; [ $t = 60 ] && { stop "too little memory for 20 minutes"; return 1; }; sleep 20; done
   mv part$r.json job.json; P=$(python3 -c 'import json;print(json.load(open("job.json"))["border_plan"]["percentage"])'); t=$(date +%s)
   nice -n 5 $BA --session bumpers$w script --timeout_ms 3000000 --max_objects 400000000 --max_strings 600000000 --max_heap_mb 8192 --root $JD --params "{\"job_dir\":\"$JD\",\"engine\":\"CYCLES\",\"device\":\"GPU\",\"samples\":16,\"cycles\":{\"denoising_use_gpu\":true},\"percentage\":$P,\"order\":\"sequence\",\"continuous\":true,\"frame_step\":3,\"vis_tick\":true,\"id_engine\":\"BLENDER_WORKBENCH\",\"bulk_keys\":true,\"cad_twin\":true,\"cad_split\":true,\"views\":false,\"save\":false,\"tag\":\"r$r\"}" - < $HOME/frc-synth/code/baku_render_bumpers.js > last_run.json 2>&1
   R=$?; $BA --session bumpers$w session.shutdown >/dev/null 2>&1; mv job.json part$r.json

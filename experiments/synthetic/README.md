@@ -3057,6 +3057,7 @@ each match's settings). In order:
    covers the bumper's colour in all views.
 2. `path24.py` / `path25.py`: the tracks give a heading only to a quarter turn. The best path over the four choices is searched, with every score, pickup and
    front read by hand (`hand.json`) as an anchor. It also decides which robot made each change on the score bar (`ev24.py`, `ev25.py`), by who could have been there with a piece.
+   `replace25.py` puts a robot back where the real one is, from places read in an end view, when its track is wrong; a start guess that differs a little can change a facing by up to 10 degrees for half a second.
 3. `play24.py` / `play25.py`: lifts, arms, pieces and score bar from that; keeps robots off walls and each other. The result is one motion file, for example
    `y2025/match_2025oncmp_f1m1.json`. `y2024/clip24.py` and `y2025/clip25.py` turn it into a job.
 4. `whole.sh` draws it on a rented card in three parts, `fetch.sh` brings the pictures home, `fin.sh` finishes them. `test.sh` and `cmp.sh` do the same for a few
@@ -3102,8 +3103,10 @@ a robot that is somewhere else: compare whole end views too, and run `places.py`
 - Robots sometimes face a quarter or half turn away from the real one where no camera shows a clear front.
 - Robots are not always in the right place. `places.py` looks at every moment when a bumper is plain to see in a simulated end view and asks whether the real picture has bumper colour there: 5 to 12% of
   those moments are off (table above), mostly for one to three seconds and by half a metre to a few metres. It cannot see robots whose bumper is hidden or cut off.
-- 2025 provincials final 2, from 0:36 to 0:23 on the clock: 3683 stands in front of the red reef; the real one was behind it and at the left station. The track sat on something false there and called it
-  seen. The red reef in the same match also keeps algae that were really knocked off. Found after the last drawing, not redrawn.
+- 2025 provincials final 2, from 0:36 to 0:22 on the clock: 3683 used to stand in front of the red reef while the real one was behind it and at the left station, and 4476 was up to 2.5 m off. The tracks
+  sat on something false there and called it seen. Put right on 26 December with `replace25.py` (places read by Claude in the end view, refined on bumper colour) and checked by laying both outlines over 18
+  real pictures; `splice25.py` then took only those stretches into the accepted match, so no other robot moved. One coral counted at 0:30 was dropped: nobody could have scored it, and the real scorers took two counts back later.
+- The red reef of that match keeps algae that were really knocked off.
 - 2025 Einstein: 2073 really scores over its own back; ours turns round and scores forwards.
 - 2024: 9785's hood does not rise as far as the real one's.
 - People keep their places and the crowd hardly moves, except in the 2024 provincials final 1.
