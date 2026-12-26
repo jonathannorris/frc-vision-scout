@@ -251,7 +251,7 @@ flowchart TD
   network addresses, local paths; one hit stops the run), uploads photos and match files before `index.json`, keeps
   the replaced index in a history folder, and deletes nothing unless asked. `--verify` fetches every file back
   through the site and compares.
-- Size: about 2.6 GB per 1,000 matches with the downloads for each event; 5.3 GB in all on 23 Dec 2026. R2's free allowance is 10 GB.
+- Size: about 2.6 GB per 1,000 matches with the downloads for each event; 5.3 GB in all on 23 Dec 2026. R2's free allowance is 10 GB; the account's match videos are far above it, so it does not limit new events.
 
 ## The 3D replay
 
