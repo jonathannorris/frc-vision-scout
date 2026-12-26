@@ -254,7 +254,9 @@ The detector gives every box an alliance colour, and only a robot of that colour
 `python -m frc_vision_scout.box_colours --match <match>,<match> [--dry | --undo]` finds such pieces in what a named match already has, without a new detection and
 without a graphics card. The reader scores each crop against all six numbers of the match and keeps the scores (`window_scores.npz`). A piece of the detector counts as the
 other colour when no number of its own colour was read on it, and either (`number`) a number of the other alliance was read on it twice, or once while three more
-robots of the box's colour are in sight; or (`full`) all three robots of that colour are in sight elsewhere, the other alliance is a robot short, and this match has a piece
+robots of the box's colour are in sight. The other alliance must be a robot short during 90 % of the piece, and a piece whose colour the detector is certain of must show three more robots
+of that colour for a part of it: at the Texas Apollo division, with small numbers in a poor picture, the reader read a number of the wrong alliance twice on 4 robots of plainly the right colour
+(none of the right pieces of three events is lost by this). Or (`full`) all three robots of that colour are in sight elsewhere, the other alliance is a robot short, and this match has a piece
 found by `number`. "In sight elsewhere" means: each with its own number read; or tracked by the match's first pass on boxes that do not touch this one, but then the crops must point to
 the number that `number` found. Without that condition 6 of 73 pieces were red robots behind a referee, who have a box on either side of them. It works both ways round.
 
@@ -268,6 +270,7 @@ Measured on two events (all 187 matches; the turned pieces looked at in the vide
 |---|---|---|---|---|---|
 | Michigan, DTE | 14 of 94 | 122 (109 say 67, 3 say 3620, 5907 and 10633, 10 no number) | 13,173 | 72, all of `full` among them | 72 |
 | Michigan, Consumers Energy | 6 of 93 | 30 (all 3656) | 4,352 | 30 | 30 |
+| Texas, Apollo | 2 of 99 | 2 (5411 and 5572) | 155 | 2 | 2 |
 
 All were blue robots in red boxes. What it cannot bring back are the moments in which the detector gives no box at all.
 

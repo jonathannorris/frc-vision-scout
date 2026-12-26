@@ -9,7 +9,9 @@ took only the three of the box's colour for the answer.
 
 A piece of the detector (tracklet, linked without regard to colour) counts as the other colour when no number of its own colour was read on it and
   number  a number of the other alliance was read on it, the same one by the rest of its crops, all crops together speak for the other side, and either
-          it was read twice or three more robots of the box's colour are in sight; or
+          it was read twice or three more robots of the box's colour are in sight. The other alliance must be a robot short all the while, and where the
+          detector is certain of its colour some of the piece must show three more: with small numbers in a poor picture the reader names a robot of
+          the wrong alliance twice now and then (Texas, Apollo division: 4 of 6 pieces before this condition); or
   full    all three robots of the box's colour are in sight elsewhere, the other alliance is a robot short, and the crops, if they say anything, say the
           number that `number` found in this match. In sight: each with its own number read on its piece; or in the match's tracks, but then the crops
           must say the number. (With the tracks alone 6 of 73 pieces were red robots behind a referee, with a box on either side of them.)
@@ -37,6 +39,8 @@ OWN_MAX = 4.0         # no crop may speak for the box's own colour more than thi
 SUM_MIN = 20.0        # all crops of the piece together, for the other side
 AGREE = 0.8           # of the crops with a say: the same number
 FULL_ONE = 0.3        # one read is enough when three more of the box's colour are in sight this share of the piece
+SHORT = 0.9           # `number`: the other side has at most two boxes in sight this share of the piece, else the number was misread
+CLEAR, CLEAR_THREE = 0.97, 0.2      # the detector this certain of its colour: then three more of the colour must be in sight at least this share
 FULL_SHARE, FULL_SHORT, FULL_MIN = 0.6, 0.8, 15      # rule `full`: share of the frames; other side short; sure boxes
 
 
@@ -69,6 +73,7 @@ def pieces(d: pd.DataFrame, tracks: list, crops: pd.DataFrame, teams: dict) -> p
         rows.append({"piece": k, "alliance": al, "frames": np.unique(fr[i[sure[i]]]), "sure": int(sure[i].sum()), "f0": int(fr[i].min()),
                      "f1": int(fr[i].max()), "crops": len(c), "read_own": int((v >= READ).sum()), "read_other": int((v <= -READ).sum()),
                      "own": int(pd.Series(own).mode().iloc[0]) if len(own) else 0, "sum": round(float(v.sum()), 1),
+                     "sure_of_it": round(float(np.average(pr[i] if al == "red" else 1 - pr[i], weights=np.maximum(cf[i], 1e-6))), 3),
                      "top": round(float(v.max()), 1) if len(v) else 0.0, "number": num, "agree": float((say == num).mean()) if len(say) else 0.0})
     return pd.DataFrame(rows)
 
@@ -109,8 +114,9 @@ def decide(P: pd.DataFrame) -> pd.DataFrame:
     Q = P[(P.read_own == 0) & (P.sure > 0)].copy()
     N = _count(P, n)
     Q["three"] = [round(float((N[r.alliance][r.frames] >= 4).mean()), 2) for r in Q.itertuples()]
+    Q["short"] = [float((N[other(r.alliance)][r.frames] <= 2).mean()) for r in Q.itertuples()]
     num = Q[(Q.read_other >= 1) & (Q["sum"] <= -SUM_MIN) & (Q.top < OWN_MAX) & (Q.agree >= AGREE)
-            & ((Q.read_other >= 2) | (Q.three >= FULL_ONE))].assign(why="number")
+            & ((Q.read_other >= 2) | (Q.three >= FULL_ONE)) & (Q.short >= SHORT) & ((Q.sure_of_it < CLEAR) | (Q.three >= CLEAR_THREE))].assign(why="number")
     now = P.copy()
     now.loc[num.index, "alliance"] = [other(a) for a in num.alliance]
     N = _count(now, n)
