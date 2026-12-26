@@ -164,7 +164,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   record, `_sync/manifest.json`), plus `index.json`. A one-match correction takes about half a minute this way; a
   full run reads and re-fetches everything (3.8 GB on 22 Dec 2026; about 25 minutes when it was 1.5 GB). Every file already in the bucket passed the
   check when it went up. Use the full run after a change to the check itself, or when in doubt.
-- Every run says how much the bucket will hold, and warns above 8 GB: 10 GB are free. `--dry-run` says it too.
+- Every run says how much the bucket will hold, and warns above 8 GB. The warning is about the site's own files only and is no reason to stop (see Cost below). `--dry-run` says it too.
 - Files are read one at a time, so a run needs little memory although the data is 4.7 GB.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
@@ -240,8 +240,8 @@ The event's row and the totals in the docs go on a branch, for the main session 
 
 The site's data was 3,888 matches in 10,915 files, 7,966 MB, on 2026-12-26, and about 9.8 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
-`python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 2.6 MB a match, ZIPs included, is reached at roughly
-3,900 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
+`python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are about at the 10 GB that R2 stores for free. That sets no limit
+for new events: the same account holds about 1 TB of match videos, so storage is paid for anyway. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
 page made 14 (index, field, season totals and one results file per event, 11 then, so one more for every event since; not measured again); the event list, team pages and
