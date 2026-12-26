@@ -883,7 +883,13 @@ picture, so no exact before and after. A group of ten matches takes 700 seconds 
 **Note of 25 Dec 2026 on the table above:** "confirmed time" there also counted moments in which a robot is briefly hidden, but was divided by the time it is
 seen. The levels are therefore some points too high. The differences between the rows are not affected in kind.
 
-## The small reader (experiment 106, 25 Dec 2026; off by default)
+## The small reader (experiment 106, 25 Dec 2026)
+
+**When it runs.** The batch runner and the single-match command read with it when its file lies in `data/work/models/small_bumper_reader.pt`. Without the file the
+big text model reads as before. `FRC_IDENTITY_SMALL=off` keeps the big one although the file is there; `FRC_IDENTITY_SMALL=<file>` takes another file, and a missing one
+stops the run. Whoever asks for a big model by name (`FRC_IDENTITY_MODEL`) or for the cascade gets it. Each match's log says it: `[identify] read with the small
+bumper reader, <file> (sha256 e36bf86a)`, or `read with the big text model, ... (the small one: <reason>)`; `auto_reads.json` has it under `model`. The weights are not in git: they are
+on the NAS, `FRC Match Tracker Data/exp106_small_reader_20261225/small_reader_20261225.pt`, to be copied to that place under that name.
 
 `FRC_IDENTITY_SMALL=<weights file>` (`identity_small.py`) replaces the big text model by a network of 2.5 million parameters. It looks once at the whole
 bumper strip (48 x 192 pixels) and gives the digits along its width. Each of the match's six numbers gets the exact probability of its digits, so

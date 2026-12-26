@@ -1,4 +1,5 @@
-"""A small bumper reader (FRC_IDENTITY_SMALL=<weights file>; experiment 106, 25 Dec 2026; off unless set).
+"""A small bumper reader (FRC_IDENTITY_SMALL=<weights file>; experiment 106, 25 Dec 2026). The batch runner and
+the single-match command use it wherever work/models/small_bumper_reader.pt lies, unless FRC_IDENTITY_SMALL=off (identity.apply_pipeline_defaults).
 
 In place of the big text model (identity.Reader, four overlapping slices a crop, a decoder that spells every team number) one small network looks
 once at the whole bumper strip of a crop (48 x 192 pixels) and gives the digits along its width. The score of a team number is the exact probability

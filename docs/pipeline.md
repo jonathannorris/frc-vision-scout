@@ -46,7 +46,8 @@ Other matches get their frames untouched, the same array. `FRC_DEINTERLACE=0` sw
 - Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-vision-scout` command.
 - `ffmpeg` on the `PATH` for `render` (review videos). `ffprobe`, if present, is used by the dashboard export to
   read a video's frame rate from its header.
-- Automatic team identification needs the optional `transformers` dependency (`uv sync --extra identity`), the
+- Automatic team identification reads bumpers with `data/work/models/small_bumper_reader.pt` when that file is there
+  ([identity.md](identity.md#the-small-reader-experiment-106-25-dec-2026)). Without it, it needs the optional `transformers` dependency (`uv sync --extra identity`), the
   `microsoft/trocr-large-str` model in the Hugging Face cache (`HF_HOME`; about 2.4 GB), and in practice a CUDA or
   ROCm GPU.
 - The detector weights are not in the repository: `detect` loads `data/work/models/robot_pose.pt`.
