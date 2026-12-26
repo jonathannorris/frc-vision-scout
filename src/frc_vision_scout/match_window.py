@@ -660,6 +660,10 @@ def slice_track(t: dict, a: int, b: int) -> dict:
     return out
 
 
+REMOVED = ("track_frames_before", "track_frames_after", "launches_before", "launches_after", "hub_launches_after", "shooting_frames_before",
+           "shooting_frames_after")      # what match_trim counts
+
+
 def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
     """(meta, frames, info) with only the match window kept (see the module docstring). Inputs are not changed.
     info: {"applied": bool, "reason", "changed": bool, "removed": {...}, "not_recomputed": [...]}"""
@@ -674,11 +678,14 @@ def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
     if prev.get("rule") == RULE_V1 and prev.get("applied", True):
         return _from_v1(meta, frames, win)
     again = prev.get("rule") == RULE and prev.get("applied", True)    # trimmed under this rule before
+    if again and (meta.get("not_shown") or {}).get("periods"):
+        # not_shown.apply came after that trim: built again here, auto, zone time and the fuel series would be back as if they had been seen
+        return meta, frames, {"applied": True, "reason": "", "changed": False, "window": win, "not_recomputed": [], "closing": prev.get("closing"),
+                              "bar": prev.get("bar"), "removed": dict.fromkeys(REMOVED, 0)}
     lim = _limit(meta, win)
     cl = {} if again else closing_values(meta, frames, win, lim)
     fr = dict(frames)
-    removed = {"track_frames_before": 0, "track_frames_after": 0, "launches_before": 0, "launches_after": 0,
-               "hub_launches_after": 0, "shooting_frames_before": 0, "shooting_frames_after": 0}
+    removed = dict.fromkeys(REMOVED, 0)
     # ---- tracks: keep first..last
     f0, f1 = frames.get("tracks_f0"), frames.get("tracks_f1")
     tracks = frames.get("tracks") or {}
