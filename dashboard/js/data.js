@@ -538,7 +538,10 @@ export const HIDDEN_TEXT = "on the field, but out of sight";
 // fields come first (human_throws_not_shown, human_throws_partly_shown); older exports have it in index.json, as a list per match and the sentence once in its notes
 export function throwsNote(meta, index = indexCache) {
   const own = { ...meta.human_throws_partly_shown, ...meta.human_throws_not_shown }, list = ((index && index.matches || []).find((m) => m.id === meta.id) || {}).human_throws_not_shown || [], say = index && index.notes && index.notes.human_throws_not_shown;
-  return ["red", "blue"].map((a) => own[a] || (list.includes(a) && typeof say === "string" ? say.replaceAll("{alliance}", a) : "")).filter((t) => t && typeof t === "string").join(" ");
+  const [red, blue] = ["red", "blue"].map((a) => own[a] || (list.includes(a) && typeof say === "string" ? say.replaceAll("{alliance}", a) : "")).map((t) => (typeof t === "string" ? t : ""));
+  // the same for both alliances is said once, without the colours
+  const both = (t, a) => t.replace(`the ${a} human player's`, "either human player's").replaceAll(`${a} `, "");
+  return red && both(red, "red") === both(blue, "blue") ? both(red, "red") : [red, blue].filter(Boolean).join(" ");
 }
 export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);
 // The same in a few words, for a table or a card. Where a whole alliance is marked, one robot was missing and the software cannot
