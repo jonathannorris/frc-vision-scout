@@ -681,7 +681,8 @@ COMPOSITE_LIMITS = dict(abs_log_aspect=0.06)
 # four of them 250 px away and more among its rejected landmarks, went live, and put robots 8 to 24 in off within 3 ft
 # of the walls (26 Dec 2026). So every wall tag that was read, and every white plate found (wall_plates.py), is judged
 # here, used in the fit or not: by what the miss means on the floor at the foot of that wall.
-WALL_MISS_MAX_IN = 6.0
+WALL_MISS_MAX_IN = 6.0      # refused above this ...
+WALL_MISS_LOOK_IN = 4.0     # ... and named for a look above this
 WALL_TAGS = {"red": (13, 14, 15, 16), "blue": (29, 30, 31, 32)}
 
 
@@ -717,9 +718,9 @@ def check_walls(cam: Camera, pts: list[dict], picture=None, misread=()) -> tuple
     """(problems, numbers) of the alliance walls. The tags hang in pairs, and a pair is judged by the mean of its misses on
     the floor (wall_miss). A problem: a pair, read or found by its plates in `picture` (the field view,
     reference_field.png) near its place, that is more than WALL_MISS_MAX_IN off. numbers["walls_to_look_at"] = {wall: why}
-    is not "fine", somebody looks at it: a tag should be in the picture and nothing was found, or only plates far away,
-    which may be something else. `misread`: tags somebody has looked at and found read wrongly (landmarks.json
-    "wall_tags_misread")."""
+    is not "fine", somebody looks at it: a pair more than WALL_MISS_LOOK_IN off, a tag that should be in the picture where
+    nothing was found, or only plates far away, which may be something else. `misread`: tags somebody has looked at and
+    found read wrongly (landmarks.json "wall_tags_misread")."""
     from . import wall_plates
 
     misread = {int(t) for t in misread}
@@ -739,8 +740,11 @@ def check_walls(cam: Camera, pts: list[dict], picture=None, misread=()) -> tuple
             look[side] = "no tag read and no plate found where the fit puts them"
         for pair in (tags[:2], tags[2:]):
             v = [seen[t][1] for t in pair if t in near]
+            if v and WALL_MISS_LOOK_IN < np.mean(v) <= WALL_MISS_MAX_IN:
+                look[side] = max(float(np.mean(v)), look.get(side, 0.0))
             if v and np.mean(v) > WALL_MISS_MAX_IN:
                 bad.append(" and ".join(f"{t} ({seen[t][0]:.0f} px, {seen[t][1]:.0f} in on the floor)" for t in pair if t in near))
+    look = {side: f"the floor at the wall is {w:.1f} in off" if isinstance(w, float) else w for side, w in look.items()}
     num = dict(tags={t: dict(px=px, floor_in=inch, how=how) for t, (px, inch, how) in seen.items()}, walls_to_look_at=look)
     return [f"alliance wall tags {b} missed by more than {WALL_MISS_MAX_IN:.0f} in: the lens is wrong at the edge of the "
             "picture, or a tag was misread (then name it in landmarks.json \"wall_tags_misread\")" for b in bad], num

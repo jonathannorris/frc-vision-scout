@@ -43,6 +43,18 @@ def test_the_miss_is_measured_on_the_floor():
     assert F.wall_miss(cam, 30, uv)[1] == pytest.approx(10.0, abs=0.7)
 
 
+def test_between_the_two_limits_the_wall_is_named(monkeypatch):
+    cam = camera()
+    pts = landmarks(cam, (29, 30))
+    for p in pts:
+        p["uv"][0] += 6.0
+    inches = [v["floor_in"] for v in F.check_walls(cam, pts)[1]["tags"].values()]
+    monkeypatch.setattr(F, "WALL_MISS_LOOK_IN", np.mean(inches) - 0.5)
+    monkeypatch.setattr(F, "WALL_MISS_MAX_IN", np.mean(inches) + 0.5)
+    problems, num = F.check_walls(cam, pts)
+    assert problems == [] and "in off" in num["walls_to_look_at"]["blue"]
+
+
 def test_a_wall_nobody_saw_is_named_not_passed():
     cam = camera()
     dark = np.full((540, 1920, 3), 45, np.uint8)
