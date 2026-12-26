@@ -1,0 +1,118 @@
+"""The small bumper reader (identity_small.py): the sums over digits, what it hands to the rest, and the switch."""
+import itertools
+
+import numpy as np
+import pandas as pd
+
+from frc_vision_scout import identity as I, identity_small as SM
+
+
+def _probs(n, places, seed=0):
+    x = np.random.default_rng(seed).normal(size=(n, places, 11))
+    return x - np.log(np.exp(x).sum(-1, keepdims=True))
+
+
+def _brute(lp, team):
+    """every way to place digits and blanks, spelled out"""
+    want, p = [int(c) for c in str(team)], -np.inf
+    for path in itertools.product(range(11), repeat=len(lp)):
+        out = [k for i, k in enumerate(path) if k != SM.BLANK and (i == 0 or path[i - 1] != k)]
+        if out == want:
+            p = np.logaddexp(p, sum(lp[i, k] for i, k in enumerate(path)))
+    return p
+
+
+def test_a_number_scores_the_sum_over_all_its_spellings():
+    lp = _probs(2, 5)
+    teams = [7, 33, 610, 118]
+    got = SM.number_scores(lp, teams)
+    for i in range(2):
+        for k, t in enumerate(teams):
+            assert abs(got[i, k] - _brute(lp[i], t)) < 1e-9
+
+
+def test_five_digits_and_repeated_ones():
+    lp = np.full((1, 48, 11), -20.0)
+    for i, k in enumerate((1, 10, 1, 10, 1, 10, 0, 10, 2)):
+        lp[0, i * 5:i * 5 + 5, k] = 0
+    lp[0, 45:, 10] = 0
+    s = SM.number_scores(lp, [11102, 1102, 11120, 102])[0]
+    assert s.argmax() == 0 and s[0] > -1e-6 and s[1:].max() < -10
+
+
+def test_folding_the_batch_norms_changes_nothing():
+    import torch
+
+    torch.manual_seed(0)
+    net = SM._net(8, 32, 1).eval()
+    for m in net.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.normal_()
+            m.running_var.uniform_(.5, 2)
+    x = torch.randn(2, 3, SM.H, SM.W)
+    with torch.inference_mode():
+        a = net(x)
+        SM._fold(net)
+        assert not any(isinstance(m, torch.nn.BatchNorm2d) for m in net.modules())
+        assert (net(x) - a).abs().max() < 1e-4
+
+
+class _Fake(SM.SmallReader):
+    """the class without a network: every strip says 610"""
+
+    def __init__(self):
+        self.cut, self.candidates, self.device = 5.0, [], "cpu"
+
+    def digits(self, x):
+        assert x.shape[1:] == (SM.H, SM.W, 3) and x.dtype == np.uint8
+        lp = np.full((len(x), 48, 11), -9.0)
+        lp[:, :, 10] = -0.01
+        for p, k in ((10, 6), (20, 1), (30, 0)):
+            lp[:, p] = -9.0
+            lp[:, p, k] = -0.01
+        return lp
+
+
+def _crops(n):
+    d = pd.DataFrame({"x0": 10.0, "y0": 10.0, "x1": 90.0, "y1": 70.0, "cx0": 0, "cy0": 0, "alliance": "red"}, index=range(n))
+    return d, [np.zeros((80, 100, 3), np.uint8) for _ in range(n)]
+
+
+def test_score_windows_hands_the_crops_over_and_leaves_out_tiny_ones():
+    r = _Fake()
+    r.set_candidates([610, 1114, 2056, 4039, 188, 1241])
+    d, crops = _crops(3)
+    d.loc[1, ["y1"]] = 13.0
+    S, items, tm = I.score_windows(r, d, crops, I.WINDOW_SETS["few4"], 48)
+    assert items == [(0, "strip"), (2, "strip")] and S.shape == (2, 6) and (S.argmax(1) == 0).all()
+    assert {"model_calls_s", "score_wall_s", "preprocess_cpu_s"} <= set(tm)
+    a = SM.number_scores(r.digits(np.zeros((1, SM.H, SM.W, 3), np.uint8)), r.candidates)[0]
+    assert np.allclose(S[0], 2 * a)          # the cut of 5 becomes the pipeline's 10
+    S, items, _ = I.score_windows(r, d.iloc[:0], [], I.WINDOW_SETS["few4"], 48)
+    assert S.shape == (0, 6) and items == []
+
+
+def test_no_medians_are_taken_off():
+    """a one-digit number is unlikely on most strips; that must not turn a weak look at it into a read"""
+    teams = {"red": [8, 701, 2135], "blue": [1, 2, 3]}
+    S = np.tile([-60.0, -20, -20, -30, -30, -30], (9, 1))
+    S[0] = [-20, -22, -30, -30, -30, -30]
+    d = pd.DataFrame({"alliance": ["red"] * 9})
+    sc = I.read_scores(d, S, [(i, SM.WINDOW) for i in range(9)], teams)
+    assert sc.pred[0] == 8 and sc.margin[0] == 2
+    old = I.read_scores(d, S, [(i, "band") for i in range(9)], teams)
+    assert old.margin[0] > 30
+
+
+def test_the_switch(tmp_path):
+    f = tmp_path / "w.pt"
+    f.write_bytes(b"x")
+    s = I.settings(small=str(f), short="1", windows="few4", adapter="", splits="either")
+    assert s["short"] == "" and s["splits"] == "own" and "w.pt" in s["model"]
+    assert I.settings()["small"] == ""
+    try:
+        I.settings(small=str(tmp_path / "missing.pt"))
+    except RuntimeError as e:
+        assert "FRC_IDENTITY_SMALL" in str(e)
+    else:
+        raise AssertionError("a missing file must stop the run")

@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 WIDE = "w0.65_0.12"
+SMALL = "strip"             # identity_small.WINDOW
 RULE = "1:12:5:3:5"         # 1:12:8:3:4 reads fewer slices still, for more lost confirmed time (docs/identity.md, "The short reading")
 CLEAR, HINT = 10.0, 3.0     # margin of a read; margin under which a crop says nothing
 AT_A_TIME = 2               # crops of one group per round
@@ -166,7 +167,9 @@ def score(reader, d: pd.DataFrame, crops: list, wset: list, batch: int, group: n
 
 
 def medians(S: np.ndarray, items: list, short: str) -> np.ndarray:
-    """The per-team medians a match's scores are compared with: over all slices, or (short) over the wide ones."""
+    """The per-team medians a match's scores are compared with: over all slices, or (short) over the wide ones. None for the small reader."""
+    if items and items[0][1] == SMALL:
+        return np.zeros(S.shape[1])
     if short and items:
         w = np.array([x == WIDE for _, x in items])
         if w.any():

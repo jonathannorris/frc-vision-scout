@@ -880,6 +880,70 @@ qm30, 65 % of the slices read): 12.3 seconds cutting out the crops and 29.5 scor
 itself and 47 beside a second job. The full reading took 45 to 50 and 66 seconds at `2026micmp3`: another event with another
 picture, so no exact before and after. A group of ten matches takes 700 seconds instead of 940, about 51 matches named an hour instead of 38.
 
+**Note of 25 Dec 2026 on the table above:** "confirmed time" there also counted moments in which a robot is briefly hidden, but was divided by the time it is
+seen. The levels are therefore some points too high. The differences between the rows are not affected in kind.
+
+## The small reader (experiment 106, 25 Dec 2026; off by default)
+
+`FRC_IDENTITY_SMALL=<weights file>` (`identity_small.py`) replaces the big text model by a network of 2.5 million parameters. It looks once at the whole
+bumper strip (48 x 192 pixels) and gives the digits along its width. Each of the match's six numbers gets the exact probability of its digits, so
+a team it has never seen is compared like any other. The rest of the stage is unchanged. The rule of the short reading does not apply to it.
+
+**Training.** 234,491 strips with a confirmed name from 293 matches of five events (`2026chcmp`, `incmp`, `flta`, `iscmp`, `mrcmp`), 7,000 steps, 80 minutes on
+the Mac. The names are the pipeline's own, not confirmed by a person. The teams of the first two test events are left out of training, and so are the
+reserved test matches. The first try learned the robots' looks instead of the digits: 39 % right on unseen teams where the big model reads a number, with 33 % by
+chance. What helped was a random number painted on a bumper over the real strip, in all strips of the first quarter of the training and half of them after.
+
+**Single strips**, 48,169 of two unseen events: at 0.2 % of answers against the final name the big model (all four slices) reads 36 % and the small one 62 %.
+
+**Whole matches**, 123 of them, replayed on crops cut from the videos, through tracker, end views and grades. Confirmed / probable / unknown, share of the time robots are seen:
+
+| Event | Matches | Present reader (short reading) | Small reader | Another name than before | Both names confirmed |
+|---|---|---|---|---|---|
+| Hemlock (`2026micmp3`), one camera | 14 | 91.4 / 6.2 / 2.4 % (all slices 93.1 % confirmed) | 97.4 / 2.0 / 0.6 % | 4 s | 0 |
+| Utah (`2026utwv`) | 14 | 93.8 / 5.5 / 0.7 % (all slices 94.0 %) | 97.8 / 1.7 / 0.4 % | 1 s | 0 |
+| Southern California (`2026cascmp`), without the numbers entered by hand | 56 | 75.5 / 15.1 / 9.4 % | 84.3 / 10.5 / 5.2 % | 202 s, 0.46 % | 18 s |
+| Northern California (`2026cancmp`), 39 matches with hard cases | 39 | 62.3 / 18.7 / 19.0 % | 81.3 / 12.0 / 6.7 % | 310 s, 0.93 % | 0.5 s |
+
+The matches of the two Californian events are not a random choice: most were picked because a robot in them had no confirmed name. The cut (a margin of 7 counts as a read) was chosen on the
+first two events with an earlier state of the network.
+
+**Against numbers read by eye** (by Claude agents, not confirmed by a person):
+
+| Set | Present reader | Small reader |
+|---|---|---|
+| Northern California: 53 pieces without a confirmed name, number readable in the picture | 1 confirmed and right | 33 confirmed and right, 3 more in part of the frames; none confirmed wrong, 2 wrong without being confirmed |
+| Southern California: 47 entries | 33 confirmed and right, 2 confirmed wrong, 1 wrong | 39 confirmed and right, 2 confirmed wrong, 1 wrong |
+
+The first set was picked by what the present reader left open, so its own number says nothing; the second set also leans that way. One of the two confirmed wrong ones is the same for both
+readers. The other is new (`2026cascmp_qm1`, 4322): the small reader reads 4322 there clearly, but the track piece it lies on belongs to 4079.
+
+**Changed names.** A Claude agent looked at the strips of the 23 changes of 5 or 6 seconds and more in the two Californian events, knowing both names: the bumper speaks for the new name in 15, for the old
+one in 3, and does not decide in 5. One of the 3 came from the medians, see below. In the others the reader reads the old name clearly and the tracker still gives another. That is rare: 40 of 28,000 very clear reads end up on a robot with another
+name, 60 with the present reader. Where both names are confirmed the strips speak for the new one (3128 for 4414 over 12 s in `2026cascmp_qm112`, 6995 for 4079 over 6 s in `2026cascmp_qm12`).
+
+**No medians.** The big reader's scores need the per-team median of the match taken off. For the small one this was wrong: a one-digit number is unlikely on most strips, so its median is low, and taking it off
+made a read of "8" out of a small logo. `2026cancmp_qm114` had 701 confirmed as 8 for 11 seconds. Without medians this and a second case are gone, the rest stays the same.
+
+**Passing unsure strips on to the big reader** was replayed as well and is not built: the same names, no more of them confirmed, and 1,200 to 1,800 slices a match for the big reader on top.
+
+**Time on the home PC's card** (25 Dec 2026, the queue's own naming command on copies of five matches of `2026micmp2` with kept pictures, names to export):
+
+| | Present reader | Small reader |
+|---|---|---|
+| Reading stage a match, card to itself | 23 s | 0.8 to 2 s (first match of a process 4 to 11 s) |
+| Reading stage a match, beside detection | 34 s | 1 to 2 s |
+| Five matches, card to itself | 173 and 171 s | 134 and 128 s |
+| Five matches, beside detection | 245 s | 167 s |
+| Detection of four matches beside it | 205 s | 134 s |
+| Least free memory beside detection | 3.4 GB | 3.3 GB |
+
+Repeated runs gave identical files, also beside detection. No card error. The processor work now sets the pace of the naming stream: the search for fuel in the field picture (28 s a match on a worker) used to
+be done while the reader ran, and is now waited for in the later matches of a group.
+
+**Limits.** "Confirmed" is the pipeline's own grade, and more reads raise it by themselves. No number here was confirmed by a person. The replay keeps the photo matcher's answers of the season run,
+whose photos came from the big reader. The times were taken before the medians were left out, which does not change the work.
+
 ## A team without a photo (24 Dec 2026)
 
 The same-robot matcher compares a robot with photos of the alliance's three teams. Photos come from bumper numbers the reader has accepted. A team whose number is
