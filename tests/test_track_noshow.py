@@ -240,4 +240,11 @@ def test_a_robot_listed_as_hidden_gets_no_track_and_is_no_no_show():
     r = decide(_presence(0.0), TEAMS, {111}, shares, unsure={"red": [e, {"team": 222}]})["red"]
     assert r["decision"] == "flag" and r["doubtful_teams"] == [222, 333]
     r = decide(_presence(0.0), TEAMS, {111}, shares, listed={222: {"team": 222}}, unsure={"red": [e]})["red"]
-    assert r["basis"] == "checked_list" and list(absent_teams(r)) == [222]
+    a = absent_teams(r)
+    assert r["decision"] == "empty" and {t: x["basis"] for t, x in a.items()} == {222: "checked_list", 333: "checked_hidden"}
+    assert a[222]["note"].startswith("Not on the field") and a[333]["note"] == e["page_note"] and "hidden all match" in a[333]["reason"]
+    r = decide(_presence(0.0), TEAMS, {111, 222}, shares, listed={333: {"team": 333}}, unsure={"red": [e]})["red"]      # one team on both lists: absent wins
+    assert list(absent_teams(r)) == [333] and r["basis"] == "checked_list"
+    # beside an absent team another one nobody could settle: it stays doubtful
+    r = decide(_presence(0.0), TEAMS, {111}, shares, listed={222: {"team": 222}}, unsure={"red": [{"team": 333, "page_note": "May not have played."}]})["red"]
+    assert list(absent_teams(r)) == [222] and r["doubt"]["teams"] == [333] and r["doubt"]["note"] == "May not have played."

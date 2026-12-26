@@ -43,7 +43,9 @@ candidate alliances made by Claude agents, not a person), first match wins:
            Wins over "played"; a team listed as absent still wins.
   hidden   a "doubtful" entry with "hidden": true: the robot stood on the field where the camera hardly sees it. Its
            track would be a guess wandering over the field, so it gets none and no fuel, like an absent one (basis
-           "checked_hidden"); the export calls it doubtful and hidden, never absent, so it is no no-show.
+           "checked_hidden"); the export calls it doubtful and hidden, never absent, so it is no no-show. Beside a team
+           listed as absent both go, each with its own basis ("absent_teams"). A team listed as doubtful beside one
+           listed as absent stays doubtful ("doubt").
 The rule alone never makes a team absent (since 25 Dec 2026; before, an unseen team was, with basis "rule", and a
 disqualified one with weaker signs, basis "rule_dq"): two robots of 2026 that the software never saw stood on the field,
 hidden behind the hub all match (2026incmp qm21 3176, 2026cascmp qm25 3309), and a robot on the field can be disqualified
@@ -227,7 +229,8 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
         out_of_sight = {int(e["team"]): e for e in unsure.get(al, [])}      # on the field, no camera to follow it
         if not all(e.get("hidden") is True for e in out_of_sight.values()):      # beside a team nobody could settle: flagged as before
             out_of_sight = {}
-        al_listed = [int(t) for t in teams[al] if int(t) in listed] or [int(t) for t in teams[al] if int(t) in out_of_sight]
+        al_listed = [int(t) for t in teams[al] if int(t) in listed]
+        al_listed += [int(t) for t in teams[al] if int(t) in out_of_sight and int(t) not in listed]
         ev = {"ge3": p["ge3"], "ge2": p["ge2"], "teams_without_reads": unread,
               "chain_share": {str(int(t)): shares.get(int(t)) for t in teams[al]}}
         if al_dq:   # added key only where the official record has a disqualification
@@ -262,8 +265,9 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
                             f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, "
                             f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
                             f"{'; ' + e['note'] if e.get('note') else ''}); the rule alone gives '{r['decision']}'")}
-        al_unsure = [e for e in unsure.get(al, []) if int(e["team"]) in {int(t) for t in teams[al]}]
-        if al_unsure and not al_listed:
+        al_unsure = [e for e in unsure.get(al, []) if int(e["team"]) in {int(t) for t in teams[al]} - set(al_listed)]
+        before = r
+        if al_unsure:
             dt, e, rule = sorted({int(e["team"]) for e in al_unsure}), al_unsure[0], r["cleared"]["rule_alone"] if "cleared" in r else r["decision"]
             r = {"decision": "flag", "absent_team": None, "basis": "checked_doubtful", "evidence": ev, "doubtful_teams": dt,
                  "note": e.get("page_note") or (f"May not have played: a look at the video could not settle it (checked by "
@@ -273,23 +277,30 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
                             f"{e.get('confirmation') or 'not confirmed by a person'}{'; ' + e['note'] if e.get('note') else ''}); "
                             f"the rule alone gives '{rule}'")}
         if al_listed:   # the list wins; the rule's own outcome is kept in the reason for the record
+            open_too = {"teams": r["doubtful_teams"], "note": r["note"], "reason": r["reason"]} if al_unsure else None
+            r = before
             rule = r["decision"]
-            seen, names = ("checked_list", listed) if al_listed[0] in listed else (HIDDEN, out_of_sight)
+            names = {**out_of_sight, **listed}
+
+            def seen(t):
+                return "checked_list" if t in listed else HIDDEN
 
             def why(t):
                 e = names[t]
-                return (f"no_show: team {t} listed as {'not having played' if names is listed else 'on the field but hidden all match'} in {LIST_FILE} (checked by "
+                return (f"no_show: team {t} listed as {'not having played' if t in listed else 'on the field but hidden all match'} in {LIST_FILE} (checked by "
                         f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, "
                         f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
                         f"{'; ' + e['note'] if e.get('note') else ''}; the no-show rule alone gives '{rule}')")
             r.pop("doubtful_teams", None)
             out_teams, over = al_listed[:MAX_LISTED], al_listed[MAX_LISTED:]
             t = out_teams[0]
-            r.update(decision="empty", absent_team=t, basis=seen, note=short_note(al, seen, names[t]),
+            r.update(decision="empty", absent_team=t, basis=seen(t), note=short_note(al, seen(t), names[t]),
                      reason=why(t))
             if len(out_teams) > 1:
-                r["absent_teams"] = {q: {"reason": why(q), "note": short_note(al, seen, names[q])}
+                r["absent_teams"] = {q: {"reason": why(q), "note": short_note(al, seen(q), names[q]), "basis": seen(q)}
                                      for q in out_teams}
+            if open_too:      # beside a team nobody could settle: that one keeps its track, marked doubtful
+                r["doubt"] = open_too
             if over:
                 r["reason"] += f"; also listed but not emptied ({MAX_LISTED} per alliance at most): {over}"
         out[al] = r
