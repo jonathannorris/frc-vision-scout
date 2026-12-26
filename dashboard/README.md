@@ -546,11 +546,11 @@ them were looked at (all 8 of Newton, 5 of Windsor, the two others in Ontario): 
 the match. A match with
 `meta.clock_gaps` shows the `note` of each gap instead (clock_gap.py, gaps anywhere in the match). Below 0 the bar stood still and nothing is missing. Stalls earlier in the match (`cuts`) do not count towards it.
 
-**A part of the match the broadcast did not show at all** (26 Dec 2026, `not_shown.py`, docs/pipeline.md): `meta.not_shown.periods` names the parts
+**A part of the match of which the broadcast showed less than half** (26 Dec 2026, `not_shown.py`, docs/pipeline.md): `meta.not_shown.periods` names the parts
 (`auto`, `shift1` to `shift6`). There the robots' numbers are null, never 0, and so are the sums that need them. The pages show a dash or leave the number out:
 the comparison, the robot's own part, the tables, the auto cards ("Not seen in auto"), the event and team pages. In `robot_fuel` such rows also carry
 `fuel_not_known`, which makes the bars per shift draw a dash; `scouting_summary` does not, because the page's words for that are "the scoreboard in the
-video broke". `frames.json` has no position there (null, `status` `-`) and no running fuel from there on. Null in the season files needs nothing new: it is what a
+video broke". `frames.json` has no position where there was no picture (null, `status` `-`) and no running fuel from the start of that part on. Null in the season files needs nothing new: it is what a
 robot that may not have played has.
 
 **Not seen: a gap longer than a second is not drawn as known** (19 Dec 2026, experiment 75; the same rule in the 3D

@@ -1,25 +1,26 @@
-"""A part of the match that the broadcast did not show at all: what the robots did in it is not known, which is not 0.
+"""A part of the match of which the broadcast showed less than half: what the robots did in it is not known, which is not 0.
 
-    python -m frc_vision_scout.not_shown [folder]                    # list: parts wholly and partly not shown, with the seconds
+    python -m frc_vision_scout.not_shown [folder]                    # list: parts that are not known, and parts with a gap, with the seconds
     python -m frc_vision_scout.not_shown <folder> --match <id> --write      # bring exported matches to this rule in place
 
 Seen at Apollo 2026 qualification 6: the main camera was black for the first 44 s, and all six robots were listed with 0 fuel in auto
-(officially 42 and 97), which then counted in their averages. The exporter calls apply() last, on the finished meta.json and frames.json.
+(officially 42 and 97), which then counted in their averages. At Rocket City 2026 qualification 11 the first 14.6 of auto's 20 s are missing: what
+the robots scored in the 5 s that were shown is no auto figure either. The exporter calls apply() last, on the finished meta.json and frames.json.
 
-The parts are auto and shift1 (the transition) to shift6 (the end game). One counts as not shown when less than SHOWN_S of it was: its
-frames all lie in stretches without a usable picture (meta.json broadcast_stalls "unseen"), before the video's first frame, or in a piece
+The parts are auto and shift1 (the transition) to shift6 (the end game). One counts as not shown when more than half of it was not: its
+frames lie in stretches without a usable picture (meta.json broadcast_stalls "unseen"), before the video's first frame, or in a piece
 missing from the recording (clock_gaps). Then, and only for robots that played:
   - its rows in robot_fuel, robot_launches and shots_summary keep only who and when; every number is null and "not_shown" is true
     (robot_fuel rows say "fuel_not_known" too, the key the match page already draws as a dash);
   - so do the sums that need it: "teleop" when a shift is missing, "total" when anything is, and the same fields of scouting_summary and
     robot_summary (fuel, seconds, distance, speeds, zones, grade). What the camera did see stays: detected_frac, and the shown parts;
-  - there are no places in it: positions in frames.json are null with status "-", the heat grid, path and zone seconds are made without them, and
-    auto has "has_track": false with start.not_shown_s;
+  - there are no places in its frames without a picture: positions in frames.json are null with status "-", and the heat grid and path are made
+    without them (places the camera did see stay); it has no zone seconds, and auto has "has_track": false with start.not_shown_s;
   - the running fuel per robot ends where the first such part begins.
 meta.json gets "not_shown": {"rule", "periods": [...], "shown_s": {period: s}}. The score bar's and the official numbers stay, and so does
 alliance_fuel: its fuel of that part is in "unattributed", which is right.
 
-A part shown only in part (partly()) is listed and counted, nothing is changed.
+A part of which half or less is missing (partly()) is listed and counted, nothing is changed.
 
 Season figures (dashboard_season.py): a null is in no average. So a robot's auto average leaves out a match whose auto was not shown, and every
 whole-match average leaves out a match with any part not shown; STATS "not_shown" counts these matches.
@@ -33,7 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 RULE = "not_shown_v1"
-SHOWN_S = 1.0                 # less than this of a part on the video: nobody can say what was done in it
+MISSING = 0.5                 # more than this share of a part not shown: nobody can say what was done in it (before 26 Dec 2026, evening: less than 1 s shown)
 END_S = 2.0                   # as the page's skippedNote: a recording that skips so much of the end
 PARTLY_S = 1.0                # from this many seconds missing on, a part is listed as shown in part
 AUTO_S, TELEOP_S = 20.0, 140.0
@@ -101,16 +102,15 @@ def shown(meta: dict) -> dict[str, tuple[float, float]]:
                 yes += b - a
         out[p] = (yes / fps, no / fps + lost.get(p, 0.0))
     for p, s in lost.items():
-        if p not in out and s > LENGTH[p] - SHOWN_S:
+        if p not in out and s > LENGTH[p] * MISSING:
             out[p] = (0.0, s)
     return out
 
 
 def wholly(meta: dict) -> list[str]:
-    """the parts of a match of which less than SHOWN_S was shown, in order. Half of it at least must be missing: a stretch of a few frames in
-    which the shift number was misread is no part of the match."""
-    v = shown(meta)
-    return [p for p in LENGTH if p in v and v[p][0] < SHOWN_S and v[p][1] >= LENGTH[p] / 2]
+    """the parts of a match of which more than half was not shown, in order: half of the part's own length, not of the frames that carry its
+    name (a stretch of a few frames in which the shift number was misread is no part of the match)."""
+    return [p for p, (_, no) in ((p, v) for p, v in shown(meta).items() if p in LENGTH) if no > LENGTH[p] * MISSING]
 
 
 def partly(meta: dict) -> dict[str, float]:
@@ -162,6 +162,21 @@ def _blank(t: dict, i0: int, i1: int) -> dict:
     return out
 
 
+def _dark(spans: list[tuple[int, int]], cut, n: int) -> list[tuple[int, int]]:
+    """the stretches of spans in which the video has no usable picture: [(first frame, end)]"""
+    out: list[tuple[int, int]] = []
+    for a, b in spans:
+        at = None
+        for f in range(a, b + 1):
+            d = f < b and (f >= n or bool(cut.in_unseen(f)))
+            if d and at is None:
+                at = f
+            elif not d and at is not None:
+                out.append((at, f))
+                at = None
+    return out
+
+
 def apply(meta: dict, frames: dict) -> tuple[dict, dict, list[str]]:
     """(meta, frames, the parts not shown): new dicts, the given ones are not changed. No such part: both as they were."""
     from . import dashboard_export as E
@@ -180,13 +195,13 @@ def apply(meta: dict, frames: dict) -> tuple[dict, dict, list[str]]:
     m, fr = {**meta, "tables": _tables(meta.get("tables") or {}, gone, idle)}, dict(frames)
     f0 = frames.get("tracks_f0") or 0
     if frames.get("tracks") and spans:
-        fr["tracks"] = dict(frames["tracks"])
+        fr["tracks"], cut = dict(frames["tracks"]), ST.frame_map_of(meta.get("broadcast_stalls"))
+        dark = _dark(spans, cut, n)
         for s, t in frames["tracks"].items():
-            for a, b in spans:
+            for a, b in dark:
                 t = _blank(t, a - f0, b - f0)
             fr["tracks"][s] = t
         per, status, zone = _decode(fr, n)
-        cut = ST.frame_map_of(meta.get("broadcast_stalls"))
         ovd = {k: expand(v, n) for k, v in (frames.get("overlay") or {}).items() if k in ("phase", "shift_num")}
         period = [None if not cut.empty and cut.in_cut(f) else p for f, p in enumerate(E.period_of_frames(ovd, n))]
         for s in SLOTS:
@@ -241,7 +256,7 @@ def main(argv=None) -> int:
             print("  written")
     for mid, some in part:
         print(f"{mid}: in part, s missing: " + ", ".join(f"{k} {v}" for k, v in some.items()))
-    print(f"{n} matches; {whole} with a part not shown at all; {len(part)} with {sum(len(x) for _, x in part)} parts shown only in part, {sum(sum(x.values()) for _, x in part):.0f} s")
+    print(f"{n} matches; {whole} with a part that is not known; {len(part)} with {sum(len(x) for _, x in part)} parts with a gap, {sum(sum(x.values()) for _, x in part):.0f} s")
     return 0
 
 
