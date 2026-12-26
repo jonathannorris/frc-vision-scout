@@ -134,11 +134,8 @@ def test_it_reads_where_its_file_lies(tmp_path, monkeypatch, capsys):
             monkeypatch.setenv("FRC_IDENTITY_" + k, v)
         added = I.apply_pipeline_defaults()
         s = I.settings()
-        for k in added:                                     # (monkeypatch does not know of these)
-            monkeypatch.delenv(k)
-            os.environ[k] = added[k]
         text = I.which_reader(s)
-        for k in added:
+        for k in added:                                     # by hand: monkeypatch would put them back after the test
             del os.environ[k]
         return s["small"], text
 
@@ -156,3 +153,26 @@ def test_it_reads_where_its_file_lies(tmp_path, monkeypatch, capsys):
         assert small == "" and "switched off" in text
     small, text = reader(MODEL="microsoft/trocr-base-str")
     assert small == "" and "asked for" in text
+
+
+def test_lone_reads_are_left_out_with_the_small_reader(tmp_path, monkeypatch):
+    import os
+
+    from frc_vision_scout import config
+
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path)
+    f = tmp_path / "small.pt"
+    f.write_bytes(b"x")
+
+    def lone(**env):
+        for k in [k for k in os.environ if k.startswith("FRC_IDENTITY")]:
+            monkeypatch.delenv(k)
+        for k, v in env.items():
+            monkeypatch.setenv("FRC_IDENTITY_" + k, v)
+        added = I.apply_pipeline_defaults()
+        for k in added:
+            del os.environ[k]
+        return added.get("FRC_IDENTITY_LONE")
+
+    assert lone(SMALL=str(f)) == "1"
+    assert lone() is None and lone(SMALL="off") is None and lone(SMALL=str(f), LONE="0") is None

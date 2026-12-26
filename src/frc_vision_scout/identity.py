@@ -185,6 +185,8 @@ def apply_pipeline_defaults() -> dict:
             added[k] = v
     if "FRC_IDENTITY_SMALL" not in os.environ and not any(os.environ.get(k) for k in ("FRC_IDENTITY_MODEL", "FRC_IDENTITY_CASCADE")) and small_weights().is_file():
         os.environ["FRC_IDENTITY_SMALL"] = added["FRC_IDENTITY_SMALL"] = str(small_weights())
+    if "FRC_IDENTITY_LONE" not in os.environ and _file(os.environ.get("FRC_IDENTITY_SMALL") or ""):      # a rule for the small reader: 20 of 30 such reads were wrong
+        os.environ["FRC_IDENTITY_LONE"] = added["FRC_IDENTITY_LONE"] = "1"
     return added
 
 
