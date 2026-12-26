@@ -14,7 +14,6 @@ import json
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
@@ -25,7 +24,6 @@ import robot_kit as RK  # noqa: E402
 import synth_camera as SC  # noqa: E402
 import venue as VN  # noqa: E402
 import y2024.field24 as F24  # noqa: E402
-import y2025.field25 as F25  # noqa: E402
 import y2025.venue25 as V25  # noqa: E402
 from y2024.cad24 import MATRIX, RULES  # noqa: E402
 from y2025.build25 import AWAY, GAP, HOLD, shifted  # noqa: E402
@@ -158,29 +156,34 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
     teams = spec["teams"]
     screen = SCREENS[spec["layout"]]
     V24 = importlib.import_module(f"y2024.{screen['hall']}")
-    F25.plate_map(a.out / "tags" / "plate.png")
-    plate = cv2.imread(str(a.out / "tags" / "plate.png")).astype("f")
-    cv2.imwrite(str(a.out / "tags" / "plate.png"), np.clip((plate - 158) * .95 + 104, 0, 255).astype("uint8"))      # this hall's plates look darker: they mirror a dark room
-    cv2.imwrite(str(a.out / "tags" / "gate.png"), np.clip((plate - 60) * .75, 0, 255).astype("uint8"))
     static = F24.scene(a.out, teams) + V24.scene(teams, spec.get("seed", 1), clock)
     movers = [s for s in static if s["kind"] == "mover"] + moving
     static = [s for s in static if s["kind"] != "mover"]
     cam, views = camera_blocks(cams, spec["layout"])
     mats = copy.deepcopy({**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS, **V25.MATERIALS, **PARTS, **F24.MATERIALS, **V24.MATERIALS, **(R24.MATERIALS if R24 else {})})
-    mats["floor24"].update(weave_map=F24.carpet_map(a.out / "surfaces" / "floor.png"), pile=.17, depth=.0016, sheen=.02, occlusion=[.12, .55])
+    mats["floor24"].update(weave_map=F24.carpet_map(a.out / "surfaces" / "floor.png"), pile=.29, depth=.0024, sheen=.014, occlusion=[.12, .55])
+    mats.update(V24.field_materials(a.out, static, spec.get("seed", 1)) if hasattr(V24, "field_materials") else getattr(V24, "FIELD_MATERIALS", {}))
+    if spec["layout"] == "oncmp2024" and R24:
+        # Keep the shaded chassis legible under pools of overhead light.
+        for name in ("rb_silver", "rb_bright", "rb_brushed", "rb_satin"):
+            mats[name]["emission"] = mats[name].get("emission", 0.) + .94
+        for name in ("rb_pad_red", "rb_pad_fold", "rb_pad_claret", "rb_pad_blue", "rb_pad_navy"):
+            mats[name]["emission"] = .95
     for m, q in spec.get("materials", {}).items():
         mats[m] = {**mats.get(m, {}), **q}
     order = ["R1", "R2", "R3", "B1", "B2", "B3"] if bots else []
     ids = {f"robot_{s}": [round(v, 4) for v in c] for s, c in zip(order, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
     job = dict(match=spec["match"], simulated=True, year=2024, fps=30, layout=spec["layout"], blender_frames=frames, source_frames=source,
                camera=cam, views=views, materials=mats, lights=V24.LIGHTS, world=dict(color=[.02, .02, .025], strength=.5), event_look={**LOOK, **getattr(V24, "LOOK", {}), **spec.get("look", {})},
-               cad=dict(path=a.cad, matrix=MATRIX, split_x=F24.CX, recolor=[], rules=[[f"^mat~{m}~", m] for m in SURFACES]),          # surfaces of cad24.py
+               cad=dict(path=a.cad, matrix=MATRIX, split_x=F24.CX, recolor=[], rules=[[f"^mat~{m}~", None if m == "tape_white" and getattr(V24, "OMIT_MID_LINE", False) else m] for m in SURFACES]),          # surfaces of cad24.py
                static=static, movers=movers, floor_balls=dict(r=.075, mat="fuel", points=[[0, 0, -30.]], gone_at=[None], tracks={}), flight_balls=[], visible={},
                robots=[dict(name=f"robot_{s}", team=bots[s]["team"], alliance=bots[s]["alliance"], parts=bots[s]["parts"], joints=bots[s]["joints"], slot=s, id=i + 1)
                        for i, s in enumerate(order)],
                keys=keys, id_colors=ids, dynamic_text=texts, overlay=dict(bar=bar, teams=spec["bar"], names=spec["names"]))
     if a.people:
         print("people", people_kit.finish(job, a.out, dict(gain=getattr(V24, "GAIN", .95), dim=getattr(V24, "DIM", screen["dim"]))))
+        if hasattr(V24, "people_light"):
+            V24.people_light(job)
     (a.out / "job.json").write_text(json.dumps(job))
     (a.out / "truth3d.json").write_text(json.dumps(dict(match=spec["match"], simulated=True, frames=truth), indent=1))
     print(f"{len(static)} still objects, {len(movers)} moving pieces, field plan {cam['pinhole']['width']} x {cam['pinhole']['height']},",

@@ -251,6 +251,7 @@ def write_job(a, spec, cams, bots, keys, moving, frames, source, truth, texts, b
     mats = copy.deepcopy({**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS, **V25.MATERIALS, **R25.MATERIALS, **F25.MATERIALS})
     mats["floor25"].update(weave_map=F25.carpet_map(a.out / "surfaces" / "floor.png"), pile=.17, depth=.0016, sheen=.02, occlusion=[.12, .55])
     F25.algae_map(a.out / "surfaces" / "algae.png")
+    mats.update(V25.field_materials(a.out, static, spec.get("seed", 1)) if hasattr(V25, "field_materials") else getattr(V25, "FIELD_MATERIALS", {}))
     for m, q in spec.get("materials", {}).items():
         mats[m] = {**mats.get(m, {}), **q}
     order = ["R1", "R2", "R3", "B1", "B2", "B3"]
