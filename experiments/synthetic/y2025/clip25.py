@@ -9,6 +9,7 @@ The motion file (written from the match's tracks and a reading of the video):
     reef      what hangs on the reefs all through; staged, net, coral, algae: pieces that lie still, as in the stills
     pieces    things that move: {kind, steps}. A step holds from "f" [first, last]:
                  {"held": team} ("out": metres further out of the claw)  {"stow": team}, inside the robot  {"node": [alliance, branch, level]}  {"at": [x, y, z], "axis": [..]}  {"roll": [[frame, x, y], ...]}
+                 {"sim": [[frame, place, turn], ...]}: a coral let go by a robot, worked out by coral25.py
               and between two steps the piece travels, in an arc of height "hop" (metres) if the later step says so.
 """
 from __future__ import annotations
@@ -111,6 +112,14 @@ def travel(piece, F, bots, rng):
                         q = qmul(np.r_[np.cos(w), np.sin(w) * np.array([-d[1], d[0], 0]) / n], q)
                 P[f - f0], Q[f - f0] = [*xy[i, :2], xy[i, 2] if xy.shape[1] > 2 else F25.ALGAE_R], q
             turn = q
+        elif "sim" in st:                                             # physics: a path frame by frame, starting where the claw let go
+            r = np.array(st["sim"], float)
+            a, b = max(st["f"][0], f0), min(st["f"][1], F[-1])
+            g = np.clip(np.arange(a, b + 1), r[0, 0], r[-1, 0])
+            k = np.clip(np.searchsorted(r[:, 0], g, "right") - 1, 0, len(r) - 2)
+            for f, u, j in zip(range(a, b + 1), g, k):
+                w = (u - r[j, 0]) / (r[j + 1, 0] - r[j, 0])
+                P[f - f0], Q[f - f0] = r[j, 1:4] + (r[j + 1, 1:4] - r[j, 1:4]) * w, slerp(r[j, 4:], r[j + 1, 4:], w)
         else:
             a, b = max(st["f"][0], f0), min(st["f"][1], F[-1])
             for f in range(a, b + 1):

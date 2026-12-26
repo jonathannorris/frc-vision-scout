@@ -45,11 +45,11 @@ def push(A, B):
 
 
 def apart(paths, gap=.01, sigma=5., rounds=60, firm=None):
-    """paths: team -> [[x, y, yaw in degrees], ...], one row a frame. firm: team -> how hard it is to move (1)."""
+    """paths: team -> [[x, y, yaw in degrees], ...], one row a frame. firm: team -> how hard it is to move (1), one number or one a frame."""
     X = {t: np.array(p, float) for t, p in paths.items()}
-    firm = {t: (firm or {}).get(t, 1.) for t in X}
     T, wall, hexes = list(X), planes(), [hexagon(c) for c in REEF]
     n = len(X[T[0]])
+    firm = {t: np.broadcast_to(np.asarray((firm or {}).get(t, 1.), float), n) for t in X}
     for k in range(rounds):
         D = {t: np.zeros((n, 2)) for t in T}
         for f in range(n):
@@ -68,7 +68,7 @@ def apart(paths, gap=.01, sigma=5., rounds=60, firm=None):
                     if abs(X[a][f, :2] - X[b][f, :2]).max() < 1.3:
                         m = push(S[a], S[b])
                         if m is not None:
-                            u = firm[b] / (firm[a] + firm[b])
+                            u = firm[b][f] / (firm[a][f] + firm[b][f])
                             D[a][f] += m * u
                             D[b][f] -= m * (1 - u)
         worst = max(np.linalg.norm(d, axis=1).max() for d in D.values())

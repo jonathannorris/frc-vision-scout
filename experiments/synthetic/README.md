@@ -3108,6 +3108,41 @@ a robot that is somewhere else: compare whole end views too, and run `places.py`
 - 2024: 9785's hood does not rise as far as the real one's.
 - People keep their places and the crowd hardly moves, except in the 2024 provincials final 1.
 
+### Coral that obeys physics, and the black flashes (26 December)
+
+**The fault.** A coral used to stay in the claw until the score changed and then slid through the air to a set place in seven pictures. On level 4 that place was some 15 cm
+too high, on level 1 it floated.
+
+**What real robots do** (read by Claude from the provincials' final 1): nobody throws. The claw brings the tube to the pipe's end, rollers or the arm push it
+along the pipe, it is let go and slides the rest of the way down. Every coral in that video ends all the way down its branch.
+
+**`y2025/coral25.py`** takes a motion file and writes one with physics in it: `python y2025/coral25.py match.json --out match_with_physics.json --report report.json`
+(3 minutes to an hour, one process, any computer with a C compiler). `coral_sim.c` moves the hollow tubes: gravity, hard contact and friction against the pipes, the trough with its lip and the carpet of
+FIRST's drawings, and tube against tube, at 6,000 steps a second. For each coral it tries several ways of coming to the branch and keeps the easiest one whose tube, once let go, really ends where it
+should. The robot's place, turn, lift and arm are corrected a little so that its claw is where the tube is; `apart25.py` makes the other robots give way, so none stand in each other. Everything
+goes into the motion file, so the truth stays exact. The path is the piece's last step, `"sim"`, which `clip25.py` draws.
+
+Pipe friction is the one number set by eye: with more than about .15 some tubes jam on the pipe's end, and none did in the real match, so it is .12.
+Measured against the real pictures, levels 2 and 3 lie on the real ones, and level 4 agrees to about 3 cm once the camera fit's own error at that height is taken out.
+
+| Match | Coral scored | At rest where they belong at the end | Time |
+|---|---|---|---|
+| 2025 provincials final 1 | 73 | 73 | 3 min |
+| 2025 provincials final 2 | 75 | 72 | 17 min |
+| 2025 Einstein final 1 | 114 | 110 | 65 min |
+
+Six of the seven others are level 1 coral that a later one pushes over the trough's lip, or that roll out of a full trough; the seventh hangs crooked on level 3. In 27 cases no gentle way was found (nearly all a full
+trough, or a robot whose track is too far away) and the tube is carried to a spot just above its place and dropped there. Robots are moved by more than 5 cm in 2 to 4% of the time, by 44 cm at most.
+The three `y2025/match_*.json` hold the version with physics; `coral25.py` does not take a file that already has it, so start again from `play25.py` (or the version before this one in git).
+
+What is not modelled: coral against algae, against robots and against the claw itself; what the robots do is still read or invented. `REACH` in `coral25.py` lets two lifts (3683, 1285) go as
+high as the video shows. Where a robot's track is wrong (3683 in final 2, see above), its coral still flies from the claw to the pipe.
+
+**Black flashes.** In 2024 provincials final 1 black slabs came and went on the speaker 105 times, in final 2 nine times. FIRST's drawings have clear sheets lying exactly on metal. A ray that passes the sheet
+first starts again at that same depth and misses the metal, and which of the two it meets first changes as the renderer rebuilds its search structure. `past_seasons/clear_gap.py` moves the
+faces of the clear sheets in by half a millimetre (104 shapes in the 2024 field file, 84 in 2025's); give the job that file. `past_seasons/flicker.py` finds such faults in a finished video;
+run it on every whole match. The 22 videos then on the list were checked with it: only those two have the fault. Not yet proven in a drawn picture: the two matches still have to be drawn again with the new file.
+
 ### Tried: Bloodshot instead of Cycles (25 December)
 
 A sub-agent moved the 2025 clip's field picture to [Bloodshot](https://github.com/anomalyco/bloodshot), a Vulkan and Metal path tracer, and timed
