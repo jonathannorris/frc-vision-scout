@@ -28,6 +28,25 @@ bucket too. The same list, with links, is on the explainer page, and the overlay
 Overlay videos are 1080p only from 15 December (the owner's choice). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
 
+## Whole matches of 2024 and 2025 (26 December)
+
+Six finals of the last two seasons, each in the screen layout, cameras, light and hall of its own broadcast. Whole match, exact truth for the simulated picture.
+Robots follow the places read from the real video; facings, scores and pieces were read by Claude, not checked by a person. Now and then a robot is off its real place for a few seconds; the longest
+is 3683 in the 2025 final 2, from 0:36 to 0:23. The 2024 provincials' final 1 is the first with moving
+people, robot lights and the broadcast's own clock.
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 26 Dec | 2025 Ontario provincials, final 1 | 1920 x 1080 | [sim_2025oncmp_f1m1_dec26_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_dec26_broadcast_1080p.mp4) | 74.3 |
+| 26 Dec | 2025 Ontario provincials, final 2 | 1920 x 1080 | [sim_2025oncmp_f1m2_dec26b_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_dec26b_broadcast_1080p.mp4) | 76.9 |
+| 26 Dec | 2025 Houston, Einstein, final 1 | 1920 x 1080 | [sim_2025cmptx_f1m1_dec26_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec26_broadcast_1080p.mp4) | 64.5 |
+| 26 Dec | 2024 Ontario provincials, final 1 | 1920 x 1080 | [sim_2024oncmp_f1m1_dec26_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_dec26_broadcast_1080p.mp4) | 116.8 |
+| 26 Dec | 2024 Ontario provincials, final 2 | 1920 x 1080 | [sim_2024oncmp_f1m2_dec26_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_dec26_broadcast_1080p.mp4) | 103.2 |
+| 25 Dec | 2024 Houston, Einstein, final 1 | 1920 x 1080 | [sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | 96.1 |
+
+Earlier versions of three of them stay up, replaced by the ones above: `sim_2024oncmp_f1m1_dec25_broadcast_1080p.mp4` and `sim_2025oncmp_f1m2_dec26_broadcast_1080p.mp4` (some robots
+faced the wrong way) and `sim_2025oncmp_f1m1_dec25_broadcast_1080p.mp4` (older hall and light).
+
 ## The fifteen matches in the new look (22 December)
 
 Twelve matches drawn again (one for every Ontario district event, two of the Ontario provincials and two of Houston) and three new ones (the first

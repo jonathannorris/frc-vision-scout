@@ -3045,6 +3045,69 @@ for the whole match. The colour curves were set from matching still surfaces.
 Not done: anything that moves. Known differences: the people are not where the real ones stood, the first rows are emptier, the station walls
 are duller than the real tread plate, and the big screen behind the red end is blank.
 
+### Whole matches of 2025 and 2024 (25 and 26 December)
+
+Six whole matches, two seasons, two halls each: the Ontario provincials' finals 1 and 2 and the first Einstein final of 2024 and of 2025. Each copies its
+own broadcast's screen, cameras, light and hall. Videos are in [VIDEOS.md](VIDEOS.md).
+
+**From tracks to a match.** The tools are in `past_seasons/` (set `SYNTH_WORK` to the work folder and `SYNTH_TRACKS` to the season tracks; `pm.py` holds
+each match's settings). In order:
+
+1. `closeups.py`, `camfit.py`: median pictures, tags, camera fits. `fit.py`: slides and turns each robot's bumper outline on every fourth picture until it
+   covers the bumper's colour in all views.
+2. `path24.py` / `path25.py`: the tracks give a heading only to a quarter turn. The best path over the four choices is searched, with every score, pickup and
+   front read by hand (`hand.json`) as an anchor. It also decides which robot made each change on the score bar (`ev24.py`, `ev25.py`), by who could have been there with a piece.
+3. `play24.py` / `play25.py`: lifts, arms, pieces and score bar from that; keeps robots off walls and each other. The result is one motion file, for example
+   `y2025/match_2025oncmp_f1m1.json`. `y2024/clip24.py` and `y2025/clip25.py` turn it into a job.
+4. `whole.sh` draws it on a rented card in three parts, `fetch.sh` brings the pictures home, `fin.sh` finishes them. `test.sh` and `cmp.sh` do the same for a few
+   stills beside the real frames; `crop.py` puts each robot's real and simulated close-up side by side with its assumed front, which is how wrong quarter turns are found.
+
+What is **read from the video** (by Claude, not by a person): places, headings, score times, which piece came from where, climbs. What is **invented but
+plausible**: the exact flight of a piece, loose pieces' rolling, lift and arm positions between two known moments. The truth files are exact for the simulated video only.
+No climb level is written or read.
+
+**The halls** were measured against the real frames and rebuilt by an outside model (GPT-6.3 Astra): light, carpet with scuffs and seams, clear plastics, dense dark
+crowd, staff in varied poses, silhouettes in front, and a camera response per view (edge spread, noise, glow). `y2024/venue24_einstein.py`, `houston.py`, `surfaces24.py`;
+`y2025/venue25_einstein.py`, `houston25.py`, `surfaces25.py`, and `ontario25.py` for the 2025 provincials. In the last one the average brightness error over 22 areas fell from 17 to
+1.6 levels of 255 while a picture became 17% cheaper to draw. The numbers are its own measurements; Claude looked at the pairs and agreed with what they show.
+
+**End cameras that change.** In 2025 the two lower pictures switch to cameras at the cages for the last 20 seconds. `view_ranges` in the renderer's settings draws each
+end camera only while it is on the air.
+
+**Results.** Six videos of 2 min 33 s (4,591 to 4,606 pictures, 1080p, 30 a second). One match takes 85 to 105 minutes on one rented RTX 4090 with a fast server processor
+($0.47 an hour), about $0.75. Finishing takes 10 to 15 minutes on the Mac.
+
+| Match | Pictures | MB | Drawn | Moments off place |
+|---|---|---|---|---|
+| 2025 provincials final 1 | 4,591 | 74.3 | twice: new hall and light | 4.8% |
+| 2025 provincials final 2 | 4,593 | 76.9 | twice: facings of 7902 and 1285 | 9.3% |
+| 2025 Einstein final 1 | 4,595 | 64.5 | once | 12.1% |
+| 2024 provincials final 1 | 4,606 | 116.8 | twice: facings, moving people | 5.4% |
+| 2024 provincials final 2 | 4,595 | 103.2 | once | 7.1% |
+| 2024 Einstein final 1 | 4,591 | 96.1 | once | 7.5% |
+
+The two machines that drew them cost $7.26 in the night of 25 to 26 December, storage and traffic included: eight whole matches (the six, two of them
+twice) and most of the test stills. The first drawing of 2025 provincials final 1 cost $0.79 more on an earlier machine. The reviews and most of the hall and motion work were done by the outside model (GPT-6.3 Astra); every change was looked at beside the real frames by Claude before a whole match was drawn.
+
+**A hall that moves** (2024 provincials, final 1 only so far). A second review by the same outside model compared motion instead of stills. Camera operators pan with the play, three
+officials walk, spectators in front shift, robot lights follow the real ones, the "Amplified!" boxes slide, and the clock changes on the broadcast's own pictures (151 of 151 changes; 98 were wrong
+before). It costs 25% more drawing time. `y2024/action24.py`, `y2024/video24.py`. Still too quiet: the distant crowd and the drivers at the blue end.
+
+**Checking facings.** A single front read by hand can pull a robot's whole path round with it, since the search prefers few turns. Reading a front about every six seconds for every robot fixed it;
+one or two readings are worse than none. Always look at `crop.py` sheets of the finished path before drawing a match. Those sheets follow the assumed place, so they do not show
+a robot that is somewhere else: compare whole end views too, and run `places.py` on a cheap small drawing before the full one.
+
+**Known differences**
+
+- Robots sometimes face a quarter or half turn away from the real one where no camera shows a clear front.
+- Robots are not always in the right place. `places.py` looks at every moment when a bumper is plain to see in a simulated end view and asks whether the real picture has bumper colour there: 5 to 12% of
+  those moments are off (table above), mostly for one to three seconds and by half a metre to a few metres. It cannot see robots whose bumper is hidden or cut off.
+- 2025 provincials final 2, from 0:36 to 0:23 on the clock: 3683 stands in front of the red reef; the real one was behind it and at the left station. The track sat on something false there and called it
+  seen. The red reef in the same match also keeps algae that were really knocked off. Found after the last drawing, not redrawn.
+- 2025 Einstein: 2073 really scores over its own back; ours turns round and scores forwards.
+- 2024: 9785's hood does not rise as far as the real one's.
+- People keep their places and the crowd hardly moves, except in the 2024 provincials final 1.
+
 ### Tried: Bloodshot instead of Cycles (25 December)
 
 A sub-agent moved the 2025 clip's field picture to [Bloodshot](https://github.com/anomalyco/bloodshot), a Vulkan and Metal path tracer, and timed

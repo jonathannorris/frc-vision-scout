@@ -206,6 +206,22 @@ the byte, run `replay_2026.py --job <job>` in place of copying the render script
 every frame of the field video for black floor balls (a short run of frames with every floor ball black was found
 in three of the twelve; `vis_tick` does not rule it out).
 
+### A match of 2024 or 2025 (26 December 2026)
+
+Another path from the one above: per-year code in `experiments/synthetic/y2024/` and `y2025/`, tools in `experiments/synthetic/past_seasons/`. Read "Whole matches of 2025 and 2024" in
+`experiments/synthetic/README.md` first. In short, with `SYNTH_WORK` (work folder) and `SYNTH_TRACKS` (season tracks) set:
+
+1. `past_seasons/path25.py <match>`, then `play25.py <match>` write the motion file; `y2025/clip25.py --motion … --out <folder>` the job (4 minutes; new, empty folder).
+2. `test.sh DIR JOB "frames" 'EXTRA'` and `cmp.sh` draw stills beside the real frames; `crop.py` shows each robot beside the real one. Look for robots facing a quarter turn
+   wrong and add the right heading with `newfront.py`. One front read by hand can pull a robot's whole path round with it: read one about every six seconds, then make the
+   sheets again for **every** robot, before drawing the whole match. (On 26 December two matches had to be drawn twice for this.)
+   `crop.py` cannot show a robot that is in the wrong place: compare whole end views as well, and run `places.py MATCH TRUTH FIRST SIM` (robots whose real bumper is not where the drawing has it).
+3. `whole.sh HOST DIR JOB 3 N PCT EXTRA`, `fetch.sh`, `fin.sh`. PCT is 67 for the Ontario halls and 100 for Einstein, which also needs `"lens":"polynomial"`. 2025 needs `view_ranges` (end cameras
+   that change) and `--late-from` for the finish. About 100 minutes on one RTX 4090 with an EPYC 9474F.
+
+`fetch.sh` counts field pictures; the end views are drawn after them, so a job is done only when the log ends with a date.
+The credit on Vast is shared with other sessions: work out when it runs out for all machines together before starting a match.
+
 ## 5. Copy the pictures to the NAS, check, destroy
 
 ```bash
