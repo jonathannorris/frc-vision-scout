@@ -7,9 +7,9 @@
 // key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote, launchKind, mostlyPasses } from "./data.js";
 import { STYLE, slotColor, slotShape, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
-import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane } from "./playback.js";
+import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane, SCORING, PASSING } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
 import { barHtml } from "./stats.js";
@@ -40,6 +40,7 @@ export function quality(r) {
 // auto path samples: [{x, y, d (detected), t (s from auto start; lead: autoLead), f (frame)}] or null for gaps
 export function autoPoints(r, auto, field, own = false, lead = 0) {
   const p = r.path, out = [];
+  if (!p) return out;
   for (let i = 0; i < p.x.length; i++) {
     if (p.x[i] === null) { out.push(null); continue; }
     const [x, y] = own ? ownXY(field, p.x[i], p.y[i], r.alliance) : [p.x[i], p.y[i]];
@@ -47,6 +48,18 @@ export function autoPoints(r, auto, field, own = false, lead = 0) {
     out.push({ x, y, d: p.status[i] === "d", t: (f - auto.a0) / auto.fps + lead, f });
   }
   return out;
+}
+
+// the stretches of auto in which a robot sent fuel off (the export's bursts), each with pass: passing, else scoring.
+// With the loaded match (m) it is what the timeline shows: passing where its passing runs cover more of the stretch than its scoring runs do.
+// A page without the match's frames (team pages) counts the same rule (data.js mostlyPasses) from the auto's own rows; where fuel landed is not in them,
+// so there a stretch may read differently now and then (34 of 5,230 stretches in a sample of 2,555 robot autos, 26 Dec 2026).
+export function autoBursts(r, A, m = null) {
+  const near = 5 / A.fps + 0.01, inside = (runs, a, b) => runs.reduce((n, [x, y]) => n + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
+  return (r.bursts || []).map((b) => {
+    if (m) { const a = A.a0 + b.t0 * A.fps, z = A.a0 + b.t1 * A.fps, p = inside(m.passRuns[r.slot], a, z); return { ...b, pass: p > inside(m.shootRuns[r.slot], a, z) - p }; }
+    return { ...b, pass: mostlyPasses((r.launches || []).filter(([t]) => t >= b.t0 - near && t <= b.t1 + near).map(([, x, , target]) => launchKind({ alliance: r.alliance, launch_x: x, land_x: null, target }))) };
+  });
 }
 
 export const LANES = { depot_trench: "Depot trench", depot_bump: "Depot bump", hub: "In front of the hub", outpost_bump: "Outpost bump", outpost_trench: "Outpost trench" };
@@ -82,7 +95,7 @@ export function drawAutos(canvas, field, autos, ends = false) {
   g.setLineDash([]);
   for (const { a, pts } of paths) {
     g.globalAlpha = one ? 1 : 0.6;
-    if (!a.r.launches_false) for (const b of a.r.bursts || []) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, "#ffd83a", one ? 2 : 1.4); }
+    if (!a.r.launches_false) for (const b of autoBursts(a.r, a.A, a.m)) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, b.pass ? PASSING : SCORING, one ? 2 : 1.4); }
     const s = pts.find((p) => p);
     if (s && !notShown(a.r)) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
   }
@@ -166,12 +179,12 @@ function tickDots(g, T, pts, color, { labels = false, fs = 10, dur = 20 } = {}) 
   }
   g.restore();
 }
-function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false, lead = 0 } = {}) {
-  for (const b of r.bursts || []) {
+function burstMarks(g, T, r, bursts, { labels = false, fs = 10, falseL = false, lead = 0 } = {}) {
+  for (const b of bursts) {
     const [x, y] = T.px(b.x, b.y);
-    drawRays(g, x, y, 5, 10, falseL ? STYLE.shoot_false_color : STYLE.shoot_color, 2);
+    drawRays(g, x, y, 5, 10, falseL ? STYLE.shoot_false_color : b.pass ? PASSING : SCORING, 2);
     if (labels) {
-      const t = `scoring ${fmtRange(b.t0 + lead, b.t1 + lead)}`;
+      const t = `${b.pass ? "passing" : "scoring"} ${fmtRange(b.t0 + lead, b.t1 + lead)}`;
       g.save(); g.font = `600 ${fs}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "top";
       g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,0.9)"; g.strokeText(t, x, y + 11);
       g.fillStyle = "#1a1a1a"; g.fillText(t, x, y + 11); g.restore();
@@ -189,11 +202,14 @@ export function autoLead(meta) {
   const A = meta.auto, ms = meta.events && meta.events.match_start;
   return A && Number.isFinite(ms) && ms < 0 && matchNotShown(meta) ? (A.a0 - ms) / A.fps : 0;
 }
-// where a robot started and when it scored in auto, in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s."
-export function autoWords(r, lead = 0) {
+// where a robot started and when it scored and passed in auto (bursts: autoBursts), in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s. Passing at 8 s."
+export function autoWords(r, bursts, lead = 0) {
   const lane = (r.start && LANES[r.start.lane]) || LANES.hub, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
-  const b = r.launches_false ? [] : r.bursts || [], t = (v) => Math.round(v + lead), at = b.map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
-  return `${start}${at.length ? ` Scoring at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0]}.` : ""}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
+  const t = (v) => Math.round(v + lead), when = (what, pass) => {
+    const at = r.launches_false ? [] : bursts.filter((x) => !!x.pass === pass).map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
+    return at.length ? ` ${what} at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0]}.` : "";
+  };
+  return `${start}${when("Scoring", false)}${when("Passing", true)}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
 // ================================================================== the view
 export class AutoView {
@@ -278,7 +294,7 @@ export class AutoView {
       $("aCards").innerHTML = ""; this.fv.leave(); return;
     }
     const off = m.meta.tba && m.meta.tba.periods && m.meta.tba.periods.find((r) => r.period === "auto");
-    $("autoNote").innerHTML = off && Number.isFinite(off.red.official) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
+    $("autoNote").innerHTML = off && [off.red, off.blue].every((x) => x && Number.isFinite(x.official)) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
     const hp = throwsNote(m.meta);
     if (hp) $("autoNote").insertAdjacentHTML("beforeend", ` ${esc(hp)}`);
     $("aTEnd").textContent = `${fmtS(A.duration_s + this.lead)} s`;
@@ -399,7 +415,7 @@ export class AutoView {
         strokePath(g, T, this.pts[s], slotColor(s), { lw: 2.2, alpha: dim ? 0.18 : 0.42, chevrons: !dim });
         g.globalAlpha = dim ? 0.3 : 1;
         tickDots(g, T, this.pts[s], slotColor(s), { labels: !dim && (sel === s || (!sel && T.s > 34)), fs: fs - 1, dur: A.duration_s + this.lead });
-        burstMarks(g, T, r, slotColor(s), { labels: sel === s, fs: fs - 1, falseL: r.launches_false, lead: this.lead });
+        burstMarks(g, T, r, autoBursts(r, A, m), { labels: sel === s, fs: fs - 1, falseL: r.launches_false, lead: this.lead });
         const p0 = this.pts[s].find((p) => p), p1 = [...this.pts[s]].reverse().find((p) => p);
         if (p1) endMarker(g, ...T.px(p1.x, p1.y), slotColor(s));
         if (p0 && !notShown(r)) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
@@ -423,7 +439,7 @@ export class AutoView {
     }
     for (const k of marks) {
       ctx.globalAlpha = (sel && sel !== k.s ? 0.5 : 1) * (k.ns ? NOT_SEEN_ALPHA : 1);
-      if (this.pb.layers.shooting && !k.ns && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
+      if (this.pb.layers.shooting && !k.ns && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : fuelActionAt(m, k.s, f) === "passing" ? PASSING : SCORING, Math.max(2, size * 0.28));
       if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
       drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
       if (k.view) drawViewMark(ctx, k.x + size * 1.15, k.y + size * 1.05, size);   // seen in an alliance camera
@@ -540,10 +556,10 @@ export class AutoView {
     const ok = (s) => A.robots[s] && A.robots[s].has_track && !isAbsent(m.meta, s) && !isDoubtful(m.meta, s), full = Math.max(1, ...SLOTS.filter(ok).map((s) => (A.robots[s].fuel || {}).fuel_high || 0));
     $("aCards").innerHTML = SLOTS.map((s) => {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, absent = isAbsent(m.meta, s), doubt = isDoubtful(m.meta, s), fu = r.fuel || {};
-      const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : "Not seen in auto";
+      const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : r.not_shown ? "Not shown in the broadcast" : "Not seen in auto";
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
-        <small>${why || autoWords(r, autoLead(m.meta))}</small></button>`;
+        <small>${why || autoWords(r, autoBursts(r, A, m), autoLead(m.meta))}</small></button>`;
     }).join("");
     this.drawCards();
     for (const c of document.querySelectorAll("#aCards .acard")) { const on = c.dataset.slot === this.selected; c.classList.toggle("is-sel", on); c.setAttribute("aria-pressed", String(on)); }
@@ -551,7 +567,7 @@ export class AutoView {
   drawCards() {
     const A = this.auto;
     if (!A || !this.active()) return;
-    for (const c of $("aCards").querySelectorAll("canvas")) { const r = A.robots[c.dataset.s]; if (c.clientWidth) drawAutos(c, this.app.field, r ? [{ r, A }] : []); }
+    for (const c of $("aCards").querySelectorAll("canvas")) { const r = A.robots[c.dataset.s]; if (c.clientWidth) drawAutos(c, this.app.field, r ? [{ r, A, m: this.m }] : []); }
   }
 
   // ------------------------------------------------------------------ keyboard (same conventions as Playback)

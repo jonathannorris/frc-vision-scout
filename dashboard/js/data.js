@@ -64,7 +64,7 @@ function expand(stepsList, n, Typed = Float32Array, map = (v) => v, empty = NaN)
   for (let k = 0; k < stepsList.length; k++) {
     const [f, v] = stepsList[k];
     const end = k + 1 < stepsList.length ? stepsList[k + 1][0] : n;
-    const val = v === null || v === undefined ? empty : map(v);
+    const val = v === null || v === undefined ? empty : map(v) ?? empty;   // [null, ...] is not known too, not 0
     for (let i = f; i < end && i < n; i++) out[i] = val;
   }
   return out;
@@ -209,7 +209,7 @@ export function decode(meta, fr) {
     m.shootRuns[s] = sh ? runs(n, (i) => sh.charCodeAt(i) === 49) : [];
     // the export's flag means "sending fuel off"; a stretch with more passes than scores is passing
     const own = m.launches.filter((l) => l.slot === s).map((l) => [l.launch_frame, launchKind(l)]);
-    m.passRuns[s] = m.shootRuns[s].filter(([a, b]) => { let d = 0; for (const [f, k] of own) if (f >= a - 5 && f <= b + 5) d += k === "pass" ? 1 : k === "score" ? -1 : 0; return d > 0; });
+    m.passRuns[s] = m.shootRuns[s].filter(([a, b]) => mostlyPasses(own.filter(([f]) => f >= a - 5 && f <= b + 5).map(([, k]) => k)));
     const st = m.tracks[s].status, f0 = m.f0;
     m.coastRuns[s] = runs(st.length, (i) => st[i] === "c").map(([a, b]) => [a + f0, b + f0]);
     m.detRuns[s] = runs(st.length, (i) => st[i] === "d").map(([a, b]) => [a + f0, b + f0]);
@@ -443,6 +443,8 @@ export function launchKind(l) {
   if (a <= OWN_SIDE_M) return l.target === "own_hub" ? "score" : l.target === "pass" ? "pass" : null;
   return l.target === "pass" || l.target === "own_hub" || (b !== null && a - b >= PASS_M) ? "pass" : null;
 }
+// THE RULE for a stretch in which a robot sent fuel off: passing when it holds more passes than scores, else scoring (a tie, or nothing that can be told, too)
+export const mostlyPasses = (kinds) => kinds.reduce((d, k) => d + (k === "pass" ? 1 : k === "score" ? -1 : 0), 0) > 0;
 // what the robot does with its fuel at frame f: "scoring", "passing" or null
 export function fuelActionAt(m, s, f) {
   if (!shootingAt(m, s, f)) return null;

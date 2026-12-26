@@ -16,13 +16,21 @@ export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 // Matches exported since the fuel stage knows such gaps, anywhere in a match, say it themselves: meta.clock_gaps, a finished sentence
 // or two in each one's "note" (clock_gap.py). There the fuel of the gap goes to no robot, so the text below would be wrong.
 // The same for a stretch in which the broadcast shows no usable picture of the field: meta.broadcast_stalls.stalls, "note" (stalls.py).
-const SKIP_S = 2;
-export function skippedNote(meta) {
+// Parts of the match of which nothing was shown (meta.not_shown, not_shown.py) are named after that, with what it costs: the robots' numbers over the
+// whole match are null then.
+const SKIP_S = 2, PART = { auto: "auto", shift1: "the transition", shift2: "shift 1", shift3: "shift 2", shift4: "shift 3", shift5: "shift 4", shift6: "the end game" };
+export const partsNotShown = (meta) => ((meta && meta.not_shown) || {}).periods || [];
+export function notShownText(meta) {
+  const l = partsNotShown(meta).map((p) => PART[p]).filter(Boolean);
+  return l.length ? `The broadcast did not show ${l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]}, so each robot's fuel and distance for the whole match are not known.` : "";
+}
+export const skippedNote = (meta) => [recordingNote(meta), notShownText(meta)].filter(Boolean).join(" ");
+function recordingNote(meta) {
   const notes = (l) => (Array.isArray(l) ? l : []).map((g) => g && g.note).filter(Boolean), told = notes(meta.clock_gaps), dark = notes((meta.broadcast_stalls || {}).stalls).join(" ");
   if (told.length) return [dark, ...told].filter(Boolean).join(" ");
   const w = meta.match_window || {}, s = (w.bar || {}).clock_vs_video_s;
   if (w.applied === false || !fin(s) || s < SKIP_S) return dark;
-  const fuel = AL.some(([a]) => ((w.closing || {})[a] || {}).balls > 0);
+  const fuel = !partsNotShown(meta).length && AL.some(([a]) => ((w.closing || {})[a] || {}).balls > 0);
   return `${dark && `${dark} `}The recording skips about the last ${Math.round(s)} seconds of this match.${fuel ? " The score bar still gives each alliance's total, but the video does not show who scored in those seconds, so most of that fuel is split between the robots by estimate." : ""}`;
 }
 

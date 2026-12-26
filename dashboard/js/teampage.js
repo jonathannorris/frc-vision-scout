@@ -152,7 +152,7 @@ function bindBars(root, B, k) {
 }
 
 function standingHtml(list) {
-  return `<div class="ec-rows tp-stand">${list.map((m) => {
+  return `<div class="ec-rows tp-stand${list.some((m) => m.rank >= 1000) ? " far" : ""}">${list.map((m) => {
     const lo = m.all[0], hi = m.all[m.all.length - 1], X = (v) => ((v - lo) / (hi - lo || 1)) * 1000;
     return `<div class="r"><span class="tl"><button type="button" aria-describedby="tpAbout-${m.k}">${m.label}</button><span class="tt" role="tooltip" id="tpAbout-${m.k}">${STAND_ABOUT[m.k]}</span></span><span class="tr"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><path d="${m.all.map((v) => `M${X(v).toFixed(0)} 0V10`).join("")}"/></svg><i style="left:${(X(m.v) / 10).toFixed(1)}%"></i></span><span class="v">${num(m.v)}${m.unit ? `<small> ${m.unit}</small>` : ""}</span><span class="pos"><b>${C.nth(m.rank)}</b> of ${int(m.of)}</span></div>`; }).join("")}</div>`;
 }
@@ -298,7 +298,7 @@ export class TeamView {
     if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
-    $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored. <a href="/team/${encodeURIComponent(team)}/auto">See every auto</a>` : "Not tracked in these matches.";
+    $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored, grey where it passed. <a href="/team/${encodeURIComponent(team)}/auto">See every auto</a>` : "Not tracked in these matches.";
     if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}`, field, { starts: byStart(autos), autos: autos.filter((a) => !notShown(a.r)).length, heat });
     this.draw = () => { drawTeamHeat(box.querySelector("[data-map=teleop]"), field, heat); drawAutos(box.querySelector("[data-map=auto]"), field, autos, "own"); };
     this.draw();
@@ -320,7 +320,7 @@ export class TeamView {
       const list = this.open ? autos : autos.slice(0, first);
       $("tpAutos").innerHTML = `${known ? "<h2>Where it starts</h2>" : ""}
         <div class="tp-starts">${starts.map((s, i) => `<figure><div class="fld"><canvas data-s="${i}" role="img" aria-label="${s.list.length} auto paths starting at: ${esc(s.name)}"></canvas></div><figcaption><b>${esc(s.name)}</b><span>${s.list.length} of ${known} autos${s.fuel === null ? "" : `, <b>${num(s.fuel)}</b> fuel on average`}</span></figcaption></figure>`).join("")}</div>
-        <p class="tp-key"><span class="st">Start</span><span class="sc">Scoring</span><span class="pa">Path</span><span class="hi">Path not seen, estimated</span></p>
+        <p class="tp-key"><span class="st">Start</span><span class="sc">Scoring</span><span class="ps">Passing</span><span class="pa">Path</span><span class="hi">Path not seen, estimated</span></p>
         <h2>Every auto</h2>
         <div class="tp-grid">${list.map((a, i) => `<a href="/match/${encodeURIComponent(a.id)}/auto"><div class="fld"><canvas data-a="${i}"></canvas></div><span class="cp"><b>${esc(a.label)}</b><span>${a.fuel === null ? "" : `${a.fuel} fuel`}</span></span>${ek === "all" ? `<small>${esc(a.ev)}</small>` : ""}${quality(a.r) === "uncertain" ? `<small>mostly hidden from the camera</small>` : ""}</a>`).join("")}</div>
         ${list.length < autos.length ? `<button type="button" class="ec-more" id="tpMore">Show all ${autos.length} autos</button>` : ""}
