@@ -196,7 +196,7 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
     from . import identity_weak
     from .identity import DEFAULTS, READS_FILE, SCORES_FILE, reads_from_scores
 
-    identity_weak.apply(match_id, "0")      # what the weak reads did to the files goes back first; the track stage does it again
+    identity_weak.apply(match_id, "0", lone_top=0.0)      # what the weak reads did to the files goes back first; the track stage does it again
     sc, doc = pd.read_csv(od / SCORES_FILE), json.loads((od / READS_FILE).read_text())
     at = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)): r for r in crops.itertuples()}
     st = doc.get("settings") or {}
