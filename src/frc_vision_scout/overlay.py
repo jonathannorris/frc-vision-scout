@@ -698,6 +698,12 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     start_note = ev.pop("match_start_note", None)
     end_note = ev.pop("match_end_note", None)
     clock_note = ev.pop("clock_only_note", None)
+    by_clock = None
+    if "fuel" in game.STAGES:
+        from .seasons.y2026 import standstill
+
+        by_clock = standstill.from_clock(df, ev, cfg.FPS)      # the bar shows no shift at all: the shifts of the match clock
+        df = df if by_clock is None else by_clock
 
     od = out_dir(match_id)
     raw_cols = [c + "_raw" for c in VALUE_COLS] + ["red_arrow_raw", "blue_arrow_raw"]
@@ -706,6 +712,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     out.to_csv(od / "overlay.csv", index=False, float_format="%.4g")
 
     summary = build_summary(df, ev, team_reads, step, elapsed)
+    if by_clock is not None:   # key only present when no shift was read
+        summary["shifts_from"] = "clock"
+        if verbose:
+            print("no shift is shown on the bar: the shifts follow from the match clock", flush=True)
     if start_note:
         summary["match_start_note"] = start_note
     if end_note:
