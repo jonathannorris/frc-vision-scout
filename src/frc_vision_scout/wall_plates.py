@@ -14,7 +14,7 @@ import numpy as np
 from . import field_geometry as G
 
 PAIRS = ((13, 14), (15, 16), (29, 30), (31, 32))
-RADIUS_PX = 60          # how far from the camera's own place a plate is looked for
+RADIUS_PX = (60, 110, 170)   # how far from the camera's own place a plate is looked for; the next one only when nothing was found
 THRESHOLDS = (90, 105, 120, 135, 150, 170, 190, 210)   # brightness: dim halls and bright ones
 AREA_PX = (90, 2500)    # of the plate in the 1920 px wide picture
 SPREAD_PX = 2.5         # a middle that moves more than this over the thresholds is not one plate
@@ -64,30 +64,41 @@ def _plates(blobs, tol: float = 1.5) -> list[tuple[float, float, float, int, flo
             for g in groups]
 
 
-def find(im: np.ndarray, cam, radius: float = RADIUS_PX) -> dict[int, tuple[float, float]]:
-    """{tag: (u, v)}: the middles of the wall tags' plates in the usual picture `im` (BGR, the field view)."""
-    out: dict[int, tuple[float, float]] = {}
-    h, w = im.shape[:2]
-    for a, b in PAIRS:
-        p = cam.project(np.array([G.tag_corners(a)["c"], G.tag_corners(b)["c"]]))
-        if not np.isfinite(p).all() or (p[:, 0] < -radius).any() or (p[:, 0] > w + radius).any() or \
-                (p[:, 1] < 0).any() or (p[:, 1] > h).any():
-            continue
-        d, best = p[1] - p[0], None
-        for i, j in itertools.product(_plates(_blobs(im, *p[0], radius)), _plates(_blobs(im, *p[1], radius))):
-            off = np.hypot(*(np.array(j[:2]) - i[:2] - d))
-            if off > max(2.5, 0.2 * np.hypot(*d)) or not 0.6 < i[2] / j[2] < 1.67 or max(i[4], j[4]) > SPREAD_PX:
-                continue
-            away = np.hypot(*((np.array(i[:2]) + j[:2] - p[0] - p[1]) / 2))
-            score = off + 0.06 * away - 0.3 * min(i[3], j[3], 4)
-            if best is None or score < best[0]:
-                best = (score, i, j)
-        if best:
-            out[a], out[b] = best[1][:2], best[2][:2]
+def _places(im: np.ndarray, cam, pair, out: float) -> np.ndarray | None:
+    """Where the camera puts the two tags; None when one lies more than `out` px outside the picture."""
+    p, (h, w) = cam.project(np.array([G.tag_corners(t)["c"] for t in pair])), im.shape[:2]
+    inside = np.isfinite(p).all() and (p[:, 0] > -out).all() and (p[:, 0] < w + out).all() and (p[:, 1] > 0).all() and (p[:, 1] < h).all()
+    return p if inside else None
+
+
+def expected(im: np.ndarray, cam, edge: float = 15.0) -> list[int]:
+    """The wall tags that this camera puts inside the picture, `edge` px or more from its sides."""
+    return [t for pair in PAIRS if _places(im, cam, pair, -edge) is not None for t in pair]
+
+
+def find(im: np.ndarray, cam, radii=RADIUS_PX) -> dict[int, tuple[float, float, int]]:
+    """{tag: (u, v, radius)}: the middles of the wall tags' plates in the usual picture `im` (BGR, the field view)."""
+    out: dict[int, tuple[float, float, int]] = {}
+    for pair in PAIRS:
+        for radius in radii:
+            if got := _pair(im, cam, pair, radius):
+                out.update({t: (*uv, radius) for t, uv in got.items()})
+                break
     return out
 
 
-def misses(im: np.ndarray, cam) -> dict[int, float]:
-    """{tag: px} between each plate found and where the camera puts the tag."""
-    return {t: round(float(np.hypot(*(np.array(uv) - cam.project(G.tag_corners(t)["c"][None])[0]))), 1)
-            for t, uv in find(im, cam).items()}
+def _pair(im: np.ndarray, cam, pair, radius: float) -> dict[int, tuple[float, float]]:
+    a, b = pair
+    p = _places(im, cam, pair, radius)
+    if p is None:
+        return {}
+    d, best = p[1] - p[0], None
+    for i, j in itertools.product(_plates(_blobs(im, *p[0], radius)), _plates(_blobs(im, *p[1], radius))):
+        off = np.hypot(*(np.array(j[:2]) - i[:2] - d))
+        if off > max(2.5, 0.2 * np.hypot(*d)) or not 0.6 < i[2] / j[2] < 1.67 or max(i[4], j[4]) > SPREAD_PX:
+            continue
+        away = np.hypot(*((np.array(i[:2]) + j[:2] - p[0] - p[1]) / 2))
+        score = off + 0.06 * away - 0.3 * min(i[3], j[3], 4)
+        if best is None or score < best[0]:
+            best = (score, i, j)
+    return {a: best[1][:2], b: best[2][:2]} if best else {}

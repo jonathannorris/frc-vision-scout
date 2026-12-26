@@ -48,6 +48,14 @@ def periods(meta: dict) -> tuple[list[str], list[str]]:
     return bad, look
 
 
+def walls(d: Path) -> list[str]:
+    """Is the match's camera fit proven at both alliance walls (field.check_walls)? Fits made before that check have no answer and say nothing."""
+    f = d / "calibration.json"
+    c = json.loads(f.read_text()) if f.exists() else {}
+    w = ((c.get("camera_check") or {}).get("walls") or {}).get("walls_to_look_at") or {}
+    return [f"look camera fit{' of ' + c['reused_from'] if c.get('reused_from') else ''} not proven at the {side} wall: {why}" for side, why in w.items()]
+
+
 def per_fuel(meta: dict) -> dict:
     """{alliance: attempts per fuel its robots scored}, where the attempts of all three were counted and they scored more than 30."""
     f, T = fuel(meta), [r for r in meta["tables"].get("robot_launches") or [] if r["period"] == "total"]
@@ -199,6 +207,7 @@ def main() -> int:
                     n.append(f"look {r['reads_wrong']} of {r['reads_right'] + r['reads_wrong']} clear bumper reads lie on a robot with another sure name")
         elif a.data:
             n.append("FAULT no status.json")
+        n += walls(a.data / m) if a.data else []
         n += [f"look {x['why']}" for x in Q.suspicious([dict(q)], lim)]
         rep = a.data / m / "fuel_report.json" if a.data else None
         rep = json.loads(rep.read_text()) if rep and rep.exists() else {}

@@ -2092,13 +2092,18 @@ matcher never saw is not measured. The weights are model files outside the repos
 - Every new fit goes through `field.check_camera` (plausible height, distance, focal length, residual, at least half
   the field in view, a one-to-one field-to-image mapping). A refused fit writes `calibration_refused.json` and no
   `calibration.json`; if every try is refused the verdict is `needs_calibration`.
-- The alliance walls are checked at every new fit (`field.wall_tag_misses`, `wall_plates.py`): the tags 13 to 16 and 29 to
+- The alliance walls are checked at every new fit (`field.check_walls`, `wall_plates.py`): the tags 13 to 16 and 29 to
   32 are the only fixed points at the edge of the picture, where a wrong lens shows first, while the middle and the
   residual still look good. Every wall tag that was read counts, also one the fit threw out; tags too small to read are
-  measured by their white plates in `reference_field.png`. A miss of more than 10 px (`WALL_TAG_MAX_PX`) refuses the
-  fit like a `check_camera` failure. If a look at the picture shows that the tag was misread, name it in
-  `landmarks.json` (`"wall_tags_misread": [29]`) and fit again. `camera_check` in `calibration.json` keeps the numbers;
-  `walls_not_checked` names a wall where neither tags nor plates were found: look at that one yourself.
+  measured by their white plates in `reference_field.png`. A miss is judged on the floor at the foot of the wall: a pair
+  of tags more than 6 in off (`WALL_MISS_MAX_IN`, the limit used for a camera that was hit) refuses the fit like a
+  `check_camera` failure. If a look at the picture shows that the tag was misread, name it in `landmarks.json`
+  (`"wall_tags_misread": [29]`) and fit again. `camera_check.walls` in `calibration.json` keeps the numbers.
+  A wall where a tag should be seen and neither tag nor plate was found, or only plates far from their place, is not
+  called fine: `walls_to_look_at` names it, the match's status carries it as a flag and `check_event.py` lists it.
+  Tried on 200 fits of the 2026 Championship whose error is known from a lens fitted over many matches: of 50 that put
+  the floor at a wall more than 6 in off, 27 are refused, 20 named for a look and 3 pass (6.4 to 7.3 in); of 119 within
+  4 in, 5 are refused.
 - A new fit that is not pinned must also put the camera where the event's other fits do
   (`field.check_event_camera`): its camera centre within the larger of 3 m and 15% of the camera distance of the
   nearest trusted fit of the event, or of any other own fit when none is trusted yet. A broadcast camera stays on
