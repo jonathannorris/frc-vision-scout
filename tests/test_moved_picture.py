@@ -30,3 +30,45 @@ def test_a_mapping_that_is_more_than_a_shift():
 def test_nothing_changes_without_the_entry(m):
     point, box = moved_picture(m)
     assert point(5, 1.5, 2.5) == (1.5, 2.5) and box(5, 1, 2, 3, 4) == (1, 2, 3, 4)
+
+
+def _camera():
+    """A camera beside the middle of the field, 5 m in front of it and 3.6 m high, looking down at it."""
+    import numpy as np
+
+    from frc_vision_scout.field import Camera
+    place, down = np.array([8.27, -5.0, 3.6]), np.radians(22)
+    look = np.array([0.0, np.cos(down), -np.sin(down)])
+    right = np.array([1.0, 0.0, 0.0])
+    r = np.stack([right, np.cross(look, right), look])
+    import cv2
+    return Camera(cv2.Rodrigues(r)[0].ravel(), -r @ place, 1150.0, 1150.0, 960.0, 270.0, np.array([-0.04, 0.01, 0.0])), r, place
+
+
+def test_a_turned_camera_is_followed_over_the_floor():
+    import cv2
+    import numpy as np
+
+    from frc_vision_scout.field import Camera
+    usual, r, place = _camera()
+    turns, stood = [[0.0, 0.0, 0.0], [0.01, 0.05, 0.02]], (place + [-0.15, 0.0, 0.0]).tolist()
+    point, box = moved_picture({"steadied": [{"frames": [7, 8], "rows": [160, 700], "turned": {
+        "camera": usual.to_dict(), "place": [place.tolist(), stood], "turn": turns}}]})
+    r2 = cv2.Rodrigues(np.array(turns[1]))[0] @ r
+    turned = Camera(cv2.Rodrigues(r2)[0].ravel(), -r2 @ np.array(stood), usual.fx, usual.fy, usual.cx, usual.cy, usual.k)
+    spots = np.array([[2.0, 1.0, 0.1], [8.0, 4.0, 0.1], [14.0, 7.5, 0.1]])
+    for (u, v), (u2, v2) in zip(usual.project(spots), turned.project(spots)):
+        assert point(7, u, v + 160) == pytest.approx((u, v + 160), abs=1e-4)      # not turned in this frame
+        assert point(8, u, v + 160) == pytest.approx((u2, v2 + 160), abs=1e-4)
+        assert abs(u2 - u) > 30
+        assert point(9, u, v + 160) == (u, v + 160)
+    x0, y0, x1, y1 = box(8, 900, 400, 960, 450)
+    assert x0 < x1 and y0 < y1 and 40 < x1 - x0 < 80
+
+
+def test_one_place_for_all_frames():
+    usual, _, place = _camera()
+    point, _ = moved_picture({"steadied": [{"frames": [0, 1], "rows": [0, 540], "turned": {
+        "camera": usual.to_dict(), "place": place.tolist(), "turn": [[0.0, 0.0, 0.0]] * 2}}]})
+    assert point(1, 700, 380) == pytest.approx((700, 380), abs=1e-4)
+    assert point(1, 700, 5) == pytest.approx((700, 5), abs=1e-3)      # above the field: the edge behind it
