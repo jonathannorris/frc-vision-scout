@@ -17,6 +17,9 @@ A piece of the detector (tracklet, linked without regard to colour) counts as th
           must say the number. (With the tracks alone 6 of 73 pieces were red robots behind a referee, with a box on either side of them.)
 Either way round, red for blue and blue for red.
 
+A look at the pictures is part of the step. What it finds wrong goes into data/out/<match>/box_colours_not.json (frame ranges as --dry prints them) and is
+left alone. Seen at the Michigan Aptiv division: another robot's number in the crop of a robot standing beside it (4 of 102 pieces looked at).
+
 Files: data/out/<match>/box_colours.json (the pieces with their evidence, and the rows of detections.csv with the colour that counts). detections.csv
 stays as the detector wrote it; detect.load_detections gives the colours that count, and ignores the file when detections.csv is another one. The rows
 of auto_read_scores.csv and auto_reads.json on such boxes are answered again from the stored scores. After that the tracker's passes, the matcher's
@@ -32,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 FILE = "box_colours.json"
+REFUSED = "box_colours_not.json"      # {"refused": [[first frame, last frame], ...], "checked_by": ..., "note": ...}: pieces a look at the pictures refused
 SURE = 0.5            # a box this confident is a robot in sight
 READ = 10.0           # gap (nats) between the best number of one side and the best of the other: a number was read
 VOICE = 4.0           # from this gap a crop has a say in which number it is
@@ -132,6 +136,16 @@ def decide(P: pd.DataFrame) -> pd.DataFrame:
         if max((proven[r.alliance][r.frames] >= 3).mean(), r.away if r.number else 0) >= FULL_SHARE and (N[other(r.alliance)][r.frames] <= 2).mean() >= FULL_SHORT:
             keep.append(r.Index)
     return pd.concat([num, Q.loc[keep].assign(why="full")]).sort_values("f0")
+
+
+def refuse(G: pd.DataFrame, od: Path) -> pd.DataFrame:
+    """Without the pieces the look refused. A frame range that names no piece is an error: the pieces are others then, and need a new look."""
+    p = od / REFUSED
+    no = {tuple(x) for x in json.loads(p.read_text())["refused"]} if p.exists() else set()
+    hit = [(int(a), int(b)) in no for a, b in zip(G.f0, G.f1)]
+    if len(set(zip(G.f0[hit], G.f1[hit]))) != len(no):
+        raise SystemExit(f"{p}: {len(no)} pieces refused, {sum(hit)} of them found")
+    return G[~np.array(hit, bool)]
 
 
 def rows_of(raw: pd.DataFrame, d: pd.DataFrame, tracks: list, G: pd.DataFrame) -> dict:
@@ -260,7 +274,7 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
         tracks = TR.split_at_events(TR.build_tracklets(d), d, log)
         tp = od / "tracks.csv"
         T = pd.read_csv(tp, usecols=["frame", "alliance", "status", "x0", "y0", "x1", "y1"]) if tp.exists() else None
-        G = decide(pieces(d, tracks, crops, teams).assign(away=elsewhere(d, tracks, T)))
+        G = refuse(decide(pieces(d, tracks, crops, teams).assign(away=elsewhere(d, tracks, T))), od)
         turn = rows_of(raw, d, tracks, G)
     found = [] if G is None else [
         {"frames": [r.f0, r.f1], "from": r.alliance, "to": other(r.alliance), "why": r.why, "number": r.number, "sure_boxes": r.sure, "crops": r.crops,

@@ -260,6 +260,10 @@ of that colour for a part of it: at the Texas Apollo division, with small number
 found by `number`. "In sight elsewhere" means: each with its own number read; or tracked by the match's first pass on boxes that do not touch this one, but then the crops must point to
 the number that `number` found. Without that condition 6 of 73 pieces were red robots behind a referee, who have a box on either side of them. It works both ways round.
 
+Look at a sample of the pieces at every event before the step runs (`experiments/pc_rematch/colour_sheet.py`): at the Michigan Aptiv division 4 of 102 were wrong, three of them because another robot
+stood beside the box and its number was in the crop. A piece the look refuses goes into `box_colours_not.json` in the match's folder (`{"refused": [[first frame, last frame]], "checked_by": ...}`,
+the frames as `--dry` prints them) and keeps the detector's colour.
+
 It writes `box_colours.json` into the match's folder: the pieces with their evidence and the rows of `detections.csv` with the colour that counts. `detections.csv` stays as it is;
 `load_detections` gives the colours that count. The reads on these boxes are answered again. Afterwards the match has to run again from `track_noreads`, because the pass without names, the matcher's
 pictures and the photo store are made from the old colours: `experiments/pc_rematch/box_colours.sh` does it for the matches of a finished event.
