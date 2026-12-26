@@ -2118,6 +2118,9 @@ def collect_info(m: str, st: dict) -> None:
                ("batch automatic fit" if meta["auto"] else "own fit (existing landmarks)"),
                "root_needs_review": meta["auto"] and not meta["approved"], "root_approved": meta["approved"],
                "root_approved_by": meta["approved_by"]}
+        walls = ((read_json(od / "calibration.json", {}) or {}).get("camera_check") or {}).get("walls") or {}
+        if walls.get("walls_to_look_at"):      # field.check_walls, made with the fit itself: a match that reuses a fit carries its answer
+            cal["walls_to_look_at"] = walls["walls_to_look_at"]
         if meta["reused_from"]:
             c = (read_json(od / "calibration.json", {}) or {}).get("reuse_check")
             if c:
@@ -2255,6 +2258,8 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
         flags.append(f"a robot detected in only {tr['min_detected_share']:.0%} of match frames")
     if (info.get("overlay") or {}).get("video_gaps"):
         flags.append("the video skips match time")
+    for side, why in (cal.get("walls_to_look_at") or {}).items():
+        flags.append(f"camera fit ({cal.get('root')}) not proven at the {side} alliance wall: {why}")
     if cal.get("layout_change"):
         flags.append(f"the broadcast changes during the match ({cal.get('root')}): {cal['layout_change']}; see docs/seasons.md, \"later\"")
     idn = info.get("identity") or {} if "identify" in s else {}
