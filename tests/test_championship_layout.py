@@ -7,6 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from frc_vision_scout import batch, detect, field, field_landmarks as FL, layout as L, overlay as O, track
 from frc_vision_scout.field import FIELD_LENGTH as FL_LEN, FIELD_WIDTH as W
@@ -140,6 +141,37 @@ def test_large_full_top_shift_box_is_read(monkeypatch):
     x, y, x2, y2 = L.LARGE["shift"]
     monkeypatch.setitem(L.SOURCE["large_full_top"], "shift", (x, y - 825, x2, y2 - 825))
     assert sum(read(c)[0] is None for c in crops) >= 3
+
+
+@pytest.mark.parametrize("quick", [True, False])
+def test_shift_with_a_square_colon_is_read(monkeypatch, quick):
+    """Real crops (x 840-1079, y 72-171): Michigan's Aptiv (qm19, qm31, qm2) and Vermont (qm50 twice) draw the bar a fraction of a pixel lower, and
+    only the ":" is over the limit. The digits keep theirs: a text whose digit or "/" is refused stays unread."""
+    if not quick:
+        monkeypatch.setenv("FRC_OVERLAY_FAST", "0")
+    crops = cv2.imread(str(Path(__file__).parent / "aptiv_vermont_shift_box.png")).reshape(5, 100, 240, 3)
+    want = [(2, 6, 21), (3, 6, 15), (4, 6, 17), (2, 6, 6), (5, 6, 21)]
+    S = L.COMPOSITES["large_full_top"]
+    (x0, y0, x1, y1), mode, kind = O.REGIONS["shift"]
+    clf, geo = O.GlyphClassifier(), L.source_geometry(S)
+
+    def frame(c):
+        f = np.zeros((1080, 1920, 3), np.uint8)
+        for k, col in {"timer_bg": (255, 255, 255), "red_bg": (30, 30, 230), "blue_bg": (220, 100, 20)}.items():
+            a, b, c2, d = geo[k]
+            f[b:d, a:c2] = col
+        f[72:172, 840:1080] = c
+        a, b, c2, d = geo["timer_bg"]
+        f[b:d, a:c2] = 255
+        return L.normalise(f, S)
+    for c, w in zip(crops, want):
+        n = frame(c)
+        assert clf.read(n[y0:y1, x0:x1], mode, kind)[0] is None       # the ":" alone is refused
+        r = O.read_frame_values(n, clf)
+        assert r["bar"] and (r["shift_num"], r["shift_total"], r["shift_timer_s"]) == w
+        bad = c.copy()
+        bad[30:42, 20:52] = 255                                       # a hole in the shift's number
+        assert np.isnan(O.read_frame_values(frame(bad), clf)["shift_num"])
 
 
 def test_other_layouts_keep_their_shift_box():
