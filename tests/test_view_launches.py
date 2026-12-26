@@ -487,7 +487,7 @@ def test_the_balls_can_be_found_ahead_with_the_counters_own_arguments(tmp_path, 
     top = layout.COMPOSITES["large_full_top"]                       # one camera under a bar: not counted yet, searched all the same
     from frc_vision_scout import views
     monkeypatch.setattr(views, "match_views", lambda m: None if layout.match_spec(m) == top else {"name": "x"})
-    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(), True), (top, VB.field_area(top), True), (layout.STANDARD, VB.SPLIT, False)):
+    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(None, "2026test_qm1"), True), (top, VB.field_area(top), True), (layout.STANDARD, VB.SPLIT, False)):
         monkeypatch.setattr(layout, "match_spec", lambda m, s=spec: s)
         monkeypatch.setattr(shots_detect, "keep_enabled", lambda: False)
         VL.find_balls("2026test_qm1")
@@ -510,6 +510,34 @@ def test_the_rows_of_the_field_camera_in_every_layout():
     for s in C.values():
         a = VB.field_area(s)
         assert (a.rows[1] - a.rows[0]) % 2 == 0 and a.mask == ((a.rows[1] - a.rows[0]) // 2, 960) and all(0 <= y0 < y1 <= a.rows[1] - a.rows[0] for _, y0, _, y1 in a.blank)
+
+
+def test_the_bar_hides_only_what_it_covers_in_that_match(monkeypatch):
+    from frc_vision_scout import layout as L
+
+    monkeypatch.delenv(L.BAR_MASK_ENV, raising=False)
+    cmp, wide = L.COMPOSITES["cmp2026"], VB.field_area()
+    qm, sf = VL.field_pane(cmp, "2026arc_qm38"), VL.field_pane(cmp, "2026arc_sf5m1")
+    at = lambda pane, u, v: bool(pane.shows(np.array([[u, v]], float), np.array([6.0]))[0])      # noqa: E731
+    assert at(qm, 1440, 150) and not at(sf, 1440, 150) and not at(VL.field_pane(cmp), 1440, 150)         # beside the shift box: open only without team rows
+    assert at(qm, 1080, 150) and at(sf, 1080, 150) and at(sf, 1440, 174)
+    for p in (qm, sf):
+        assert not any(at(p, u, v) for u, v in ((960, 150), (1440, 110), (600, 40), (130, 90), (1595, 90)))   # shift box, bar, title row, counter, arrow
+    assert VB.field_area(cmp, "2026arc_f1m1").blank == VB.field_area(cmp, "2026arc_sf1m1").blank != VB.field_area(cmp, "2026arc_qm1").blank
+    assert VB.field_area(cmp, "2026cmptx_f1m1") == VB.field_area(cmp, "practice") == wide                     # the divisions' logos; unknown
+    for m in ("2026arc_qm38", "2026arc_sf5m1"):                                                                # never more than before
+        old, new = (np.zeros((200, 1920), bool) for _ in range(2))
+        for z, a in ((old, wide), (new, VB.field_area(cmp, m))):
+            for x0, y0, x1, y1 in a.blank:
+                z[y0:y1, x0:x1] = True
+        assert new.sum() < old.sum() and not (new & ~old).any()
+    top = L.COMPOSITES["large_full_top"]
+    assert VB.field_area(top, "2026arc_qm1") == VB.field_area(top)
+    monkeypatch.setenv(L.BAR_MASK_ENV, "wide")
+    assert VB.field_area(cmp, "2026arc_qm38") == wide
+    monkeypatch.setenv(L.BAR_MASK_ENV, "narrow")
+    with pytest.raises(ValueError):
+        VB.field_area(cmp, "2026arc_qm38")
 
 
 def test_balls_are_found_in_a_camera_under_a_bar():

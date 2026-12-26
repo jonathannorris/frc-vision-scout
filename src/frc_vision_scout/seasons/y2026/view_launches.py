@@ -1531,9 +1531,9 @@ def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = Fa
     return [Picture(v, cam, d, masks, start) for v, cam in cams], len(d)
 
 
-def field_pane(spec=None) -> Pane:
+def field_pane(spec=None, match_id: str | None = None) -> Pane:
     """The one field camera of a layout with all rows that show it (view_balls.field_area). spec None: Houston's and California's."""
-    area = VB.field_area(spec)
+    area = VB.field_area(spec, match_id)
     h = area.rows[1] - area.rows[0]
     return Pane(cols=960, right=1917, bottom=h - 2, low=h - 5, hidden=area.blank, low_row=np.inf, over=OVER)
 
@@ -1552,9 +1552,9 @@ def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Pictu
     from ...layout import match_spec
 
     spec = match_spec(match_id)
-    area = VB.field_area(spec)
+    area = VB.field_area(spec, match_id)
     d, masks = VB.search(match_id, start, end, n, area, raw=True)
-    return [Picture(0, field_camera(match_id), d, masks, start, field_pane(spec), area.mask)], len(d)
+    return [Picture(0, field_camera(match_id), d, masks, start, field_pane(spec, match_id), area.mask)], len(d)
 
 
 @dataclass
@@ -1597,7 +1597,7 @@ def find_balls(match_id: str) -> None:
         return
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if one_camera(spec) or match_views(match_id) is None:
-        VB.search(match_id, start, end, workers(), VB.field_area(spec), raw=True)
+        VB.search(match_id, start, end, workers(), VB.field_area(spec, match_id), raw=True)
     else:
         VB.search(match_id, start, end, workers())
 
@@ -1609,7 +1609,7 @@ def sightings(match_id: str) -> VB.Sightings:
 
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if one_camera(spec) or match_views(match_id) is None:
-        return VB.Sightings(match_id, start, end, VB.field_area(spec), raw=True)
+        return VB.Sightings(match_id, start, end, VB.field_area(spec, match_id), raw=True)
     return VB.Sightings(match_id, start, end)
 
 
@@ -1620,7 +1620,7 @@ def balls_kept(match_id: str) -> bool:
 
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if one_camera(spec) or match_views(match_id) is None:
-        return VB._open_kept(match_id, start, end, VB.field_area(spec)) is not None
+        return VB._open_kept(match_id, start, end, VB.field_area(spec, match_id)) is not None
     return all(VB._open_kept(match_id, start, end, a) is not None for a in (VB.SPLIT, VB.FIELD))
 
 
