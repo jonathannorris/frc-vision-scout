@@ -128,7 +128,7 @@ def test_on_by_default_in_the_batch_and_off_on_request(monkeypatch):
     def with_env(**env):
         for k in names:
             monkeypatch.delenv(k, raising=False)
-        for k, v in env.items():
+        for k, v in {"FRC_IDENTITY_SMALL": "off", **env}.items():      # the small reader, the default where its file lies, reads whole
             monkeypatch.setenv(k, v)
         added = I.apply_pipeline_defaults()
         s = I.settings()["short"]
