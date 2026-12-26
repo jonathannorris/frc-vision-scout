@@ -401,7 +401,7 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   (official and EPA columns) on its Rankings tab, sorted by any column (click the
   heading, again to reverse; team column pinned while the table scrolls sideways). Tracked columns (per match, all
   estimates from the video): fuel scored with low-high range, auto, teleop, hub launches, passes, seconds shooting,
-  dead time (s), distance (ft), top speed (ft/s: each match's 95th-percentile speed, then the median over the team's matches),
+  dead time (s), distance (ft), top speed (ft/s: each match's 95th-percentile speed over the time the robot was seen, then the median over the team's matches; `seen_speed.py`),
   share of time in its own alliance zone / neutral zone / opponents' zone, detected share, share of matches whose fuel
   grade is A or B. Identity columns: matches where the team was named by software (grey "A") and matches where its
   alliance is flagged for an identity check. Official columns (TBA, shaded): qualification rank (all events: best
@@ -788,7 +788,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   `total_fuel_est` / `_low` / `_high`, `auto_fuel_est`, `teleop_fuel_est`, `hub_launches_detected`,
   `seconds_shooting`, shots summary `launches_pass` (summed over periods), robot summary `distance_m`,
   `detected_frac`, zone shares from `s_<zone>` (own / opponent by the team's alliance), the median of
-  `p95_speed_mps`, the count of fuel grades, and identity counts (`id_hand`, `id_soft`, `id_flag`, as the grey "A"
+  `p95_speed_mps`, the mean share of match time in gaps of more than 5 s where the distance is a guess (`dist_gap`, null for matches exported before 26 Dec 2026), the count of fuel grades, and identity counts (`id_hand`, `id_soft`, `id_flag`, as the grey "A"
   in `js/data.js` `identityOf`). Metres and m/s, like every exported file; the page converts. `build_season(exclude=...)`
   leaves matches out (e.g. ones not published). When `data/dashboard/epa/` (or `statbotics/`) has files, each team's `season` and
   `events[event_key]` entry also gets `sb` (the EPA figures above) and the file a top-level `statbotics`

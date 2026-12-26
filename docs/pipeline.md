@@ -335,6 +335,15 @@ A part of which half or less is missing keeps its numbers: they are too low by w
 kinds. Of the 3,793 matches on the site that day none had a part with more than half missing; 130 had 140 parts of which 1.1 to 12.4 seconds are missing, 747 s
 together. Most are ends that the recording skips (Windsor, Newton) and videos that begin late.
 
+**Speeds come from seen places only; the distance says what it rests on** (`seen_speed.py`, 26 Dec 2026). Between two detections the tracker carries a robot on, and its
+smoothed path may run there faster than the robot did. Leaving all such time out would be wrong the other way: robots are lost most often while they drive fast behind something.
+So `robot_summary` `mean_speed_mps` and `p95_speed_mps` take the smoothed speed where the field camera saw the robot (gaps of up to 5 frames included), the straight line between the
+last and the next seen place over gaps of up to a second (never too fast), and nothing from longer gaps or from a gap at either end of the match. Under 10 s of such
+time both are null. The distance keeps the whole path, the unseen parts too, because without them a hidden robot would seem to have driven less. New fields beside it:
+`speed_time_s`, `distance_seen_frac` (share of the match time in which a camera saw the robot, side views included) and `distance_long_gap_frac` (share in gaps of more than 5 s, where the
+path is a guess); `season.json` has the mean of the last one as `dist_gap`. `python -m frc_vision_scout.seen_speed <folder> --match <id> --write` brings exported matches to the
+rule from their stored frames. Matches exported before have the old speeds and none of the fields.
+
 **The field camera's picture moved for good inside a match** (another crop, or the camera was turned): the whole match has one camera fit, so after the move every
 place would be feet off (99 pixels at 2026micmp1_qm35: 27 s of wrong positions). The mapping from the usual picture to the moved one is measured from still
 points, the moved frames are laid back in a working copy of the video, and the match is measured from that copy. `match.json` keeps the mapping, so the copy can be

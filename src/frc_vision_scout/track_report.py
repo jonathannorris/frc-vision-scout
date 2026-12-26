@@ -8,6 +8,7 @@ from .config import work_dir
 from . import config as cfg
 from .field import FIELD_LENGTH, FIELD_WIDTH
 from .overlay import load_overlay
+from .seen_speed import figures
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 ZONES = ["red_alliance_zone", "red_hub_bump_trench", "neutral_zone", "blue_hub_bump_trench",
@@ -46,8 +47,7 @@ def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict, doubtful: set | Non
                  detected_frac_teleop=round((te.status == "detected").mean(), 3),
                  longest_coasted_gap_s=round(max(gaps, default=0) / cfg.FPS, 2),
                  distance_m=round(_dist(gm), 1),
-                 mean_speed_mps=round(gm.speed_mps.mean(), 2),
-                 p95_speed_mps=round(gm.speed_mps.quantile(0.95), 2),
+                 **figures(gm.speed_mps, gm.x_m, gm.y_m, det, det | (gm.pos_state == "v").to_numpy() if "pos_state" in gm else det, cfg.FPS),
                  distance_auto_m=round(_dist(au), 1), distance_teleop_m=round(_dist(te), 1))
         for name, part in (("", gm), ("auto_", au), ("teleop_", te)):
             for z in ZONES + ["outside"]:
@@ -62,7 +62,8 @@ def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict, doubtful: set | Non
     if doubtful:   # the column exists only in matches with a possible no-show (other files stay as they were)
         out["doubtful"] = out.slot.isin(sorted(doubtful))
     out.insert(3, "note", "match = match_start..match_end (auto+transition+teleop); distance integrates "
-                          f"smoothed speed above {SPEED_DEADBAND} m/s; trust each number in proportion "
+                          f"smoothed speed above {SPEED_DEADBAND} m/s over the whole path, distance_seen_frac says how much of it was seen; "
+                          "speeds come from seen time only (speed_time_s); trust each number in proportion "
                           "to detected_frac (coasted frames are filter interpolation)")
     return out
 

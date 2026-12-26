@@ -115,7 +115,7 @@ export function robotDetail(meta, s, mode) {
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {};
   const at = attemptsOf(meta, s), tries = !at ? "" : at.few ? `At least <b>${at.n}</b> scoring attempts were seen.` : `It took about <b>${at.n} scoring attempts</b>${fin(at.lo) ? `, between ${at.lo} and ${at.hi}` : ""}.`;
   const say = [sc.fuel_not_known ? `Its fuel is not known: the scoreboard in the video broke.${fin(sc.auto_fuel_est) ? ` In auto it scored ${sc.auto_fuel_est > 0 ? `about <b>${sc.auto_fuel_est}</b>` : "none"}.` : ""}` : fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "", tries,
-    fin(sm.distance_m) ? `Drove <b>${ftNum(sm.distance_m)} ft</b>, ${ftNum(sm.mean_speed_mps, 1)} ft/s on average.` : "", sureText(meta, s)].filter(Boolean);
+    fin(sm.distance_m) ? `Drove <b>${ftNum(sm.distance_m)} ft</b>${fin(sm.mean_speed_mps) ? `, ${ftNum(sm.mean_speed_mps, 1)} ft/s on average` : ""}.` : "", sureText(meta, s)].filter(Boolean);
   return `${head}<p class="ec-lead">${say.join(" ")}</p>
     <div class="ec-grid rb-two">
       <section><h3>Fuel through the match</h3>${periodBars(meta, s)}
