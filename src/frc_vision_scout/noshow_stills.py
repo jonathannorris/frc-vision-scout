@@ -88,6 +88,7 @@ def make_stills(match_id: str, alliance: str, dest: Path | None = None, n_spread
     import pandas as pd
 
     from . import config as cfg
+    from .box_colours import correct
     from .video import read_frame
 
     od = cfg.out_dir(match_id)
@@ -99,7 +100,7 @@ def make_stills(match_id: str, alliance: str, dest: Path | None = None, n_spread
     tr = tr[tr.alliance == alliance]
     tt = tr[tr.t > 0]
     fps = float((tt.frame / tt.t).median())
-    det = pd.read_csv(od / "detections.csv")
+    det = correct(pd.read_csv(od / "detections.csv"), od)
     det = det[(det.alliance == alliance) & (det.conf >= COUNT_CONF)]
     count = det.groupby("frame").size().to_dict()
     picks = pick_frames(count, m_start, m_end, fps, n_spread=n_spread, n_peak=n_peak)

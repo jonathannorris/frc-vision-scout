@@ -11,11 +11,11 @@ from frc_vision_scout.detect import load_detections
 RED, BLUE = [1, 2, 3], [67, 51, 6002]
 
 
-def piece(al, frames, own=0, read_own=0, other=0, read_other=0, total=None, top=0.0, agree=1.0, away=0.0):
+def piece(al, frames, own=0, read_own=0, other=0, read_other=0, total=None, top=0.0, agree=1.0, away=0.0, sure_of_it=0.7):
     """A row of pieces(): total for the box's own colour."""
     total = 15.0 * read_own - 15.0 * read_other if total is None else total
     return dict(alliance=al, frames=np.asarray(frames), sure=len(frames), f0=int(frames[0]), f1=int(frames[-1]), crops=5, own=own, read_own=read_own,
-                read_other=read_other, sum=total, top=top, number=other, agree=agree, away=away)
+                read_other=read_other, sum=total, top=top, number=other, agree=agree, away=away, sure_of_it=sure_of_it)
 
 
 def turned(*rows):
@@ -34,6 +34,27 @@ def test_a_number_of_the_other_side_read_twice_turns_the_piece():
 @pytest.mark.parametrize("change", [dict(read_own=1, own=1), dict(top=5.0), dict(agree=0.6), dict(total=-12.0)])
 def test_a_piece_with_anything_against_it_stays(change):
     assert turned(piece("red", F, **{"other": 67, "read_other": 2, "total": -40.0, **change})) == {}
+
+
+def test_a_misread_number_does_not_turn_a_robot():
+    """Texas, Apollo: the small numbers of a clearly red robot read twice as a blue team's."""
+    twice, blue = dict(other=67, read_other=2), [piece("blue", F, own=t, read_own=1) for t in BLUE]
+    assert turned(piece("red", F, **twice), *blue) == {} and turned(piece("red", F, **twice), *blue[:2]) == {0: "number"}      # blue has its three
+    assert turned(piece("red", F, **twice), *blue[:2], piece("blue", F[:15])) == {}
+    assert turned(piece("red", F, sure_of_it=1.0, **twice), *blue[:2]) == {}                  # certainly red, and a red robot may be hidden
+    assert turned(piece("red", F, sure_of_it=1.0, **twice), *[piece("red", F[:30], own=t, read_own=1) for t in RED]) == {0: "number"}
+
+
+@pytest.mark.parametrize("al,number,reads,total,top,agree,sure_of_it,short", [
+    ("red", 9128, 2, -38.6, 2.9, 1.0, 1.0, 77), ("blue", 10385, 2, -55.9, 1.5, 0.8, 1.0, 63),         # qm29, qm31
+    ("blue", 8177, 3, -39.3, 2.7, 1.0, 0.986, 30), ("blue", 6357, 2, -40.7, 3.3, 1.0, 0.999, 8)])     # qm32, sf8m1
+def test_the_four_wrong_pieces_of_apollo(al, number, reads, total, top, agree, sure_of_it, short):
+    """2026txcmp2, looked at in the video: the colour was right and the number misread. short: share of the piece (%) with at most two boxes of the other side."""
+    p = piece(al, F, other=number, read_other=reads, total=total, top=top, agree=agree, sure_of_it=sure_of_it)
+    foes = [piece(BC.other(al), F[:100 - short if k == 2 else 100]) for k in range(3)]
+    assert turned(p, *foes) == {}
+    assert turned(p, *foes[:2]) == {}                                                         # each of the two conditions alone keeps it
+    assert turned({**p, "sure_of_it": 0.7}, *foes) == {} and turned({**p, "sure_of_it": 0.7}, *foes[:2]) == {0: "number"}
 
 
 def test_one_read_needs_three_more_robots_of_the_colour():
@@ -73,7 +94,7 @@ def test_three_robots_of_the_colour_on_other_boxes():
 
 @pytest.fixture
 def match(tmp_path, monkeypatch):
-    """Two boxes a frame over 200 frames: red 1, and blue 67 whose box is red (with a second box the tracker merges, and in ten frames a weak blue one)."""
+    """Two boxes a frame over 200 frames: red 1, and blue 67 whose box is red (with a second box the tracker merges, and a weak blue one, so the detector is not certain)."""
     monkeypatch.setattr(cfg, "OUT_DIR", tmp_path / "out")
     monkeypatch.setattr(cfg, "WORK_DIR", tmp_path / "work")
     monkeypatch.setattr(cfg, "use_match", lambda m: None)
@@ -81,7 +102,7 @@ def match(tmp_path, monkeypatch):
     od.mkdir(parents=True, exist_ok=True)
     L = []
     for f in range(200):
-        for x, al, c in ((300, "red", .9), (900, "red", .8), (905, "red", .1), *([(902, "blue", .2)] if f < 10 else [])):
+        for x, al, c in ((300, "red", .9), (900, "red", .8), (905, "red", .1), (902, "blue", .2)):
             L.append(dict(frame=f, x0=x + f, y0=300.0, x1=x + f + 80.0, y1=360.0, alliance=al, conf=c, bx=x + f + 40.0, by=350.0))
     D = pd.DataFrame(L)
     D.to_csv(od / "detections.csv", index=False)
