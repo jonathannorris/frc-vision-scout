@@ -590,6 +590,9 @@ view pass use them with these rules:
    a crop that counts is empty (NaN), and lost every valid read of the side views.
    A read of the side views carries `"view"` in `auto_reads.json`. Before 26 Dec 2026 it did not, so the check of lone reads never found
    such a read and never took it back; in older files it is found by its frame, number and gap.
+   Tried on 26 Dec 2026 and left out: counting a number that the field camera and a side view read on one robot in the same frame as one read
+   everywhere (now only where view pieces' reads are there, `identity_certainty.attach_reads`). In four events 28 of 2,112 robots would drop from
+   confirmed to probable for a few seconds; Claude looked at 20 of them, and the name was right in all 20: they are two looks, not one.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
