@@ -107,6 +107,25 @@ def shift_at(clock: np.ndarray, f: np.ndarray, ev: dict) -> np.ndarray:
     return np.where(f < ev["teleop_start"], 0, np.searchsorted(SHIFTS, gone, side="right").clip(1, 6))
 
 
+def from_clock(df, ev: dict, fps: float):
+    """The overlay table with the shift taken from the match clock, for a broadcast whose bar shows no shift at all (four matches of McMaster, two of
+    Durham); None when any shift was read or there is no clock. Only shift_num, shift_total and shift_timer_s of teleop frames whose clock was read are
+    filled; the *_raw columns stay empty, and which hub is active still comes from the arrows shown."""
+    q = ((df["phase"] == "teleop") & df["timer_s"].notna()).to_numpy()
+    if ev.get("teleop_start") is None or df["shift_num_raw"].notna().any() or not q.any():
+        return None
+    df = df.copy()
+    clock, f = df["timer_s"].to_numpy(float), df["frame"].to_numpy()
+    tele = np.flatnonzero(q & (clock > AUTO_S))
+    if len(tele):                                         # the graphic still holds a second of autonomous: counted from the start of teleop
+        early = q & (f < f[tele[0]])
+        clock = np.where(early, np.maximum(TELEOP_S - np.floor((f - ev["teleop_start"]) / fps), clock[tele[0]]), clock)
+    k = shift_at(clock, f, ev)
+    df.loc[q, "shift_num"], df.loc[q, "shift_total"] = k[q], len(SHIFTS)
+    df.loc[q, "shift_timer_s"] = np.maximum(clock[q] - (TELEOP_S - np.array([0, *SHIFTS[1:], TELEOP_S])[k[q]]), 0)
+    return df
+
+
 def mend_shifts(changes: list, clock: np.ndarray, f: np.ndarray, ev: dict, fps: float, stretches: list[dict]) -> tuple[list, int]:
     """(shift changes with those a standstill hid or delayed put where the mended clock has them, frames the display is late). Changes
     read outside the stretches stay as they are."""

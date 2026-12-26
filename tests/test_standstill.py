@@ -149,3 +149,26 @@ def test_the_results_screen_settles_how_much_was_auto():
     out = SS.by_attempts(inc, inc, 0, at, arrow, F, s, 450, 50)
     assert out[:450].sum() == 50 and out.sum() == 66 and out[450:].sum() == 16
     assert SS.by_attempts(inc, inc, 0, at, arrow, F, s)[:450].sum() != 50                    # without it the attempts alone say
+
+
+def test_shifts_from_the_clock_only_where_none_is_shown():
+    o, ch = _bar()
+    f = o.index.to_numpy()
+    d = o.assign(frame=f, phase=np.where(f < MS, "pre", np.where(f < EV["auto_end"], "auto", np.where(f < TS, "transition", np.where(f < EV["match_end"], "teleop", "post")))),
+                 shift_total=np.nan, shift_num=np.nan, shift_num_raw=np.nan)
+    d.loc[d.frame.between(TS + 1000, TS + 1040), "timer_s"] = np.nan                      # the bar hidden for a moment
+    g = SS.from_clock(d, EV, F)
+    r = (g.phase == "teleop") & g.timer_s.notna()
+    assert g.shift_num[r].notna().all() and g.shift_num[~r].isna().all() and g.shift_num_raw.isna().all()
+    got = {q: int(g.frame[g.shift_num == q].iloc[0]) for q in range(1, 7)}
+    assert got == {q: TS + F * s for q, s in zip(range(1, 7), SS.SHIFTS)} and all(0 <= c["frame"] - got[c["shift"]] <= 6 for c in ch)
+    at = g.set_index("frame")
+    assert at.shift_timer_s[TS] == 10 and at.shift_timer_s[TS + F * 10] == 25 and at.shift_timer_s[TS + F * 111] == 29 and (at.shift_total[r.to_numpy()] == 6).all()
+    assert d.shift_num.isna().all()                                                      # the table given is not changed
+    one = d.copy()
+    one.loc[TS + 5, "shift_num_raw"] = 1.0
+    assert SS.from_clock(one, EV, F) is None and SS.from_clock(d.assign(timer_s=np.nan), EV, F) is None
+    held = d.copy()                                                                      # the graphic holds second 9 of autonomous until 2:04 (Durham qm41)
+    held.loc[EV["auto_end"] - 270:TS + 16 * F - 1, "timer_s"] = 9.0
+    h = SS.from_clock(held, EV, F)
+    assert {q: int(h.frame[h.shift_num == q].iloc[0]) for q in range(1, 7)} == got and h.shift_num.dropna().is_monotonic_increasing

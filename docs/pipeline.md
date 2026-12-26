@@ -287,6 +287,12 @@ Newton matches of Houston 2026 last up to 174 s instead of 166 s, because the fi
 The picture is right (experiment 101, five matches): balls fall as fast per frame in a long clock second as in an ordinary one, no stretch is shown twice, the robots move until
 the clock shows 0:00, and in the two matches where the end buzzer could be told apart in the sound, it comes as late. Never stretch or squeeze frame times to fit the clock: it would make speeds wrong.
 
+### A score bar without the shift
+
+Some broadcasts leave out the box under the clock with the shift ("3 / 6 :16"): four matches of McMaster and two of Durham. When not a single shift was read
+in a match, `standstill.from_clock` takes the shifts from the match clock: they change at 2:10, 1:45, 1:20, 0:55 and 0:30. Which hub is active still comes from
+the arrows shown on the bar, never from the clock. `overlay_summary.json` and `meta.json` then say `"shifts_from": "clock"`. A match with any shift read is left as it was.
+
 ### A score bar that stands still (`FRC_BAR_STANDSTILL`, on by default since Dec 2026)
 
 Sometimes only the broadcast's graphic hangs: the clock, fuel, score and shift hold while the robots drive and score on, for 5 to 50 s,

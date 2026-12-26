@@ -1173,6 +1173,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"broadcast": bspec.as_dict()} if not bspec.standard else {}),
         "events": ev, "events_t": osum.get("events_t"), "final": osum.get("final"),
         "shift_changes": osum.get("shift_changes"),
+        # "clock": the bar shows no shift number, so the changes follow from the match clock (standstill.from_clock); key only then
+        **({"shifts_from": osum["shifts_from"]} if osum.get("shifts_from") else {}),
         # stretches in which the broadcast's score bar stood still (standstill.py), only in matches with one
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
         # seconds missing from the recording (clock_gap.py): the clock and the fuel before and after, each with the page's sentence
