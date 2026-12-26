@@ -26,6 +26,8 @@ STATS (per team, over the matches where it was named in a slot; per-match values
             with tables.robot_launches its passes, null while they are not counted
   shoot_s   mean per match of seconds_shooting
   dist_m    mean per match of robot_summary distance_m (match_start..match_end)
+  dist_gap  mean share of the match time in gaps of more than 5 s, where dist_m is a guess (robot_summary
+            distance_long_gap_frac, distance_seen.py); null while no match of the team says it
   spd_p95   median over matches of robot_summary p95_speed_mps (a robust top speed: per match the 95th
             percentile, then the median of those, so a single false spike cannot set it)
   det       mean of robot_summary detected_frac (share of frames the robot was detected, not estimated)
@@ -131,7 +133,7 @@ MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land
                 "att", "att_lo", "att_hi", "att_few", "defd_s")
 MIN_MATCHES = 3          # the page marks per-match averages from fewer matches and ranks them after the rest
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
-NEEDS_ALL = ("fuel", "fuel_lo", "fuel_hi", "hub", "pass", "shoot_s", "att", "att_lo", "att_hi", "att_few", "dist_m", "spd_p95", "z_own", "z_opp", "z_mid", "z_bump",
+NEEDS_ALL = ("fuel", "fuel_lo", "fuel_hi", "hub", "pass", "shoot_s", "att", "att_lo", "att_hi", "att_few", "dist_m", "dist_gap", "spd_p95", "z_own", "z_opp", "z_mid", "z_bump",
              "pass_own", "pass_own_land", "dead_s", "def_s", "defd_s")   # per-match figures over the whole match (not_shown.py)
 HAND_METHODS = ("bumper_read", "override")
 PLAYOFF_LEVELS = ("ef", "qf", "sf", "f")
@@ -223,6 +225,7 @@ def robot_rows(meta: dict) -> list[dict]:
             "att_few": None if att is None else int(bool(c.get("attempts_low"))),
             "shoot_s": _num(a.get("seconds_shooting")),
             "dist_m": _num(b.get("distance_m", a.get("distance_m"))), "spd_p95": _num(b.get("p95_speed_mps")),
+            "dist_gap": _num(b.get("distance_long_gap_frac")),
             "det": _num(b.get("detected_frac", a.get("detected_frac"))),
             "z_own": share(zs[f"{al}_alliance_zone"]), "z_opp": share(zs[f"{opp}_alliance_zone"]),
             "z_mid": share(zs["neutral_zone"]),
@@ -249,7 +252,7 @@ def team_stats(rows: list[dict]) -> dict:
         "fuel_hi": _r(_mean(col("fuel_hi")), 1), "auto": _r(_mean(col("auto")), 1),
         "tele": _r(_mean(col("tele")), 1), "hub": _r(_mean(col("hub")), 1), "pass": _r(_mean(col("pass")), 1),
         "shoot_s": _r(_mean(col("shoot_s")), 1), "dist_m": _r(_mean(col("dist_m")), 1),
-        "spd_p95": _r(statistics.median(p95), 2) if p95 else None, "det": _r(_mean(col("det")), 3),
+        "spd_p95": _r(statistics.median(p95), 2) if p95 else None, "dist_gap": _r(_mean([r.get("dist_gap") for r in rows]), 3), "det": _r(_mean(col("det")), 3),
         "z_own": _r(_mean(col("z_own")), 3), "z_bump": _r(_mean(col("z_bump")), 3),
         "z_mid": _r(_mean(col("z_mid")), 3), "z_opp": _r(_mean(col("z_opp")), 3),
         "grades": dict(sorted(grades.items())),

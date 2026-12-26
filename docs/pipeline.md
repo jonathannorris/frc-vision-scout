@@ -335,6 +335,14 @@ A part of which half or less is missing keeps its numbers: they are too low by w
 kinds. Of the 3,793 matches on the site that day none had a part with more than half missing; 130 had 140 parts of which 1.1 to 12.4 seconds are missing, 747 s
 together. Most are ends that the recording skips (Windsor, Newton) and videos that begin late.
 
+**Speeds keep the whole path; the distance says what it rests on** (`distance_seen.py`, 26 Dec 2026). `robot_summary` has two fields beside `distance_m`: `distance_seen_frac` (share of the
+match time in which a camera saw the robot, side views included) and `distance_long_gap_frac` (share in gaps of more than 5 s, where the path is a guess); `season.json` has the mean of the
+second as `dist_gap`. Matches exported before have neither; `python -m frc_vision_scout.distance_seen <folder> --match <id> --write` adds them from the stored frames.
+
+Tried and dropped, do not try again: speeds from seen time only. 240 robots seen over 97 % of the match (six events) got the real gaps of badly seen ones (Vermont, Apollo, Asheville; 21 % cut,
+smoothed again). Top speed, mean error and spread in ft/s: whole path -0.15 and 0.24, all gaps left out -0.59 and 0.58, straight lines over gaps of up to a second -0.24 and 0.44; average
+speed -0.08 and 0.11, -0.22 and 0.25, -0.06 and 0.21. Robots are lost while they drive fast, so leaving gaps out makes them too slow. Wrong boxes and wrong joins were not part of the test.
+
 **The field camera's picture moved for good inside a match** (another crop, or the camera was turned): the whole match has one camera fit, so after the move every
 place would be feet off (99 pixels at 2026micmp1_qm35: 27 s of wrong positions). The mapping from the usual picture to the moved one is measured from still
 points, the moved frames are laid back in a working copy of the video, and the match is measured from that copy. `match.json` keeps the mapping, so the copy can be
