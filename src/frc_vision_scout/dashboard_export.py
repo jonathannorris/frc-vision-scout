@@ -788,6 +788,30 @@ def _yshift(v, off: int):
     return v + off if (v is not None and off) else v
 
 
+def moved_picture(minfo: dict):
+    """match.json "steadied": in some frames the broadcast's field camera stood elsewhere, and the match was measured from a working copy of
+    the video in which those frames were laid back onto the match's usual picture. The page plays the ORIGINAL video, so points and boxes of
+    those frames go back to where they are in it. Returns point(frame, u, v) and box(frame, x0, y0, x1, y1) in full-frame pixels."""
+    parts = [(*map(int, d["frames"]), d["usual_to_moved"]) for d in (minfo or {}).get("steadied") or []]
+
+    def point(f, u, v):
+        if f is None or u is None or v is None:
+            return u, v
+        for a, b, h in parts:
+            if a <= f <= b:
+                w = h[2][0] * u + h[2][1] * v + h[2][2]
+                return (h[0][0] * u + h[0][1] * v + h[0][2]) / w, (h[1][0] * u + h[1][1] * v + h[1][2]) / w
+        return u, v
+
+    def box(f, x0, y0, x1, y1):
+        if f is None or None in (x0, y0, x1, y1) or not any(a <= f <= b for a, b, _ in parts):
+            return x0, y0, x1, y1
+        c = [point(f, u, v) for u in (x0, x1) for v in (y0, y1)]
+        return min(u for u, _ in c), min(v for _, v in c), max(u for u, _ in c), max(v for _, v in c)
+
+    return point, box
+
+
 def drop_negative_frames(src: dict) -> tuple[dict, int]:
     """The tracker covers the whole match window, which starts before frame 0 when the video starts after the match
     did; per-frame arrays here are indexed by video frame, so a negative frame would index from the end of the list.
@@ -905,6 +929,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     from . import layout as LAYOUT
     bspec = LAYOUT.spec_from(minfo.get("broadcast"))
     yoff = bspec.field_y0
+    to_video, box_to_video = moved_picture(minfo)
     video = find_video(match_id)
     if video is None:
         warnings.append(f"no video data/videos/{match_id}.* found (the page can still use YouTube)")
@@ -963,9 +988,10 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         per_frame_count[f] += 1
         d = per[s]
         d["x"][f], d["y"][f] = rnd(num(c["x_m"][i]), 3), rnd(num(c["y_m"][i]), 3)
-        d["u"][f], d["v"][f] = rnd(num(c["u_px"][i]), 1), rnd(_yshift(num(c["v_px"][i]), yoff), 1)
-        for k, cc in (("b0", "x0"), ("b1", "y0"), ("b2", "x1"), ("b3", "y1")):
-            d[k][f] = rnd(_yshift(num(c[cc][i]), yoff) if k in ("b1", "b3") else num(c[cc][i]), 0)
+        d["u"][f], d["v"][f] = (rnd(v, 1) for v in to_video(f, num(c["u_px"][i]), _yshift(num(c["v_px"][i]), yoff)))
+        bb = box_to_video(f, num(c["x0"][i]), _yshift(num(c["y0"][i]), yoff), num(c["x1"][i]), _yshift(num(c["y1"][i]), yoff))
+        for k, v in zip(("b0", "b1", "b2", "b3"), bb):
+            d[k][f] = rnd(v, 0)
         d["sp"][f] = rnd(num(c["speed_mps"][i]), 2)
         if d["x"][f] is not None:
             status[s][f] = "d" if c["status"][i].strip() == "detected" else "c"
@@ -1049,10 +1075,16 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         rows = []
         for r in la.rows:
             row = []
+            at = {}      # where the ball's path begins and ends, in the broadcast video's pixels
+            for a, k, fr in (("u0", "v0", "launch_frame"), ("u1", "v1", "end_frame")):
+                if all(la.has(q) for q in (a, k, fr)):
+                    at[a], at[k] = to_video(ival(r[la.ix[fr]]), num(r[la.ix[a]]), _yshift(num(r[la.ix[k]]), yoff))
             for f in fields:
                 v = r[la.ix[f]]
                 if f in ("launch_frame", "end_frame"):
                     row.append(ival(v))
+                elif f in at:
+                    row.append(rnd(at[f], 1))
                 elif f in ("u0", "v0", "u1", "v1"):
                     row.append(rnd(_yshift(num(v), yoff) if f in ("v0", "v1") else num(v), 1))
                 elif f in ("conf", "launch_x", "launch_y", "land_x", "land_y"):
