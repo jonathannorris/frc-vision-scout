@@ -150,12 +150,13 @@ def weak_cost(match_id: str, tracks: list, d: pd.DataFrame, teams: dict, fm) -> 
     appearance's: of two ways to join pieces that fit the motion about equally well, the one the crops agree with wins."""
     from .config import out_dir
     from .identity import reads_from_scores
+    from .identity_weak import effective
     from .track import attach_reads
 
     p = out_dir(match_id) / "auto_read_scores.csv"
     if not p.exists() or WEAK_W <= 0:
         return {}
-    S = pd.read_csv(p)
+    S = effective(pd.read_csv(p))
     S = S[(S.margin < 10.0) & ((S.doubt != 1) if "doubt" in S else True)]
     rows = fm.reads_to_match(reads_from_scores(S, WEAK_LO))
     V: dict = {}
@@ -552,11 +553,12 @@ def view_reads(match_id: str, joint: Joint, teams: dict, margin: float, log: dic
     robot by the interim tracks, only where one robot is near and the field camera sees it; the view piece needs
     neither. Crops partly under another robot's box are left out."""
     from .config import work_dir
+    from .identity_weak import effective
 
     p = work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not p.exists():
         return {}
-    sc = pd.read_csv(p)
+    sc = effective(pd.read_csv(p))
     sc = sc[sc.margin >= margin]
     if fmap is not None and not fmap.empty:
         sc = fmap.to_match_rows(sc)

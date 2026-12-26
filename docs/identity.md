@@ -1026,9 +1026,16 @@ robot together. A piece of track without a read, from the tracker's pass without
 - the number moves along: the voices' places in the picture lie 80 px apart, or two cameras saw it;
 - no other robot of the alliance has a read of that team, or as many voices for it, at the same time.
 
-One crop per voice then becomes a read, marked `"source": "weak"` in `auto_reads.json`; its margin is 10 in the files and `was` keeps the old one, so no
-later step counts it a second time as a weak vote. Such reads can confirm a name. This happens at the start of the track stage, from files alone, because the
+One crop per voice then becomes a read, marked `"source": "weak"` in `auto_reads.json`, with the crop's own gap in `was`. In `auto_read_scores.csv` and
+`end_scored.csv.gz` the column `margin` stays the crop's own gap; a second column, `counts_as`, says that later steps take it for a read (10), so none counts it a
+second time as a weak vote. All steps read these files through `identity_weak.effective()`. (Files made before 26 Dec 2026 have 10 in `margin` and the own gap in
+`was`; both forms are understood.) Such reads can confirm a name. This happens at the start of the track stage, from files alone, because the
 season queue reads the numbers before the tracker's pass without names exists.
+
+**Lone reads** (`FRC_IDENTITY_LONE=1`, 26 Dec 2026, off by default). Where numbers are small and blurred, a piece of track can hang on one read by chance. A team's only read on a piece,
+with a gap under 15, then does not count when the gaps of another team's crops on the same piece add up to more. It leaves `auto_reads.json` (kept there under `lone`) and goes on as a weak
+voice. At the Texas Apollo division it takes out 30 of 28,635 reads in 99 matches; an agent looked at all 30 without knowing which number had been read, could name the robot in 12, and 8 of those 12 reads
+were wrong. At the Michigan DTE division, with clear numbers, it would be 29 of 68,663, not looked at. For events with blurred numbers only.
 
 **Photos.** Until now the event's photo store took pictures beside every accepted read, without asking further. Beside weak reads it takes them only when no crop
 of the piece named another team, no read of another team lies on the robot within the piece, and the team has no photo beside an ordinary read in that match.

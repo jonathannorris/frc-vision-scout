@@ -584,7 +584,9 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     if rules() >= 2:
         sp, wi = od / "auto_read_scores.csv", Path(cfg.WORK_DIR) / match_id / "identity"
         ep, pp = wi / "end_scored.csv.gz", wi / "end_pose.json"
-        V = attach_votes(T, pd.read_csv(sp) if sp.exists() else None, pd.read_csv(ep) if ep.exists() else None,
+        from .identity_weak import effective
+
+        V = attach_votes(T, effective(pd.read_csv(sp)) if sp.exists() else None, effective(pd.read_csv(ep)) if ep.exists() else None,
                          json.loads(pp.read_text()) if pp.exists() else None)
     jp = od / "identity_joins.json"
     jd = json.loads(jp.read_text()) if jp.exists() else {}

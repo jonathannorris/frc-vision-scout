@@ -364,7 +364,10 @@ def number_guard(rows: list[dict], C: pd.DataFrame, scores: Path, have: dict | N
     below GUARD_KEEP keeps the refused ones, marked "reads_as" (the other team). Without the file or a read near a crop nothing is refused."""
     if not number_guard_on() or not rows or not Path(scores).exists():
         return rows, None
-    S = pd.read_csv(scores, usecols=lambda c: c in ("frame", "x0", "y0", "x1", "y1", "pred", "margin"))
+    from .identity_weak import effective
+
+    S = pd.read_csv(scores, usecols=lambda c: c in ("frame", "x0", "y0", "x1", "y1", "pred", "margin", "counts_as"))
+    S = effective(S)
     S = S[S.margin.notna() & S.pred.notna()] if {"margin", "pred"} <= set(S) else S.iloc[:0]
     at = {int(f): g for f, g in S.groupby("frame")}
     good, bad = [], []

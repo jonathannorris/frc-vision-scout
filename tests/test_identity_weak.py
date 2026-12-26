@@ -96,7 +96,8 @@ def test_one_crop_per_voice_becomes_a_read_and_can_be_taken_back(match, monkeypa
     log = IW.apply("m", "1")
     assert log["pieces"] == [["B1", 0, 0, 399, 272, 1]] and log["reads"] == 3
     sc, doc = pd.read_csv(files[0]), json.loads(files[1].read_text())
-    assert sc.margin.tolist() == [4.0, 10.0, 10.0, 10.0, 2.0] and sc.was.tolist() == [4.0, 6.0, 5.0, 8.9, 2.0]
+    assert sc.margin.tolist() == [4.0, 6.0, 5.0, 8.9, 2.0] and sc.counts_as.fillna(-1).tolist() == [-1, 10.0, 10.0, 10.0, -1]     # the own gap stays
+    assert IW.effective(sc).margin.tolist() == [4.0, 10.0, 10.0, 10.0, 2.0] and I.load_auto("m")["scores"].margin.tolist() == [4.0, 10.0, 10.0, 10.0, 2.0]
     assert sorted((r["frame"], r["team"], r["source"], r["clean"], r["was"]) for r in doc["reads"]) == [(20, 272, "weak", 1, 6.0), (60, 272, "weak", 1, 5.0),
                                                                                                            (120, 272, "weak", 1, 8.9)]
     assert doc["n_reads"] == 3 and doc["reads_per_team"]["272"] == 3
@@ -104,7 +105,62 @@ def test_one_crop_per_voice_becomes_a_read_and_can_be_taken_back(match, monkeypa
     IW.apply("m", "1")
     assert [p.read_bytes() for p in files] == once      # a second run changes nothing
     IW.apply("m", "0")
-    assert pd.read_csv(files[0]).margin.tolist() == [4.0, 6.0, 5.0, 8.9, 2.0] and json.loads(files[1].read_text())["reads"] == []
+    sc = pd.read_csv(files[0])
+    assert sc.margin.tolist() == [4.0, 6.0, 5.0, 8.9, 2.0] and "counts_as" not in sc and json.loads(files[1].read_text())["reads"] == []
+
+
+def test_files_with_the_older_form_are_read_and_taken_back(match):
+    IW.apply("m", "1")
+    p, new = match / I.SCORES_FILE, (match / I.SCORES_FILE).read_bytes()
+    sc = pd.read_csv(p)
+    IW.effective(sc).assign(was=sc.margin).to_csv(p, index=False)
+    assert IW.effective(pd.read_csv(p)).margin.tolist() == [4.0, 10.0, 10.0, 10.0, 2.0]
+    IW.apply("m", "1")
+    assert p.read_bytes() == new
+
+
+def scored(match, pred, margin):
+    """Another reading of the five crops, with its strong ones as reads."""
+    p = match / I.SCORES_FILE
+    sc = pd.read_csv(p).assign(pred=pred, margin=margin)
+    sc.to_csv(p, index=False)
+    d = json.loads((match / I.READS_FILE).read_text())
+    d["reads"] = I.reads_from_scores(sc, 10.0)
+    (match / I.READS_FILE).write_text(json.dumps(d, indent=1))
+
+
+def test_a_lone_read_against_the_other_crops_does_not_count(match, monkeypatch):
+    monkeypatch.delenv("FRC_IDENTITY_LONE", raising=False)
+    files = [match / I.SCORES_FILE, match / I.READS_FILE]
+    scored(match, [272, 272, 5408, 272, 272], [4.0, 6.0, 11.6, 5.0, 2.0])
+    before = [p.read_bytes() for p in files]
+    assert IW.apply("m", "0") == {} and [p.read_bytes() for p in files] == before      # off
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "1")
+    assert IW.apply("m", "0") == {"lone": 1}
+    sc, doc = pd.read_csv(files[0]), json.loads(files[1].read_text())
+    assert sc.margin.tolist() == [4.0, 6.0, 11.6, 5.0, 2.0] and sc.counts_as.tolist()[2] == 9.99 and doc["reads"] == [] and doc["n_reads"] == 0
+    assert doc["lone"]["reads"][0][1]["team"] == 5408 and I.load_auto("m")["reads"] == []
+    once = [p.read_bytes() for p in files]
+    IW.apply("m", "0")
+    assert [p.read_bytes() for p in files] == once
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "0")
+    IW.apply("m", "0")
+    assert json.loads(files[1].read_text())["reads"] == json.loads(before[1])["reads"] and pd.read_csv(files[0]).margin.tolist()[2] == 11.6
+
+
+@pytest.mark.parametrize("pred, margin", [([272, 272, 5408, 272, 272], [4.0, 3.0, 11.6, 2.0, 2.0]),       # the others do not add up to more
+                                          ([272, 272, 5408, 272, 272], [9.0, 9.0, 15.2, 9.0, 2.0]),       # clear enough to stand alone
+                                          ([272, 5408, 5408, 272, 272], [9.0, 10.5, 11.6, 9.0, 9.0])])    # two of them
+def test_a_read_that_counts(match, monkeypatch, pred, margin):
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "1")
+    scored(match, pred, margin)
+    assert IW.apply("m", "0", dry=True) == {"lone": 0}
+
+
+def test_the_lone_switch():
+    assert IW.lone_max("") == IW.lone_max("off") == 0 and IW.lone_max("1") == IW.LONE_MAX and IW.lone_max("12.5") == 12.5
+    with pytest.raises(ValueError, match="FRC_IDENTITY_LONE"):
+        IW.lone_max("-3")
 
 
 def test_doubted_crops_have_no_voice_and_hand_reads_count(match):

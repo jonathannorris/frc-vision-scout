@@ -402,12 +402,13 @@ def load_end_reads(match_id: str, m_start: int, m_end: int) -> pd.DataFrame | No
     """The identify stage's scored end-view crops (end_scored.csv.gz) in the match period with margin >= TEAM_MARGIN;
     None when the file is missing (the match had no end-view reads)."""
     from .config import work_dir
+    from .identity_weak import effective
 
     p = work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not p.exists():
         return None
-    sc = pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin",
-                                                "left_out"))
+    sc = effective(pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin",
+                                                          "left_out", "counts_as")))
     if "left_out" in sc:   # identity_endview.side_checks: the number may not be this robot's
         sc = sc[~sc.left_out.isin(["partner", "graphic"])].drop(columns="left_out")
     return sc[(sc.frame >= m_start) & (sc.frame <= m_end) & (sc.margin >= TEAM_MARGIN)].reset_index(drop=True)
@@ -716,12 +717,13 @@ def end_view_reads(match_id: str, o: pd.DataFrame, vtracks: list[dict], n_field:
     indices in the tracklets' dets (tracklets(o, offset): the number of field detections; None = n_field)."""
     det_offset = n_field if det_offset is None else det_offset
     from .config import work_dir
+    from .identity_weak import effective
 
     p = work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not p.exists():
         log["skipped"] = f"{p.name} missing (identify stage's end views not run or not kept)"
         return {}
-    sc = pd.read_csv(p)
+    sc = effective(pd.read_csv(p))
     if "left_out" in sc:
         sc = sc[sc.left_out.isna() | (sc.left_out == "")]
     sc = sc[sc.margin >= margin]

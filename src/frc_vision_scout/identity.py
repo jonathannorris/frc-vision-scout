@@ -1159,7 +1159,9 @@ def load_auto(match_id: str, read_margin: float | None = None) -> dict | None:
         read_margin = float(v) if v not in (None, "") else float(st.get("read_margin", DEFAULTS["read_margin"]))
     v = os.environ.get("FRC_IDENTITY_FILL_MARGIN")
     st["fill_margin"] = float(v) if v not in (None, "") else float(st.get("fill_margin", DEFAULTS["fill_margin"]))
-    scores = pd.read_csv(od / SCORES_FILE) if (od / SCORES_FILE).exists() else None
+    from .identity_weak import effective
+
+    scores = effective(pd.read_csv(od / SCORES_FILE)) if (od / SCORES_FILE).exists() else None
     if read_margin < float(st.get("read_margin", read_margin)) and scores is not None:
         reads = reads_from_scores(scores, read_margin)
     else:

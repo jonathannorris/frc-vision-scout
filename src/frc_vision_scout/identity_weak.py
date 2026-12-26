@@ -8,9 +8,10 @@ the one team its crops with a margin of LO or more name, or none when they name 
 places in the picture must be FAR_PX apart (a number on a shirt stays where it is) or come from two cameras, and no other
 robot of the alliance may have a read of that team, or as many voices for it, at the same time.
 
-One crop per voice then becomes a read. In the files its margin is the read margin (column "was": the margin it had), so no later step counts it once
-more as a weak vote; in auto_reads.json it has "source": "weak", its piece's frames, and "clean": 1 when no voice on the piece spoke for anything
-else. The photo store takes pictures beside clean ones only (identity_library.photos_from_reads), and whether another event's photos of a team
+One crop per voice then becomes a read. In the score files `margin` stays the crop's own gap and the column `counts_as` says what later steps take it for
+(the read margin, so nobody counts it once more as a weak vote); every step reads those files through effective(). Files made before 26 Dec 2026 have
+the read margin in `margin` and the crop's own gap in `was`. In auto_reads.json it has "source": "weak" and "was", its piece's frames, and "clean": 1
+when no voice on the piece spoke for anything else. The photo store takes pictures beside clean ones only (identity_library.photos_from_reads), and whether another event's photos of a team
 count is not decided by weak reads (identity_combine.numbers_against_photos).
 
 It needs only files of a finished reading: apply() runs at the start of the track stage, because the reading may come before the tracker's pass
@@ -18,6 +19,10 @@ without names (season_queue). It can run again: it first takes back what it did.
     python -m frc_vision_scout.identity_weak --match 2026mrcmp_qm3,2026mrcmp_qm4 [--dry | --photos]
 
 FRC_IDENTITY_WEAK = 1 (the rule RULE) or block_s:voices:share:lo. 2:3:0.8:3 names more and makes more mistakes (docs/identity.md).
+
+Lone reads (FRC_IDENTITY_LONE, 26 Dec 2026; off): where numbers are blurred, a piece may hang on one read by chance. A team's only read on a piece, with a
+gap under LONE_MAX, does not count when the gaps of another team's crops on the piece add up to more. It is taken out of auto_reads.json (kept there under
+"lone") and gets a counts_as just under the read margin. 1 = LONE_MAX, or another gap.
 """
 from __future__ import annotations
 
@@ -31,6 +36,40 @@ import pandas as pd
 RULE = "2:3:0.8:4"          # BLOCK_S:VOICES:SHARE:LO
 FAR_PX = 80.0
 SOURCE = "weak"
+LONE_MAX = 15.0
+COUNTS = "counts_as"
+
+
+def effective(sc: pd.DataFrame | None) -> pd.DataFrame | None:
+    """A score file as the steps after the reading use it: margin = what the crop counts as. The files keep the crop's own gap."""
+    if sc is None or COUNTS not in sc:
+        return sc
+    return sc.assign(margin=sc[COUNTS].fillna(sc.margin)).drop(columns=COUNTS)
+
+
+def _own(sc: pd.DataFrame | None) -> pd.DataFrame | None:
+    """A score file as the reader wrote it (also from the older form, with the own gap in `was`)."""
+    if sc is None:
+        return None
+    if "was" in sc:
+        sc = sc.assign(margin=sc.was).drop(columns="was")
+    return sc.drop(columns=COUNTS, errors="ignore")
+
+
+def lone_max(v) -> float:
+    """0 = off, else the gap from which a lone read always counts."""
+    v = str(v or "").strip().lower()
+    if v in ("", "0", "off", "no", "false"):
+        return 0.0
+    if v in ("1", "on", "yes", "true"):
+        return LONE_MAX
+    try:
+        x = float(v)
+    except ValueError:
+        x = -1.0
+    if x <= 0:
+        raise ValueError(f"FRC_IDENTITY_LONE must be 1 or a gap, not {v!r}")
+    return x
 
 
 def parse(v) -> str:
@@ -93,19 +132,16 @@ def _pieces(T: pd.DataFrame, joins: dict) -> pd.DataFrame:
     return segments(T[["frame", "slot", "team", "alliance", "x_m", "y_m", "u_px", "v_px", "status"]].copy(), J)
 
 
-def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str, clear: float, end_clear: float):
-    """The rule on a match's scored crops (auto_read_scores.csv, end_scored.csv.gz or None): (sc, E, new reads, what was done)."""
+def _crops(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, clear: float, end_clear: float):
+    """Every scored crop with its piece of the pass without names: (T, M, A, span, at), or None without that pass. M: slot, seg (-1: none), near, cam,
+    frame, pred, margin (one scale), u, v, doubt, k (its row in the file), end; A: the end views' crops with their robot."""
     from . import config as cfg, identity_endview as EV
-    from .identity import reads_from_scores
-    from .identity_certainty import attach_reads
     from .identity_match import pass_tracks_path
-    from .track import load_reads
 
-    block, need, share, lo = (float(x) for x in weak.split(":"))
     tp = pass_tracks_path(match_id, "track_noreads")
     jp = tp.parent / "identity_joins.json"
     if not tp.exists() or not jp.exists():
-        return sc, E, [], {"skipped": "no tracker pass without names (combined naming makes it)"}
+        return None
     T = pd.read_csv(tp, low_memory=False)
     T = T[T.x_m.notna() & (T.status != "absent")]
     G = _pieces(T, json.loads(jp.read_text()))
@@ -130,6 +166,34 @@ def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str,
     M["end"] = np.arange(len(M)) >= len(sc)
     where = [at.get((f, k), (-1, True)) if k is not None else (-1, True) for f, k in zip(M.frame, M.slot)]
     M["seg"], M["near"] = [a for a, _ in where], [b for _, b in where]
+    return T, M, A, span, at
+
+
+def lone(M: pd.DataFrame, clear: float, top: float) -> pd.DataFrame:
+    """The rows of M that are a team's only read on a piece, with a gap under top, while another team's gaps on the piece add up to more."""
+    F, out = M[(M.seg >= 0) & (M.doubt != 1)], []
+    for _, q in F.groupby(["slot", "seg"]):
+        r = q[q.margin >= clear]
+        if not len(r) or r.margin.min() >= top:
+            continue
+        S = q.groupby("pred").margin.sum()
+        for t, g in r.groupby("pred"):
+            if len(g) == 1 and g.margin.iloc[0] < top and S.drop(t).max() > S[t]:
+                out.append(g.index[0])
+    return M.loc[out]
+
+
+def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str, clear: float, end_clear: float, C=None):
+    """The rule on a match's scored crops (auto_read_scores.csv, end_scored.csv.gz or None): (rows of the crops that become reads, new reads, what was
+    done). C: _crops(), when it is there already."""
+    from . import config as cfg, identity_endview as EV
+    from .identity import reads_from_scores
+    from .identity_certainty import attach_reads
+    from .track import load_reads
+
+    block, need, share, lo = (float(x) for x in weak.split(":"))
+    C = C or _crops(match_id, sc, E, clear, end_clear)
+    T, M, A, span, at = C
     F = M[(M.seg >= 0) & ~M.near & (M.doubt != 1)]
     reads: dict = {}
     q = F[F.margin >= clear]
@@ -151,43 +215,68 @@ def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str,
             for y in EV.end_reads(x, T, bar) if end else reads_from_scores(x, bar):
                 new.append({**y, "source": SOURCE, "was": round(float(D.margin[r.k]), 2), "piece": list(span[r.slot, r.seg]),
                             **({"clean": 1} if clean[r.slot, r.seg] else {})})
-    sc = sc.assign(was=sc.margin)
-    sc.loc[rows.k[~rows.end], "margin"] = clear
-    if E is not None:
-        E = E.assign(was=E.margin)
-        E.loc[rows.k[rows.end], "margin"] = end_clear
-    return sc, E, new, {"rule": weak, "pieces": [[k, int(g), *span[k, g], int(tm), int(clean[k, g])] for (k, g), tm in sorted(named.items())]}
+    return rows, new, {"rule": weak, "pieces": [[k, int(g), *span[k, g], int(tm), int(clean[k, g])] for (k, g), tm in sorted(named.items())]}
 
 
-def apply(match_id: str, weak: str | None = None, dry: bool = False) -> dict:
-    """The rule on the files of a match's reading; weak: None = FRC_IDENTITY_WEAK. What an earlier call did is taken back first. Writes
-    auto_reads.json, auto_read_scores.csv and end_scored.csv.gz when something changes; dry: nothing."""
+def apply(match_id: str, weak: str | None = None, dry: bool = False, lone_top: float | None = None) -> dict:
+    """Both rules on the files of a match's reading; weak, lone_top: None = FRC_IDENTITY_WEAK, FRC_IDENTITY_LONE. What an earlier call did is taken back
+    first. Writes auto_reads.json, auto_read_scores.csv and end_scored.csv.gz when something changes; dry: nothing."""
     from .config import out_dir, work_dir
     from .identity import DEFAULTS, READS_FILE, SCORES_FILE
 
     weak = parse(os.environ.get("FRC_IDENTITY_WEAK")) if weak is None else parse(weak)
+    top = lone_max(os.environ.get("FRC_IDENTITY_LONE")) if lone_top is None else lone_top
     od, ep = out_dir(match_id), work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not (od / READS_FILE).exists() or not (od / SCORES_FILE).exists():
         return {"skipped": "the match has not been read"}
     doc = json.loads((od / READS_FILE).read_text())
-    before = "weak" in doc
-    if not weak and not before:
+    before = "weak" in doc or "lone" in doc
+    if not weak and not top and not before:
         return {}
     sc, E = pd.read_csv(od / SCORES_FILE), pd.read_csv(ep) if ep.exists() else None
     if before:
         doc["reads"] = [r for r in doc["reads"] if r.get("source") != SOURCE]
-        doc.pop("weak")
-        sc, E = (x.assign(margin=x.was).drop(columns="was") if x is not None and "was" in x else x for x in (sc, E))
+        for i, r in (doc.pop("lone", None) or {}).get("reads", []):      # back to their places
+            doc["reads"].insert(i, r)
+        doc.pop("weak", None)
+        sc, E = _own(sc), _own(E)
     log: dict = {}
-    if weak and len(sc):
+    if (weak or top) and len(sc):
         st = doc.get("settings") or {}
         bar = float(st.get("field_read_margin", st.get("read_margin", DEFAULTS["read_margin"])))
-        sc2, E2, new, log = together(match_id, sc, E, weak, bar, float(st.get("end_read_margin", bar)))
-        if new:
-            sc, E, doc["weak"] = sc2, E2, log
-            doc["reads"] = doc["reads"] + new
-        log = {**log, "reads": len(new)}
-    if (before or "weak" in doc) and not dry:
+        end_bar = float(st.get("end_read_margin", bar))
+        C = _crops(match_id, sc, E, bar, end_bar)
+        if C is None:
+            log = {"skipped": "no tracker pass without names (combined naming makes it)"}
+        else:
+            count: dict = {}      # (end view, row) -> what it counts as
+            M = C[1]
+            off = lone(M, bar, top) if top else M.iloc[:0]
+            gone = []
+            for r in off.itertuples():
+                D, b = (E, end_bar) if r.end else (sc, bar)
+                x = D.loc[r.k]
+                hit = [i for i, y in enumerate(doc["reads"]) if int(y["frame"]) == int(x.frame) and int(y["team"]) == int(x.pred)
+                       and abs(float(y["margin"]) - float(x.margin)) < 0.02 and (y.get("view") is not None) == bool(r.end)]
+                if len(hit) == 1:
+                    gone.append(hit[0])
+                    count[bool(r.end), r.k] = b - 0.01
+                    M.loc[r.Index, "margin"] = min(M.margin[r.Index], bar - 0.01)      # a weak voice from here on
+            if gone:
+                doc["lone"] = {"under": top, "reads": [[i, doc["reads"][i]] for i in sorted(gone)]}
+                doc["reads"] = [r for i, r in enumerate(doc["reads"]) if i not in set(gone)]
+            log = {"lone": len(gone)} if top else {}
+            if weak:
+                rows, new, done = together(match_id, sc, E, weak, bar, end_bar, C)
+                if new:
+                    count.update({(bool(e), k): end_bar if e else bar for e, k in zip(rows.end, rows.k)})
+                    doc["weak"] = done
+                    doc["reads"] = doc["reads"] + new
+                log = {**log, **done, "reads": len(new)}
+            if count:
+                sc = sc.assign(**{COUNTS: pd.Series({k: v for (e, k), v in count.items() if not e}, dtype=float)})
+                E = E.assign(**{COUNTS: pd.Series({k: v for (e, k), v in count.items() if e}, dtype=float)}) if E is not None else None
+    if (before or "weak" in doc or "lone" in doc) and not dry:
         doc["n_reads"] = len(doc["reads"])
         doc["reads_per_team"] = {str(t): sum(int(r["team"]) == int(t) for r in doc["reads"]) for al in ("red", "blue") for t in doc["teams"][al]}
         doc["reads"] = doc.pop("reads")      # last in the file, as before
@@ -205,6 +294,8 @@ def before_track(match_id: str) -> None:
     if not enabled():
         return
     log = apply(match_id)
+    if log.get("lone"):
+        print(f"[lone reads] {match_id}: {log['lone']} reads do not count, another team's crops on the piece add up to more", flush=True)
     if log.get("reads"):
         print(f"[weak reads] {match_id}: {len(log['pieces'])} pieces named by crops that agree, {log['reads']} reads", flush=True)
     elif log.get("skipped"):
