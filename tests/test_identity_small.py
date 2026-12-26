@@ -116,3 +116,43 @@ def test_the_switch(tmp_path):
         assert "FRC_IDENTITY_SMALL" in str(e)
     else:
         raise AssertionError("a missing file must stop the run")
+
+
+def test_it_reads_where_its_file_lies(tmp_path, monkeypatch, capsys):
+    """the pipeline's default: the file decides, an explicit choice goes before it, and the log says which one it was and why"""
+    import os
+
+    from frc_vision_scout import config
+
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path)
+    f = tmp_path / "models" / "small_bumper_reader.pt"
+
+    def reader(**env):
+        for k in [k for k in os.environ if k.startswith("FRC_IDENTITY")]:
+            monkeypatch.delenv(k)
+        for k, v in env.items():
+            monkeypatch.setenv("FRC_IDENTITY_" + k, v)
+        added = I.apply_pipeline_defaults()
+        s = I.settings()
+        for k in added:                                     # (monkeypatch does not know of these)
+            monkeypatch.delenv(k)
+            os.environ[k] = added[k]
+        text = I.which_reader(s)
+        for k in added:
+            del os.environ[k]
+        return s["small"], text
+
+    small, text = reader()
+    assert small == "" and "big text model" in text and "is missing" in text
+    f.parent.mkdir()
+    f.write_bytes(b"x")
+    small, text = reader()
+    assert small == str(f) and "small bumper reader" in text and "2d711642" in text
+    ad = tmp_path / "adapter.pt"
+    ad.write_bytes(b"y")
+    assert reader(ADAPTER=str(ad))[0] == str(f)              # the big model's adapter is no wish for the big model
+    for off in ("off", "0", ""):
+        small, text = reader(SMALL=off)
+        assert small == "" and "switched off" in text
+    small, text = reader(MODEL="microsoft/trocr-base-str")
+    assert small == "" and "asked for" in text

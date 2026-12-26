@@ -133,6 +133,11 @@ def _flag(v: str) -> int:
     return int(str(v).strip().lower() in ("1", "true", "yes", "on"))
 
 
+def _file(v: str) -> str:
+    """A path; 0, off, no and false: none."""
+    return "" if str(v).strip().lower() in ("", "0", "off", "no", "false") else str(v).strip()
+
+
 _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDVIEW", _flag),
         "end_margin": ("FRC_IDENTITY_END_MARGIN", float), "endview_tracks": ("FRC_IDENTITY_ENDVIEW_TRACKS", str),
 "step": ("FRC_IDENTITY_STEP", int), "windows": ("FRC_IDENTITY_WINDOWS", str),
@@ -144,7 +149,7 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float),
         "merge_adapter": ("FRC_IDENTITY_MERGE_ADAPTER", _flag), "end_tied": ("FRC_IDENTITY_END_TIED", _flag),
         "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str),
-        "short": ("FRC_IDENTITY_SHORT", str), "small": ("FRC_IDENTITY_SMALL", str),
+        "short": ("FRC_IDENTITY_SHORT", str), "small": ("FRC_IDENTITY_SMALL", _file),
         "splits": ("FRC_IDENTITY_SPLITS", lambda v: v.strip().lower()),
         "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
@@ -178,7 +183,28 @@ def apply_pipeline_defaults() -> dict:
         if k not in os.environ:
             os.environ[k] = v
             added[k] = v
+    if "FRC_IDENTITY_SMALL" not in os.environ and not any(os.environ.get(k) for k in ("FRC_IDENTITY_MODEL", "FRC_IDENTITY_CASCADE")) and small_weights().is_file():
+        os.environ["FRC_IDENTITY_SMALL"] = added["FRC_IDENTITY_SMALL"] = str(small_weights())
     return added
+
+
+def small_weights() -> Path:
+    """The small bumper reader's file (identity_small.py). Where it lies here the batch runner and the single-match command read with it."""
+    from .config import WORK_DIR
+
+    return WORK_DIR / "models" / "small_bumper_reader.pt"
+
+
+def which_reader(s: dict) -> str:
+    """For the log: the reader these settings mean, and why it is not the small one."""
+    if s.get("small"):
+        import hashlib
+
+        return f"the small bumper reader, {s['small']} (sha256 {hashlib.sha256(Path(s['small']).read_bytes()).hexdigest()[:8]})"
+    v = os.environ.get("FRC_IDENTITY_SMALL")
+    why = ("switched off" if v is not None and not _file(v) else f"{small_weights()} is missing" if not small_weights().is_file() else
+           "another model or the cascade is asked for" if any(os.environ.get(k) for k in ("FRC_IDENTITY_MODEL", "FRC_IDENTITY_CASCADE")) else "not asked for")
+    return f"the big text model, {s['model']}{' with ' + Path(s['adapter']).name if s.get('adapter') else ''} (the small one: {why})"
 
 
 def settings(**over) -> dict:
@@ -666,6 +692,7 @@ _READER: Reader | None = None
 def get_reader(s: dict) -> Reader:
     """One model per process (the batch runner can call run() for many matches)."""
     global _READER
+    print(f"[identify] read with {which_reader(s)}", flush=True)
     if s.get("small"):
         from . import identity_small
         _READER = identity_small.get(s["small"], s["device"])
