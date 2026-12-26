@@ -540,7 +540,7 @@ export function throwsNote(meta, index = indexCache) {
   const own = { ...meta.human_throws_partly_shown, ...meta.human_throws_not_shown }, list = ((index && index.matches || []).find((m) => m.id === meta.id) || {}).human_throws_not_shown || [], say = index && index.notes && index.notes.human_throws_not_shown;
   const [red, blue] = ["red", "blue"].map((a) => own[a] || (list.includes(a) && typeof say === "string" ? say.replaceAll("{alliance}", a) : "")).map((t) => (typeof t === "string" ? t : ""));
   // the same for both alliances is said once, without the colours
-  const both = (t, a) => t.replace(`the ${a} human player's`, "either human player's").replaceAll(`${a} `, "");
+  const both = (t, a) => t.replace(`the ${a} human player's`, "either human player's").replace(new RegExp(`\\b${a} `, "g"), "");
   return red && both(red, "red") === both(blue, "blue") ? both(red, "red") : [red, blue].filter(Boolean).join(" ");
 }
 export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);
