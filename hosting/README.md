@@ -221,7 +221,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
   for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2.1 MB a match that is 8.0 GB for 3,888 matches (26 Dec 2026), and 1.8 GB of ZIPs beside them.
+  At about 2.1 MB a match that is 8.2 GB for 3,981 matches (26 Dec 2026), and 1.8 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
 ## Roll back
@@ -238,7 +238,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 
 ## Cost, alerts and the spend cap
 
-The site's data was 3,888 matches in 10,915 files, 7,966 MB, on 2026-12-26, and about 9.8 GB with the events' ZIPs (the bucket also keeps
+The site's data was 3,981 matches in 11,060 files, 8,152 MB, on 2026-12-26, and about 9.9 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
 `python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are about at the 10 GB that R2 stores for free. That sets no limit
 for new events: the same account holds about 1 TB of match videos, so storage is paid for anyway. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
