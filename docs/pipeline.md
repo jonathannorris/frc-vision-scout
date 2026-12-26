@@ -246,6 +246,34 @@ below finds that a team did not play:
    colour-histogram appearance cost (`track_appearance.py`) and the team reads as hard constraints.
 4. A Kalman filter and smoother in field metres fills gaps; frames with no assigned detection are `coasted`.
 
+### Boxes with the wrong alliance colour (`box_colours.py`, a step of its own since 26 Dec 2026)
+
+The detector gives every box an alliance colour, and only a robot of that colour can own the box. Bumpers that are almost black come out red: 67 was seen
+94 % of the time in red and 50 % in blue at the Michigan DTE division, because a third of its blue matches lay in red boxes that no red robot could own.
+
+`python -m frc_vision_scout.box_colours --match <match>,<match> [--dry | --undo]` finds such pieces in what a named match already has, without a new detection and
+without a graphics card. The reader scores each crop against all six numbers of the match and keeps the scores (`window_scores.npz`). A piece of the detector counts as the
+other colour when no number of its own colour was read on it, and either (`number`) a number of the other alliance was read on it twice, or once while three more
+robots of the box's colour are in sight; or (`full`) all three robots of that colour are in sight elsewhere, the other alliance is a robot short, and this match has a piece
+found by `number`. "In sight elsewhere" means: each with its own number read; or tracked by the match's first pass on boxes that do not touch this one, but then the crops must point to
+the number that `number` found. Without that condition 6 of 73 pieces were red robots behind a referee, who have a box on either side of them. It works both ways round.
+
+It writes `box_colours.json` into the match's folder: the pieces with their evidence and the rows of `detections.csv` with the colour that counts. `detections.csv` stays as it is;
+`load_detections` gives the colours that count. The reads on these boxes are answered again. Afterwards the match has to run again from `track_noreads`, because the pass without names, the matcher's
+pictures and the photo store are made from the old colours: `experiments/pc_rematch/box_colours.sh` does it for the matches of a finished event.
+
+Measured on two events (all 187 matches; the turned pieces looked at in the video by an agent, not by a person):
+
+| Event | Matches changed | Pieces | Boxes | Looked at | Right |
+|---|---|---|---|---|---|
+| Michigan, DTE | 14 of 94 | 122 (109 say 67, 3 say 3620, 5907 and 10633, 10 no number) | 13,173 | 72, all of `full` among them | 72 |
+| Michigan, Consumers Energy | 6 of 93 | 30 (all 3656) | 4,352 | 30 | 30 |
+
+All were blue robots in red boxes. What it cannot bring back are the moments in which the detector gives no box at all.
+
+`experiments/pc_rematch/colour_check.py <data/out> <event>` is the check that shows such teams: the share of the match each team is seen, in red against in blue, beside the usual difference of
+the event. It belongs to the checks of every event before it goes out.
+
 ### Broadcast stalls (`FRC_STALL_CUT`, on by default since 21 Dec 2026)
 
 Some broadcasts freeze inside a match and then play on from a moment a few seconds before the one they froze on

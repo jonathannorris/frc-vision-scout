@@ -550,7 +550,9 @@ def fills_of(identity_json: dict | None) -> dict:
 
 def _detections(od: Path) -> pd.DataFrame | None:
     p = od / "detections.csv"
-    return pd.read_csv(p, usecols=["frame", "x0", "y0", "alliance"]) if p.exists() else None
+    from .box_colours import correct
+
+    return correct(pd.read_csv(p, usecols=["frame", "x0", "y0", "alliance"]), od) if p.exists() else None
 
 
 def load_inputs(match_id: str, od: Path | None = None) -> dict:

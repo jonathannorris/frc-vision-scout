@@ -147,3 +147,19 @@ def test_a_first_row_without_numbers_is_not_a_missing_field(tmp_path, monkeypatc
         (tmp_path / n / "frames.json").write_text(json.dumps(fr))
     assert G.lacking(tmp_path / "site", tmp_path / "new") == []
     assert G.lacking(tmp_path / "site", tmp_path / "none") == ["meta.json: tables.robot_fuel.fuel"]
+
+
+def test_quality_check_counts_the_corrected_colours(tmp_path, monkeypatch):
+    Q = load("quality_check", monkeypatch, tmp_path)
+    (o := tmp_path / "out" / "2026aaa_qm1").mkdir(parents=True)
+    (o / "detections.csv").write_text("frame,conf,alliance\n" + "".join(f"{f},0.9,red\n" for f in range(10) for _ in range(4)))
+    ev, r = {"match_start": 0, "match_end": 10}, {}
+    Q.measure_data(r, o, ev)
+    assert r["extra_robot"] == 1.0
+    doc = {"detections_bytes": (o / "detections.csv").stat().st_size, "rows": {"blue": list(range(0, 40, 4))}}
+    (o / "box_colours.json").write_text(json.dumps(doc))
+    Q.measure_data(r, o, ev)
+    assert r["extra_robot"] == 0.0
+    (o / "box_colours.json").write_text(json.dumps({**doc, "detections_bytes": 1}))      # made for other detections
+    Q.measure_data(r, o, ev)
+    assert r["extra_robot"] == 1.0

@@ -84,6 +84,15 @@ camera are reused:
 - `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
 - The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
 
+### Robots in boxes of the wrong colour
+
+Run `box_colours.py --dry` over every event after its first pass (three minutes on the processor; docs/pipeline.md, "Boxes with the wrong alliance colour"). Where it finds matches,
+`experiments/pc_rematch/box_colours.sh <event>` repairs them in a folder of its own beside the queue and puts them back when they are whole. Look at a drawn sample of the pieces first
+(`experiments/pc_rematch/colour_sheet.py`). For an event that is live and archived: unpack those matches and the photo store, then `box_colours.sh <event> from <folder>`.
+
+`experiments/pc_rematch/colour_check.py <data/out> <event>` names teams seen much less in one alliance colour than in the other. Run it on every event before it goes out; it needs no card
+and no video. A team it names is not always a colour fault: one end of the field can be harder to see, or the robot stood hidden in a single match, which it lists as "below half".
+
 ### Weak reads for matches read earlier
 
 New runs count weak bumper crops that agree by themselves, at the start of the `track` stage
