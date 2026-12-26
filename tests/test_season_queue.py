@@ -98,7 +98,10 @@ def did(root: Path) -> list[str]:
     return p.read_text().splitlines() if p.exists() else []
 
 
-def until(fn, s=20.0):
+WAIT_S = 300      # for a queue of real processes, some twenty of them one after the other: 60 to 76 s on a quiet Mac, more beside other work. Only a cap: a test ends as soon as the queue does
+
+
+def until(fn, s=60.0):
     end = time.time() + s
     while not fn():
         assert time.time() < end, "waited too long"
@@ -141,7 +144,7 @@ def test_a_long_gap_in_the_recording_is_named_on_the_day(tmp_path):
 
 def test_whole_event(tmp_path):
     root = setup(tmp_path, pack=True)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
     for x in did(root):                       # GPU steps see the GPU, CPU steps do not
         m, s, gpu = (x + " ").split(" ")[:3]
@@ -151,7 +154,7 @@ def test_whole_event(tmp_path):
     if sys.platform.startswith("linux"):      # needs GNU tar's compare; without it the folders just stay
         assert (root / "packs/2026test.tar.gz").exists() and not list((root / "data/out").glob("2026test_*"))
     n = len(did(root))
-    assert start(root).wait(60) == 0 and len(did(root)) == n      # finished: nothing runs again
+    assert start(root).wait(WAIT_S) == 0 and len(did(root)) == n      # finished: nothing runs again
 
 
 def interrupted(tmp_path, on, off, at=(3, 9, 20)):
@@ -167,7 +170,7 @@ def interrupted(tmp_path, on, off, at=(3, 9, 20)):
         assert len(did(root)) == n and not own, "it kept working"
         assert "paused" in SQ.Queue(root).status()
         off(root)
-    assert p.wait(60) == 0
+    assert p.wait(WAIT_S) == 0
     check_whole(root, tmp_path)
 
 
@@ -214,7 +217,7 @@ def test_killed_and_started_again(tmp_path):
         subprocess.run(["pkill", "-KILL", "-f", str(root / "fake.py")])      # systemd does this (KillMode=control-group)
     if (tmp_path / "gpu-lock").exists():
         assert SQ.main(["--root", str(root), "unlock"]) == 0 and not (tmp_path / "gpu-lock").exists()
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
 
 
@@ -230,7 +233,7 @@ def test_reboot_redoes_the_cut_off_step(tmp_path):
     st["open_step"]["boot"] = "an earlier boot"
     (root / "state.json").write_text(json.dumps(st))
     n = len(did(root))
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     again = [x.split()[:2] for x in did(root)[n:]]
     assert [MS[0], "match_decide"] in again and [MS[0], "track"] in again
     assert not [x for x in again if x[1] in had.get(x[0], ())]          # what was safe before the step is not repeated
@@ -244,7 +247,7 @@ def test_unreadable_status_starts_the_match_again(tmp_path):
     p.send_signal(signal.SIGTERM)
     p.wait(10)
     (root / "data/out" / MS[3] / "status.json").write_text("")
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     assert all((root / "staged/2026test" / m / "meta.json").exists() for m in MS)
     assert [x.split()[:2] for x in did(root)].count([MS[3], "views"]) == 2
 
@@ -257,7 +260,7 @@ def test_stopped(tmp_path):
     assert p.wait(10) == 0
     assert not (tmp_path / "gpu-lock").exists()
     assert "stopped on request" in SQ.Queue(root).status()
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
 
 
@@ -274,7 +277,7 @@ def test_stopping_daemon_and_child_together_is_no_failure(tmp_path):
     p.send_signal(signal.SIGTERM)                     # as systemd does with KillMode=control-group
     assert kids and p.wait(10) == 0
     assert not json.loads((root / "state.json").read_text())["tries"]
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
 
 
@@ -285,7 +288,7 @@ def test_event_with_fits_but_no_detections(tmp_path):
     (root / "queue.json").write_text(json.dumps(c))
     for m in MS:
         (tmp_path / "seed" / m / "detections.csv").unlink()
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path, [m for m in MS if m != MS[2]])
     assert [x.split()[0] for x in did(root) if " detect gpu" in x] == MS
     assert "robots check" in json.loads((root / "state.json").read_text())["left_out"][MS[2]]
@@ -297,7 +300,7 @@ def test_missing_layout_weights_stop_the_queue(tmp_path):
     c = json.loads((root / "queue.json").read_text())
     c["events"][0]["seed_until"] = "calibration"
     (root / "queue.json").write_text(json.dumps(c))
-    assert start(root).wait(60) == 1
+    assert start(root).wait(WAIT_S) == 1
     s = json.loads((root / "state.json").read_text())
     assert "layout weights required but missing: a.pt" in s["stopped_why"] and not s["left_out"]
     assert not (tmp_path / "gpu-lock").exists() and not (root / "staged").exists()
@@ -309,14 +312,14 @@ def test_hand_made_records_are_seeded(tmp_path):
     root = setup(tmp_path)
     for f in ("no_show_checks.json", "bumper_reads.json"):
         (tmp_path / "seed" / MS[0] / f).write_text('{"absent": []}')
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     assert (root / "data/out" / MS[0] / "no_show_checks.json").exists() and (root / "data/out" / MS[0] / "bumper_reads.json").exists()
     assert not (root / "data/out" / MS[1] / "no_show_checks.json").exists()
 
 
 def test_failed_match_left_out(tmp_path):
     root = setup(tmp_path, env={"FAKE_FAIL": "2026test_qm2:shots"})
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path, [m for m in MS if m != "2026test_qm2"])
     assert not (root / "staged/2026test/2026test_qm2").exists()
     assert "3 done, 1 failed, 0 left" in SQ.Queue(root).status()
@@ -324,14 +327,14 @@ def test_failed_match_left_out(tmp_path):
 
 def test_a_slow_hold_goes_on_in_the_next_one(tmp_path):
     root = setup(tmp_path, env={"FAKE_S": 0.5}, hold_max_s=1.6, views_group=4)
-    assert start(root).wait(90) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
     assert "over its time limit" in (root / "logs/queue.log").read_text()
 
 
 def test_a_hold_without_any_progress_halts(tmp_path):
     root = setup(tmp_path, env={"FAKE_S": 5}, hold_max_s=0.6)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     assert (root / "HALTED").exists() and not (tmp_path / "gpu-lock").exists() and not did(root)
 
 
@@ -394,7 +397,7 @@ def test_progress_page_is_kept_up_to_date(tmp_path):
     p = start(root)
     until(lambda: "| Test | `2026test` | 2 of 4 | Running now | No |" in
           ((nas / "QUEUE.md").read_text() if (nas / "QUEUE.md").exists() else ""), 60)
-    assert p.wait(60) == 0
+    assert p.wait(WAIT_S) == 0
     t = (nas / "QUEUE.md").read_text()
     assert "| 4 of 4 | Finished, being checked | No |" in t
     assert str(tmp_path) not in t and sorted(x.name for x in nas.iterdir()) == ["QUEUE.md", "other.txt"]
@@ -415,10 +418,10 @@ def test_second_pass_over_some_matches(tmp_path):
     later = [{"key": f"n{i}", "name": f"N{i}", "matches": 1, "with_video": 1} for i in range(6)]
     (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md"), "names": {"2026test": "Test"}, "later": later}))
     if not sys.platform.startswith("linux"):                      # without GNU tar's compare the first pass's folders stay,
-        assert start(root).wait(60) == 1                          # and a second pass never starts on top of them
+        assert start(root).wait(WAIT_S) == 1                          # and a second pass never starts on top of them
         assert "still has folders of an earlier pass" in json.loads((root / "state.json").read_text())["stopped_why"]
         return
-    assert start(root).wait(90) == 0
+    assert start(root).wait(WAIT_S) == 0
     for m in MS:                                                  # the first pass's results are untouched
         assert json.loads((root / "staged/2026test" / m / "meta.json").read_text()) == [m, "meta.json"]
     s2 = root / "staged/2026test-views"
@@ -433,7 +436,7 @@ def test_second_pass_over_some_matches(tmp_path):
     st = SQ.Queue(root).status()
     assert "2026test: 4 done" in st and "2026test-views: 2 done" in st
     n = len(did(root))
-    assert start(root).wait(60) == 0 and len(did(root)) == n
+    assert start(root).wait(WAIT_S) == 0 and len(did(root)) == n
 
 
 def test_page_lists_videos_that_are_here_already():
@@ -459,7 +462,7 @@ def test_page_says_that_the_queue_is_paused(tmp_path):
     time.sleep(1.5)
     assert p.poll() is None and not did(root) and "**Paused for experiments" in page.read_text()
     (root / "PAUSE").unlink()
-    assert p.wait(60) == 0 and "Paused for experiments" not in page.read_text()
+    assert p.wait(WAIT_S) == 0 and "Paused for experiments" not in page.read_text()
 
 
 def test_one_entry_alone_waits(tmp_path):
@@ -470,11 +473,11 @@ def test_one_entry_alone_waits(tmp_path):
     c["events"] = [{**e, "run": "held", "matches": MS[:2], "hold": "GO_held", "ahead": True, "ahead_gb": 0}, {**e, "matches": MS[2:]}]
     (root / "queue.json").write_text(json.dumps(c))
     p = start(root)
-    until(lambda: "waits for the go-ahead (file GO_held)" in ((SQ.read_json(root / "state.json") or {}).get("paused_why") or ""), 60)
+    until(lambda: "waits for the go-ahead (file GO_held)" in ((SQ.read_json(root / "state.json") or {}).get("paused_why") or ""), WAIT_S)
     d = [x.split()[:2] for x in did(root)]
     assert d[:2] == [[MS[0], "views"], [MS[1], "views"]] and [MS[0], "identify"] not in d and (root / "staged/2026test" / MS[3]).exists()
     (root / "GO_held").write_text("")
-    assert p.wait(60) == 0 and (root / "staged/held" / MS[1] / "meta.json").exists()
+    assert p.wait(WAIT_S) == 0 and (root / "staged/held" / MS[1] / "meta.json").exists()
 
 
 def test_reading_and_tracking_overlapped(tmp_path):
@@ -493,7 +496,7 @@ def test_reading_and_tracking_overlapped(tmp_path):
     p.kill()
     p.wait()
     subprocess.run(["pkill", "-KILL", "-f", str(root / "fake.py")])      # systemd does this (KillMode=control-group)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
     x = [y.split()[:2] for y in did(root)]
     for m in MS:                                      # per match: the pass without views and the matcher, then the reader, then the tracks
@@ -547,13 +550,13 @@ def test_pack_straight_to_the_other_disk(tmp_path):
         return
     nas = tmp_path / "nas"
     root = setup(tmp_path, pack=True, packs_to=str(nas), pack_direct=True)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     assert (nas / "2026test.tar.gz").exists() and not list((root / "packs").glob("*")) and not list((root / "data/out").glob("2026test_*"))
     assert "2026test" in json.loads((root / "state.json").read_text())["packs_sent"] and not list((root / "data/dash").glob("*"))
     old = (nas / "2026test.tar.gz").read_bytes()
     for f in ("state.json", "staged"):
         shutil.rmtree(root / f) if (root / f).is_dir() else (root / f).unlink()
-    assert start(root).wait(60) == 0                           # again: the pack that is there is not touched, the folders stay
+    assert start(root).wait(WAIT_S) == 0                           # again: the pack that is there is not touched, the folders stay
     assert (nas / "2026test.tar.gz").read_bytes() == old and list((root / "data/out").glob("2026test_*"))
 
 
@@ -579,7 +582,7 @@ def test_the_pack_does_not_hold_up_the_next_event(tmp_path):
     p.send_signal(signal.SIGTERM)
     p.wait(20)
     assert "pack stopped, the queue ends" in log() and not list(nas.glob("*")) and not list(nas.glob(".*"))
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     s = json.loads((root / "state.json").read_text())
     assert (nas / "2026test.tar.gz").exists() and "2026test" in s["packed"] and "2026test" in s["packs_sent"] and not s["to_pack"]
     assert list((root / "data/out").glob("2026test_*")) and "second: finished, 2 of 2 matches" in log()
@@ -638,7 +641,7 @@ def test_score_bars_are_read_beside_the_detections(tmp_path):
     time.sleep(0.8)
     assert len(did(root)) == n                                  # nothing goes on beside a pause
     (root / "PAUSE").unlink()
-    assert p.wait(90) == 0
+    assert p.wait(WAIT_S) == 0
     order = [x.split()[:2] for x in did(root)]
     assert order.index([MS[0], "detect"]) < order.index([MS[-1], "overlay"])      # the card began before the last bar was read
     assert "score bars beside" in log() and all((root / "staged/2026test" / m / "meta.json").exists() for m in MS)
@@ -681,7 +684,7 @@ def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
     (store / "photo").write_text("old")
     w.write_text("four")
     p = start(root)
-    until(lambda: any(" detect" in x for x in did(root)), 60)
+    until(lambda: any(" detect" in x for x in did(root)), WAIT_S)
     w.write_text("other")
     until(lambda: (root / "PAUSE").exists())
     assert "robot_pose.pt changed in the middle of 2026test-v4" in (root / "PAUSE").read_text()
@@ -691,13 +694,13 @@ def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
     assert n < 4
     w.write_text("four")
     (root / "PAUSE").unlink()
-    until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), 60)
+    until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), WAIT_S)
     assert sorted(x.split()[1] for x in did(root)) == ["detect"] * 4 + ["views"] * 4
     assert not (root / "data/out/2026new_qm1").exists()
     (root / "GO").write_text("")
-    until(lambda: "2026test-v4" in ((SQ.read_json(root / "state.json") or {}).get("events_done") or {}), 60)
+    until(lambda: "2026test-v4" in ((SQ.read_json(root / "state.json") or {}).get("events_done") or {}), WAIT_S)
     (unseen / "2026new_qm1/calibration_batch.json").write_text("{}")
-    assert p.wait(60) == 0 and all((root / "staged/2026test-v4" / m / "meta.json").exists() for m in MS)
+    assert p.wait(WAIT_S) == 0 and all((root / "staged/2026test-v4" / m / "meta.json").exists() for m in MS)
     assert sum(" detect" in x for x in did(root)) == 5
 
 
@@ -736,13 +739,13 @@ def test_hold_before_an_event(tmp_path):
     c.update(events=[first, second], hold={"after": "2026test", "hours": 100, "go": "GO"})
     (root / "queue.json").write_text(json.dumps(c))
     p = start(root)
-    until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), 60)
+    until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), WAIT_S)
     time.sleep(0.5)
     d = [x.split()[:2] for x in did(root)]
     assert [MS[2], "views"] in d and [MS[3], "views"] in d and [MS[2], "identify"] not in d
     assert "waits for the go-ahead" in json.loads((root / "state.json").read_text())["paused_why"]
     (root / "GO").write_text("")
-    assert p.wait(60) == 0 and (root / "staged/second" / MS[3] / "meta.json").exists()
+    assert p.wait(WAIT_S) == 0 and (root / "staged/second" / MS[3] / "meta.json").exists()
     assert [x.split()[0] for x in did(root) if " views" in x] == MS                  # not done twice
     q = SQ.Queue(root)                                                             # the hours alone open it too
     (root / "GO").unlink()
@@ -767,11 +770,11 @@ def test_event_waits_until_its_camera_fits_are_looked_at(tmp_path):
     (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md")}))
     p = start(root)
     log = root / "logs/queue.log"
-    until(lambda: log.exists() and "waiting: camera fits to look at: 2026new 1" in log.read_text(), 60)   # the other event went first
+    until(lambda: log.exists() and "waiting: camera fits to look at: 2026new 1" in log.read_text(), WAIT_S)   # the other event went first
     assert all((root / "staged/2026test" / m).exists() for m in MS) and not (root / "staged/2026new").exists()
     assert "| 0 of 2 | Waiting, cameras being set up |" in (tmp_path / "QUEUE.md").read_text()
     (new / "2026new_qm2/calibration_batch.json").write_text(json.dumps({"needs_review": False, "approved": True}))
-    assert p.wait(90) == 0 and (root / "staged/2026new/2026new_qm2/meta.json").exists()
+    assert p.wait(WAIT_S) == 0 and (root / "staged/2026new/2026new_qm2/meta.json").exists()
 
 
 def test_packs_are_copied_and_compared(tmp_path):
@@ -782,21 +785,21 @@ def test_packs_are_copied_and_compared(tmp_path):
     c = json.loads((root / "queue.json").read_text())
     c["events"][0]["keep_folders"] = True
     (root / "queue.json").write_text(json.dumps(c))
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     assert (to / "2026test.tar.gz").read_bytes() == (root / "packs/2026test.tar.gz").read_bytes()
     assert [x.name for x in to.iterdir()] == ["2026test.tar.gz"] and (root / "data/out" / MS[0]).exists()
     s = json.loads((root / "state.json").read_text())             # one that is there already is never overwritten
     s["packs_sent"] = {}
     (root / "state.json").write_text(json.dumps(s))
     (to / "2026test.tar.gz").write_text("older")
-    assert start(root).wait(60) == 0 and (to / "2026test.tar.gz").read_text() == "older"
+    assert start(root).wait(WAIT_S) == 0 and (to / "2026test.tar.gz").read_text() == "older"
     assert "pack not copied" in (root / "logs/queue.log").read_text()
 
 
 def test_progress_page_failure_does_not_stop_the_queue(tmp_path):
     root = setup(tmp_path)
     (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "gone" / "QUEUE.md")}))
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     check_whole(root, tmp_path)
     assert "progress page not written: copy failed" in (root / "logs/queue.log").read_text()
     t0 = time.time()                                              # a target that never answers
@@ -808,17 +811,17 @@ def test_progress_page_failure_does_not_stop_the_queue(tmp_path):
 def test_progress_page_says_when_the_queue_stopped(tmp_path):
     root = setup(tmp_path, env={"FAKE_FAIL": MS[1] + ":identify", "FAKE_ERR": "HIP error: secret detail"})
     (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md")}))
-    start(root).wait(60)
+    start(root).wait(WAIT_S)
     t = (tmp_path / "QUEUE.md").read_text()
     assert "graphics card problem" in t and "| Stopped |" in t and "secret" not in t
 
 
 def test_gpu_error_halts(tmp_path):
     root = setup(tmp_path, env={"FAKE_FAIL": "2026test_qm1:identify", "FAKE_ERR": "RuntimeError: HIP error: x"})
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     n = len(did(root))
     assert (root / "HALTED").exists() and not (tmp_path / "gpu-lock").exists()
-    assert start(root).wait(60) == 0 and len(did(root)) == n
+    assert start(root).wait(WAIT_S) == 0 and len(did(root)) == n
     assert SQ.Queue(root).status().startswith("HALTED")
     assert SQ.GPU_KERNEL_RE.search("amdgpu 0000:03:00.0: amdgpu: MES(0) failed to respond to msg=REMOVE_QUEUE")
     assert SQ.GPU_KERNEL_RE.search("amdgpu: ring gfx_0.0.0 timeout, signaled seq=1")
@@ -872,7 +875,7 @@ def check_beside(root, tmp_path, more):
 
 def test_beside_the_next_group_is_detected_while_one_is_named(tmp_path):
     root, more = beside(tmp_path, env={"FAKE_S": 0.12})
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     L, log = check_beside(root, tmp_path, more)
     assert L.index(f"{MS[2]} detect") < L.index(f"{MS[1]} trim"), "the second group waited for the first"
     assert L.index(f"{more[0]} detect") < L.index(f"{MS[3]} trim"), "the next event waited for this one"
@@ -884,7 +887,7 @@ def test_beside_reads_the_next_group_when_nothing_is_left_to_detect(tmp_path):
     q = json.loads((root / "queue.json").read_text())
     q["events"] = q["events"][:1]
     (root / "queue.json").write_text(json.dumps(q))
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     L, log = check_beside(root, tmp_path, [])
     assert L.index(f"{MS[2]} detect") < L.index(f"{MS[2]} identify") < L.index(f"{MS[1]} trim"), "the second group was not read beside the first"
     assert L.index(f"{MS[2]} identify") < L.index(f"{MS[2]} match") and len(L) == len(set(L)), "read before it was matched, and once"
@@ -893,21 +896,21 @@ def test_beside_reads_the_next_group_when_nothing_is_left_to_detect(tmp_path):
 
 def test_beside_detects_the_next_event_before_it_reads(tmp_path):
     root, more = beside(tmp_path, env={"FAKE_S": 0.15}, beside_read=1)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     _, log = check_beside(root, tmp_path, more)
     assert "beside: read" not in log or log.index(f"beside: detect {more[0]}") < log.index("beside: read")
 
 
 def test_beside_never_reads_ahead_where_alliance_views_need_the_tracker(tmp_path):
     root, more = beside(tmp_path, one_camera=False, env={"FAKE_S": 0.12}, beside_read=1)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     _, log = check_beside(root, tmp_path, more)
     assert "beside: read" not in log
 
 
 def test_beside_an_event_with_alliance_views_is_detected_whole_first(tmp_path):
     root, more = beside(tmp_path, one_camera=False, env={"FAKE_S": 0.12})
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     L, _ = check_beside(root, tmp_path, more)
     assert max(L.index(f"{m} detect") for m in MS) < min(L.index(f"{m} track_noreads") for m in MS)      # a match may need another's view fit
     assert L.index(f"{more[0]} detect") < L.index(f"{MS[3]} trim")
@@ -915,7 +918,7 @@ def test_beside_an_event_with_alliance_views_is_detected_whole_first(tmp_path):
 
 def test_beside_stops_first_when_memory_gets_short(tmp_path):
     root, more = beside(tmp_path, env={"FAKE_S": 0.12}, beside_min_mb=10 ** 15)
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     _, log = check_beside(root, tmp_path, more)
     assert "beside: stopped after" in log and "stopped to give way" not in log      # the names went on
 
@@ -946,14 +949,14 @@ def test_beside_gives_way_with_everything_else(tmp_path):
     time.sleep(0.6)
     assert len(did(root)) == n and "beside: stopped" in log.read_text()
     (root / "PAUSE").unlink()
-    assert p.wait(60) == 0
+    assert p.wait(WAIT_S) == 0
     check_beside(root, tmp_path, more)
 
 
 def test_tune_changes_settings_between_groups(tmp_path):
     root = setup(tmp_path, overlap=True, overlap_group=2)
     (root / "tune.json").write_text(json.dumps({"workers": 3, "env": {"MARK": "x"}, "python": "/no/such"}))
-    assert start(root).wait(60) == 0
+    assert start(root).wait(WAIT_S) == 0
     assert json.loads((root / "staged/2026test" / MS[0] / "meta.json").read_text()) == [MS[0], "meta.json", "x"]
     assert "--workers 3" in (root / "logs/steps.log").read_text()
 
