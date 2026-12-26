@@ -315,6 +315,12 @@ the first place seen later is not where a robot started. Look for these stretche
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
 
+**The field camera's picture moved for good inside a match** (another crop, or the camera was turned): the whole match has one camera fit, so after the move every
+place would be feet off (99 pixels at 2026micmp1_qm35: 27 s of wrong positions). The mapping from the usual picture to the moved one is measured from still
+points, the moved frames are laid back in a working copy of the video, and the match is measured from that copy. `match.json` keeps the mapping, so the copy can be
+made again: `"steadied": [{"frames": [first, end], "usual_to_moved": [[...], [...], [...]], ...}]`, in pixels of the whole video picture. The page plays the original video;
+the export puts points and boxes of those frames back to where they are in it (`dashboard_export.moved_picture`). Frames in which the camera is moving are "no picture".
+
 **The end of the match.** The window ends at the first 0:00 of teleop, but never more than a second after the clock's last reading has run out: a
 picture that freezes in the last seconds stands there until the recording jumps to a moment after the match, and 0:00 shows only then (29 matches of
 Windsor ran 3 to 6 s too long). The frozen frames before the buzzer are match time without a picture ("unseen": no detections are used). The same
