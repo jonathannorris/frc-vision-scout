@@ -222,7 +222,7 @@ class App {
       if (el.dataset.slot !== s || el.dataset.match !== m.id) {
         el.dataset.slot = s; el.dataset.match = m.id;
         el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamOf(m.meta, s)}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
-          <p class="dnp-note" title="${esc(doubtWhy(m.meta, s).detail)}">${esc(doubtWhy(m.meta, s).note)} Its track is drawn dashed.</p>`;
+          <p class="dnp-note" title="${esc(doubtWhy(m.meta, s).detail)}">${esc(doubtWhy(m.meta, s).note)}${m.tracks[s] && [...m.tracks[s].status].some((c) => c !== "-") ? " Its track is drawn dashed." : ""}</p>`;
       }
       return;
     }

@@ -84,6 +84,7 @@ from . import field_geometry as G
 from .seasons.y2026 import right_play
 from . import tba as TBA
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, event_excluded, load_match_info, match_excluded
+from .track_noshow import HIDDEN
 
 DASH_DIR = Path(os.environ.get("FRC_DASH_DIR") or PROJECT_ROOT / "data" / "dashboard")  # FRC_DASH_DIR: opt-in staging
 TBA_DASH_DIR = DASH_DIR / "tba"
@@ -1101,7 +1102,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     for s in SLOTS:
         if s in ids:
             robots[s]["identity_method"] = ids[s].get("method")
-            if ids[s].get("absent"):   # no-show rule (track_noshow.py): the team did not play; no track, no fuel
+            if ids[s].get("absent") and ids[s].get("absent_basis") != HIDDEN:   # no-show rule (track_noshow.py): the team did not play; no track, no fuel
                 robots[s]["absent"] = True
                 robots[s]["absent_reason"] = ids[s].get("note") or "did not play"
                 robots[s]["absent_basis"] = ids[s].get("absent_basis")   # rule | rule_dq | checked_list
@@ -1350,6 +1351,8 @@ def doubt_slots(ids: dict, idj: dict) -> dict:
         if isinstance(v, dict) and v.get("doubtful") and not v.get("absent"):
             al = v.get("alliance") or ("red" if s[0] == "R" else "blue")
             out[s] = {"note": v.get("doubt_note") or doubt_note(al, 1), "reason": v.get("doubt_reason") or ""}
+        elif isinstance(v, dict) and v.get("absent_basis") == HIDDEN:      # on the field out of sight: no track, and not a no-show
+            out[s] = {"note": v.get("absent_note") or "", "reason": v.get("note") or ""}
     for al, a in ((idj or {}).get("alliances") or {}).items():
         ns = (a or {}).get("no_show") or {}
         al_slots = [s for s in SLOTS if s[0] == al[0].upper()]

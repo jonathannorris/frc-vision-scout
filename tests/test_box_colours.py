@@ -158,6 +158,15 @@ def test_the_files_of_a_match(match):
     assert set(pd.read_csv(match / I.SCORES_FILE).alliance) == {"red"} and json.loads((match / I.READS_FILE).read_text())["reads_per_team"]["67"] == 0
 
 
+def test_a_piece_the_look_refused_stays(match):
+    (match / BC.REFUSED).write_text(json.dumps({"refused": [[0, 199]], "checked_by": "a Claude agent", "note": "the neighbour's number"}))
+    r = BC.apply("m")
+    assert r["pieces"] == [] and not r["changed"] and not (match / BC.FILE).exists()
+    (match / BC.REFUSED).write_text(json.dumps({"refused": [[0, 150]]}))
+    with pytest.raises(SystemExit, match="1 pieces refused, 0 of them found"):
+        BC.apply("m", dry=True)
+
+
 def test_the_file_counts_only_for_its_own_detections(match):
     BC.apply("m")
     p = match / "detections.csv"

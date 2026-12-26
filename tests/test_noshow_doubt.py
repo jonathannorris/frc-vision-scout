@@ -118,3 +118,9 @@ if __name__ == "__main__":
         if k.startswith("test_") and not v.__code__.co_argcount:      # those with a folder run in pytest only
             v()
     print("ok")
+
+
+def test_a_hidden_robot_without_a_track_is_doubtful_not_absent():
+    ids = {"R2": {"team": 333, "alliance": "red", "absent": True, "absent_basis": "checked_hidden", "absent_note": "On the field, but hidden.", "note": "why"},
+           "B1": {"team": 444, "alliance": "blue", "absent": True, "absent_basis": "checked_list"}}
+    assert doubt_slots(ids, {}) == {"R2": {"note": "On the field, but hidden.", "reason": "why"}}

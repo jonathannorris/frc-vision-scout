@@ -260,6 +260,10 @@ of that colour for a part of it: at the Texas Apollo division, with small number
 found by `number`. "In sight elsewhere" means: each with its own number read; or tracked by the match's first pass on boxes that do not touch this one, but then the crops must point to
 the number that `number` found. Without that condition 6 of 73 pieces were red robots behind a referee, who have a box on either side of them. It works both ways round.
 
+Look at a sample of the pieces at every event before the step runs (`experiments/pc_rematch/colour_sheet.py`): at the Michigan Aptiv division 4 of 102 were wrong, three of them because another robot
+stood beside the box and its number was in the crop. A piece the look refuses goes into `box_colours_not.json` in the match's folder (`{"refused": [[first frame, last frame]], "checked_by": ...}`,
+the frames as `--dry` prints them) and keeps the detector's colour.
+
 It writes `box_colours.json` into the match's folder: the pieces with their evidence and the rows of `detections.csv` with the colour that counts. `detections.csv` stays as it is;
 `load_detections` gives the colours that count. The reads on these boxes are answered again. Afterwards the match has to run again from `track_noreads`, because the pass without names, the matcher's
 pictures and the photo store are made from the old colours: `experiments/pc_rematch/box_colours.sh` does it for the matches of a finished event.
@@ -752,7 +756,10 @@ flowchart TD
   all match looks the same to the software as one that is not there: 3176 in 2026incmp qm21 and 3309 in 2026cascmp qm25
   were on the field. A robot on the field can be disqualified as well, so that is a hint in the note, not an answer. The
   standing picture of the alliance's side view (the median over the match, compared with a neighbouring match) shows a
-  hidden robot. After the look it is entered as `"absent"`, or as `"doubtful"` with `"hidden": true`. The two exported
+  hidden robot. After the look it is entered as `"absent"`, or as `"doubtful"` with `"hidden": true`. Since 26 Dec 2026 a robot
+  entered as hidden gets no track either (basis `checked_hidden`): what the tracker had was a guess wandering over the
+  field, with other robots' fuel. Its alliance is stitched with the other two. The export still calls it doubtful and
+  hidden, never absent, so it is no no-show and enters no average. The two exported
   matches where the rule alone decided (2026cur qm68, 11304; 2026joh qm40, 6652) were looked at this way by one Claude
   agent on 25 Dec 2026, and both robots stay absent.
 - An alliance where nothing of one team was seen while its partners were (three together in under 1.0% of frames, two in
