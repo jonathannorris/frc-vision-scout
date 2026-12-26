@@ -256,8 +256,9 @@ def apply(match_id: str, weak: str | None = None, dry: bool = False, lone_top: f
             for r in off.itertuples():
                 D, b = (E, end_bar) if r.end else (sc, bar)
                 x = D.loc[r.k]
+                v = str(x["view"]) if r.end else None      # files from before 26 Dec 2026 have no "view" on the end views' reads
                 hit = [i for i, y in enumerate(doc["reads"]) if int(y["frame"]) == int(x.frame) and int(y["team"]) == int(x.pred)
-                       and abs(float(y["margin"]) - float(x.margin)) < 0.02 and (y.get("view") is not None) == bool(r.end)]
+                       and abs(float(y["margin"]) - float(x.margin)) < 0.02 and y.get("view", v) == v]
                 if len(hit) == 1:
                     gone.append(hit[0])
                     count[bool(r.end), r.k] = b - 0.01

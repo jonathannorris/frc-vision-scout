@@ -586,6 +586,10 @@ view pass use them with these rules:
    follows on the robot within 2 s.
    Since 26 Dec 2026 they don't count anywhere (`identity_endview.kept`). Before, the two-way naming (`track_joint.view_reads`), the reads it hands to
    the grades (`identity_joins.json`) and the grades' weak votes still used them.
+   The rule of the weak reads (`FRC_IDENTITY_WEAK`) had the opposite fault: it reads `end_scored.csv.gz` back from the file, where the mark of
+   a crop that counts is empty (NaN), and lost every valid read of the side views.
+   A read of the side views carries `"view"` in `auto_reads.json`. Before 26 Dec 2026 it did not, so the check of lone reads never found
+   such a read and never took it back; in older files it is found by its frame, number and gap.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the

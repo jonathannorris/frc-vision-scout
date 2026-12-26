@@ -455,6 +455,8 @@ def kept(sc: pd.DataFrame) -> pd.DataFrame:
 
 
 def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
+    """The end-view crops that count, as reads at the field picture's place of their robot. "view" tells them from the field camera's
+    reads (identity_weak.apply, box_colours)."""
     A = A[(A.margin >= margin) & (A["assign"] == "ok")]
     A = kept(A)
     tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
@@ -468,7 +470,7 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
                     "team": int(r.pred), "margin": round(float(r.margin), 2), "alliance": r.alliance,
                     "det_conf": round(float(t.det_conf), 3),
                     "box": [round(float(t.x0), 1), round(float(t.y0), 1), round(float(t.x1), 1), round(float(t.y1), 1)],
-                    "source": "automatic", **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
+                    "source": "automatic", "view": r.view, **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
     return out
 
 
