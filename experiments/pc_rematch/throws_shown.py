@@ -9,7 +9,7 @@ from frc_vision_scout.layout import match_spec  # noqa: E402
 M = sys.argv[2:] or sorted(p.parent.name for p in O.glob("2026*/calibration.json")); R = []
 for m in M:
     try:
-        spec = match_spec(m); one = V.one_camera(spec); pane = V.field_pane(spec) if one else V.Pane(left=3, right=1917, bottom=538, low=535)
+        spec = match_spec(m); one = V.one_camera(spec); pane = V.field_pane(spec, m) if one else V.Pane(left=3, right=1917, bottom=538, low=535)
         cam = V.field_camera(m) if one else V.FieldViewCamera(load_calibration(m).camera); R.append((m, one, *(V.throw_shown(cam, pane, a) for a in (0, 1))))
     except Exception as e: print(m, type(e).__name__, str(e)[:120])
 if R:

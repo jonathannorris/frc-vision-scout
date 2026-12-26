@@ -328,6 +328,8 @@ def load_inputs(match_id: str) -> Inputs:
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
             e = views["events"]
             views["events"] = e.assign(seen=FV.seen_share(match_id, e.slot.tolist(), e.launch_frame.to_numpy(), tr))
+            if "field" in e:      # the alliance camera's picture stood still
+                views["events"].loc[e.field.astype(bool), "seen"] = min(FV.SEEN)
         hub, caps = FV.evidence_rows(hub, views, tr), FV.caps(views, _periods(ev, summ, True))
     sh = load_shooting(match_id)
     if use_views and (views["alliances"] or views.get("low")):
@@ -1506,6 +1508,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             rep["attempts_impossible"] = views["many"]
         rep["launch_source"] = dict(method=FV.METHOD, alliances={
             al: views.get("source", "alliance_view") if al in views["alliances"] else "field_camera" for al in ALLIANCES})
+        if views.get("still"):                 # video frames in which an alliance camera's picture stood still (view_launches.still)
+            rep["alliance_view_still"] = views["still"]
         total = af[af.period == "total"].set_index("alliance").counter_balls
         human = inp.launches[(inp.launches.unassigned_reason == "human_player") & (inp.launches.target == "own_hub")].best_slot
         rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams, scored={

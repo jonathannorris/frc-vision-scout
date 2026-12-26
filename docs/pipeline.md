@@ -1095,6 +1095,12 @@ picture (experiment 102), with the same switches, files and columns. It needs `c
 `launches.csv` and `overlay_summary.json`, and no side views. Differences:
 
 - The search covers rows 0-703 of the frame as broadcast (`view_balls.field_area`), without the score bar.
+  What counts as score bar depends on the kind of match (`layout.bar_boxes`, 26 Dec 2026). Under the bar of a qualification lies open
+  picture from row 128 on; only the shift box in the middle reaches down to row 165. In a playoff the team rows cover it to row 163 at both sides.
+  Before, rows 128-170 were hidden in every match. A robot right behind its hub throws nearly straight up, so its fuel rose and came down in just
+  these rows: about ten pictures of every throw were missing and no flight was found (`2026arc_qm38`, `2026arc_qm12` and `2026arc_qm41`, looked at by eye).
+  Einstein, whose bar has the divisions' logos outside, keeps the wide mask. The bar itself makes no false fuel: in eight matches no spot of
+  4 px in these rows is yellow in 1% of the pictures. `FRC_BAR_MASK=wide` = as before. The other layouts' bars were compared with their masks too; those fit.
 - A launch must rise over 1.7 m (5.6 ft, `OVER`). This removes balls bouncing on the floor and in robots: false launches on
   the simulated Daly match fell from 597 to 19.
 - A flight from outside the own side into the own hub is not believed (scores come from the alliance zone). Except from a robot the tracker had lost, see "A robot the tracker lost".
@@ -1219,6 +1225,11 @@ counter's files are missing or older than the tracks.
   more fuel near its launches, the counter missed some: the robot's launches of that period go up to its fuel, and the high by as
   many (`shots_added` says how many). Fuel with no launch near it stays unattributed. Robots + human player + unattributed = the
   score bar, as before.
+- **A side picture that stands still** (`view_launches.still`, 26 Dec 2026). At `2026chcmp_qm5` red's side camera is frozen for the first
+  43 s while the match goes on. The counter finds no throw in it, and that fuel went to nobody or to the human player. Where hardly any fuel moves in a side
+  picture (under 3 sightings a frame, usually 30 to 60) in six of ten seconds, the robots' throws are taken from the field camera. It misses more of
+  them, so their range is wider. The stretches stand in `view_launches_report.json` (`still`) and `fuel_report.json` (`alliance_view_still`). A picture
+  frozen for more than 80% of the match (`2026chcmp_qm1` to `qm4`) is handled by the next rule, as before.
 - **Far too few attempts counted.** An alliance cannot score more than it sent. With fewer than 0.8 counted attempts (robots and
   human player) per piece of fuel on the bar over the match, that alliance is split by the field camera, as without a usable view, and no robot
   of it gets grade A. Its rows in `robot_launches` keep their source and get `attempts_low: true` and a high of at least the

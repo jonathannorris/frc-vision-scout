@@ -1531,9 +1531,9 @@ def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = Fa
     return [Picture(v, cam, d, masks, start) for v, cam in cams], len(d)
 
 
-def field_pane(spec=None) -> Pane:
+def field_pane(spec=None, match_id: str | None = None) -> Pane:
     """The one field camera of a layout with all rows that show it (view_balls.field_area). spec None: Houston's and California's."""
-    area = VB.field_area(spec)
+    area = VB.field_area(spec, match_id)
     h = area.rows[1] - area.rows[0]
     return Pane(cols=960, right=1917, bottom=h - 2, low=h - 5, hidden=area.blank, low_row=np.inf, over=OVER)
 
@@ -1552,9 +1552,9 @@ def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Pictu
     from ...layout import match_spec
 
     spec = match_spec(match_id)
-    area = VB.field_area(spec)
+    area = VB.field_area(spec, match_id)
     d, masks = VB.search(match_id, start, end, n, area, raw=True)
-    return [Picture(0, field_camera(match_id), d, masks, start, field_pane(spec), area.mask)], len(d)
+    return [Picture(0, field_camera(match_id), d, masks, start, field_pane(spec, match_id), area.mask)], len(d)
 
 
 @dataclass
@@ -1597,7 +1597,7 @@ def find_balls(match_id: str) -> None:
         return
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if one_camera(spec) or match_views(match_id) is None:
-        VB.search(match_id, start, end, workers(), VB.field_area(spec), raw=True)
+        VB.search(match_id, start, end, workers(), VB.field_area(spec, match_id), raw=True)
     else:
         VB.search(match_id, start, end, workers())
 
@@ -1609,7 +1609,7 @@ def sightings(match_id: str) -> VB.Sightings:
 
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if one_camera(spec) or match_views(match_id) is None:
-        return VB.Sightings(match_id, start, end, VB.field_area(spec), raw=True)
+        return VB.Sightings(match_id, start, end, VB.field_area(spec, match_id), raw=True)
     return VB.Sightings(match_id, start, end)
 
 
@@ -1620,7 +1620,7 @@ def balls_kept(match_id: str) -> bool:
 
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if one_camera(spec) or match_views(match_id) is None:
-        return VB._open_kept(match_id, start, end, VB.field_area(spec)) is not None
+        return VB._open_kept(match_id, start, end, VB.field_area(spec, match_id)) is not None
     return all(VB._open_kept(match_id, start, end, a) is not None for a in (VB.SPLIT, VB.FIELD))
 
 
@@ -1681,6 +1681,28 @@ def alone(throws: list[dict], launches: pd.DataFrame, teleop: float) -> list[dic
     return [r for r in throws if r["launch_frame"] < teleop or not near(r)]
 
 
+STILL_BALLS, STILL_WINDOW, STILL_SHARE = 3.0, 10, 0.6     # sightings a frame over a second (30 to 60 are usual), s, share of the seconds in it
+STILL_MOST = 0.8         # of the match: more, and the whole alliance is split without its view as before (fuel_views.too_few)
+
+
+def still(frames: np.ndarray, first: int, end: int) -> list[list[int]]:
+    """Stretches [a, b) of video frames in which an alliance camera's picture stood still while the match ran: over seconds no ball moves in it, except where
+    the picture is renewed now and then (2026chcmp_qm5: the first 43 s). frames: those of its sightings. The pause after
+    autonomous, about 3 s without anything moving, is none; nor is a picture that stands still nearly all the match (STILL_MOST: qm1 to qm4)."""
+    sec = np.bincount((np.asarray(frames, int) - first) // int(FPS), minlength=int(np.ceil((end - first) / FPS)))[:int(np.ceil((end - first) / FPS))] / FPS < STILL_BALLS
+    if len(sec) < STILL_WINDOW:
+        return []
+    many = np.convolve(sec, np.ones(STILL_WINDOW), "valid") >= STILL_SHARE * STILL_WINDOW
+    out = np.zeros(len(sec), bool)
+    for i in np.flatnonzero(many):
+        q = i + np.flatnonzero(sec[i:i + STILL_WINDOW])
+        out[q[0]:q[-1] + 1] = True
+    if out.mean() > STILL_MOST:
+        return []
+    e = np.flatnonzero(np.diff(np.r_[False, out, False].astype(int)))
+    return [[int(first + a * FPS), int(min(first + b * FPS, end))] for a, b in zip(e[::2], e[1::2])]
+
+
 def field_throws(pic: Picture) -> dict:
     """The report's throws of a match counted in its field camera: no other camera could show them."""
     return {a: dict(field_shows=round(throw_shown(pic.cam, pic.pane, al), 1), view_shows=None, found=0, counts="field_camera") for al, a in enumerate(("red", "blue"))}
@@ -1733,6 +1755,8 @@ def run(match_id: str) -> dict | None:
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
     (od / THROWS_FILE).unlink(missing_ok=True)
     rep["throws"] = field_throws(m.pics[0]) if m.field else _write_throws(od, match_id, m, flights_)
+    if not m.field and (s := {("red", "blue")[p.ends[0]]: q for p in m.pics if (q := still(p.d[:, 0], m.start, m.end))}):
+        rep["still"] = s          # its robots' launches there come from the field camera (fuel_views.read)
     if passes:
         rep["passes"] = PS.report(robots)
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))

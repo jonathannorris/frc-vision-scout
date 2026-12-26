@@ -1,4 +1,6 @@
 """Launches counted from the alliance views (view_launches.py, view_balls.py, experiment 94). Drawn balls, no video."""
+import json
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -487,7 +489,7 @@ def test_the_balls_can_be_found_ahead_with_the_counters_own_arguments(tmp_path, 
     top = layout.COMPOSITES["large_full_top"]                       # one camera under a bar: not counted yet, searched all the same
     from frc_vision_scout import views
     monkeypatch.setattr(views, "match_views", lambda m: None if layout.match_spec(m) == top else {"name": "x"})
-    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(), True), (top, VB.field_area(top), True), (layout.STANDARD, VB.SPLIT, False)):
+    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(None, "2026test_qm1"), True), (top, VB.field_area(top), True), (layout.STANDARD, VB.SPLIT, False)):
         monkeypatch.setattr(layout, "match_spec", lambda m, s=spec: s)
         monkeypatch.setattr(shots_detect, "keep_enabled", lambda: False)
         VL.find_balls("2026test_qm1")
@@ -510,6 +512,34 @@ def test_the_rows_of_the_field_camera_in_every_layout():
     for s in C.values():
         a = VB.field_area(s)
         assert (a.rows[1] - a.rows[0]) % 2 == 0 and a.mask == ((a.rows[1] - a.rows[0]) // 2, 960) and all(0 <= y0 < y1 <= a.rows[1] - a.rows[0] for _, y0, _, y1 in a.blank)
+
+
+def test_the_bar_hides_only_what_it_covers_in_that_match(monkeypatch):
+    from frc_vision_scout import layout as L
+
+    monkeypatch.delenv(L.BAR_MASK_ENV, raising=False)
+    cmp, wide = L.COMPOSITES["cmp2026"], VB.field_area()
+    qm, sf = VL.field_pane(cmp, "2026arc_qm38"), VL.field_pane(cmp, "2026arc_sf5m1")
+    at = lambda pane, u, v: bool(pane.shows(np.array([[u, v]], float), np.array([6.0]))[0])      # noqa: E731
+    assert at(qm, 1440, 150) and not at(sf, 1440, 150) and not at(VL.field_pane(cmp), 1440, 150)         # beside the shift box: open only without team rows
+    assert at(qm, 1080, 150) and at(sf, 1080, 150) and at(sf, 1440, 174)
+    for p in (qm, sf):
+        assert not any(at(p, u, v) for u, v in ((960, 150), (1440, 110), (600, 40), (130, 90), (1595, 90)))   # shift box, bar, title row, counter, arrow
+    assert VB.field_area(cmp, "2026arc_f1m1").blank == VB.field_area(cmp, "2026arc_sf1m1").blank != VB.field_area(cmp, "2026arc_qm1").blank
+    assert VB.field_area(cmp, "2026cmptx_f1m1") == VB.field_area(cmp, "practice") == wide                     # the divisions' logos; unknown
+    for m in ("2026arc_qm38", "2026arc_sf5m1"):                                                                # never more than before
+        old, new = (np.zeros((200, 1920), bool) for _ in range(2))
+        for z, a in ((old, wide), (new, VB.field_area(cmp, m))):
+            for x0, y0, x1, y1 in a.blank:
+                z[y0:y1, x0:x1] = True
+        assert new.sum() < old.sum() and not (new & ~old).any()
+    top = L.COMPOSITES["large_full_top"]
+    assert VB.field_area(top, "2026arc_qm1") == VB.field_area(top)
+    monkeypatch.setenv(L.BAR_MASK_ENV, "wide")
+    assert VB.field_area(cmp, "2026arc_qm38") == wide
+    monkeypatch.setenv(L.BAR_MASK_ENV, "narrow")
+    with pytest.raises(ValueError):
+        VB.field_area(cmp, "2026arc_qm38")
 
 
 def test_balls_are_found_in_a_camera_under_a_bar():
@@ -687,3 +717,28 @@ def test_after_autonomous_only_throws_beside_no_robots_stream():
     r = lambda f, al="blue": dict(launch_frame=f, alliance=al)      # noqa: E731
     got = VL.alone([r(105), r(970), r(1010), r(1100), r(1990), r(1990, "red")], fires, teleop=700)
     assert [(x["launch_frame"], x["alliance"]) for x in got] == [(105, "blue"), (1100, "blue"), (1990, "blue")]
+
+
+def test_where_an_alliance_camera_stands_still_the_field_camera_counts(tmp_path, monkeypatch):
+    """2026chcmp_qm5: red's side picture is frozen for the first 43 s, but for a frame now and then."""
+    from frc_vision_scout.seasons.y2026 import fuel_views as FV
+
+    busy = np.repeat(np.arange(100, 100 + 30 * 120), 40)
+    pause = busy[(busy < 100 + 30 * 20) | (busy >= 100 + 30 * 23)]                                      # 3 s after autonomous
+    frozen = np.r_[busy[(busy >= 100 + 30 * 43)], np.arange(100, 100 + 30 * 43, 8)]
+    renewed = np.r_[frozen, busy[(busy >= 100 + 30 * 24) & (busy < 100 + 30 * 25)]]
+    assert VL.still(busy, 100, 3700) == VL.still(pause, 100, 3700) == [] and VL.still(np.array([]), 100, 3700) == []
+    assert VL.still(frozen, 100, 3700) == VL.still(renewed, 100, 3700) == [[100, 100 + 30 * 43]]
+
+    monkeypatch.setattr(FV, "out_dir", lambda m: tmp_path)
+    row = lambda f, s, **k: dict(launch_frame=f, t=f / 30, slot=s, team=1, alliance="blue" if s[:1] == "B" else "red", target="own_hub") | k      # noqa: E731
+    pd.DataFrame([row(f, s, evidence=0.9, seen_by="arc", points=9, maybe_two=0) for f, s in ((200, "R1"), (200, "B1"), (2000, "R1"))]).to_csv(tmp_path / VL.EVENTS_FILE)
+    pd.DataFrame([row(f, s, n_points=9) for f, s in ((300, "R2"), (301, "R3"), (302, "B2"), (2001, "R2"))]
+                 + [row(303, "R2") | dict(target="unknown"), row(304, "")]).to_csv(tmp_path / "launches.csv")
+    pd.DataFrame([dict(slot=s, alliance=a, view_fitted=1) for s, a in (("R1", "red"), ("B1", "blue"))]).to_csv(tmp_path / VL.ROBOTS_FILE)
+    says = lambda **k: (tmp_path / VL.REPORT_FILE).write_text(json.dumps(dict(source=VL.SOURCE) | k))      # noqa: E731
+    got = lambda: [(int(f), s) for f, s in zip(*[FV.read("m", None, 0, 9999)["events"][c] for c in ("launch_frame", "slot")])]      # noqa: E731
+    says()
+    assert got() == [(200, "R1"), (200, "B1"), (2000, "R1")]
+    says(still={"red": [[100, 1390]]})
+    assert got() == [(200, "B1"), (300, "R2"), (301, "R3"), (2000, "R1")]

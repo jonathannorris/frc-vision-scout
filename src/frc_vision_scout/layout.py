@@ -60,6 +60,8 @@ byte for byte.
 """
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -401,10 +403,33 @@ def camera_rows(spec: Spec) -> tuple[int, int]:
     return a, b - (b - a) % 2
 
 
-def bar_boxes(spec: Spec) -> list[tuple[int, int, int, int]]:
+# What the bar really covers depends on the match. ABOVE_MASKS is the sum of all its states; under the bar of a qualification lies open picture
+# from row 128 on, where the fuel of a robot behind its hub rises and comes down again (2026arc_qm38, 26 Dec 2026). Edges measured on 2026arc,
+# 2026dal, 2026flta and 2026cancmp: bar to row 127, team rows of a playoff to 163, shift box columns 899-1019 to row 165; 2-3 px of margin.
+SMALL_TOP_SIDES = [(28, 60, 238, 120), (1682, 60, 1892, 120), (294, 60, 356, 120), (1564, 60, 1626, 120)]      # counters and arrows
+SMALL_TOP = {
+    "qualification": [(444, 8, 1476, 130), (896, 126, 1023, 168), *SMALL_TOP_SIDES],
+    "playoff": [(444, 8, 1476, 130), (896, 126, 1023, 168), (444, 126, 783, 166), (1136, 126, 1476, 166), *SMALL_TOP_SIDES],
+}
+BAR_MASK_ENV = "FRC_BAR_MASK"         # unset = by the match's kind; "wide" = ABOVE_MASKS for every match, as before 26 Dec 2026
+
+
+def bar_kind(match_id: str | None) -> str:
+    """Which state of the top bar a match has: "qualification", "playoff" (team rows under the alliance names), or "" = not known, and
+    Einstein, whose bar carries the divisions' logos outside: the sum of all states."""
+    v = os.environ.get(BAR_MASK_ENV, "").strip().lower()
+    if v not in ("", "wide"):
+        raise ValueError(f"{BAR_MASK_ENV}={v!r}: use wide, or leave it unset")
+    m = re.fullmatch(r"(\d{4}[a-z]+\d*)_(qm|ef|qf|sf|f)\d+(m\d+)?", match_id or "")
+    if v or m is None or m[1].endswith("cmptx"):
+        return ""
+    return "qualification" if m[2] == "qm" else "playoff"
+
+
+def bar_boxes(spec: Spec, match_id: str | None = None) -> list[tuple[int, int, int, int]]:
     """Graphics over camera_rows, in frame pixels: what a search for moving yellow must not see."""
     if spec.bar in ABOVE_MASKS:
-        return ABOVE_MASKS[spec.bar]
+        return SMALL_TOP.get(bar_kind(match_id), ABOVE_MASKS[spec.bar]) if spec.bar == "small_top" else ABOVE_MASKS[spec.bar]
     return [SMALL_BAR] if spec.bar == "small" and not spec.end_views else []
 
 
