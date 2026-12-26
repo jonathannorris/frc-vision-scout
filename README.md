@@ -146,7 +146,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 26 Dec 2026 the site has 3,696 matches, 1,192 teams and 40 official in-season events:
+As of 26 Dec 2026 the site has 3,790 matches, 1,227 teams and 41 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -163,6 +163,7 @@ As of 26 Dec 2026 the site has 3,696 matches, 1,192 teams and 40 official in-sea
 | Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 77 / 16 / 7% | 4.4% |
 | Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
+| South Florida (Florida) | 94 of 94 | Houston weights | two-way | 94 | 94 | 94 | 95 / 1 / 4% | 3.3% |
 | Apollo (Texas) | 95 of 105 | Version 4 | two-way | 95 | none | none | 78 / 10 / 12% | 9.4% |
 | Aptiv (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 84 / 6 / 10% | 7.2% |
 | DTE Energy Foundation (Michigan) | 94 of 95 | Version 4 | two-way | 94 | none | none | 92 / 3 / 5% | 4.0% |
@@ -181,13 +182,13 @@ As of 26 Dec 2026 the site has 3,696 matches, 1,192 teams and 40 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 3,696 matches with grades 81 / 8 / 10% of named time is confirmed, probable and unknown.
-  718 matches are flagged for a check of the names.
-- **Robots that did not play:** 195 in 182 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 192, by the owner 1). 34 more in 32 matches "may not have played" and are left out of averages.
-- **Not on the site:** 163 of 3,859 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 10 in Texas, 6 in Michigan, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida).
+- **Names:** over the 3,790 matches with grades 81 / 8 / 10% of named time is confirmed, probable and unknown.
+  727 matches are flagged for a check of the names.
+- **Robots that did not play:** 205 in 192 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 202, by the owner 1). 35 more in 33 matches "may not have played" and are left out of averages.
+- **Not on the site:** 163 of 3,953 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 10 in Texas, 6 in Michigan, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -199,6 +200,13 @@ As of 26 Dec 2026 the site has 3,696 matches, 1,192 teams and 40 official in-sea
 - **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. Its human players get 4.2% of the fuel and 1.4% has no
   source, since the split was made again on the evening of 24 Dec 2026 (before 1.6% and 4.1%). The camera shows only part of red's throws,
   so red robots' autonomous fuel may be a little too high.
+- **South Florida** (Florida): all 94 matches, with the best names so far: 95% confirmed. Fuel per robot fits the official ratings well
+  (correlation 0.96 over the qualification matches). 186 of 188 alliance totals are exactly the official ones; the other two (qualification 71)
+  are 2 and 3 fuel too low. More attempts are counted here for each fuel than at any other event so far, 1.6; a Claude agent looked at
+  pictures of three of the matches with the most attempts, found real misses and no fuel counted twice, and checked no other match. In qualification 19 the blue human player
+  gets 84 of 271 fuel, and pictures from four moments show it thrown in over the wall. That a team was absent (10 in 10 matches) was judged by two Claude agents each; no
+  person confirmed it. 9779 stood half hidden under a trench in qualification 66, so its numbers are left out.
+  Two tags on the red wall sit 5 to 6 inches from where the camera fit puts them; the feet of the towers, looked at in three matches, fit within about 3 inches.
 - **Tallahassee** (Florida): 81 of 83 matches, with every alliance total exactly the official one and no match with less than 60% of its
   names confirmed. Fuel per robot fits the official ratings well (correlation 0.95). 3.3% of the fuel has no source, because robots score
   from behind their own hub, where the camera cannot see them. In 80 matches the camera shows only part of a human player's throws. In
