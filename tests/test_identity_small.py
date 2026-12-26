@@ -84,12 +84,24 @@ def test_score_windows_hands_the_crops_over_and_leaves_out_tiny_ones():
     d, crops = _crops(3)
     d.loc[1, ["y1"]] = 13.0
     S, items, tm = I.score_windows(r, d, crops, I.WINDOW_SETS["few4"], 48)
-    assert items == [(0, "band"), (2, "band")] and S.shape == (2, 6) and (S.argmax(1) == 0).all()
+    assert items == [(0, "strip"), (2, "strip")] and S.shape == (2, 6) and (S.argmax(1) == 0).all()
     assert {"model_calls_s", "score_wall_s", "preprocess_cpu_s"} <= set(tm)
     a = SM.number_scores(r.digits(np.zeros((1, SM.H, SM.W, 3), np.uint8)), r.candidates)[0]
     assert np.allclose(S[0], 2 * a)          # the cut of 5 becomes the pipeline's 10
     S, items, _ = I.score_windows(r, d.iloc[:0], [], I.WINDOW_SETS["few4"], 48)
     assert S.shape == (0, 6) and items == []
+
+
+def test_no_medians_are_taken_off():
+    """a one-digit number is unlikely on most strips; that must not turn a weak look at it into a read"""
+    teams = {"red": [8, 701, 2135], "blue": [1, 2, 3]}
+    S = np.tile([-60.0, -20, -20, -30, -30, -30], (9, 1))
+    S[0] = [-20, -22, -30, -30, -30, -30]
+    d = pd.DataFrame({"alliance": ["red"] * 9})
+    sc = I.read_scores(d, S, [(i, SM.WINDOW) for i in range(9)], teams)
+    assert sc.pred[0] == 8 and sc.margin[0] == 2
+    old = I.read_scores(d, S, [(i, "band") for i in range(9)], teams)
+    assert old.margin[0] > 30
 
 
 def test_the_switch(tmp_path):

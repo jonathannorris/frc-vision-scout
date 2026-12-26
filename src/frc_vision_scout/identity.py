@@ -729,7 +729,7 @@ def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_n
     """Per crop: PMI scores (raw minus the per-team median over all windows used), best over windows, the
     alliance's three candidates, pred / margin. window_names restricts to a subset of windows (studies). short
     (FRC_IDENTITY_SHORT): the medians of the wide slices (identity_short.medians)."""
-    from .identity_short import medians
+    from .identity_short import SMALL, medians
 
     six = teams["red"] + teams["blue"]
     W = pd.DataFrame(S, columns=[f"s{t}" for t in six])
@@ -738,7 +738,7 @@ def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_n
     if window_names is not None:
         W = W[W.window.isin(window_names)]
     cols = [f"s{t}" for t in six]
-    W[cols] = W[cols] - (medians(S, items, short) if short else W[cols].median())
+    W[cols] = W[cols] - (medians(S, items, short) if short or items and items[0][1] == SMALL else W[cols].median())
     best = W.groupby("i")[cols].max()
     out = d.loc[best.index].copy()
     out["n_windows"] = W.groupby("i").size().loc[best.index].to_numpy()

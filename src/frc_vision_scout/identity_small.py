@@ -8,7 +8,9 @@ or a corner needs no rules of its own.
 It was trained on strips of finished matches with the names the pipeline gave the robots, and on the same strips with a random number painted on: the
 second half is what makes it read digits. Without it, it knew the training robots by their looks and guessed on others.
 
-What follows is as with the big reader: scores less their medians, margins, doubts, the tie of the end views, weak reads. `cut` in the weights file is
+What follows is as with the big reader (margins, doubts, the tie of the end views, weak reads), but for one thing: no medians are taken off the scores.
+They are probabilities of a closed set already. The median of a one-digit number is far below that of a long one, so taking it off made a clear "8" out of a
+small logo (2026cancmp_qm114: 701 confirmed as 8 for 11 s). `cut` in the weights file is
 the margin that counts as a read; scores are scaled so that it lands on 10, the margin the rest of the pipeline knows. The network needs torch only."""
 from __future__ import annotations
 
@@ -17,7 +19,7 @@ import time
 import numpy as np
 
 H, W, BLANK, DIGITS = 48, 192, 10, 5
-WINDOW = "band"          # the name of the whole strip among identity's windows
+WINDOW = "strip"         # the window's name in the score files; identity_short.medians knows it
 BATCH = 256
 
 
