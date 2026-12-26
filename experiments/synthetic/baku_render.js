@@ -18,6 +18,8 @@ return (async () => {
 //         continuous (true for contiguous ranges): key the hub shaders and clocks. false restores manual updates
 //         png_compression (saved setting, normally 15): 0 to 100 for Blender's PNG writer.
 //           Baku 0.7.5's native sequence writer ignores this setting.
+//         frame_step (1; sequence only): the clip's pictures are this many Blender frames apart. bumper_set.py puts moments that
+//           have nothing to do with each other side by side this way, each with room for its own shutter
 //         ray_plan: optional field-only fisheye from render_camera.py (sequence only)
 //         fuel_slots (true with fuel_instances): when building, keep the number of balls drawn the same in every frame
 //         people_instances (true with fuel_instances): when building, draw the people's moving pieces from tables, not as animated objects
@@ -1781,6 +1783,8 @@ if (P.cad_probe) {
 }
 
 const frames = JOB.blender_frames;
+const STEP = P.frame_step ?? 1;
+if (STEP !== 1 && (P.order !== 'sequence' || !P.continuous || JOB.views?.length)) throw new Error('frame_step is for a continuous sequence without other views');
 // frame_range [a, b) lets a long clip be rendered in several runs: one run holds at most 2,000,000 live script
 // objects in Baku, which a 3.5 MP frame of this scene reaches after about 286 frames.
 const todo = P.frames ?? frames.map((_, i) => i).filter(i => !P.frame_range || (i >= P.frame_range[0] && i < P.frame_range[1]));
@@ -2332,7 +2336,7 @@ if (P.order === 'sequence') {
   for (const i of todo) {
     const last = runs[runs.length - 1];
     const sig = continuous ? null : stateOf(i);
-    if (last && last.sig === sig && frames[i] === frames[last.items[last.items.length - 1]] + 1 && last.items.length < (P.run_frames ?? (continuous ? todo.length : 1000))) last.items.push(i);
+    if (last && last.sig === sig && frames[i] === frames[last.items[last.items.length - 1]] + STEP && last.items.length < (P.run_frames ?? (continuous ? todo.length : 1000))) last.items.push(i);
     else runs.push({sig, items: [i]});
   }
   // The ID pass can only join adjacent frames. The changing timer and
@@ -2345,6 +2349,7 @@ if (P.order === 'sequence') {
     else idRuns.push({items:[i]});
   }
   const keep = [scene.frame_start, scene.frame_end, r.filepath];
+  if (STEP !== 1) scene.frame_step = STEP;
   // One run of frames as one animation render. Baku 0.5 lets a script call Blender's own operator, which writes
   // <name>_b<blender frame>.png. Baku 0.6 refuses that call ("Use ba.render.frame or ba.render.sequence"), so there
   // the run goes through ba.render.sequence, which writes <name>/frame_<blender frame>.png. finish.py reads both.
@@ -2365,7 +2370,7 @@ if (P.order === 'sequence') {
         notes.push(`animation renders go through ba.render.sequence: ${String(e).slice(0, 120)}`);
       }
     }
-    const res = await ba.render.sequence({out_dir: `${OUT}/${name}`, frame_start: a, frame_end: b, chunk_size: b - a + 1,
+    const res = await ba.render.sequence({out_dir: `${OUT}/${name}`, frame_start: a, frame_end: b, chunk_size: b - a + 1, ...(STEP !== 1 ? {frame_step: STEP} : {}),
                                           device: r.engine === 'CYCLES' ? P.device : 'AUTO'});
     if (P.native_optix && (res.engine !== r.engine || res.device !== (r.engine === 'CYCLES' ? 'OPTIX' : 'GPU')))
       throw new Error('Unexpected sequence device ' + res.engine + ':' + res.device);

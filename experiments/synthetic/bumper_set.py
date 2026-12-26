@@ -292,6 +292,47 @@ def around(frames, wanted):
     return np.flatnonzero(keep)
 
 
+STEP = 3
+
+
+def pack(part, wanted):
+    """Put a part's moments side by side: picture k is Blender frame 2+3k, with the frame before and after it as they were.
+
+    The renderer then draws them as one clip and keeps the scene on the card, instead of loading it for every picture. Between two
+    pictures everything jumps, outside every shutter."""
+    w = np.asarray(wanted)
+    old = (w[:, None]+[-1, 0, 1]).ravel()
+    new = (2+STEP*np.arange(len(w))[:, None]+[-1, 0, 1]).ravel()
+
+    def rows(R):
+        last = {q[0]: q for q in R}                                  # one key a frame, the last written, as the renderer has it
+        R = [last[f] for f in sorted(last)]
+        width = max(map(len, R))
+        A = np.array([list(q)+[0.]*(width-len(q)) for q in R], float)
+        return [[int(t), *v] for t, v in zip(new, np.column_stack([np.interp(old, A[:, 0], A[:, c]) for c in range(1, width)]).round(5).tolist())]
+    out = {**part, "blender_frames": new[1::3].tolist(), "source_frames": [part["source_frames"][part["blender_frames"].index(f)] for f in wanted]}
+    out["keys"] = {n: rows(v) for n, v in part["keys"].items()}
+    where = {}
+    for o, t in zip(old.tolist(), new.tolist()):
+        where.setdefault(o, []).append(t)
+    out["visible"] = {n: sorted(t for f in v for t in where.get(f, [])) for n, v in part["visible"].items()}
+    out["movers"] = []
+    for m in part["movers"]:
+        if len(m["frames"]) > 1:
+            R = rows([[f, *a, *b] for f, a, b in zip(m["frames"], m["loc"], m["quat"])])
+            m = {**m, "frames": [q[0] for q in R], "loc": [q[1:4] for q in R], "quat": [q[4:] for q in R]}
+        out["movers"].append(m)
+    fb = part["floor_balls"]
+    first = lambda g: next((int(new[3*k+1])-1 for k, f in enumerate(w) if f >= g), None)      # gone from the first picture on that is later
+    out["floor_balls"] = {**fb, "tracks": {i: rows(v) for i, v in fb.get("tracks", {}).items()},
+                          "gone_at": [None if g is None else first(g) for g in fb["gone_at"]]}
+    hub = part["hub_lights"]
+    dark = {al: set(v) for al, v in hub["off"].items()}
+    out["hub_lights"] = {**hub, "off": {al: [int(t) for o, t in zip(old, new) if int(o) in v] for al, v in dark.items()}}
+    out["dynamic_text"] = {n: {str(int(t)): by[str(int(o))] for o, t in zip(old, new) if str(int(o)) in by} for n, by in part.get("dynamic_text", {}).items()}
+    return out
+
+
 def make_job(a):
     rng = np.random.default_rng(a.seed)
     look = Path(a.look)
@@ -408,7 +449,7 @@ def make_job(a):
             at = around(m["frames"], wanted)
             part["movers"].append({**m, **{f: [m[f][j] for j in at] for f in ("frames", "loc", "quat")}})
         part["id_colors"] = {n: v for n, v in job["id_colors"].items() if n in there or n not in robots and n not in old}
-        (out/f"part{k}.json").write_text(json.dumps(part, separators=(",", ":")))
+        (out/f"part{k}.json").write_text(json.dumps(pack(part, wanted.tolist()), separators=(",", ":")))
         (out/f"part{k}.txt").write_text(",".join(map(str, mine)))
     small = {k: job[k] for k in ("camera", "event_look", "match", "fps")}
     (out/"set.json").write_text(json.dumps(dict(match=job["match"], seed=a.seed, camera=cam, event=job["event_look"]["event"], frames=sorted(chosen), source={i: job["source_frames"][i] for i in chosen},

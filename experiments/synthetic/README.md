@@ -3179,8 +3179,12 @@ box, heading, and for each side what is on it, how far it faces the camera and t
 - The full event look was too soft: beside real crops of the same camera, soft .74 lost the figures. The crops use 0 to .45 with more sharpening.
 - The visible share does not count blur or slant. Robots under 20% are left out (`--min-visible`).
 - These are simulated: keep them marked as such.
-- **Large set** (asked for by the reader's trainer; built, not drawn yet): one set per event, 220 moments, 48 robot bodies and about 450 covers with 370 different numbers, meant to give about 1,000 crops. Lengths are
+- **Large set** (asked for by the reader's trainer, drawn on the home PC from 26 December): one set per event, 220 moments, 48 robot bodies and about 450 covers with 370 different numbers, meant to give about 1,000 crops. Lengths are
   dealt from a deck (1 to 5 digits: 15, 15, 20, 40, 10%), five digits only from 10000 to 11999, half of the one and two digit numbers beside the corner. At least 40% of the number shows on its best side; about 8%
   of the crops show no part of it and say `readable: false`. A robot's other printed numbers are left off, they would contradict the label.
-  `pc/bumper_set.sh` draws a set in four parts, alone on the card under the shared lock, and stops for good at the first error.
+  `pc/bumper_set.sh` draws one part of every match's set in turn, alone on the card under the shared lock, and stops for good at the first error.
+- **Moments that have nothing to do with each other, drawn as one clip.** One render call per picture loaded the scene again each time, and the card stood idle more than half of it. `pack` puts a part's 20 moments three
+  Blender frames apart, each with the frames before and after it as they were, and `baku_render.js` draws them with `order: sequence`, `continuous` and the new `frame_step: 3`, the scene kept on the card. 20 pictures of
+  one match: 179 s before, 100 s now (18 s of that the scene build; a mask 0.16 s instead of 1.94), at the same settings. The same 20 moments drawn both ways: 97 crops each, the same robots, numbers and boxes.
+- Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.
