@@ -865,6 +865,8 @@ def stall_export(rec: dict, fm, ev: dict, fps: float) -> dict:
     """meta.json broadcast_stalls: the stall rule's result (stalls.py) for the page and for later stages. cuts:
     [[first, end), ...] video frames that are not match time (in them every per-frame field holds the frame before
     the cut); match_s: the match's length in match time."""
+    from . import stalls as ST
+
     ms, me = ev.get("match_start"), ev.get("match_end")
     win = (me - max(0, ms)) if ms is not None and me is not None else None
     return {"rule": rec.get("rule"), "cuts": [list(c) for c in fm.cuts], "unseen": [list(c) for c in fm.unseen],
@@ -876,6 +878,7 @@ def stall_export(rec: dict, fm, ev: dict, fps: float) -> dict:
                                                "applied")} | {"clock": {k: (x.get("clock") or {}).get(k) for k in
                                                                          ("frozen_value", "resumed_value",
                                                                           "offset_frames", "spread_frames")}}
+                       | ({"note": n} if (n := ST.picture_note(x, ev, fps)) else {})      # one sentence for the match page
                        for x in rec.get("stalls") or []],
             "notes": rec.get("notes") or [],
             "how": "frames stay video frames (the page seeks the video by frame); cut frames hold the last frame "

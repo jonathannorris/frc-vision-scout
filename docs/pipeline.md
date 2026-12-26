@@ -306,6 +306,8 @@ and field holds the frame before the cut inside it (`tracks.csv` keeps six rows 
 A stretch in which the camera's fit does not hold, such as a broadcast camera that still zooms in when the match starts (2026nytr_qm6), is entered by
 hand in the match's `match.json`: `"no_picture": [{"frames": [first, end], "why": "...", "checked_by": "..."}]`. It stays match time, but the field camera's
 detections and launches there are not used, so there are no positions, speeds or attempts from it. `meta.json` `broadcast_stalls` lists it with its reason.
+A stretch of 5 seconds or more also gets a sentence for the match page in the stall's `note`, shown beside the notes on gaps in the recording; `"page_note": "..."` in the
+entry gives the sentence itself. Fuel scored while no picture is shown goes to no robot. The same entry serves a black or broken picture anywhere in the match.
 When the field is first shown more than half a second after the match start, because of such a stretch or because the video begins late, the auto view gives
 no starting place (`start.not_shown_s` says how long), and the pages say so:
 the first place seen later is not where a robot started. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
