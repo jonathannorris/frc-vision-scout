@@ -76,6 +76,14 @@ test("a match whose scoreboard broke: dashes from then on, no zeros, and the aut
   assert.match(html, /Its fuel is not known: the scoreboard in the video broke\. In auto it scored about <b>7<\/b>\./); assert.doesNotMatch(html, /null|NaN|undefined/);
   assert.equal(n[0], "7"); assert.ok(n.length > 1 && n.slice(1).every((x) => x === "–"), n.join());
 });
+test("a part of the match the broadcast did not show: dashes, no zeros, and no word of a broken scoreboard (not_shown.py)", () => {
+  const m = meta(), gone = { fuel_est: null, fuel_low: null, fuel_high: null, fuel_not_known: true, not_shown: true }, per = (period, o) => ({ slot: "R1", period, ...o });
+  Object.assign(m, { events: {}, hub_active_by_period: {}, not_shown: { periods: ["auto"] }, tables: { ...m.tables, robot_fuel: [per("auto", gone), per("shift1", { fuel_est: 3, fuel_low: 2, fuel_high: 4 }), per("shift2", { fuel_est: 0, fuel_low: 0, fuel_high: 1 }), per("total", gone)] } });
+  for (const t of ["scouting_summary", "robot_summary"]) for (const r of m.tables[t] || []) for (const k of Object.keys(r)) if (!["slot", "team", "alliance", "detected_frac"].includes(k)) r[k] = null;
+  const html = robotDetail(m, "R1", "heat"), n = [...html.matchAll(/<b>([^<]*)<\/b><span class="pl">/g)].map((x) => x[1]);
+  assert.deepEqual(n.slice(0, 3), ["–", "3", "0"]);
+  for (const h of [html, compareHtml(m, figs(null), "R1"), scoutingTable(m, figs(null))]) assert.doesNotMatch(h, /scoreboard|null|NaN|undefined/);
+});
 test("fuel by shift where the shifts were not all read: no made-up zeros", () => {
   const per = (period, n) => ({ slot: "R1", period, fuel_est: n, fuel_low: n, fuel_high: n });
   const show = (rows) => { const m = meta(); Object.assign(m, { events: {}, hub_active_by_period: {}, tables: { ...m.tables, robot_fuel: rows } });

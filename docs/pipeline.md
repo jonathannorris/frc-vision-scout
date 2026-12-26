@@ -310,10 +310,29 @@ A stretch of 5 seconds or more also gets a sentence for the match page in the st
 entry gives the sentence itself. Fuel scored while no picture is shown goes to no robot. The same entry serves a black or broken picture anywhere in the match.
 When the field is first shown more than half a second after the match start, because of such a stretch or because the video begins late, the auto view gives
 no starting place (`start.not_shown_s` says how long), and the pages say so:
-the first place seen later is not where a robot started. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
+the first place seen later is not where a robot started. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
+into the match (Durham qualifications 29, 30, 33, 38, 39 and 42; Humber 19, 23, 24, 26, 28 and 31 to 40); nothing else in them changed. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
+
+**A part of the match that was not shown at all is not known, not 0** (`not_shown.py`, 26 Dec 2026). At 2026txcmp2_qm6 the main camera was black for the
+first 44 s, and all six robots stood in the tables with 0 fuel in auto (officially 42 and 97), which then counted in their averages. The parts are auto, the
+transition, the four shifts and the end game. One counts as not shown when less than 1 second of it was on the video: because of the stretches above, because the
+video begins later, or because the recording lacks it. The exporter then
+
+- sets every number of the six robots for that part to null (fuel, attempts, passes, seconds), with `"not_shown": true` on the row, and the sums that need it
+  too: teleop when a shift is missing, and everything counted over the whole match (fuel, attempts, distance, speeds, zones, grade) when any part is;
+- gives no places for it: no position, path, heat or zone seconds, and no auto (`has_track` false, `start.not_shown_s`). A guess is no place;
+- writes `meta.json` `not_shown`: `{"rule", "periods", "shown_s"}`. The score bar, the official count and `alliance_fuel` stay: the fuel of that part has no source.
+
+**In the season figures** a null is in no average, in no ranking and an empty field in the downloads. So a robot's auto average leaves out a match whose auto was not
+shown, and its whole-match averages leave out a match with any part not shown; the parts that were shown still count where a figure is kept for auto and teleop apart.
+`season.json` counts such matches of a team in `not_shown` (they are still in `n`), `season_matches.json` names the parts.
+
+A part shown only in part keeps its numbers: they are too low by what was not seen, and nothing says by how much. `python -m frc_vision_scout.not_shown` lists both
+kinds. Of the 3,793 matches on the site that day none had a part that was not shown at all; 130 had 140 parts of which 1.1 to 12.4 seconds are missing, 747 s
+together. Most are ends that the recording skips (Windsor, Newton) and videos that begin late.
 
 **The field camera's picture moved for good inside a match** (another crop, or the camera was turned): the whole match has one camera fit, so after the move every
 place would be feet off (99 pixels at 2026micmp1_qm35: 27 s of wrong positions). The mapping from the usual picture to the moved one is measured from still
