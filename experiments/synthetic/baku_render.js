@@ -50,6 +50,7 @@ return (async () => {
 //         view_id_engine ('CYCLES'): 'BLENDER_WORKBENCH' draws those masks as wide perspective pictures into
 //           wide_view_<name>, view_id_over (2) times finer than the lens at its centre; vast/lens_masks.py then
 //           looks every lens pixel up in them and writes id_view_<name> (sequence order, plain 'id_' names only)
+//         view_ranges ({}): view name -> [first, end) of the job's pictures it is drawn for (sequence only; unset: all)
 //         view_ids (false): single-sample masks through the end lenses. view_id_color and mask_views
 //           use <name>_id. object_view_ids, fresh_view_ids and ids_only use id_<name>.
 // Writes <job_dir>/render_<tag>/beauty_<i>.png, id_<i>.png and timing.json, the layout finish.py reads.
@@ -2402,7 +2403,8 @@ if (P.order === 'sequence') {
   }
   for (const [v, pass, mask] of viewPasses) {
     const back = beginView(v, mask);
-    for (const run of runs) {
+    const span = P.view_ranges?.[v.name];                     // a view that is on the air for part of the match only
+    for (const run of span ? runs.map(q => ({...q, items: q.items.filter(i => i >= span[0] && i < span[1])})).filter(q => q.items.length) : runs) {
       applyFrame(run.items[0], mask);
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];

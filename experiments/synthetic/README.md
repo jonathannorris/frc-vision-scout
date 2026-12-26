@@ -3025,3 +3025,38 @@ All 300 pictures took 54 minutes and about $0.60 with rent and traffic.
 Not done: a whole match, robot masks, the later cage cameras in motion. The scripts that fitted these paths and wrote the motion file
 work on one match and are not in the repo yet. Known differences: people do not stand where the real ones
 stood, the far crowd is less dense, and robots look cleaner than the real ones.
+
+### Earlier seasons: the 2024 Ontario provincial final, first stills (25 December)
+
+The code for 2024 (CRESCENDO) is in `y2024/`, built like `y2025/` and sharing its parts, its people and the renderer:
+
+- `cad24.py` turns FIRST's 2024 field CAD, which has no colours at all, into a file with a surface per part, chosen by part name.
+- `field24.py` adds carpet and tapes, tags, displays, the prints on stage, speaker and subwoofer (drawn here, no artwork copied) and the note.
+  `venue24.py` is the dark hall with the bright field, `layout24.py` that broadcast's screen with its "Amplified!" flags.
+- `robots24.py` and `robots24_parts.py`: the six robots, modelled by an outside model (GPT-6.3 Astra) from the broadcast and compared by it with
+  29 frames; 16,000 to 39,000 faces each. Checked again by Claude: same result on every build, no broken faces, every surface known, nothing
+  below the floor over their whole travel. Collisions between a robot's own parts were not tested. `robots24_preview.py` is its flat preview.
+- `build24.py` makes a job from a list of moments and `finish24.py` puts the pictures into the screen. `stills_2024oncmp_f1m1.json` has three
+  moments (2:09, 1:16 and 0:06 on the clock): places from the season-2024 tracks, fronts and notes read from the video by Claude.
+
+Cameras fitted for this match by Claude: 0.66 px on the tags for the field camera, 0.68 and 0.88 px for the end cameras, which stay the same
+for the whole match. The colour curves were set from matching still surfaces.
+
+Not done: anything that moves. Known differences: the people are not where the real ones stood, the first rows are emptier, the station walls
+are duller than the real tread plate, and the big screen behind the red end is blank.
+
+### Tried: Bloodshot instead of Cycles (25 December)
+
+A sub-agent moved the 2025 clip's field picture to [Bloodshot](https://github.com/anomalyco/bloodshot), a Vulkan and Metal path tracer, and timed
+both on one RTX 4090 with an i9-14900KF. Field picture only, 2250 x 753, motion blur:
+
+| | seconds a picture |
+|---|---|
+| Cycles with `people_instances`, 16 samples and denoiser | 1.0 |
+| Cycles without it | 5.5 |
+| Bloodshot, 16 samples and an added denoiser | 2.4 |
+| Bloodshot, 64 samples and the denoiser, about equal noise | 8.2 |
+
+So we stay with Cycles. Bloodshot also needed changes to draw the scene at all (cloth sheen off, a higher memory limit, shadows through clear
+sheets, a denoiser), and it has no fisheye lens for the end views. Equal noise was judged on one picture. `people_instances` (the moving
+people as grouped instances) is what made Cycles about six times faster that day, with a mean difference of 0.4 of 255.

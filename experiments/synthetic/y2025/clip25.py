@@ -8,7 +8,7 @@ The motion file (written from the match's tracks and a reading of the video):
     robots    team -> path [[frame, x, y, yaw], ...] and lift, arm, intake [[frame, value], ...], joined by smooth curves
     reef      what hangs on the reefs all through; staged, net, coral, algae: pieces that lie still, as in the stills
     pieces    things that move: {kind, steps}. A step holds from "f" [first, last]:
-                 {"held": team}  {"node": [alliance, branch, level]}  {"at": [x, y, z], "axis": [..]}  {"roll": [[frame, x, y], ...]}
+                 {"held": team} ("out": metres further out of the claw)  {"stow": team}, inside the robot  {"node": [alliance, branch, level]}  {"at": [x, y, z], "axis": [..]}  {"roll": [[frame, x, y], ...]}
               and between two steps the piece travels, in an arc of height "hop" (metres) if the later step says so.
 """
 from __future__ import annotations
@@ -61,7 +61,10 @@ def slerp(a, b, u):
     return (np.sin((1 - u) * w) * a + np.sin(u * w) * b) / np.sin(w)
 
 
-def held(team, at, joints, kind):
+STOWED = np.array([-.08, 0, .32])                                    # a coral lying across the inside of a robot
+
+
+def held(team, at, joints, kind, out=0.):
     """Place and turn of a piece in a robot's claw. at: x, y, yaw (degrees), z."""
     j, p0, ax = R25.HOLD[team]
     px, py, pz, _, ry, _ = joints[j]
@@ -72,6 +75,7 @@ def held(team, at, joints, kind):
     Z = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
     if kind == "algae":
         p = p + d * (F25.ALGAE_R - .05)
+    p = p + d * out
     return Z @ p + [at[0], at[1], at[3]], F25.quat([1, 0, 0], Z @ d)
 
 
@@ -113,7 +117,12 @@ def travel(piece, F, bots, rng):
                 i = f - f0
                 if "held" in st:
                     R = bots[st["held"]]
-                    P[i], Q[i] = held(st["held"], R.at[i], R.joints[i], piece["kind"])
+                    P[i], Q[i] = held(st["held"], R.at[i], R.joints[i], piece["kind"], st.get("out", 0.))
+                elif "stow" in st:
+                    x, y, h, z = bots[st["stow"]].at[i]
+                    c, s = np.cos(np.radians(h)), np.sin(np.radians(h))
+                    P[i] = [x + c * STOWED[0], y + s * STOWED[0], z + STOWED[2]]
+                    Q[i] = F25.quat([1, 0, 0], [-s, c, 0])
                 elif "node" in st:
                     P[i], ax = F25.node(*st["node"])
                     Q[i] = F25.quat([1, 0, 0], ax)
@@ -136,9 +145,11 @@ def travel(piece, F, bots, rng):
 
 
 def shoved(P, kind, bots, skip=()):
-    """A piece lying on the floor gives way to the bumpers, and stays where it was pushed. skip: robots that pick this piece up."""
+    """A piece lying on the floor gives way to the bumpers, and stays where it was pushed until its own path moves on.
+    skip: (robot, first row, last row) while that robot picks this piece up or drops it."""
     r, low = (F25.ALGAE_R, F25.ALGAE_R + .05) if kind == "algae" else (.11, F25.CORAL_R + .05)
-    P, off = P.copy(), np.zeros(2)
+    P, off, own = P.copy(), np.zeros(2), P.copy()
+    near = np.min([abs(R.at[:, :2] - P[:, :2]).max(1) for R in bots.values()], 0)
     for i in range(len(P)):
         if P[i, 2] < -1:
             continue
@@ -146,10 +157,14 @@ def shoved(P, kind, bots, skip=()):
             off = off * .85
             P[i, :2] += off
             continue
+        if i and own[i - 1, 2] > -1:                                  # on its way again: back to its own path
+            off = off * max(0., 1 - 1.5 * np.linalg.norm(own[i, :2] - own[i - 1, :2]))
+        if not off.any() and near[i] > 1.:
+            continue
         q = P[i, :2] + off
         for _ in range(4):
             for t, R in bots.items():
-                if t in skip:
+                if any(t == k and a <= i <= b for k, a, b in skip):
                     continue
                 x, y, h = R.at[i, :3]
                 c, s = np.cos(np.radians(h)), np.sin(np.radians(h))
@@ -236,7 +251,7 @@ def main():
                 tracks.append(dict(kind=kind, note="pushed", xyz=np.round(P[PAD:-PAD], 3).tolist()))
     for piece in spec["pieces"]:
         P, Q = travel(piece, F, bots, rng)
-        P = shoved(P, piece["kind"], bots, {st["held"] for st in piece["steps"] if "held" in st})
+        P = shoved(P, piece["kind"], bots, [(st.get("held", st.get("stow")), st["f"][0] - F[0] - 30, st["f"][1] - F[0] + 25) for st in piece["steps"] if "held" in st or "stow" in st])
         for i in range(1, len(Q)):
             if Q[i] @ Q[i - 1] < 0:
                 Q[i] = -Q[i]
@@ -260,7 +275,7 @@ def main():
             c, q = np.cos(np.radians(h)), np.sin(np.radians(h))
             V = np.vstack([np.asarray(p["verts"]) for p in R25.posed(R.model, R.joints[i]) if p["kind"] == "mesh"]) @ np.array([[c, q, 0], [-q, c, 0], [0, 0, 1]]) + [x, y, z]
             uv = SC.project(cam, V)
-            has = [p["kind"] for p in spec["pieces"] for st in p["steps"] if st.get("held") == t and st["f"][0] <= f <= st["f"][1]]
+            has = [p["kind"] for p in spec["pieces"] for st in p["steps"] if t in (st.get("held"), st.get("stow")) and st["f"][0] <= f <= st["f"][1]]
             row.append(dict(slot=s, team=t, alliance=R.model["alliance"], x=float(x), y=float(y), yaw=float(np.radians(h)), lift_m=float(R.v["lift"][i]), arm_deg=float(R.v["arm"][i]),
                             intake_deg=float(R.v["intake"][i]), holds=has[0] if has else None, bumper_uv=SC.project(cam, [[x, y, z + .10]])[0].tolist(),
                             box_amodal=[float(v) for v in (*np.nanmin(uv, 0), *np.nanmax(uv, 0))]))
