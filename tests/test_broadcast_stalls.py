@@ -307,6 +307,21 @@ def test_no_picture_by_hand_is_match_time_without_detections(monkeypatch, tmp_pa
         raise AssertionError(bad)
 
 
+def test_a_long_stretch_without_a_picture_gets_a_sentence_for_the_match_page():
+    from frc_vision_scout import dashboard_export as DE
+
+    E, who = {"match_start": 200, "match_end": 5000}, {"why": "black", "checked_by": "Claude"}
+
+    def notes(*entries):
+        rec = {"rule": ST.RULE, "stalls": ST.no_picture([{**who, **e} for e in entries]) + [{"kind": "stall_rewind", "applied": True}]}
+        return [x.get("note") for x in DE.stall_export(rec, ST.FrameMap(), E, 30.0)["stalls"]]
+
+    assert notes({"frames": [200, 1526]}) == ["The broadcast did not show the first 44 seconds of this match. What the robots did in that time is not recorded.", None]
+    assert notes({"frames": [1000, 1217]})[0].startswith("The broadcast did not show a usable picture for 7 seconds of this match.")
+    assert notes({"frames": [200, 340]}) == [None, None] and notes({"frames": [0, 340]}) == [None, None]      # under 5 s of the match
+    assert notes({"frames": [200, 1526], "page_note": "The main camera was black."})[0] == "The main camera was black."
+
+
 def test_a_start_the_broadcast_did_not_show_is_not_a_starting_place():
     """the field first shown more than half a second after the match start (another picture, or a video that begins late): the export gives no
     starting place, not the first place seen later"""

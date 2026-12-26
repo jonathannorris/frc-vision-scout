@@ -15,14 +15,15 @@ export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 // From 2 seconds, as match_window.py noteworthy(). The fuel of those seconds comes on the bar at once (closing.<alliance>.balls).
 // Matches exported since the fuel stage knows such gaps, anywhere in a match, say it themselves: meta.clock_gaps, a finished sentence
 // or two in each one's "note" (clock_gap.py). There the fuel of the gap goes to no robot, so the text below would be wrong.
+// The same for a stretch in which the broadcast shows no usable picture of the field: meta.broadcast_stalls.stalls, "note" (stalls.py).
 const SKIP_S = 2;
 export function skippedNote(meta) {
-  const told = (Array.isArray(meta.clock_gaps) ? meta.clock_gaps : []).map((g) => g && g.note).filter(Boolean);
-  if (told.length) return told.join(" ");
+  const notes = (l) => (Array.isArray(l) ? l : []).map((g) => g && g.note).filter(Boolean), told = notes(meta.clock_gaps), dark = notes((meta.broadcast_stalls || {}).stalls).join(" ");
+  if (told.length) return [dark, ...told].filter(Boolean).join(" ");
   const w = meta.match_window || {}, s = (w.bar || {}).clock_vs_video_s;
-  if (w.applied === false || !fin(s) || s < SKIP_S) return "";
+  if (w.applied === false || !fin(s) || s < SKIP_S) return dark;
   const fuel = AL.some(([a]) => ((w.closing || {})[a] || {}).balls > 0);
-  return `The recording skips about the last ${Math.round(s)} seconds of this match.${fuel ? " The score bar still gives each alliance's total, but the video does not show who scored in those seconds, so most of that fuel is split between the robots by estimate." : ""}`;
+  return `${dark && `${dark} `}The recording skips about the last ${Math.round(s)} seconds of this match.${fuel ? " The score bar still gives each alliance's total, but the video does not show who scored in those seconds, so most of that fuel is split between the robots by estimate." : ""}`;
 }
 
 // {n, screen} of an alliance: our count, and whether it is the result screen's. A screen the pipeline did not use ("why") is not used here

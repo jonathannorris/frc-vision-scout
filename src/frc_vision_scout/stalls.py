@@ -797,15 +797,34 @@ _CACHE: dict = {}
 def no_picture(entries: list | None) -> list[dict]:
     """match.json "no_picture", entered by hand: stretches of the match in which the camera's fit does not hold, such as a broadcast camera that
     still zooms in when the match starts (2026nytr_qm6). [{"frames": [first, end), "why": ..., "checked_by": ...}]. They stay match time, but
-    nothing is measured there: no detections, positions, speeds or attempts of the field camera."""
+    nothing is measured there: no detections, positions, speeds or attempts of the field camera. "page_note": a finished sentence for the match
+    page, in place of picture_note()'s."""
     out = []
     for e in entries or []:
         a, b = (int(x) for x in e["frames"])
         if b <= a or not e.get("why") or not e.get("checked_by"):
             raise ValueError(f"no_picture: frames [first, end), why and checked_by are needed: {e}")
         out.append({"kind": "no_picture", "period": None, "first_frame": a, "end_frame": a, "frames": 0, "seconds": 0.0, "unseen": [a, b], "applied": True,
-                    "clock": {}, "how": f"{e['why']} (checked by {e['checked_by']}): match time without a usable picture, nothing cut"})
+                    "clock": {}, "how": f"{e['why']} (checked by {e['checked_by']}): match time without a usable picture, nothing cut",
+                    **({"page_note": str(e["page_note"])} if e.get("page_note") else {})})
     return out
+
+
+NOTE_MIN_S = 5.0     # a shorter stretch without a picture gets no sentence on the match page
+
+
+def picture_note(stall: dict, events: dict, fps: float) -> str:
+    """The match page's sentence about a stretch without a usable picture (no_picture), "" for a short one and for the other kinds of stall."""
+    if stall.get("kind") != "no_picture" or stall.get("applied") is False:
+        return ""
+    (a, b), ms = stall["unseen"], events.get("match_start") or 0
+    s = (min(b, events.get("match_end") or b) - max(a, ms)) / fps
+    if s < NOTE_MIN_S:
+        return ""
+    if stall.get("page_note"):
+        return stall["page_note"]
+    what = f"did not show the first {round(s)} seconds" if a <= ms else f"did not show a usable picture for {round(s)} seconds"
+    return f"The broadcast {what} of this match. What the robots did in that time is not recorded."
 
 
 def for_match(match_id: str, od: Path | None = None) -> dict:
