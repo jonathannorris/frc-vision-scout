@@ -602,16 +602,20 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     ev["teleop_start"] = int(max(0, fr[i219] - cfg.FPS)) if i219 is not None else None
     if i219 is not None and i_auto0 is not None:
         _limit_auto(ev, t, fr, i19, i_auto0)
-    if i219 is None and i_auto0 is not None and t[i_auto0] > game.AUTO_S:
-        # no transition graphic read: the timer went from the auto countdown straight to the teleop countdown
+    if i219 is None and i_auto0 is not None:
+        # no transition graphic read: the timer went from the auto countdown straight to the teleop countdown; or 0:00 was read, but the clock
+        # jumped over the first value of the countdown (2026vtbur_qm59: 2:19 for 3 frames)
+        zero = t[i_auto0] <= game.AUTO_S
         ck = _clock_only_teleop(t, fr, i19, i_auto0)
         if ck is not None:
             ev["teleop_start"] = ck["teleop_start"]
+            if zero:
+                ck.pop("auto_end", None)
             if "auto_end" in ck:
                 ev["auto_end"] = ck["auto_end"]
             i219 = ck["i_first"]   # the countdown search below starts at the first teleop change used
             ev["clock_only_note"] = (
-                f"no 0:00 / 2:20 transition read; teleop_start from the median of the first {ck['n']} teleop countdown "
+                f"{'the first value of the teleop countdown not read' if zero else 'no 0:00 / 2:20 transition read'}; teleop_start from the median of the first {ck['n']} teleop countdown "
                 f"changes" + (", auto_end from the last auto countdown change" if "auto_end" in ck else "")
                 + "; match_end as usual from the countdown")
     i_end = _first_run(t == 0, start=i219) if i219 is not None else None

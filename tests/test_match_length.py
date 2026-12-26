@@ -126,3 +126,14 @@ def test_a_replay_behind_a_frozen_score_bar_is_cut():
     ov.loc[(ov.frame >= a) & (ov.frame < b), "timer_s"] = 57.0
     r = ST.detect(ov, ev, FPS, det)
     assert r["cuts"] == [list(truth[0])], (r["cuts"], truth)
+
+
+def test_a_clock_that_skips_the_first_teleop_value():
+    """2026vtbur_qm59: 0:00 and 2:20 were read, but the picture jumped a second and 2:19 stood for 3 frames only; the match had no teleop and no end."""
+    n = 30
+    t = [np.nan] * 60 + [20.0] * n + [v for v in range(19, 0, -1) for _ in range(n)] + [0.0] + [140.0] * 175 + [139.0] * 3 + [v for v in range(138, 0, -1) for _ in range(n)] + [0.0] * 90
+    df = pd.DataFrame({"frame": range(len(t)), "timer_s": t, "shift_num": np.nan, "red_score": 0, "blue_score": 0})
+    _, ev = OV.derive_phases(df)
+    f138 = t.index(138.0)
+    assert ev["match_start"] == 60 and ev["auto_end"] == t.index(0.0) and ev["teleop_start"] == f138 - 60 and ev["match_end"] == f138 + 138 * n
+    assert "not read" in ev["clock_only_note"]
