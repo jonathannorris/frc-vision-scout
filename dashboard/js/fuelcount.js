@@ -16,12 +16,14 @@ export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 // Matches exported since the fuel stage knows such gaps, anywhere in a match, say it themselves: meta.clock_gaps, a finished sentence
 // or two in each one's "note" (clock_gap.py). There the fuel of the gap goes to no robot, so the text below would be wrong.
 // The same for a stretch in which the broadcast shows no usable picture of the field: meta.broadcast_stalls.stalls, "note" (stalls.py).
-// Parts of the match of which nothing was shown (meta.not_shown, not_shown.py) are named after that, with what it costs: the robots' numbers over the
+// Parts of the match of which more than half was not shown (meta.not_shown, not_shown.py) are named after that, with what it costs: the robots' numbers over the
 // whole match are null then.
 const SKIP_S = 2, PART = { auto: "auto", shift1: "the transition", shift2: "shift 1", shift3: "shift 2", shift4: "shift 3", shift5: "shift 4", shift6: "the end game" };
 export const partsNotShown = (meta) => ((meta && meta.not_shown) || {}).periods || [];
+// such a part of which the broadcast did show a second or more (meta.not_shown.shown_s): "most of" it is missing, not all
+export const partlyShown = (meta, p) => (((meta && meta.not_shown) || {}).shown_s || {})[p] >= 1;
 export function notShownText(meta) {
-  const l = partsNotShown(meta).map((p) => PART[p]).filter(Boolean);
+  const known = partsNotShown(meta).filter((p) => PART[p]), l = [...known.filter((p) => !partlyShown(meta, p)).map((p) => PART[p]), ...known.filter((p) => partlyShown(meta, p)).map((p) => `most of ${PART[p]}`)];
   return l.length ? `The broadcast did not show ${l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]}, so each robot's fuel and distance for the whole match are not known.` : "";
 }
 export const skippedNote = (meta) => [recordingNote(meta), notShownText(meta)].filter(Boolean).join(" ");

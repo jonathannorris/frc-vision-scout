@@ -638,9 +638,9 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
   scores (`launchKind`), else scoring. `autoBursts` gives the sentence and the maps the timeline's answer; a stretch the export joined from several is what
   most of its time on the timeline is. Team pages load no frames, so they count the same rule from the auto's own rows, which do not say where the fuel
   landed: 34 of 5,230 stretches read differently there (sample of 2,555 robot autos, 26 Dec 2026).
-- `null` in the data is "not known" and shown as a dash or left out, never as 0. A part of the match the broadcast did not show at all
+- `null` in the data is "not known" and shown as a dash or left out, never as 0. A part of the match of which more than half was not shown
   (`meta.not_shown.periods`) is named under the official result and on the Robots tab (`notShownText` in `js/fuelcount.js`); when it is auto, the cards
-  here say "Not shown in the broadcast".
+  here say "Not shown in the broadcast". Where a second or more of the part was shown (`shown_s`) both say "most of" it, "Mostly not shown".
 - Auto times are match time. The export counts them from the first frame of auto on the video, so where the video begins after the match did
   (`start.not_shown_s` on the robots and a negative `events.match_start`) `autoLead` adds the missing seconds to all of them: the sentence, the clock, the
   scrubber, its tooltip and the marks on the map. Where the video runs from the start but shows something else, `match_start` is not negative and nothing is
