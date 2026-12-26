@@ -623,10 +623,15 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
 - The auto video (YouTube or the local file with the optional overlay, as in Playback), played and
   scrubbed over the auto period only (Loop toggle; stops at the end of auto; ±1 s and previous/next 5 s mark buttons), synced to a field map with all six auto paths (detected = solid, estimated =
   dashed and thinner; faint = still to come, bold = driven so far; arrowheads for direction, white dots every 5 s,
-  start = marker in a white/black ring (hollow when the start position was estimated), end = cross, yellow rays where
-  shooting bursts were detected). A scrubber in seconds of auto has
+  start = marker in a white/black ring (hollow when the start position was estimated), end = cross, rays where it sent
+  fuel off: yellow for scoring, light grey for passing, the timeline's colours). A scrubber in seconds of auto has
   the same lanes as Playback's timeline. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
-  wall on the left), with its fuel and that estimate's range (`barHtml`), where it started and when it scored (`autoWords`).
+  wall on the left), with its fuel and that estimate's range (`barHtml`), where it started, when it scored and when it passed (`autoWords`).
+- Scoring or passing, one rule (`mostlyPasses` in `js/data.js`): a stretch in which a robot sent fuel off is passing when it holds more passes than
+  scores (`launchKind`), else scoring. `autoBursts` gives the sentence and the maps the timeline's answer; a stretch the export joined from several is what
+  most of its time on the timeline is. Team pages load no frames, so they count the same rule from the auto's own rows, which do not say where the fuel
+  landed: 34 of 5,230 stretches read differently there (sample of 2,555 robot autos, 26 Dec 2026).
+- `null` in the data is "not known" and shown as a dash or left out, never as 0 (auto the broadcast did not show at all).
 - Auto times are match time. The export counts them from the first frame of auto on the video, so where the video begins after the match did
   (`start.not_shown_s` on the robots and a negative `events.match_start`) `autoLead` adds the missing seconds to all of them: the sentence, the clock, the
   scrubber, its tooltip and the marks on the map. Where the video runs from the start but shows something else, `match_start` is not negative and nothing is

@@ -1,10 +1,10 @@
 // Auto times where the broadcast did not show the start of the match (dashboard/js/autoview.js).
 import test from "node:test"; import assert from "node:assert/strict";
-import { autoLead, autoWords, autoPoints, matchNotShown } from "../../dashboard/js/autoview.js";
+import { autoLead, autoWords, autoPoints, autoBursts, matchNotShown } from "../../dashboard/js/autoview.js";
 
 const robot = (no) => ({ has_track: true, alliance: "red", detected_frac: 1, longest_gap_s: 0, start: no ? { lane: null, not_shown_s: no } : { lane: "depot_bump" }, bursts: [{ t0: 0.9, t1: 2.1 }, { t0: 10, t1: 12.4 }], path: { f0: 0, step: 30, x: [1, null, 2], y: [1, null, 2], status: "d-d" } });
 const meta = (ms, no, a0 = Math.max(0, ms)) => ({ events: { match_start: ms }, auto: { a0, a1: a0 + 475, fps: 30, robots: { R1: { has_track: false }, R2: robot(no) } } });
-const words = (m) => autoWords(m.auto.robots.R2, autoLead(m));
+const words = (m) => autoWords(m.auto.robots.R2, autoBursts(m.auto.robots.R2, m.auto), autoLead(m));
 
 test("the video begins 4.2 s late: every time counts from the start of the match", () => {
   const m = meta(-126, 4.2);

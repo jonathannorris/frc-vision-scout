@@ -81,10 +81,10 @@ export function topRobot(meta) {
 function periodBars(meta, s) {
   const by = fuelByPeriod(meta, s), list = periodsOf(meta);
   if (!Object.keys(by).length) return `<p class="dim">No fuel estimate for this match.</p>`;
-  const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true) || !(meta.tables.robot_fuel || []).some((r) => r.period === p); // no robot has a row: that shift was not told apart
+  const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true) || (by[p] && !fin(by[p].fuel_est)) || !(meta.tables.robot_fuel || []).some((r) => r.period === p); // no robot has a row: that shift was not told apart
   const top = niceMax(Math.max(5, ...list.map((p) => (by[p] && by[p].fuel_high) || 0))), h = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const off = (p) => hub[p] !== undefined && hub[p] <= 0;
-  if (list.every(lost)) return `<p class="dim">Not known: the scoreboard in the video broke.</p>`;
+  if (list.every(lost)) return `<p class="dim">Not known${gone ? ": the scoreboard in the video broke" : " for this match"}.</p>`;
   return `<div class="rb-per">${list.map((p) => { if (lost(p)) return `<div title="${PERIOD_NAME[p]}: not known"><b>–</b><span class="pl"></span><em>${PERIOD_SHORT[p]}</em></div>`;
     const r = by[p], e = est(p), lo = r ? r.fuel_low ?? e : 0, hi = r ? r.fuel_high ?? e : 0;
     return `<div class="${off(p) ? "off" : ""}" title="${esc(`${PERIOD_NAME[p]}: about ${e} fuel${r ? `, could be ${lo} to ${hi}` : ""}${off(p) ? "; its hub was not counting" : ""}`)}"><b>${e}</b><span class="pl"><i class="${p === "auto" ? "au" : ""}" style="height:${h(e)}"></i>${hi > lo ? `<u style="bottom:${h(lo)};height:${h(hi - lo)}"></u>` : ""}</span><em>${PERIOD_SHORT[p]}</em></div>`; }).join("")}</div>`;
@@ -157,7 +157,7 @@ const mapNote = (mode) => (mode === "heat" ? "Yellow is where it spent the most 
 export function scoutingTable(meta, figs = null) {
   const rows = (meta.tables.scouting_summary || []).slice().sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   if (!rows.length) return `<p class="dim">No numbers for this match.</p>`;
-  const rng = (e, l, h) => `${fmt(e)} <span class="dim">(${fmt(l)}–${fmt(h)})</span>`;
+  const rng = (e, l, h) => !fin(e) ? "–" : `${fmt(e)} <span class="dim">(${fmt(l)}–${fmt(h)})</span>`;
   // the season file's columns, so nothing the comparison leaves out on a phone is lost
   const nums = Object.fromEntries(rows.map((r) => [r.slot, robotNumbers(meta, r.slot, figs)])), more = [["pass", "Passes"], ["def", "Defence s"], ["defd", "Defended s"]].filter(([k]) => Object.values(nums).some((n) => n && n[k] !== null)), span = 7 + more.length;
   return `<table class="data"><thead><tr><th>Team</th><th class="n">Distance ft</th><th class="n">Seen</th><th class="n">Scoring or passing s</th>
@@ -180,7 +180,7 @@ function periodTable(meta) {
       if (isAbsent(meta, s)) return `<tr class="absent"><td><b>${teamOf(meta, s)}</b></td><td colspan="${PERIODS.length + 1}" class="dim">did not play</td></tr>`;
       if (isDoubtful(meta, s)) return `<tr class="doubt"><td><b>${teamOf(meta, s)}</b></td><td colspan="${PERIODS.length + 1}" class="dim">numbers left out</td></tr>`;
       const by = fuelByPeriod(meta, s);
-      const cell = (p) => (by[p] ? `${fmt(by[p].fuel_est)} <span class="dim">(${fmt(by[p].fuel_low)}–${fmt(by[p].fuel_high)})</span>` : "–");
+      const cell = (p) => (by[p] && fin(by[p].fuel_est) ? `${fmt(by[p].fuel_est)} <span class="dim">(${fmt(by[p].fuel_low)}–${fmt(by[p].fuel_high)})</span>` : "–");
       return `<tr><td><b>${teamOf(meta, s)}</b></td>${PERIODS.map((p) => `<td class="n">${cell(p)}</td>`).join("")}<td class="n">${cell("total")}</td></tr>`;
     }).join("")}</tbody></table><p class="note small">In brackets, how low and how high each estimate could be.</p>`;
 }

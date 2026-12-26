@@ -464,13 +464,13 @@ export class Playback {
       this.tlStatic = { c, w, h, sel: this.selected };
     }
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.tlC.width, this.tlC.height); ctx.drawImage(this.tlStatic.c, 0, 0); ctx.restore();
-    // each robot's fuel so far, at the end of its lane
+    // each robot's fuel so far, at the end of its lane; a dash where it is not known
     ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = "700 12.5px system-ui, sans-serif";
     for (const s of SLOTS) {
       if (isAbsent(this.m.meta, s) || isDoubtful(this.m.meta, s)) continue;
-      const [y, hh] = L.rows[s], fu = fuelAt(this.m, s, this.frame);
+      const [y, hh] = L.rows[s], fu = fuelAt(this.m, s, Math.min(this.frame, matchLastFrame(this.m.meta) ?? this.frame)); // after the match: its last number
       ctx.globalAlpha = (this.selected && this.selected !== s) || !this.visible(s) ? 0.45 : 1;
-      ctx.fillStyle = "#e8e8ea"; ctx.fillText(String(fu ? fu.est : 0), w - 12, y + hh / 2 + 0.5);
+      ctx.fillStyle = "#e8e8ea"; ctx.fillText(fu ? String(fu.est) : this.frame < ((this.m.meta.events || {}).match_start || 0) ? "0" : "–", w - 12, y + hh / 2 + 0.5);
     }
     ctx.globalAlpha = 1;
     const x = L.x(this.frame);
