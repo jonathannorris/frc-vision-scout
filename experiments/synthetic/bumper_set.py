@@ -1,7 +1,7 @@
 """Practice pictures for the bumper number reader: robots of the simulated matches with random numbers on their bumpers.
 
-    python bumper_set.py job  --look <look job of a match> --out <new folder> --pictures 48 --seed 1
-    (render the job's field pictures and masks, no end views; the frames to draw are in <out>/frames.txt)
+    python bumper_set.py job  --look <look job of a match> --out <new folder> --pictures 220 --seed 1
+    (draw part0.json .. of the job, frames as in part0.txt .., field pictures and masks only)
     python bumper_set.py cut  --job <folder> --render <render folder> --out <folder for crops, labels.jsonl and sheet.jpg>
 
 Six robots stand on the field in every picture, where the simulated match had them at that moment, so poses, fuel, people and
@@ -12,7 +12,6 @@ Labels come from the geometry and the drawn mask, never from reading the picture
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import math
 import subprocess
@@ -91,7 +90,7 @@ def strips(mask, pad, H):
             yield (x0-w/2)/H, (x1-w/2)/H, (h/2-b)/H, (h/2-a)/H
 
 
-def draw_style(rng):
+def draw_style(rng, digits):
     """How a team might have cut its number. Nothing here looks at the robot model."""
     family = str(rng.choice(["block", "narrow", "thin"], p=[.55, .27, .18]))
     fonts = FONTS[family]
@@ -99,18 +98,17 @@ def draw_style(rng):
     size = str(rng.choice(["large", "medium", "small"], p=[.42, .38, .20]))
     height = rng.uniform(*dict(large=(.112, .124), medium=(.099, .112), small=(.080, .097))[size])
     trim = str(rng.choice(["plain", "dark edge", "white edge"], p=[.76, .12, .12]))       # white edge: coloured or hollow figures outlined in white
-    where = str(rng.choice(["middle", "end", "loose"], p=[.5, .28, .22]))
+    where = str(rng.choice(["middle", "end", "loose"], p=[.3, .5, .2] if digits < 3 else [.5, .28, .22]))
     return dict(family=family, font=font, squeeze=float(rng.uniform(a, b)), height=float(height), size=size, trim=trim, where=where,
                 edge=float(rng.uniform(.045, .075) if trim == "dark edge" else rng.uniform(.07, .11)), fill=str(rng.choice(["cloth", "cloth", "black", "black", "gold"])), thick=float(rng.uniform(.8, 1.25)))
 
 
-def number(rng, used):
+def digits_deck(rng):
+    """Endless numbers with the wanted share of each length, dealt from a shuffled deck so that small sets keep the shares too."""
     while True:
-        n = int(rng.choice(list(SHARE), p=list(SHARE.values())))
-        s = str(int(rng.integers(1, 10)))+"".join(str(int(v)) for v in rng.integers(0, 10, n-1))
-        if s not in used:
-            used.add(s)
-            return s
+        deck = [n for n, share in SHARE.items() for _ in range(round(share*100))]
+        for n in rng.permutation(deck):
+            yield str(int(rng.integers(10000, 12000) if n == 5 else rng.integers(10**(n-1), 10**n)))      # no team has a number above 11999
 
 
 def numerals(k, style, text, outer, gap, opening, rng, cloth_mat):
@@ -170,37 +168,16 @@ def numerals(k, style, text, outer, gap, opening, rng, cloth_mat):
     return out
 
 
-def machine(models, rng, used, alliance, outer_max, extra, tag, r_ball):
-    """One robot with a random body and a random number, its joints and load fixed."""
-    while True:
-        team, spec = models[rng.integers(len(models))]
-        outer = spec.get("bumper_width_m", .88)
-        if outer <= outer_max+.07:                                    # a little wider than the machine that stood there is no matter
-            break
-    text, style = number(rng, used), draw_style(rng)
-    names, _, shares = zip(*CLOTH[alliance])
-    c = CLOTH[alliance][rng.choice(len(names), p=np.array(shares)/sum(shares))]
-    record = {}
-    sew = sleeve.sew
-
-    def with_number(k, sp, out_w, _team, al, r, materials, refine_cover=None):
-        it = sp["intake"]
-        gap, opening = it.get("bumper_gap") or 0, it.get("gap_face", 0)
-        bare = {**sp, "number": {**sp["number"], "positions": [None]*4, "by_alliance": {}}}
-        sew(k, bare, out_w, tag, al, r, materials, refine_cover)
-        color = np.array(c[1])*rng.uniform(.85, 1.15)
-        for end, f in (("", 1.), ("_edge", .8), ("_fade", 1.05)):
-            m = materials[f"sleeve_{tag}{end}"]
-            m["color"] = [round(float(min(.98, v*f)), 4) for v in color]
-            m["emission"] = round(m.get("emission", 0)*float(rng.uniform(.3, 1.)), 3)
-        materials["vinyledge_black"] = dict(color=[.012, .012, .014], rough=.6)
-        materials["vinyledge_gold"] = dict(color=[.80, .50, .05], rough=.6)
-        record.update(faces=numerals(k, style, text, out_w, gap, opening, rng, f"sleeve_{tag}"), gap=float(gap))
-    # some machines carry their own number elsewhere too: there it must be this one, or the picture would contradict the label
-    small, badge = CK.tray_print, modular_rack.badge
-    sleeve.sew = with_number
-    CK.tray_print = lambda k, mark, _team, x: small(k, mark, text, x)
-    modular_rack.badge = lambda body, _team, *rest: badge(body, text, *rest)
+def body(models, rng, alliance, outer_max, extra, r_ball):
+    """One robot without its bumper cover: parts with joints and load fixed, and what sew() needs to dress it."""
+    fits = [(t, s) for t, s in models if s.get("bumper_width_m", .88) <= outer_max+.07]          # a little wider than the machine that stood there is no matter
+    team, spec = fits[rng.integers(len(fits))]
+    outer = spec.get("bumper_width_m", .88)
+    dress = {}
+    sew, small, badge = sleeve.sew, CK.tray_print, modular_rack.badge
+    sleeve.sew = lambda k, sp, out_w, _team, al, r, materials, cover=None: dress.update(spec=sp, cover=cover)
+    # some machines carry their own number elsewhere too: it would contradict the label, so it is left off
+    CK.tray_print = modular_rack.badge = lambda *_: None
     try:
         mats, parts, joints = CK.build(spec, team, alliance, outer, r_ball, seed=int(rng.integers(1 << 30)), team_shooters="shooter" in spec, refine=extra)
     finally:
@@ -216,16 +193,57 @@ def machine(models, rng, used, alliance, outer_max, extra, tag, r_ball):
     for p in parts:
         if p.get("feed_at") is not None or not p.get("load_from", 0) <= held < p.get("load_until", 1e9):
             continue
-        p = {k: v for k, v in p.items() if k not in ("load_from", "load_until", "joint", "outlet")} | {"joint": p.get("joint")}
-        if p["joint"]:
-            R, t = move[p["joint"]]
+        joint = p.get("joint")
+        p = {k: v for k, v in p.items() if k not in ("load_from", "load_until", "joint", "outlet")}
+        if joint:
+            R, t = move[joint]
             if p["kind"] == "mesh":
-                p["verts"] = np.round(np.asarray(p["verts"])@R.T+t, 5).tolist()
+                p["verts"] = np.round(np.asarray(p["verts"])@R.T+t, 4).tolist()
             else:
                 p["loc"] = (R@np.asarray(p["loc"], float)+t).tolist()
-        del p["joint"]
         fixed.append(p)
-    return mats, fixed, dict(number=text, model=f"{team}/{spec['launcher']}", outer=outer, cloth=c[0], style={k: v for k, v in style.items() if k != "font"} | {"font": Path(style["font"]).stem}, **record)
+    return dict(model=f"{team}/{spec['launcher']}", outer=outer, alliance=alliance, parts=fixed, mats=mats, base=mats, dress=dress, solid=solid(fixed), points=points(fixed))
+
+
+def points(parts):
+    corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])*.6
+    return np.vstack([np.asarray(p["verts"]) if p["kind"] == "mesh" else np.asarray(p["loc"])+p["r"]*corners for p in parts])
+
+
+def solid(parts):
+    """All opaque triangles and balls of a robot. Clear sheets hide nothing."""
+    T, B = [], []
+    for p in parts:
+        if p.get("through"):
+            continue
+        if p["kind"] == "ball":
+            B.append([*p["loc"], p["r"]])
+        else:
+            V = np.asarray(p["verts"])
+            T.append(V[np.array([(f[0], f[i], f[i+1]) for f in p["faces"] for i in range(1, len(f)-1)])])
+    return np.vstack(T), np.array(B).reshape(-1, 4)
+
+
+def cover(b, rng, tag, text):
+    """A bumper cover with a number for one body. Returns its parts, surfaces and record."""
+    style = draw_style(rng, len(text))
+    names, _, shares = zip(*CLOTH[b["alliance"]])
+    c = CLOTH[b["alliance"]][rng.choice(len(names), p=np.array(shares)/sum(shares))]
+    k, sp, materials = CK.Assembly(), b["dress"]["spec"], dict(b["base"])
+    gap, opening = sp["intake"].get("bumper_gap") or 0, sp["intake"].get("gap_face", 0)
+    bare = {**sp, "number": {**sp["number"], "positions": [None]*4, "by_alliance": {}}}
+    sleeve.sew(k, bare, b["outer"], tag, b["alliance"], rng, materials, b["dress"]["cover"])
+    color = np.array(c[1])*rng.uniform(.85, 1.15)
+    for end, f in (("", 1.), ("_edge", .8), ("_fade", 1.05)):
+        m = materials[f"sleeve_{tag}{end}"]
+        m["color"] = [round(float(min(.98, v*f)), 4) for v in color]
+        m["emission"] = round(m.get("emission", 0)*float(rng.uniform(.3, 1.)), 3)
+    mats = {f"sleeve_{tag}{e}": materials[f"sleeve_{tag}{e}"] for e in ("", "_edge", "_fade")}
+    mats["vinyledge_black"] = dict(color=[.012, .012, .014], rough=.6)
+    mats["vinyledge_gold"] = dict(color=[.80, .50, .05], rough=.6)
+    faces = numerals(k, style, text, b["outer"], gap, opening, rng, f"sleeve_{tag}")
+    return dict(parts=k.parts(), mats=mats, faces=faces,
+                rec=dict(number=text, model=b["model"], outer=b["outer"], cloth=c[0], gap=float(gap), style={k: v for k, v in style.items() if k != "font"} | {"font": Path(style["font"]).stem}))
 
 
 GRID = [(u, v) for u in np.linspace(.03, .97, 16) for v in np.linspace(.1, .9, 5)]
@@ -236,8 +254,8 @@ def grid(corners):
     return np.array([(c0*(1-u)+c1*u)*(1-v)+(c3*(1-u)+c2*u)*v for u, v in GRID])
 
 
-def own_parts(parts, corners, normal, eye):
-    """Which points of a number its own robot leaves open to the camera. Everything in the robot's frame; clear sheets do not hide."""
+def own_parts(solids, corners, normal, eye):
+    """Which points of a number its own robot leaves open to the camera. Everything in the robot's frame."""
     P = grid(corners)+np.asarray(normal)*.012
     d = eye-P.mean(0)
     d /= np.linalg.norm(d)                                           # the camera is 15 m and more away: one direction for the whole number
@@ -247,19 +265,13 @@ def own_parts(parts, corners, normal, eye):
     P = P@M.T
     lo, hi, near = P[:, :2].min(0), P[:, :2].max(0), P[:, 2].min()
     hid = np.zeros(len(P), bool)
-    for p in parts:
-        if p.get("through"):
-            continue
-        if p["kind"] == "ball":
-            c = np.asarray(p["loc"])@M.T
-            hid |= (np.hypot(*(P[:, :2]-c[:2]).T) < p["r"]) & (c[2] > P[:, 2])
-            continue
-        V = np.asarray(p["verts"])@M.T
-        tri = np.array([(f[0], f[i], f[i+1]) for f in p["faces"] for i in range(1, len(f)-1)])
-        T = V[tri]
-        T = T[(T[..., 2].max(1) > near) & (T[..., 0].max(1) > lo[0]) & (T[..., 0].min(1) < hi[0]) & (T[..., 1].max(1) > lo[1]) & (T[..., 1].min(1) < hi[1])]
-        if not len(T):
-            continue
+    tri, balls = solids
+    for *c, rad in balls:
+        c = M@c
+        hid |= (np.hypot(*(P[:, :2]-c[:2]).T) < rad) & (c[2] > P[:, 2])
+    T = tri@M.T
+    T = T[(T[..., 2].max(1) > near) & (T[..., 0].max(1) > lo[0]) & (T[..., 0].min(1) < hi[0]) & (T[..., 1].max(1) > lo[1]) & (T[..., 1].min(1) < hi[1])]
+    if len(T):
         A, e, f = T[:, 0], T[:, 1]-T[:, 0], T[:, 2]-T[:, 0]
         det = e[:, 0]*f[:, 1]-e[:, 1]*f[:, 0]
         ok = abs(det) > 1e-9
@@ -271,6 +283,15 @@ def own_parts(parts, corners, normal, eye):
     return (~hid).astype(int).tolist()
 
 
+def around(frames, wanted):
+    """Rows of a key list that decide the wanted moments: those within three pictures and the ones just before and after."""
+    f = np.asarray(frames)
+    keep = np.zeros(len(f), bool)
+    for a, b in zip(np.searchsorted(f, wanted-3)-1, np.searchsorted(f, wanted+3, "right")):
+        keep[max(0, a):b+1] = True
+    return np.flatnonzero(keep)
+
+
 def make_job(a):
     rng = np.random.default_rng(a.seed)
     look = Path(a.look)
@@ -278,147 +299,136 @@ def make_job(a):
     extra = refine.load(HERE/"refine_2026.json", job["event_look"]["event"])
     models = [(t, s) for f in sorted(HERE.glob("robot_profiles*.json")) for t, s in json.loads(f.read_text()).items()
               if isinstance(s, dict) and "number" in s and "launcher" in s]
-    cam, frames = truth["camera"], truth["frames"]
+    cam, frames, bf = truth["camera"], truth["frames"], job["blender_frames"]
     eye = np.array(job["camera"]["matrix_world"])[:3, 3]
-    used, chosen, robots, rows = set(), [], [], []
-    want = a.pictures
-    bf = job["blender_frames"]
-    for i in rng.permutation(np.arange(40, len(frames)-40)):
-        if want <= 0:
+    chosen = []
+    for i in map(int, rng.permutation(np.arange(40, len(frames)-40))):
+        if len(chosen) == a.pictures:
             break
-        i = int(i)
-        if any(abs(i-j) < 45 for j in chosen):
-            continue
-        ok = [q for q in frames[i]["robots"] if MIN_W <= q["box_amodal"][2]-q["box_amodal"][0] <= MAX_W and q["box_amodal"][0] > 4 and q["box_amodal"][2] < 1916
-              and q["box_amodal"][3] < 536]
-        if len(ok) < a.at_least:
-            continue
-        chosen.append(i)
-        for n, q in enumerate(frames[i]["robots"]):
-            tag = f"p{len(chosen)-1:03d}n{n}"
-            for _ in range(8):
-                try:
-                    mats, parts, rec = machine(models, rng, used, q["alliance"], q["outer"], extra, tag, job["floor_balls"]["r"])
-                    break
-                except (ValueError, KeyError) as e:
-                    print("another model:", str(e)[:90])
-            else:
-                raise RuntimeError("no model could be built")
+        good = sum(MIN_W <= q["box_amodal"][2]-q["box_amodal"][0] <= MAX_W and q["box_amodal"][0] > 4 and q["box_amodal"][2] < 1916 and q["box_amodal"][1] > 4 and q["box_amodal"][3] < 536
+                   for q in frames[i]["robots"])
+        if good >= a.at_least and all(abs(i-j) >= a.apart for j in chosen):
+            chosen.append(i)
+    if len(chosen) < a.pictures:
+        print("only", len(chosen), "moments fit")
+    slots = [(q["slot"], q["alliance"], q["outer"]) for q in frames[chosen[0]]["robots"]]
+    colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]]
+    old = {r["name"] for r in job["robots"]}
+    keys = {n: k for n, k in job["keys"].items() if n not in old and not any(n.startswith(o+"_") for o in old)}
+    far = [0, 0, -300., 0, 0, 0]
+    bodies, covers, numbers = {}, {}, digits_deck(rng)
+    for n, (slot, alliance, outer) in enumerate(slots):
+        bodies[n] = []
+        while len(bodies[n]) < a.bodies:
+            try:
+                b = body(models, rng, alliance, outer, extra, job["floor_balls"]["r"])
+            except (ValueError, KeyError) as e:
+                print("another model:", str(e)[:90])
+                continue
+            b["name"] = f"robot_b{n}{len(bodies[n]):02d}"
+            bodies[n].append(b)
+            covers[b["name"]] = []
+    robots, rows = {}, []
+
+    def stand(name, n, parts, mats, i, near):
+        if name not in robots:
+            robots[name] = dict(name=name, slot=name[6:], id=n+1, team="0", alliance=slots[n][1], parts=parts, joints=[])
             job["materials"].update(mats)
+            job["id_colors"][name] = colors[n]
+            keys[name] = []
+        keys[name] += [[bf[i]-3, *far], [bf[i]-2, *far], *near, [bf[i]+2, *far], [bf[i]+3, *far]]
+
+    for i in sorted(chosen):
+        for n, (slot, _, _) in enumerate(slots):
+            q = next(q for q in frames[i]["robots"] if q["slot"] == slot)
+            b = bodies[n][rng.integers(a.bodies)]
+            mine = covers[b["name"]]
+            if not mine or mine[-1]["used"] >= a.uses:                 # a new number after a few pictures with the last one
+                tag = f"{b['name'][6:]}c{len(mine):02d}"
+                mine.append(cover(b, rng, tag, next(numbers)) | dict(name="robot_"+tag, used=0))
+            c = mine[-1]
+            c["used"] += 1
             turn = float(rng.integers(4))*math.pi/2
             near = []
             for f in (i-1, i, i+1):
-                r = next(r for r in frames[f]["robots"] if r["slot"] == q["slot"])
-                R = RS.rotation(r["yaw"], r["pitch"], r["roll"])@RS.rotation(turn, 0, 0)
-                yaw, down = math.atan2(R[1, 0], R[0, 0]), math.asin(max(-1, min(1, -R[2, 0])))
-                near.append([bf[f], r["x"], r["y"], r["z"], yaw, down, math.atan2(R[2, 1], R[2, 2])])
-            far = [0, 0, -300., 0, 0, 0]
-            name = "robot_"+tag
-            job["keys"][name] = [[bf[i]-3, *far], [bf[i]-2, *far], *near, [bf[i]+2, *far], [bf[i]+3, *far]]
-            robots.append(dict(name=name, slot=tag, id=n+1, team=rec["number"], alliance=q["alliance"], parts=parts, joints=[]))
-            job["id_colors"][name] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]][n]
+                w = next(w for w in frames[f]["robots"] if w["slot"] == slot)
+                R = RS.rotation(w["yaw"], w["pitch"], w["roll"])@RS.rotation(turn, 0, 0)
+                near.append([bf[f], w["x"], w["y"], w["z"], math.atan2(R[1, 0], R[0, 0]), math.asin(max(-1, min(1, -R[2, 0]))), math.atan2(R[2, 1], R[2, 2])])
+            stand(b["name"], n, b["parts"], b["mats"], i, near)
+            stand(c["name"], n, c["parts"], c["mats"], i, near)
             R = RS.rotation(q["yaw"], q["pitch"], q["roll"])@RS.rotation(turn, 0, 0)
             at = np.array([q["x"], q["y"], q["z"]])
-            pts = np.vstack([np.asarray(p["verts"]) if p["kind"] == "mesh" else np.asarray(p["loc"])+p["r"]*np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])*.6
-                             for p in parts])
-            uv = SC.project(cam, pts@R.T+at)
+            uv = SC.project(cam, np.vstack([b["points"], points(c["parts"])])@R.T+at)
             faces = []
-            for side, blocks, normal in zip(FACES, rec.pop("faces"), sleeve.NORMALS):
-                blocks = [dict(text=b["text"], u=b["u"], open=own_parts(parts, b["corners"], normal, (eye-at)@R), xyz=(np.array(b["corners"])@R.T+at).tolist()) for b in blocks]
-                mid = at+R@(normal*rec["outer"]/2+[0, 0, .1])
-                to = (eye-mid)/np.linalg.norm(eye-mid)
-                faces.append(dict(side=side, facing=round(float((R@normal)@to), 3), number=blocks))
-            prev, nxt = near[0], near[2]
-            rows.append(dict(index=i, robot=name, alliance=q["alliance"], heading_deg=round(math.degrees(near[1][4]) % 360, 1), x=q["x"], y=q["y"], z=q["z"],
-                             speed_fps=round(math.dist(prev[1:3], nxt[1:3])/2*job["fps"]/.3048, 1), box_whole=np.r_[uv.min(0), uv.max(0)].round(1).tolist(),
-                             bumper_uv=q["bumper_uv"], faces=faces, **rec))
-        want -= len(ok)
-    # only what these moments need: everything else keeps still or goes
-    keep = sorted({bf[j] for i in chosen for j in range(i-3, i+4)})
-    lo = np.array(keep)
-    near_key = lambda f: abs(lo-f).min() <= 1
-    old = {r["name"] for r in job["robots"]}
-    job["robots"] = robots
-    names = {r["name"] for r in robots}
-    seen = {n: sorted(set(v) & set(keep)) for n, v in job["visible"].items()}
-    job["flight_balls"] = [b for b in job["flight_balls"] if seen.get(b["name"])]
-    live = {b["name"] for b in job["flight_balls"]}
-    job["visible"] = {n: v for n, v in seen.items() if n in live}
-    keys = {}
-    for n, k in job["keys"].items():
-        if n in names:
-            keys[n] = k
-        elif n in live:
-            keys[n] = thin(k, near_key)
-        elif not any(n == o or n.startswith(o+"_") for o in old) and not n.startswith("flight_"):
-            keys[n] = k
-    job["keys"] = keys
-    for mv in job["movers"]:
-        at = [j for j, f in enumerate(mv["frames"]) if near_key(f)] or [0]
-        for part in ("frames", "loc", "quat"):
-            mv[part] = [mv[part][j] for j in at]
+            for side, blocks, normal in zip(FACES, c["faces"], sleeve.NORMALS):
+                mid = at+R@(normal*b["outer"]/2+[0, 0, .1])
+                facing = float((R@normal)@((eye-mid)/np.linalg.norm(eye-mid)))
+                faces.append(dict(side=side, facing=round(facing, 3), number=[
+                    dict(text=t["text"], u=t["u"], open=own_parts(b["solid"], t["corners"], normal, (eye-at)@R) if facing > 0 else [0]*len(GRID),
+                         xyz=np.round(np.array(t["corners"])@R.T+at, 4).tolist()) for t in blocks]))
+            rows.append(dict(index=i, robot=c["name"], n=n, alliance=q["alliance"], heading_deg=round(math.degrees(near[1][4]) % 360, 1), x=q["x"], y=q["y"], z=q["z"],
+                             speed_fps=round(math.dist(near[0][1:3], near[2][1:3])/2*job["fps"]/.3048, 1), box_whole=np.r_[uv.min(0), uv.max(0)].round(1).tolist(),
+                             bumper_uv=q["bumper_uv"], faces=faces, **c["rec"]))
+    # only what these moments need: everything else goes
+    job["robots"] = list(robots.values())
     # the people beside the field can stand in front of a robot; the audience cannot, and is most of the job's size
     ring = lambda m: -1.5 < m["loc"][0][0] < 18. and -2.5 < m["loc"][0][1] < 11.5 and not m["name"].startswith("arena_person_")
     beside = {m["name"].rsplit("_", 1)[0] for m in job["movers"] if m["name"].endswith("_pelvis") and ring(m)}
     job["movers"] = [m for m in job["movers"] if m["name"].rsplit("_", 1)[0] in beside]
-    print("people beside the field:", len(beside))
     job["static"] = [s for s in job["static"] if s["kind"] != "person"]
+    job.pop("people_meshes", None), job.pop("people_bodies", None)
     job["views"] = []
     job["border_plan"] = SC.render_border(job["camera"], a.percentage)
-    print("rigid parts", RP.merge_rigid(job))
-    used_mats = json.dumps([job["robots"], job["static"], job["movers"]])
-    job["materials"] = {n: m for n, m in job["materials"].items() if not n.startswith(("sleeve_", "team_")) or f'"{n}"' in used_mats}
-    meshes = {s["mesh"] for s in job["static"] if s["kind"] == "person"}
-    job["people_meshes"] = {n: v for n, v in job["people_meshes"].items() if n in meshes}
-    bodies = {n.split("~")[0] for n in meshes}
-    job["people_bodies"] = {n: v for n, v in job["people_bodies"].items() if n in bodies}
+    print("people beside the field:", len(beside), "; rigid parts", RP.merge_rigid(job))
+    text = json.dumps([job["robots"], job["static"], job["movers"]])
+    job["materials"] = {n: m for n, m in job["materials"].items() if not n.startswith(("sleeve_", "team_")) or f'"{n}"' in text}
     if a.cad:
         job["cad"]["path"] = a.cad
     out = Path(a.out)
     out.mkdir(parents=True)
     for d in ("tags", "surfaces"):
         subprocess.run(["cp", "-R", str(look/d), str(out/d)], check=True)
-    (out/"job.json").write_text(json.dumps(job, separators=(",", ":")))
-    for k in range(a.parts if a.parts > 1 else 0):                       # the same pictures in smaller jobs, for a machine short of memory
+    moves, flights, seen = job["movers"], job["flight_balls"], job["visible"]
+    for k in range(a.parts):                                         # the pictures in a few smaller jobs: less memory, and a crash costs one of them
         mine = sorted(chosen)[k::a.parts]
-        robots_k = {q["robot"] for q in rows if q["index"] in mine}
-        near_k = {bf[j] for i in mine for j in range(i-3, i+4)}
-        part = {**job, "robots": [q for q in job["robots"] if q["name"] in robots_k],
-                "keys": {n: v for n, v in job["keys"].items() if n not in names or n in robots_k},
-                "id_colors": {n: v for n, v in job["id_colors"].items() if n not in names or n in robots_k},
-                "visible": {n: [f for f in v if f in near_k] for n, v in job["visible"].items()}}
-        part["flight_balls"] = [b for b in job["flight_balls"] if part["visible"][b["name"]]]
-        live_k = {b["name"] for b in part["flight_balls"]}
-        part["visible"] = {n: v for n, v in part["visible"].items() if n in live_k}
-        part["keys"] = {n: v for n, v in part["keys"].items() if not n.startswith("flight_") or n in live_k}
+        wanted = np.array([bf[i] for i in mine])
+        near_f = {int(f)+d for f in wanted for d in range(-3, 4)}
+        vis = {n: [f for f in v if f in near_f] for n, v in seen.items()}
+        live = {n for n, v in vis.items() if v}
+        there = {name for name in robots if any(r[3] > -200 and r[0] in near_f for r in keys[name])}
+        part = {**job, "robots": [q for q in job["robots"] if q["name"] in there], "flight_balls": [b for b in flights if b["name"] in live],
+                "visible": {n: v for n, v in vis.items() if n in live}, "keys": {}, "movers": []}
+        for n, v in keys.items():
+            if n in robots:
+                if n in there:
+                    part["keys"][n] = [r for r in v if r[0] in near_f]
+            elif not n.startswith("flight_") or n in live:
+                part["keys"][n] = [v[j] for j in around([r[0] for r in v], wanted)]
+        for m in moves:
+            at = around(m["frames"], wanted)
+            part["movers"].append({**m, **{f: [m[f][j] for j in at] for f in ("frames", "loc", "quat")}})
+        part["id_colors"] = {n: v for n, v in job["id_colors"].items() if n in there or n not in robots and n not in old}
         (out/f"part{k}.json").write_text(json.dumps(part, separators=(",", ":")))
         (out/f"part{k}.txt").write_text(",".join(map(str, mine)))
-    chosen_sorted = sorted(chosen)
-    (out/"frames.txt").write_text(",".join(map(str, chosen_sorted)))
-    near_frames = {i: frames[i-1:i+2] for i in chosen}
-    (out/"set.json").write_text(json.dumps(dict(camera=cam, event=job["event_look"]["event"], frames=chosen_sorted, source={i: job["source_frames"][i] for i in chosen},
-                                                near=near_frames, robots=rows)))
-    print(len(chosen), "pictures,", len(rows), "robots,", round((out/"job.json").stat().st_size/1e6), "MB; frames", (out/"frames.txt").read_text())
-
-
-def thin(rows, near_key):
-    """Keys near the wanted moments, each side closed off so nothing drifts between them."""
-    out = [r for r in rows if near_key(r[0])]
-    if out:
-        return out
-    f = np.array([r[0] for r in rows])
-    return rows[:1] if len(rows) == 1 else [rows[int(np.argmin(f))], rows[int(np.argmax(f))]]
+    small = {k: job[k] for k in ("camera", "event_look", "match", "fps")}
+    (out/"set.json").write_text(json.dumps(dict(match=job["match"], seed=a.seed, camera=cam, event=job["event_look"]["event"], frames=sorted(chosen), source={i: job["source_frames"][i] for i in chosen},
+                                                near={i: frames[i-1:i+2] for i in chosen}, slots=[s[0] for s in slots], id_colors=colors, job=small, robots=rows)))
+    print(job["match"], len(chosen), "pictures,", len(rows), "robots,", len({r["robot"] for r in rows}), "covers,", len({r["number"] for r in rows}), "numbers;",
+          [round((out/f"part{k}.json").stat().st_size/1e6) for k in range(a.parts)], "MB")
 
 
 def field_picture(job, timing, raw, nearest, cache={}):
+    """The render through the broadcast's lens: the 1920 x 540 window the truth is given in."""
+    screen = job["camera"].get("screen")
     if "maps" not in cache:
         plan = SC.PinholePlan(**{k: job["camera"]["pinhole"][k] for k in ("width", "height", "f_px", "supersample")})
-        mx, my = SC.warp_maps(job["camera"]["fitted"], plan)
+        mx, my = SC.warp_maps(screen["fitted"], plan, out_size=tuple(screen["size"])) if screen else SC.warp_maps(job["camera"]["fitted"], plan)
         scale, border = float(timing["scale"]), timing.get("border_px")
         size = tuple(timing.get("raster_px") or [int(round(plan.width*scale, 6)), int(round(plan.height*scale, 6))])
         mx, my = SC.raster_maps(mx, my, plan, size, border)
         cache["maps"] = mx.astype(np.float32), my.astype(np.float32)
-    return cv2.remap(raw, *cache["maps"], cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    out = cv2.remap(raw, *cache["maps"], cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    return out[int(screen["window_y0"]):][:540] if screen else out
 
 
 def broadcast_look(pictures, crf, folder):
@@ -443,7 +453,8 @@ def broadcast_look(pictures, crf, folder):
 def cut(a):
     jd, rd, out = Path(a.job), Path(a.render), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    job, meta, timing = json.loads((jd/"job.json").read_bytes()), json.loads((jd/"set.json").read_text()), json.loads((rd/"timing.json").read_text())
+    meta, timing = json.loads((jd/"set.json").read_text()), json.loads((rd/"timing.json").read_text())
+    job = meta["job"]
     cam = meta["camera"]
     rng = np.random.default_rng(a.seed)
     base = (job.get("event_look") or {}).get("finish", {})
@@ -455,7 +466,7 @@ def cut(a):
         field = {**base["field"], "soft": float(rng.uniform(.0, .45)), "sharp": float(rng.uniform(.35, 1.1)), "sharp_radius": float(rng.uniform(.9, 1.3)),
                  "grain": float(rng.uniform(1., 2.8)), "quality": 0, "line_mix": float(rng.uniform(.4, .87))}
         return {"common": {**base.get("common", {}), "glow": base.get("common", {}).get("glow", 0)*float(rng.uniform(.2, 1.))}, "field": field}
-    cols = {k: np.array(v[::-1])*255 for k, v in job["id_colors"].items()}
+    cols = [np.array(v[::-1])*255 for v in meta["id_colors"]]
     raw, ids = [], []
     drawn = [i for i in meta["frames"] if (rd/f"beauty_{i:05d}.png").exists() and (rd/f"id_{i:05d}.png").exists()]
     print(len(drawn), "of", len(meta["frames"]), "pictures drawn")
@@ -465,17 +476,16 @@ def cut(a):
         lab = field_picture(job, timing, cv2.imread(str(rd/f"id_{i:05d}.png")), True)
         near = meta["near"][str(i)]
         moving = FC.velocities(near, 1)
-        names = {q["slot"]: f for q, f in zip(near[1]["robots"], [r["robot"] for r in meta["robots"] if r["index"] == i])}
-        c = {("robot_"+s): cols[n] for s, n in names.items()} | {k: v for k, v in cols.items() if k in ("ball", "tag")}
+        c = {"robot_"+slot: cols[n] for n, slot in enumerate(meta["slots"])} | {"ball": np.array([255]*3), "tag": np.array([127.5]*3)}
         look = looks()
         raw.append(FC.finish_view(img, look, "field", meta["source"][str(i)], lab, c, moving) if look else img)
         ids.append(lab)
     crf = rng.integers(20, 28, len(raw)).tolist()
     seen = dict(zip(meta["frames"], zip(broadcast_look(raw, crf, out), ids, crf)))
-    labels, tiles = [], []
-    for r in meta["robots"]:
+    labels, tiles, blind = [], [], []
+    for r in sorted(meta["robots"], key=lambda r: (r["index"], r["n"])):
         img, lab, q = seen[r["index"]]
-        d = np.abs(lab.astype(int)-cols[r["robot"]]).sum(2) < 120
+        d = np.abs(lab.astype(int)-cols[r["n"]]).sum(2) < 120
         if d.sum() < 200:
             continue
         ys, xs = np.nonzero(d)
@@ -501,20 +511,26 @@ def cut(a):
                               px=[round(float(np.ptp(p[:, 0])), 1), round(float(max(np.linalg.norm(q[0]-q[3]) for q in px)), 1)] if px else None))
         mx, my = .15*w, .15*h
         x0, y0, x1, y1 = max(0, int(box[0]-mx)), max(0, int(box[1]-my)), min(1920, int(box[2]+mx+1)), min(540, int(box[3]+my+1))
-        name = f"{meta['event']}_{a.seed}_{r['index']:05d}_{r['robot'][-2:]}.png"
+        name = f"{meta['event']}_{a.seed}_{r['index']:05d}_{r['n']}.png"
         crop = img[y0:y1, x0:x1]
         best = max((s["visible"] for s in sides if s["facing"] > .3), default=0)
-        if best < a.min_visible:
+        shows = max((s["visible"] for s in sides if s["facing"] > 0), default=0)
+        if best < a.min_visible and shows > .02:                     # half hidden: neither a fair example nor an empty one
             continue
-        cv2.imwrite(str(out/name), crop)
-        labels.append(dict(file=name, simulated=True, number=r["number"], alliance=r["alliance"], cloth=r["cloth"], box=box, box_whole=r["box_whole"], crop=[x0, y0, x1, y1],
+        (labels if best >= a.min_visible else blind).append((best, crop, dict(file=name, simulated=True, match_poses=meta["match"], readable=bool(best >= a.min_visible), number=r["number"], alliance=r["alliance"], cloth=r["cloth"], box=box, box_whole=r["box_whole"], crop=[x0, y0, x1, y1],
                            heading_deg=r["heading_deg"], bumper_uv=r["bumper_uv"], field_xy_m=[round(r["x"], 3), round(r["y"], 3)], speed_fps=r["speed_fps"],
-                           visible=best, sides=sides, style=r["style"], intake_gap_m=r["gap"], model=r["model"], crf=q))
-        tiles.append((best, labels[-1], crop))
+                           visible=best, sides=sides, style=r["style"], intake_gap_m=r["gap"], model=r["model"], crf=q)))
+    few = min(len(blind), round(len(labels)*a.hidden/(1-a.hidden)))
+    labels += [blind[i] for i in rng.permutation(len(blind))[:few]]
+    for best, crop, row in labels:
+        cv2.imwrite(str(out/row["file"]), crop)
+        tiles.append((best, row, crop))
+    tiles = [tiles[i] for i in rng.permutation(len(tiles))]
+    labels = [row for _, _, row in labels]
     (out/"labels.jsonl").write_text("".join(json.dumps(r)+"\n" for r in labels))
     sheet(tiles[:a.sheet], out/"sheet.jpg")
-    print(len(labels), "crops;", "digits", np.bincount([len(r["number"]) for r in labels])[1:].tolist(), "; number at least half visible on",
-          sum(r["visible"] >= .5 for r in labels))
+    print(len(labels), "crops;", "digits", np.bincount([len(r["number"]) for r in labels])[1:].tolist(), "; no readable number on",
+          few)
 
 
 def sheet(tiles, path, cols=8, W=230, H=215):
@@ -540,18 +556,22 @@ def main():
     j = sub.add_parser("job")
     j.add_argument("--look", required=True)
     j.add_argument("--out", required=True)
-    j.add_argument("--pictures", type=int, default=48)
+    j.add_argument("--pictures", type=int, default=220, help="moments to draw; about 4.6 crops come of each")
     j.add_argument("--at-least", type=int, default=5, help="robots of the wanted size a moment must have")
+    j.add_argument("--apart", type=int, default=12, help="pictures between two moments")
+    j.add_argument("--bodies", type=int, default=8, help="different machines for each of the six places")
+    j.add_argument("--uses", type=int, default=3, help="pictures one number is used in")
     j.add_argument("--seed", type=int, default=1)
     j.add_argument("--percentage", type=int, default=100, help="size it will be drawn at: 100 is 1.3 times the broadcast's own scale")
-    j.add_argument("--parts", type=int, default=1, help="also write the job in this many smaller parts")
+    j.add_argument("--parts", type=int, default=4, help="write the job in this many smaller parts")
     j.add_argument("--cad", help="path of the field mesh as the drawing machine sees it")
     c = sub.add_parser("cut")
     c.add_argument("--job", required=True)
     c.add_argument("--render", required=True)
     c.add_argument("--out", required=True)
     c.add_argument("--seed", type=int, default=1)
-    c.add_argument("--min-visible", type=float, default=.2, help="leave out robots whose number shows less than this on its best side")
+    c.add_argument("--min-visible", type=float, default=.4, help="leave out robots whose number shows less than this on its best side")
+    c.add_argument("--hidden", type=float, default=.08, help="share of crops with no part of the number showing, marked readable: false")
     c.add_argument("--sheet", type=int, default=48)
     a = ap.parse_args()
     (make_job if a.do == "job" else cut)(a)
