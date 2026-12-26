@@ -316,22 +316,23 @@ into the match (Durham qualifications 29, 30, 33, 38, 39 and 42; Humber 19, 23, 
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
 
-**A part of the match that was not shown at all is not known, not 0** (`not_shown.py`, 26 Dec 2026). At 2026txcmp2_qm6 the main camera was black for the
+**A part of the match of which more than half was not shown is not known, not 0** (`not_shown.py`, 26 Dec 2026). At 2026txcmp2_qm6 the main camera was black for the
 first 44 s, and all six robots stood in the tables with 0 fuel in auto (officially 42 and 97), which then counted in their averages. The parts are auto, the
-transition, the four shifts and the end game. One counts as not shown when less than 1 second of it was on the video: because of the stretches above, because the
-video begins later, or because the recording lacks it. The exporter then
+transition, the four shifts and the end game. One counts as not shown when more than half of it is missing: because of the stretches above, because the
+video begins later, or because the recording lacks it (at 2026alhu_qm11 14.6 of auto's 20 s: what was scored in the rest is no auto figure). The exporter then
 
 - sets every number of the six robots for that part to null (fuel, attempts, passes, seconds), with `"not_shown": true` on the row, and the sums that need it
   too: teleop when a shift is missing, and everything counted over the whole match (fuel, attempts, distance, speeds, zones, grade) when any part is;
-- gives no places for it: no position, path, heat or zone seconds, and no auto (`has_track` false, `start.not_shown_s`). A guess is no place;
+- gives no places where there was no picture: no position, path or heat; and for the whole part no zone seconds and no auto (`has_track` false,
+  `start.not_shown_s`). A guess is no place; where the camera did see a robot, its place stays;
 - writes `meta.json` `not_shown`: `{"rule", "periods", "shown_s"}`. The score bar, the official count and `alliance_fuel` stay: the fuel of that part has no source.
 
 **In the season figures** a null is in no average, in no ranking and an empty field in the downloads. So a robot's auto average leaves out a match whose auto was not
 shown, and its whole-match averages leave out a match with any part not shown; the parts that were shown still count where a figure is kept for auto and teleop apart.
 `season.json` counts such matches of a team in `not_shown` (they are still in `n`), `season_matches.json` names the parts.
 
-A part shown only in part keeps its numbers: they are too low by what was not seen, and nothing says by how much. `python -m frc_vision_scout.not_shown` lists both
-kinds. Of the 3,793 matches on the site that day none had a part that was not shown at all; 130 had 140 parts of which 1.1 to 12.4 seconds are missing, 747 s
+A part of which half or less is missing keeps its numbers: they are too low by what was not seen, and nothing says by how much. `python -m frc_vision_scout.not_shown` lists both
+kinds. Of the 3,793 matches on the site that day none had a part with more than half missing; 130 had 140 parts of which 1.1 to 12.4 seconds are missing, 747 s
 together. Most are ends that the recording skips (Windsor, Newton) and videos that begin late.
 
 **The field camera's picture moved for good inside a match** (another crop, or the camera was turned): the whole match has one camera fit, so after the move every

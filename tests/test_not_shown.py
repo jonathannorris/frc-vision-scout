@@ -1,4 +1,4 @@
-"""A part of the match the broadcast did not show at all is not known, not 0 (not_shown.py): in the export, and in the season figures."""
+"""A part of the match of which the broadcast showed less than half is not known, not 0 (not_shown.py): in the export, and in the season figures."""
 import copy
 import json
 
@@ -57,9 +57,16 @@ def test_a_shift_not_shown_keeps_auto_and_the_running_fuel_before_it(monkeypatch
     assert fr["fuel"]["R1"][-1] == [150, None] and fr["fuel"]["R1"][:-1] == [x for x in fw["fuel"]["R1"] if x[0] < 150]
 
 
-def test_shown_in_part_changes_nothing(monkeypatch, tmp_path):
-    m, _ = _match(monkeypatch, tmp_path, [MS, AE - 1])                      # one second of auto was shown
-    assert "not_shown" not in m and NS.partly(m) == {"auto": AE - MS - 1.0} and _row(m, "robot_fuel", "R1", "auto")["fuel_est"] is not None
+def test_half_of_a_part_is_the_limit(monkeypatch, tmp_path):
+    whole, fw = _match(monkeypatch, tmp_path / "a")
+    m, _ = _match(monkeypatch, tmp_path / "b", [MS, MS + 10])                # the half of auto exactly: as before
+    assert "not_shown" not in m and NS.partly(m) == {"auto": 10.0} and _row(m, "robot_fuel", "R1", "auto")["fuel_est"] is not None
+    m, fr = _match(monkeypatch, tmp_path / "c", [MS, MS + 11])
+    assert m["not_shown"] == {"rule": NS.RULE, "periods": ["auto"], "shown_s": {"auto": AE - MS - 11.0}} and _row(m, "robot_fuel", "R1", "auto")["fuel_est"] is None
+    x, y = fr["tracks"]["R1"], fw["tracks"]["R1"]                            # where the camera did see the robot, it keeps its place
+    assert x["x"][:11] == [None] * 11 and set(x["status"][:11]) == {"-"} and x["x"][11:] == y["x"][11:] and x["status"][11:] == y["status"][11:]
+    r = m["auto"]["robots"]["R1"]
+    assert r["has_track"] is False and r["start"]["not_shown_s"] == 11.0 and m["robots"]["R1"]["path"]["x"][12] is not None
 
 
 def test_the_given_match_is_not_changed_and_a_second_run_does_nothing(monkeypatch, tmp_path):
@@ -98,6 +105,10 @@ def test_what_counts_as_not_shown():
     assert NS.wholly(m) == ["auto"]
     m["events"].update(match_start=-40, auto_end=160)
     assert NS.wholly(m) == [] and NS.partly(m) == {"auto": 4.0}
+    m["events"].update(match_start=-146, auto_end=54)                         # 2026alhu_qm11: 14.6 s of auto are missing
+    assert NS.wholly(m) == ["auto"] and NS.partly(m) == {}
+    end = {"cuts": [], "unseen": [[1340 + 176, 1640]]}                       # 2026new_qm57: 12.4 of the end game's 30 s
+    assert NS.wholly(_bare(ALL, broadcast_stalls=end)) == [] and NS.partly(_bare(ALL, broadcast_stalls=end)) == {"shift6": 12.4}
     # the shift number misread for a moment (seen in 22 published matches): time that was shown, none is missing
     assert NS.wholly(_bare(ALL[:3] + [(5, 40), (2, 40.4)] + ALL[3:])) == []
     assert NS.wholly(_bare([(k, t) for k, t in ALL if k != 3])) == []       # a shift number never read: its time is under the one before
