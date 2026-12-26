@@ -871,7 +871,8 @@ def task_detect(m: str, stop: int | None) -> dict:
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     **({"one_pass": shared} if shared else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
-                    "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}
+                    "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"),
+                    "batches_twice": lr.get("batches_twice"), "batches_again": lr.get("batches_again"), **n}
         run_stage_fn("detect", lambda: gpu_share.call(det), res)
     return {"stages": res}
 

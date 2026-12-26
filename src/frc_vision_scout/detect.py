@@ -36,6 +36,7 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_HALF      --half     on|off: FP16 (CUDA/ROCm only). Default on with the fast path, off with predict()
     FRC_DETECT_BATCH     --batch    frames per network call (default 16 on the fast path, 8 otherwise)
     FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
+    FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
 
 Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
@@ -47,6 +48,7 @@ import argparse
 import json
 import math
 import os
+import random
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -296,6 +298,18 @@ class YoloRobotDetector:
         return t.to(self.dev)
 
     def _detect_batch_fast(self, crops: list[np.ndarray]) -> list[np.ndarray]:
+        """_batch_once, and the same batch again when the network's answer holds a number that is none (NaN, infinite). On 26 Dec 2026 the card gave
+        one robot of 2026miken_qm29 no position in one picture, without any error and not when asked again; as one box without a position keeps
+        batched_nms from removing any double, all 16 pictures of the batch had about 70 boxes instead of 7."""
+        for _ in range(3):
+            out, fine = self._batch_once(crops)
+            if fine:
+                return out
+            self.computed_again = getattr(self, "computed_again", 0) + 1
+            print("detector: a number that is none in a batch, computed again", flush=True)
+        raise ArithmeticError("the detector's network gives numbers that are none, three times for the same pictures")
+
+    def _batch_once(self, crops: list[np.ndarray]) -> tuple[list[np.ndarray], bool]:
         """Per frame an (n, 8) float32 array x0, y0, x1, y1, conf, cls, kx, ky (band coordinates). Same selection as
         ultralytics non_max_suppression (best class, conf > self.conf, class-aware NMS at self.iou, max_det 300),
         done for the whole batch in one torchvision batched_nms call in FP32."""
@@ -309,6 +323,7 @@ class YoloRobotDetector:
             x = (x.half() if self.half else x.float()).div_(255)
             p = self.net(x)
             p = (p[0] if isinstance(p, (list, tuple)) else p).transpose(1, 2).float()  # (B, N, 4+nc+kpt)
+            fine = torch.isfinite(p).all()
             conf, cls = p[..., 4:4 + self.nc].max(-1)
             bi, ni = (conf > self.conf).nonzero(as_tuple=True)
             q = p[bi, ni]
@@ -323,11 +338,12 @@ class YoloRobotDetector:
             order = torch.argsort(bk, stable=True)
             counts = torch.bincount(bk, minlength=len(crops)).tolist()
             rows = rows[order].cpu().numpy()
+            fine = bool(fine)
         out, o = [], 0
         for n in counts:
             out.append(rows[o:o + min(n, 300)])
             o += n
-        return out
+        return out, fine
 
     def detect_batch(self, frames: list[np.ndarray]) -> list[list[dict]]:
         CROP_Y0, CROP_Y1 = self.band or (globals()["CROP_Y0"], globals()["CROP_Y1"])
@@ -401,6 +417,14 @@ def frames_to_read(match_id: str, n_total: int, batch: int) -> tuple[int, int]:
     return max(0, int(a) - AROUND) // batch * batch, min(n_total, -(-(int(b) + AROUND) // batch) * batch)
 
 
+def drawn_twice(match_id: str, first: int, last: int, batch: int, fast: bool) -> set[int]:
+    """First frames of the batches that run() gives to the network a second time: FRC_DETECT_TWICE of them (10 on the fast path, else none), drawn
+    by chance but the same ones for a match every time. The same pictures give the same numbers to the last digit on a sound card (26 Dec 2026)."""
+    n = int(os.environ.get("FRC_DETECT_TWICE") or (10 if fast else 0))
+    whole = range(first, last - batch + 1, batch)
+    return set(random.Random(match_id).sample(whole, min(n, len(whole))))
+
+
 def table(rows: list[dict]) -> pd.DataFrame:
     """The detector's rows as detections.csv has them."""
     df = pd.DataFrame(rows, columns=COLUMNS)
@@ -439,7 +463,10 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
 
         def flush():
             n = len(rows)
-            for i, ds in zip(buf_i, det.detect_batch(buf_f)):
+            got = det.detect_batch(buf_f)
+            if buf_i[0] in twice and det.detect_batch(buf_f) != got:
+                raise ArithmeticError(f"the detector gives other numbers for the same pictures: {match_id}, frames {buf_i[0]} to {buf_i[-1]}")
+            for i, ds in zip(buf_i, got):
                 for d in () if i in other else ds:
                     rows.append(dict(frame=i, **d))
             if taps is not None:
@@ -448,6 +475,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
             buf_f.clear()
 
         first, last = frames_to_read(match_id, n_total, batch) if stop is None else (0, stop)
+        twice, again = drawn_twice(match_id, first, last, batch, getattr(det, "fast", False)), getattr(det, "computed_again", 0)
         frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None,
                                       seen=getattr(taps, "seen", None))
         for i, fr in (_prefetched(frames) if prefetch else frames):
@@ -482,6 +510,8 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     df.to_csv(out, index=False)
     sec = time.time() - t0
     LAST_RUN.clear()
+    if method == "yolo":
+        LAST_RUN.update(batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again)
     LAST_RUN.update(match=match_id, frames=n_read, seconds=round(sec, 2),
                     ms_per_frame=round(1000 * sec / n_read, 2) if n_read else None)
     print(f"{len(df)} detections, {df.frame.nunique() if len(df) else 0} frames with detections, "
