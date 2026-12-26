@@ -20,6 +20,7 @@
     {"name": "Aptiv", "region": "Michigan", "events": ["2026micmp4"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "DTE Energy Foundation", "region": "Michigan", "events": ["2026micmp1"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "Consumers Energy", "region": "Michigan", "events": ["2026micmp2"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Kentwood", "region": "Michigan", "events": ["2026miken"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "Hemlock", "region": "Michigan", "events": ["2026micmp3"], "detector": "v4", "scoring": "two-way"},
     {"name": "UNC Asheville", "region": "North Carolina", "events": ["2026ncash"], "detector": "v4", "scoring": "two-way"},
     {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
