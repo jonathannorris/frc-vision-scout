@@ -3186,5 +3186,7 @@ box, heading, and for each side what is on it, how far it faces the camera and t
 - **Moments that have nothing to do with each other, drawn as one clip.** One render call per picture loaded the scene again each time, and the card stood idle more than half of it. `pack` puts a part's 20 moments three
   Blender frames apart, each with the frames before and after it as they were, and `baku_render.js` draws them with `order: sequence`, `continuous` and the new `frame_step: 3`, the scene kept on the card. 20 pictures of
   one match: 179 s before, 100 s now (18 s of that the scene build; a mask 0.16 s instead of 1.94), at the same settings. The same 20 moments drawn both ways: 97 crops each, the same robots, numbers and boxes.
+- **Two matches at a time.** One loads while the other draws: 11 matches of 20 pictures (about 1,100 crops) in 11 min 25 s, 3.1 s a picture and 0.6 s a crop with all loading, against 8.4 s a picture at first. The card is about
+  76% busy; memory (3.3 GB free of 16 at the least) leaves no room for a third. The second worker gives its match back when less than 1.5 GB is free. Send the parts ahead packed: unpacked they filled the disk.
 - Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.
