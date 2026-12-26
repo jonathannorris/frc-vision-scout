@@ -87,7 +87,8 @@ def setup(t: Path, **kw) -> Path:
 
 
 def start(root: Path) -> subprocess.Popen:
-    code = "import sys; from frc_vision_scout import season_queue as S; S.POLL_S = 0.05; sys.exit(S.main(sys.argv[1:]))"
+    # no os.sync() after a step: it writes out the whole machine, on a busy Mac 0.7 s, longer than the tests wait
+    code = "import sys; from frc_vision_scout import season_queue as S; S.POLL_S = 0.05; S.os.sync = lambda: None; sys.exit(S.main(sys.argv[1:]))"
     return subprocess.Popen([sys.executable, "-c", code, "--root", str(root), "run"], stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, env={**os.environ, "PYTHONPATH": str(SRC)})
 
