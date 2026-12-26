@@ -746,8 +746,9 @@ def check_walls(cam: Camera, pts: list[dict], picture=None, misread=()) -> tuple
                 bad.append(" and ".join(f"{t} ({seen[t][0]:.0f} px, {seen[t][1]:.0f} in on the floor)" for t in pair if t in near))
     look = {side: f"the floor at the wall is {w:.1f} in off" if isinstance(w, float) else w for side, w in look.items()}
     num = dict(tags={t: dict(px=px, floor_in=inch, how=how) for t, (px, inch, how) in seen.items()}, walls_to_look_at=look)
-    return [f"alliance wall tags {b} missed by more than {WALL_MISS_MAX_IN:.0f} in: the lens is wrong at the edge of the "
-            "picture, or a tag was misread (then name it in landmarks.json \"wall_tags_misread\")" for b in bad], num
+    return [f"alliance wall tags {b} missed by more than {WALL_MISS_MAX_IN:.0f} in: look at the tower feet. If the fit "
+            "puts them beside the feet in the picture, the lens is wrong at the edge; if it puts them on the feet, the tags "
+            "were misread or hang differently (then name them in landmarks.json \"wall_tags_misread\")" for b in bad], num
 
 
 def composite_camera_limits(match_id: str) -> dict | None:
