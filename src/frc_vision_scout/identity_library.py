@@ -22,6 +22,8 @@ Own-photo rules (experiment 28's d28.library_update, unchanged):
                "matcher": the library then grows from the matcher's own answers; the source is kept so such photos
                can be dropped later)
   At most PER_MATCH photos per team and match, evenly spread over the match.
+  Not taken: a crop on whose box the number reader itself, in the nearest frame it scored, clearly read another team of the
+  match (number_guard; the path was wrong for a moment, or a second robot stands in the box). FRC_PHOTO_NUMBER_GUARD=0: off.
 The library is not the site's training-page library and must never be published as approved photos.
 """
 from __future__ import annotations
@@ -304,8 +306,9 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
             if t is None:
                 continue
             rows.append(dict(crop=r.Index, team=int(t), source="matcher", slot0=r.slot, frame=int(r.frame)))
+    rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
     return _write_photos(m, store, C, e, rows, pos, per_match, {"source": "read" if reader_ran else "matcher",
-                                                                **(extra or {})})
+                                                                **({"number_guard": guard} if guard else {}), **(extra or {})})
 
 
 def photos_from_reads(C: pd.DataFrame, T: pd.DataFrame, ids: dict, reads: list) -> list[dict]:
@@ -344,6 +347,58 @@ def photos_from_reads(C: pd.DataFrame, T: pd.DataFrame, ids: dict, reads: list) 
     return [x for x in rows if x["source"] == "read" or x["team"] not in read]
 
 
+def number_guard_on() -> bool:
+    """FRC_PHOTO_NUMBER_GUARD: on unless 0/off/false/no."""
+    return os.environ.get("FRC_PHOTO_NUMBER_GUARD", "").strip().lower() not in ("0", "off", "false", "no")
+
+
+GUARD_FRAMES = 10      # the reader scores every 20th frame, crops come every 15th: a read this near is about the same moment
+GUARD_IOU = 0.5        # the scored box lies on the photo's box
+GUARD_MARGIN = 3.0     # best team's score over the second's
+GUARD_KEEP = 5         # a team with fewer photos than this keeps the refused ones, marked
+
+
+def number_guard(rows: list[dict], C: pd.DataFrame, scores: Path, have: dict | None = None) -> tuple[list[dict], dict | None]:
+    """(rows without the crops the number reader saw as another team, record). scores: the match's auto_read_scores.csv (every scored box). Used before
+    the photos are spread over the match, so another crop of the team takes the place. have: team -> its photos in the store: a team that would stay
+    below GUARD_KEEP keeps the refused ones, marked "reads_as" (the other team). Without the file or a read near a crop nothing is refused."""
+    if not number_guard_on() or not rows or not Path(scores).exists():
+        return rows, None
+    S = pd.read_csv(scores, usecols=lambda c: c in ("frame", "x0", "y0", "x1", "y1", "pred", "margin"))
+    S = S[S.margin.notna() & S.pred.notna()] if {"margin", "pred"} <= set(S) else S.iloc[:0]
+    at = {int(f): g for f, g in S.groupby("frame")}
+    good, bad = [], []
+    for r in rows:
+        w, near = C.iloc[int(r["crop"])], []
+        for d in sorted(range(-GUARD_FRAMES, GUARD_FRAMES + 1), key=abs):
+            if near and abs(d) > near[0][0]:
+                break
+            for q in at[r["frame"] + d].itertuples() if r["frame"] + d in at else ():
+                v = iou1((w.x0, w.y0, w.x1, w.y1), (q.x0, q.y0, q.x1, q.y1))
+                if v >= GUARD_IOU:
+                    near.append((abs(d), -v, int(q.pred) != r["team"], float(q.margin), int(q.pred)))
+        n = min(near) if near else None
+        if n and n[2] and n[3] > GUARD_MARGIN:
+            bad.append({**r, "reads_as": n[4]})
+        else:
+            good.append(r)
+    count = pd.Series([r["team"] for r in good], dtype=int).value_counts().to_dict()
+    few = {r["team"] for r in bad if count.get(r["team"], 0) + (have or {}).get(r["team"], 0) < GUARD_KEEP}
+    kept = [r for r in bad if r["team"] in few]
+    rec = {"refused": len(bad) - len(kept), "kept_marked": len(kept), "refused_by_team": {str(t): int(n) for t, n in
+           pd.Series([r["team"] for r in bad if r["team"] not in few], dtype=int).value_counts().sort_index().items()}}
+    return sorted(good + kept, key=lambda r: r["crop"]), rec
+
+
+def _own_counts(store: Store, m: str) -> dict[int, int]:
+    """team -> photos in the store of the matches before m."""
+    n: dict[int, int] = {}
+    for x in store.before(m):
+        for t, k in pd.read_csv(store.dir / f"{x}.csv.gz", usecols=["team"]).team.value_counts().items():
+            n[int(t)] = n.get(int(t), 0) + int(k)
+    return n
+
+
 def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_dir: Path, per_match: int = 10,
                     extra: dict | None = None) -> dict:
     """Experiment 56: a match's own photos for the store from STORED reader outputs (out_dir: tracks.csv,
@@ -355,9 +410,10 @@ def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_di
     T = pd.read_csv(od / "tracks.csv", low_memory=False)
     rows = photos_from_reads(C, T, json.loads((od / "identities.json").read_text()),
                              json.loads((od / "auto_reads.json").read_text()).get("reads", []))
+    rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
     pos = T[["slot", "frame", "x_m", "y_m"]].drop_duplicates(["slot", "frame"]).set_index(["slot", "frame"])[["x_m", "y_m"]]
     return _write_photos(m, store, C, e, rows, pos, per_match,
-                         {"source": "read", "reader_ran": True, "seeded_from": str(od), **(extra or {})})
+                         {"source": "read", "reader_ran": True, "seeded_from": str(od), **({"number_guard": guard} if guard else {}), **(extra or {})})
 
 
 def add_weak_photos(m: str, store: Store, per_match: int = 10) -> dict:
@@ -374,6 +430,7 @@ def add_weak_photos(m: str, store: Store, per_match: int = 10) -> dict:
     rows = [r for r in photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False), json.loads((od / "identities.json").read_text()),
                                          json.loads((od / "auto_reads.json").read_text()).get("reads", []))
             if r["source"] == "weak" and r["team"] not in have]
+    rows, _ = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
     if not rows:
         return {"photos": 0}
     pos = pd.read_csv(pass_tracks_path(m, "track_noreads"), low_memory=False, usecols=["frame", "slot", "x_m", "y_m"]).set_index(["slot", "frame"])
@@ -383,7 +440,7 @@ def add_weak_photos(m: str, store: Store, per_match: int = 10) -> dict:
 
 
 def _write_photos(m, store, C, e, rows, pos, per_match, rec_extra, keep_too: tuple | None = None) -> dict:
-    P = pd.DataFrame(rows, columns=["crop", "team", "source", "slot0", "frame"])
+    P = pd.DataFrame(rows, columns=["crop", "team", "source", "slot0", "frame", *(["reads_as"] if any("reads_as" in r for r in rows) else [])])
     keep = []
     for t, g in P.groupby("team"):
         keep += spread(list(g.sort_values("frame").index), per_match)

@@ -1864,7 +1864,9 @@ Stages of a match, after `detect`: `track_noreads` (the tracker with no automati
 `match` (GPU: the matcher on those tracks), `match_decide` (each stretch against the event's photo library, in
 schedule order), then `identify` (the reader, on every match) and `track` (the final tracker pass with both sets of
 answers). `track_matched` is recorded as `skipped`. After the final track the match's own photos go into the event's
-library. The added work costs about 36 s of process time per match at low load and about 48 s when the PC is shared.
+library. A crop on whose box the number reader itself clearly read another team of the match, in the nearest frame it scored (within 10 frames, boxes at
+least half over each other, 3 points before the next team), becomes no photo (`FRC_PHOTO_NUMBER_GUARD`, on by default since Dec 2026); it is left out before the ten a
+team and match are chosen, so another crop takes its place. A team that would stay below five photos keeps such crops, marked `reads_as`. The match's record in the store says how many. The added work costs about 36 s of process time per match at low load and about 48 s when the PC is shared.
 
 **The matcher's files.** The batch finds them in these places when the settings below are not given:
 
