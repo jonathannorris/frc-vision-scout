@@ -327,7 +327,7 @@ def attach_reads(T: pd.DataFrame, reads: list) -> pd.DataFrame:
             continue
         rows.append((int(r["frame"]), g.slot.iloc[o[0]], int(r["team"])))
     R = pd.DataFrame(rows, columns=["frame", "slot", "ev_team"])
-    return R.drop_duplicates(ignore_index=True) if any("slot" in r for r in reads) else R
+    return R.drop_duplicates(ignore_index=True)      # one robot, one frame, one number: one read, however many cameras saw it
 
 
 def attach_matcher(T: pd.DataFrame, D: pd.DataFrame | None, C: pd.DataFrame | None, tau: float = TAU) -> pd.DataFrame:

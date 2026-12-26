@@ -84,6 +84,13 @@ def test_conflict_and_runner_up():
     assert R.empty
 
 
+def test_a_number_read_twice_in_one_frame_is_one_read():
+    T, r = _tracks(), _read(50, 2.0, 11)
+    assert len(IC.attach_reads(T, [r, {**r, "view": "red"}])) == 1
+    assert IC.grade(T, [r, dict(r)], None, joins={}).query("slot == 'R1'").cls.iloc[0] == "h"
+    assert IC.grade(T, [r, _read(60, 2.0, 11)], None, joins={}).query("slot == 'R1'").cls.iloc[0] == "b"
+
+
 def test_matcher_strong_needs_three_over_a_second_and_gate():
     T = _tracks()
     D = pd.DataFrame([dict(frame=f, slot="R1", x_m=2.0, y_m=4.0, team=11, smargin=0.3, stretch=0, gallery_base=5,
