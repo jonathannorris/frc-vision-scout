@@ -788,17 +788,50 @@ def _yshift(v, off: int):
     return v + off if (v is not None and off) else v
 
 
+def turned_camera(entry: dict):
+    """A "steadied" entry with "turned": {"camera": the match's own fit, "place": where the camera stood [x, y, z], one or one per frame,
+    "turn": its rotation against the fit in each frame of "frames" (rotation vector, camera axes)}; rows[0] is the row of the video in which the
+    fit's row 0 lies. A pixel of the usual picture is followed to the place on the floor (0.1 m up, or the field's edge behind it) that it
+    shows, and from there to where that place is seen in the turned picture. Returns map(frame, u, v)."""
+    import cv2
+    import numpy as np
+
+    from .field import Camera, _rodrigues
+    t, first, y0 = entry["turned"], int(entry["frames"][0]), entry["rows"][0]
+    usual = Camera.from_dict(t["camera"])
+    place = t["place"] if isinstance(t["place"][0], list) else [t["place"]] * len(t["turn"])
+    c, far = usual.center, G.FIELD_WIDTH if usual.center[1] < G.FIELD_WIDTH / 2 else 0.0
+    cams: dict = {}
+
+    def to_moved(f, u, v):
+        k = int(f) - first
+        if k not in cams:
+            r = _rodrigues(t["turn"][k]) @ usual.R
+            cams[k] = Camera(cv2.Rodrigues(r)[0].ravel(), -r @ np.asarray(place[k], float), usual.fx, usual.fy, usual.cx, usual.cy, usual.k)
+        d = usual.rays([[u, v - y0]])[0]
+        reach = [(w - c[i]) / d[i] for i, w in ((2, 0.1), (1, far), (0, 0.0 if d[0] < 0 else G.FIELD_LENGTH)) if abs(d[i]) > 1e-9]
+        reach = [x for x in reach if x > 0]
+        p = cams[k].project(c + (min(reach) if reach else 30.0) * d)[0]
+        return float(p[0]), float(p[1]) + y0
+
+    return to_moved
+
+
 def moved_picture(minfo: dict):
     """match.json "steadied": in some frames the broadcast's field camera stood elsewhere, and the match was measured from a working copy of
     the video in which those frames were laid back onto the match's usual picture. The page plays the ORIGINAL video, so points and boxes of
-    those frames go back to where they are in it. Returns point(frame, u, v) and box(frame, x0, y0, x1, y1) in full-frame pixels."""
-    parts = [(*map(int, d["frames"]), d["usual_to_moved"]) for d in (minfo or {}).get("steadied") or []]
+    those frames go back to where they are in it. An entry holds one mapping for all its frames ("usual_to_moved": the camera moved once and
+    stayed) or, for a camera that its operator kept turning, "turned": how it stood in every frame (turned_camera). Returns point(frame, u, v)
+    and box(frame, x0, y0, x1, y1) in full-frame pixels."""
+    parts = [(*map(int, d["frames"]), turned_camera(d) if d.get("turned") else d["usual_to_moved"]) for d in (minfo or {}).get("steadied") or []]
 
     def point(f, u, v):
         if f is None or u is None or v is None:
             return u, v
         for a, b, h in parts:
             if a <= f <= b:
+                if callable(h):
+                    return h(f, u, v)
                 w = h[2][0] * u + h[2][1] * v + h[2][2]
                 return (h[0][0] * u + h[0][1] * v + h[0][2]) / w, (h[1][0] * u + h[1][1] * v + h[1][2]) / w
         return u, v

@@ -321,6 +321,12 @@ points, the moved frames are laid back in a working copy of the video, and the m
 made again: `"steadied": [{"frames": [first, end], "usual_to_moved": [[...], [...], [...]], ...}]`, in pixels of the whole video picture. The page plays the original video;
 the export puts points and boxes of those frames back to where they are in it (`dashboard_export.moved_picture`). Frames in which the camera is moving are "no picture".
 
+**The field camera was turned back and forth by its operator** (2026arc_qm38: 80 s, up to 38 inches off on the floor): one mapping is not enough. The corners of the
+field's tags are read in every frame, and with the lens of the match's own fit they give the camera's place (one for each stretch) and its turn (one for each
+frame). Each pixel of the usual picture is followed to the floor and from there into the turned picture, so the frames of the turning itself are kept too. The entry
+then holds `"rows"` (first row of the field camera's picture) and `"turned": {"camera": {...}, "place": [x, y, z], "turn": [[...], ...]}` instead of
+`"usual_to_moved"`. The straightened picture is compared with the usual one on the field, without the tags; more than 2 pixels off, or blurred, stays "no picture".
+
 **The end of the match.** The window ends at the first 0:00 of teleop, but never more than a second after the clock's last reading has run out: a
 picture that freezes in the last seconds stands there until the recording jumps to a moment after the match, and 0:00 shows only then (29 matches of
 Windsor ran 3 to 6 s too long). The frozen frames before the buzzer are match time without a picture ("unseen": no detections are used). The same
