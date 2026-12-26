@@ -70,6 +70,8 @@ def match(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "OUT_DIR", tmp_path / "out")
     monkeypatch.setattr(cfg, "WORK_DIR", tmp_path / "work")
     monkeypatch.setattr(cfg, "FPS", 30)
+    for k in ("FRC_IDENTITY_WEAK", "FRC_IDENTITY_LONE"):      # a folder with the small reader's file has them on by default
+        monkeypatch.delenv(k, raising=False)
     od, nr = cfg.out_dir("m"), cfg.work_dir("m", "matcher") / "track_noreads"
     od.mkdir(parents=True, exist_ok=True)
     nr.mkdir()
