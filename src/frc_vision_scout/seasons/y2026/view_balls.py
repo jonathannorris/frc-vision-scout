@@ -18,6 +18,7 @@ kept, half size, packed bits, one row per frame.
 from __future__ import annotations
 
 import math
+import zipfile
 import zlib
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -209,26 +210,28 @@ class Finder:
         self.ring: deque = deque()          # (frame, yellow, small picture) of the 15 newest frames
         self.samples: deque = deque()       # every LONG_STEP-th frame within +-LONG
         self.todo: deque = deque()          # frames whose 5 s to come are not read yet
-        self.n_short, self.n_long = np.zeros((h, 1920), np.uint8), np.zeros((h, 1920), np.uint8)
         self.total = np.zeros((h // 5, 480, 3), np.float32)
         self.rows: list = []
-        self.masks: dict = {}
+        self.yellow: dict = {}
+        self.masks = None if later else np.zeros((last - first + 1, area.mask[0] * area.mask[1] // 8), np.uint8)      # 100 to 200 MB in the end: only once
         self.begun = False
         self.newest = -1
         from ... import native
 
-        self.fast = native.attempt(lambda: native.BallFinder(h, area.blank))      # the kernels, or None
+        self.fast = native.attempt(lambda: native.BallFinder(h, area.blank))      # the kernels, or None; they count for themselves
+        if self.fast is None:
+            self.n_short, self.n_long = np.zeros((h, 1920), np.uint8), np.zeros((h, 1920), np.uint8)
 
     def _emit(self, f, m, moving, small):
         n = len(self.samples)
         if self.fast is not None:
             from ... import native
 
-            bits = self.fast.moving(m, moving, self.n_long, small, self.total, n if n >= LONG_MIN else 0)
+            bits = self.fast.moving(m, moving, small, self.total, n if n >= LONG_MIN else 0)
             if self.later:
-                self.masks[f] = zlib.compress(native.ball_open(bits, self.area.mask)[0].tobytes(), 6)
+                self.yellow[f] = zlib.compress(native.ball_open(bits, self.area.mask)[0], PACK)
                 return
-            self.masks[f], balls = _packed_balls(f, bits, self.area)
+            self.masks[f - self.first], balls = _packed_balls(f, bits, self.area)
             self.rows.append(balls)
             return
         if n >= LONG_MIN:
@@ -239,9 +242,9 @@ class Finder:
         else:
             fg = cv2.bitwise_and(m, moving)
         if self.later:
-            self.masks[f] = zlib.compress(np.packbits(cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)).tobytes(), 6)
+            self.yellow[f] = zlib.compress(np.packbits(cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)).tobytes(), PACK)
             return
-        self.masks[f], balls = _frame_balls(f, fg, self.area)
+        self.masks[f - self.first], balls = _frame_balls(f, fg, self.area)
         self.rows.append(balls)
 
     def _flush(self, everything: bool):
@@ -251,13 +254,16 @@ class Finder:
                 m, moving = (np.unpackbits(a).reshape(self.h, 1920) for a in (m, moving))
             while self.samples and self.samples[0][0] < f - LONG:
                 _, a, b = self.samples.popleft()
-                self.n_long -= np.unpackbits(a).reshape(self.h, 1920)
+                if self.fast is not None:
+                    self.fast.sample(None, a)
+                else:
+                    self.n_long -= np.unpackbits(a).reshape(self.h, 1920)
                 self.total -= b
             if f <= self.last:
                 self._emit(f, m, moving, small)
 
     def _moving_now(self):
-        return np.packbits(self.n_short < SHORT_MAX)
+        return np.packbits(self.n_short < SHORT_MAX) if self.fast is None else self.fast.mv.copy()
 
     def add(self, i: int, fr: np.ndarray) -> None:
         if i > self.last + LONG:
@@ -287,13 +293,13 @@ class Finder:
     def _add_fast(self, i: int, band: np.ndarray) -> None:
         full = len(self.ring) == 2 * SHORT + 1
         old = self.ring[0][1] if full else None
-        bits, mv, small = self.fast.step(band, old, self.n_short, i % LONG_STEP == 0 or self.first <= i <= self.last)
+        bits, mv, small = self.fast.step(band, old, i % LONG_STEP == 0 or self.first <= i <= self.last)
         self.ring.append((i, bits, small))
         if full:
             self.ring.popleft()
         if i % LONG_STEP == 0:
             self.samples.append((i, bits, small))
-            self.n_long += np.unpackbits(bits).reshape(self.h, 1920)
+            self.fast.sample(bits, None)
             self.total += small
         self._queue(lambda: mv)
         self.newest = i
@@ -316,9 +322,8 @@ class Finder:
             self.todo.extend((g, k, mv, s) for g, k, s in list(self.ring)[SHORT + 1:] if g >= self.first)
         self._flush(True)
         if self.later:
-            return [self.masks.get(f, b"") for f in range(self.first, self.last + 1)]
-        empty = np.zeros(self.area.mask[0] * self.area.mask[1] // 8, np.uint8)
-        return _joined(self.rows), np.stack([self.masks.get(f, empty) for f in range(self.first, self.last + 1)])
+            return [self.yellow.get(f, b"") for f in range(self.first, self.last + 1)]
+        return _joined(self.rows), self.masks
 
 
 def find(frames, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray, np.ndarray]:
@@ -334,10 +339,13 @@ def find(frames, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray,
 
 def woven(match_id: str, first: int, last: int, area: Area) -> bool:
     """Are the match's frames interlaced (a whole division of the 2026 Championship is)? A fast ball is then two striped
-    ghosts. Decided on COMB_FRAMES frames over the match."""
+    ghosts. Decided on COMB_FRAMES frames over the match, unless interlace.py has already found a normal picture."""
+    from ... import interlace
     from ...config import video_frame_step, video_path
     from ...video import open_video
 
+    if interlace.plain(match_id):
+        return False
     cap, k, got = open_video(video_path(match_id)), video_frame_step(match_id), []
     rows = slice(area.rows[0] + 176, area.rows[1])                # below the score bar
     for f in np.linspace(first, last - 2, COMB_FRAMES).astype(int):
@@ -367,6 +375,7 @@ def halves(first: int, last: int) -> list[tuple[int, int]]:
     return [(first, mid), (mid + 1, last)] if last - first > 4 * LONG else [(first, last)]
 
 
+PACK = 4                          # zlib: half the time of its usual 6, files 5 % larger
 KEPT_FILE, KEPT_FIELD = "view_ball_sightings.npz", "field_ball_sightings.npz"      # the split layout's views; another area
 
 
@@ -423,7 +432,11 @@ def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> No
     p = work_dir(match_id, "shots") / (KEPT_FILE if area == SPLIT else KEPT_FIELD)
     tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")
     meta = {"signature": _kept_signature(match_id, area), "first": int(first), "last": int(last), "video_bytes": video_path(match_id).stat().st_size}
-    np.savez_compressed(tmp, meta=np.array(json.dumps(meta)), **arrays)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=PACK) as z:      # as np.savez_compressed, with less effort
+        for k, a in {"meta": np.array(json.dumps(meta)), **arrays}.items():
+            name = zipfile.ZipInfo(k + ".npy") if k == "yellow" else k + ".npy"            # (a ZipInfo is stored as it is: yellow is packed already)
+            with z.open(name, "w", force_zip64=True) as fh:
+                np.lib.format.write_array(fh, np.asanyarray(a), allow_pickle=False)
     tmp.replace(p)
 
 
@@ -454,15 +467,75 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
     field = keep and (area == FIELD and got is None or area == SPLIT and not _field_kept(match_id, first, last) and video_path(match_id).exists())
     if now or field:
         found, yellow, grey = _search(match_id, first, last, workers, now, raw, field)
-        if field:
-            _save_kept(match_id, first, last, FIELD, yellow=np.frombuffer(b"".join(yellow), np.uint8), ends=np.cumsum([len(x) for x in yellow]), grey=grey)
+        if keep:
+            _keep(match_id, first, last, now, field, found, yellow, grey)
         if now:
             got = found[0]
-            if keep:
-                _save_kept(match_id, first, last, area, balls=got[0], masks=got[1])
         elif got is None:
             got = _load_kept(match_id, first, last, area, workers)
     return got
+
+
+def _keep(match_id: str, first: int, last: int, areas: list, field: bool, found: list, yellow: list, grey) -> None:
+    """What _search() found, into the match's work files."""
+    if field:
+        _save_kept(match_id, first, last, FIELD, yellow=np.frombuffer(b"".join(yellow), np.uint8), ends=np.cumsum([len(x) for x in yellow]), grey=grey)
+    for a, (d, m) in zip(areas, found):
+        _save_kept(match_id, first, last, a, balls=d, masks=m)
+
+
+class Pass:
+    """_search()'s work on the frames first..last, whoever reads them: add() gets every frame from lo up to (not with) hi, in order, and may get others."""
+
+    def __init__(self, first: int, last: int, areas: list, field: bool = False, grey: bool = False, comb: bool = False):
+        self.first, self.last, self.field, self.grey, self.comb = first, last, field, grey, comb
+        self.lo, self.hi = max(0, first - LONG - SHORT - 1), last + LONG + SHORT + 2
+        self.finders = [Finder(first, last, x) for x in areas] + ([Finder(first, last, FIELD, later=True)] if field else [])
+        self.dark, self.n, self.next = np.zeros((GREY_ROWS, 1920), np.uint16), 0, self.lo
+
+    def add(self, i: int, fr: np.ndarray) -> None:
+        if not self.lo <= i < self.hi:
+            return
+        if i != self.next:
+            raise ValueError(f"frame {i} came instead of {self.next}")
+        self.next = i + 1
+        if self.comb:
+            fr = one_instant(fr)
+        for s in self.finders:
+            s.add(i, fr)
+        if (self.field or self.grey) and self.first <= i <= self.last and i % GREY_STEP == 0:
+            self.dark, self.n = self.dark + banner_grey(fr), self.n + 1
+
+    def done(self) -> tuple:
+        return [s.done() for s in self.finders], self.dark, self.n
+
+
+def _put_together(got: list, areas: list, field: bool, grey: bool) -> tuple:
+    """_search()'s answer from what the Passes of the parts of a match gave."""
+    found = [tuple(np.concatenate([h[0][k][q] for h in got]) if len(got) > 1 else got[0][0][k][q] for q in (0, 1)) for k in range(len(areas))]
+    if not field and not grey:
+        return found, [], None
+    n = max(sum(h[2] for h in got), 1)
+    return found, [x for h in got for x in h[0][-1]] if field else [], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
+
+
+class Sightings:
+    """search(raw=...) with FRC_KEEP_SIGHTINGS=1 for a match of which nothing is kept yet, on frames that somebody else reads (one_pass.Fuel): add() gets each
+    frame twice, as broadcast and in its place (layout.normalise). finish() keeps what a search would have kept."""
+
+    def __init__(self, match_id: str, first: int, last: int, area: Area = SPLIT, raw: bool = False):
+        self.m, self.first, self.last, self.area, self.raw, self.run = match_id, first, last, area, raw, None
+
+    def add(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+        if self.run is None:
+            self.run = Pass(self.first, self.last, [self.area], field=self.area == SPLIT, comb=self.raw and woven(self.m, self.first, self.last, self.area))
+        self.run.add(i, raw if self.raw else fr)
+
+    def finish(self) -> None:
+        if self.run is None or self.run.next <= self.last:
+            raise ValueError("the frames ended before the match")
+        field = self.area == SPLIT
+        _keep(self.m, self.first, self.last, [self.area], field, *_put_together([self.run.done()], [self.area], field, False))
 
 
 def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False,
@@ -479,25 +552,12 @@ def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw
         print(f"{match_id}: interlaced video, one instant of every frame is used", flush=True)
 
     def part(ab):
-        a, b = ab
-        lo, hi = max(0, a - LONG - SHORT - 1), b + LONG + SHORT + 2
-        found = [Finder(a, b, x) for x in areas] + ([Finder(a, b, FIELD, later=True)] if field else [])
-        dark, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
-        for i, fr in _iter_raw(match_id, 1, lo, hi) if raw else iter_frames(match_id, start=lo, stop=hi):
-            if comb:
-                fr = one_instant(fr)
-            for s in found:
-                s.add(i, fr)
-            if (field or grey) and a <= i <= b and i % GREY_STEP == 0:
-                dark, n = dark + banner_grey(fr), n + 1
-        return [s.done() for s in found], dark, n
+        run = Pass(*ab, areas, field, grey, comb)
+        for i, fr in _iter_raw(match_id, 1, run.lo, run.hi) if raw else iter_frames(match_id, start=run.lo, stop=run.hi):
+            run.add(i, fr)
+        return run.done()
 
-    got = fork_map(part, halves(first, last) if workers > 1 else [(first, last)], workers)
-    found = [tuple(np.concatenate([h[0][k][q] for h in got]) for q in (0, 1)) for k in range(len(areas))]
-    if not field and not grey:
-        return found, [], None
-    n = max(sum(h[2] for h in got), 1)
-    return found, [x for h in got for x in h[0][-1]] if field else [], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
+    return _put_together(fork_map(part, halves(first, last) if workers > 1 else [(first, last)], workers), areas, field, grey)
 
 
 def _field_kept(match_id: str, first: int, last: int) -> bool:

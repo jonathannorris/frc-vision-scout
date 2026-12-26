@@ -1,5 +1,5 @@
 Package {
     name: "kern"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["solve_batch", "fit_arc", "follow_arcs", "found_at", "places", "share", "explain", "look", "areas", "link_blobs", "free_fits", "piece_links", "piece_pairs", "smooth_slot", "path_order", "path_prices", "read_bar", "ball_step", "ball_moving", "ball_open", "ball_pieces", "ball_distance"] }
+    ffi: Ffi { symbols: ["solve_batch", "fit_arc", "follow_arcs", "found_at", "places", "share", "explain", "look", "areas", "link_blobs", "free_fits", "piece_links", "piece_pairs", "smooth_slot", "path_order", "path_prices", "read_bar", "ball_step", "ball_moving", "ball_open", "ball_pieces", "ball_distance", "ball_colours", "ball_count"] }
 }

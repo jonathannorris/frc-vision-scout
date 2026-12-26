@@ -71,17 +71,25 @@ def _frames(n):
         yield i, f
 
 
+def _selected(m, want, start, stop, side_views=False, seen=None):
+    for i, f in _frames(60):
+        if i in set(want):
+            if seen:
+                seen(i, f, f)
+            yield i, f
+
+
 def test_detect_run_hands_on_every_frame_and_row(tmp_path, monkeypatch):
     _summary(tmp_path, monkeypatch, start=0, end=20)
     monkeypatch.setattr(detect, "AROUND", 10)
     monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 60})
     monkeypatch.setattr(detect, "detect_band", lambda m: (0, 540))
-    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, start, stop, side_views=False: ((i, f) for i, f in _frames(60) if i in set(want)))
-    seen, rows = [], []
-    taps = types.SimpleNamespace(add=lambda i, fr: seen.append(i), flushed=lambda idx, fr, r: rows.append((idx, len(fr), r)))
+    monkeypatch.setattr(detect, "iter_frames_selected", _selected)
+    seen, rows, early = [], [], []
+    taps = types.SimpleNamespace(add=lambda i, fr: seen.append(i), seen=lambda i, raw, fr: early.append(i), flushed=lambda idx, fr, r: rows.append((idx, len(fr), r)))
     p = detect.run("m", det=_Det(), taps=taps)
     d = pd.read_csv(p)
-    assert seen == list(range(32)) == d.frame.tolist()                      # 20 + 10, up to a whole batch
+    assert seen == early == list(range(32)) == d.frame.tolist()                      # 20 + 10, up to a whole batch
     assert [len(x[0]) for x in rows] == [16, 16] == [x[1] for x in rows]
     pd.testing.assert_frame_equal(detect.table([r for x in rows for r in x[2]]), d)
 
@@ -233,7 +241,7 @@ def test_another_cameras_frames_reach_no_part_of_the_pass(tmp_path, monkeypatch)
     monkeypatch.setattr(detect, "AROUND", 10)
     monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 60})
     monkeypatch.setattr(detect, "detect_band", lambda m: (0, 540))
-    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, start, stop, side_views=False: ((i, f) for i, f in _frames(60) if i in set(want)))
+    monkeypatch.setattr(detect, "iter_frames_selected", _selected)
     rows = []
     d = pd.read_csv(detect.run("m", det=_Det(), taps=types.SimpleNamespace(add=lambda i, fr: None, flushed=lambda idx, fr, r: rows.extend(r))))
     assert not d.frame.isin([4, 5, 6]).any() and len(d) == 29 and [r["frame"] for r in rows] == d.frame.tolist()
@@ -359,3 +367,56 @@ def test_finish_keeps_the_card_in_one_thread(monkeypatch):
         assert list(out)[0] == "looks" and "ValueError" in out["looks"] and [out[p.name] for p in parts[:4]] == ["ok"] * 4
         here = threading.current_thread()
         assert [p.at is here for p in parts[:4]] == ([True] * 4 if v == "off" else [True, False, False, True])
+
+
+def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch):
+    """seen() of a part that has it gets every frame as broadcast and in place; a search that fails is left to its own stage, the others go on."""
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    got = []
+
+    class Found:
+        def __init__(self, bad=None):
+            self.bad = bad
+
+        def add(self, i, raw, fr):
+            if i == self.bad:
+                raise ValueError("no")
+            got.append((i, int(raw[0, 0, 0]), int(fr[0, 0, 0])))
+
+        def finish(self):
+            got.append("kept")
+
+    monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: True)
+    monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
+    monkeypatch.setattr(one_pass, "Views", lambda *a: 1 / 0)
+    monkeypatch.setattr(one_pass, "Colours", lambda *a: 1 / 0)
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS", raising=False)
+    monkeypatch.delenv("FRC_KEEP_CROPS", raising=False)
+    for offload in ("", "off"):
+        monkeypatch.setenv("FRC_DETECT_OFFLOAD", offload)
+        got.clear()
+        monkeypatch.setattr(VL, "sightings", lambda m: Found())
+        t = one_pass.Taps("m", None)
+        for i, f in _frames(30):
+            t.seen(i, f, f + 1)
+        assert t.finish()["fuel"] == "ok" and got == [(i, i, i + 1) for i in range(30)] + ["kept"]
+        monkeypatch.setattr(VL, "sightings", lambda m: Found(bad=7))
+        t = one_pass.Taps("m", None)
+        for i, f in _frames(30):
+            t.seen(i, f, f)
+        assert "ValueError: no" in t.finish()["fuel"] and got[-1] != "kept"
+        t.drop()
+
+
+def test_the_search_rides_along_only_with_the_kernels(monkeypatch):
+    from frc_vision_scout import native
+
+    monkeypatch.setattr(batch, "balls_early", lambda m, w: True)
+    monkeypatch.delenv("FRC_ONE_PASS_FUEL", raising=False)
+    monkeypatch.setattr(native, "enabled", lambda: False)
+    assert not one_pass.fuel_wanted("m")
+    monkeypatch.setattr(native, "enabled", lambda: True)
+    assert one_pass.fuel_wanted("m")
+    monkeypatch.setenv("FRC_ONE_PASS_FUEL", "0")
+    assert not one_pass.fuel_wanted("m")

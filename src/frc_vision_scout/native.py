@@ -44,7 +44,7 @@ _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaiald
             "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
             "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
             "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i"),
-            "read_bar": ("alaaaaaaaaaa", "i"), "ball_step": ("aaaalaaaaaaaa", None), "ball_moving": ("aaalaaalda", None), "ball_open": ("aaa", None), "ball_distance": ("alla", None),
+            "read_bar": ("alaaaaaaaaaa", "i"), "ball_step": ("aaaalaaaaaaaa", None), "ball_moving": ("aaalaaalda", None), "ball_open": ("aaa", None), "ball_colours": ("aa", None), "ball_count": ("aaa", None), "ball_distance": ("alla", None),
             "ball_pieces": ("aaaaaa", "l"), "path_order": ("aaaaaa", "l"), "path_prices": ("aaaaaaaaaalaaaaaaaaaaaaaaa", None)}
 
 
@@ -202,10 +202,12 @@ def ball_tables(low: tuple, high: tuple) -> tuple:
         c = np.arange(r << 16, (r + 32) << 16, dtype=np.uint32)
         im = np.stack([c & 255, c >> 8 & 255, c >> 16], -1).astype(np.uint8).reshape(1024, 2048, 3)
         y = cv2.inRange(cv2.cvtColor(im, cv2.COLOR_BGR2HSV), low, high) > 0
-        b, g, r_ = im[..., 0], im[..., 1], im[..., 2]
-        if (y & ~((b < g) & (b < r_) & ((g >= 80) | (r_ >= 80)))).any():
-            raise KernelError("ball_step: a yellow that it does not look for")
         bits.append(np.packbits(y, bitorder="little"))
+    bits = np.concatenate(bits)
+    sure, may = np.empty_like(bits), np.empty_like(bits)
+    _call("ball_colours", sure, may)
+    if (sure & ~bits).any() or (bits & ~may).any():
+        raise KernelError("ball_step: another yellow than it looks for")
     mean = np.clip(np.rint(np.arange(5101, dtype=np.float32) * np.float32(0.05)), 0, 255).astype(np.uint8)
     wide = []
     for rad in range(V.SPLIT.biggest * 3 // 4 + 4):
@@ -225,7 +227,7 @@ def ball_tables(low: tuple, high: tuple) -> tuple:
         whole = now if whole is None else (whole[0] and now[0], whole[1] and now[1])
     if not any(whole):
         raise KernelError("ball_pieces: OpenCV measures distances in another way")
-    return np.concatenate(bits), mean, np.concatenate(wide), whole[0]
+    return bits, mean, np.concatenate(wide), whole[0]
 
 
 def _chamfer(m: np.ndarray, whole: bool, want: np.ndarray) -> bool:
@@ -266,25 +268,32 @@ class BallFinder:
         self.table, self.mean = ball_tables(V.LOW, V.HIGH)[:2]
         im = np.random.default_rng(4).integers(0, 256, (h, 1920, 3), dtype=np.uint8)
         self.mv = np.full(h * 240, 255, np.uint8)
-        if not np.array_equal(self.step(im, None, np.zeros((h, 1920), np.uint8), True)[2], cv2.resize(im, (480, h // 5), interpolation=cv2.INTER_AREA)):
+        self.short, self.long = np.zeros((4, h * 240), np.uint8), np.zeros((7, h * 240), np.uint8)      # how often yellow, in bit planes
+        if self.V.SHORT_MAX > 15 or 2 * self.V.SHORT + 1 > 15 or 2 * (self.V.LONG + self.V.SHORT + 1) // self.V.LONG_STEP + 2 > 127:
+            raise KernelError("ball_step: longer windows than it can count")
+        if not np.array_equal(self.step(im, None, True)[2], cv2.resize(im, (480, h // 5), interpolation=cv2.INTER_AREA)):
             raise KernelError("ball_step: OpenCV shrinks pictures in another way")
-        self.mv[:] = 255                              # nothing has been yellow yet
+        self.mv[:], self.short[:] = 255, 0            # nothing has been yellow yet
 
-    def step(self, band: np.ndarray, old, short: np.ndarray, want_small: bool) -> tuple:
-        """(the frame's yellow, what moves in the window it completes, small picture or None); short is brought up to date."""
+    def step(self, band: np.ndarray, old, want_small: bool) -> tuple:
+        """(the frame's yellow, what moves in the window it completes, small picture or None). old: the yellow of the frame that leaves the window."""
         if band.shape != (self.h, 1920, 3) or band.dtype != np.uint8:
             raise KernelError("ball_step: another kind of picture")
         n = self.h * 240
         now, small = np.empty(n, np.uint8), np.empty((self.h // 5, 480, 3), np.uint8) if want_small else None
-        _call("ball_step", np.ascontiguousarray(band), self.table, self.blank.ravel(), old, self.V.SHORT_MAX, self.mean, *self.shrink, short, now, self.mv,
+        _call("ball_step", np.ascontiguousarray(band), self.table, self.blank.ravel(), old, self.V.SHORT_MAX, self.mean, *self.shrink, self.short, now, self.mv,
               small)
         return now, self.mv.copy(), small
 
-    def moving(self, now, moving, long, small, total, n: int) -> np.ndarray:
+    def sample(self, come, go) -> None:
+        """The yellow of a frame that is now one of the samples, and of one that no longer is (None: none)."""
+        _call("ball_count", come, go, self.long)
+
+    def moving(self, now, moving, small, total, n: int) -> np.ndarray:
         """The packed yellow that is not background; n: samples in long and total, 0 = too few."""
         import math
         out = np.empty_like(now)
-        _call("ball_moving", now, moving, long, math.ceil(self.V.LONG_SHARE * n), small, total, self.rows, n, float(self.V.DIFFERS), out)
+        _call("ball_moving", now, moving, self.long, math.ceil(self.V.LONG_SHARE * n), small, total, self.rows, n, float(self.V.DIFFERS), out)
         return out
 
 

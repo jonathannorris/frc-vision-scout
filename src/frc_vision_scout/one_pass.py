@@ -6,6 +6,7 @@ launch finder's moving balls. With it the detector's pass hands its frames on (d
   Views     views.ViewPass and headings: view_detections.csv, view_cameras.json, headings/looks.npz, as `python -m frc_vision_scout.views`
   Colours   track_appearance: track/appearance.npz, which the first tracker run then finds
   Balls     shots_detect: shots/ball_sightings.npz, which the shots stage then finds (only with FRC_KEEP_SIGHTINGS=1)
+  Fuel      view_launches.find_balls: shots/view_ball_sightings.npz and field_ball_sightings.npz, for the scoring counter (the same)
 
   Crops     kept_crops: identity/kept_crops.pkl, the bumper reader's crops of both views (only with FRC_KEEP_CROPS=1)
   Looks     kept_crops: matcher/kept_looks.pkl, the matcher's pictures (with the same switch)
@@ -27,6 +28,15 @@ ENV = "FRC_ONE_PASS"
 
 def enabled() -> bool:
     return os.environ.get(ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def fuel_wanted(m: str) -> bool:
+    """Search for the scoring counter's fuel in the detector's pass (Fuel)? Where batch.balls_early would look for it, and with the kernels: without them the
+    detector would wait. FRC_ONE_PASS_FUEL=0: no."""
+    from . import native
+    from .batch import balls_early
+
+    return os.environ.get("FRC_ONE_PASS_FUEL", "").strip().lower() not in ("0", "off", "false", "no") and native.enabled() and balls_early(m, 2)
 
 
 class Behind:
@@ -198,8 +208,39 @@ class Balls:
         self.col.end()
 
 
+class Fuel:
+    """The scoring counter's search for fuel in flight (view_launches.find_balls), which would read the video again. It wants every frame as it is decoded,
+    also as broadcast, so it is fed from the decoder's thread (seen()) and works in a helper of its own, at most WAIT frames behind; then the decoder waits,
+    and after the 40 frames decoded ahead the detector with it."""
+
+    name = "fuel"
+    WAIT = 8
+
+    def __init__(self, m: str):
+        from .seasons.y2026 import view_launches as VL
+
+        self.found, self.behind = VL.sightings(m), helper("fuel", self.WAIT)
+
+    def seen(self, i, raw, fr):
+        self.behind.give(self.found.add, i, raw, fr)
+
+    def add(self, i, fr):
+        pass
+
+    def flushed(self, idx, frames, rows):
+        pass
+
+    def finish(self):
+        self.behind.results()
+        self.found.finish()
+        return "ok"
+
+    def drop(self):
+        self.behind.drop()
+
+
 class Taps:
-    """What detect.run feeds: every part, each on its own feet. add() runs in the detector's thread; flushed() in one helper thread behind it, at most
+    """What detect.run feeds: every part, each on its own feet. seen() runs in the decoder's thread, add() in the detector's; flushed() in one helper thread behind it, at most
     WAIT batches of frames (100 MB each) late, so a part must not share what its two methods change."""
 
     WAIT = 2
@@ -217,6 +258,8 @@ class Taps:
             make.append(("balls", lambda: Balls(m)))
         from . import kept_crops
 
+        if fuel_wanted(m):
+            make.append(("fuel", lambda: Fuel(m)))
         if kept_crops.enabled():
             make += [("crops", lambda: kept_crops.Crops(m, det)), ("looks", lambda: kept_crops.Looks(m))]
         for name, f in make:
@@ -239,6 +282,11 @@ class Taps:
                 raise
             self.out[name] = f"left to its own stage: {type(e).__name__}: {e}"[:300]
             print(f"{self.m}: one pass: {name} {self.out[name]}", flush=True)
+
+    def seen(self, i, raw, fr):
+        for p in list(self.parts):
+            if hasattr(p, "seen"):
+                self._try(p.name, lambda p=p: p.seen(i, raw, fr), p)
 
     def add(self, i, fr):
         for p in list(self.parts):

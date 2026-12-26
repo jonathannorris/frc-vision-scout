@@ -1602,6 +1602,28 @@ def find_balls(match_id: str) -> None:
         VB.search(match_id, start, end, workers())
 
 
+def sightings(match_id: str) -> VB.Sightings:
+    """find_balls() for frames that somebody else reads."""
+    from ...layout import match_spec
+    from ...views import match_views
+
+    (start, end), spec = _match_frames(match_id), match_spec(match_id)
+    if one_camera(spec) or match_views(match_id) is None:
+        return VB.Sightings(match_id, start, end, VB.field_area(spec), raw=True)
+    return VB.Sightings(match_id, start, end)
+
+
+def balls_kept(match_id: str) -> bool:
+    """Has find_balls() nothing left to do?"""
+    from ...layout import match_spec
+    from ...views import match_views
+
+    (start, end), spec = _match_frames(match_id), match_spec(match_id)
+    if one_camera(spec) or match_views(match_id) is None:
+        return VB._open_kept(match_id, start, end, VB.field_area(spec)) is not None
+    return all(VB._open_kept(match_id, start, end, a) is not None for a in (VB.SPLIT, VB.FIELD))
+
+
 def one_camera(spec) -> bool:
     """A layout counted in its field camera (Houston, California)."""
     from ...layout import COMPOSITES

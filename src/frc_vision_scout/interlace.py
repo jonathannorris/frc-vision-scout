@@ -120,6 +120,24 @@ def parts(match_id: str) -> tuple[tuple[int, int], ...]:
         return ()
 
 
+PLAIN = 0.8                # a comb under this is a normal picture's without a doubt
+
+
+def plain(match_id: str, part: str = "field") -> bool:
+    """Has parts() measured this part of the match's video, and was it a normal picture without a doubt?"""
+    from .config import WORK_DIR, video_path
+
+    if not enabled():
+        return False
+    parts(match_id)
+    try:
+        d, p = json.loads((WORK_DIR / match_id / "interlace.json").read_text()), video_path(match_id)
+        c = d["comb"].get(part)
+        return (d["video"], d["bytes"]) == (p.name, p.stat().st_size) and c is not None and c < PLAIN
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def _odd_rows(e: np.ndarray, e0: np.ndarray, e2: np.ndarray, odd0: np.ndarray, odd1: np.ndarray) -> np.ndarray:
     """The odd rows at the instant of the even ones. e, e0, e2: the even rows of this frame, the one before and the one after; odd0, odd1: the odd rows
     of the frame before and of this one."""

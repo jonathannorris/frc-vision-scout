@@ -995,8 +995,13 @@ def balls_early(m: str, workers: int) -> bool:
     from .seasons.y2026 import fuel_views, shots_detect
     from .seasons.y2026 import view_launches as VL
 
-    return (workers > 1 and os.environ.get("FRC_BALLS_EARLY", "").strip().lower() not in ("0", "off", "false", "no")
-            and shots_detect.keep_enabled() and (fuel_views.enabled() or VL.enabled()))
+    if not (workers > 1 and os.environ.get("FRC_BALLS_EARLY", "").strip().lower() not in ("0", "off", "false", "no")
+            and shots_detect.keep_enabled() and (fuel_views.enabled() or VL.enabled())):
+        return False
+    try:
+        return not VL.balls_kept(m)              # the detector's pass has mostly found them (one_pass.Fuel)
+    except Exception:  # noqa: BLE001 - whoever looks for them says what is missing
+        return True
 
 
 def task_balls(m: str) -> dict:
