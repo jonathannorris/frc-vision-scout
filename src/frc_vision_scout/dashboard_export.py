@@ -1415,6 +1415,7 @@ def without_fuel(tables: dict, fell: dict) -> dict:
 
 
 # ============================================================================ autonomous period
+START_SEEN_S = 0.5     # a robot's starting place is given when the field is shown by then: it has hardly moved
 AUTO_MIN_STEP_S = 0.5      # zone visits / shooting gaps shorter than this are merged into their neighbours
 SPEED_DEADBAND = 0.15      # m/s, as track_report.SPEED_DEADBAND (robot_summary.csv distance definition)
 
@@ -1499,6 +1500,14 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
     if launches:
         F = launches["fields"]
         la_rows = [dict(zip(F, r)) for r in launches["rows"]]
+    # the first frame with a picture of the field, against the match start: the video may begin later, or the broadcast may still show something
+    # else (stalls.no_picture and the like). Nobody saw where a robot stood then, and the first place seen later is not its start
+    ms = ev.get("match_start")
+    ms = a0 if ms is None else ms
+    shown = max(ms, 0)
+    for a, b in (cut.unseen if cut is not None else ()):
+        shown = b if a <= shown < b else shown
+    not_shown = (min(shown, a1) - ms) / fps
     robots = {}
     for s in SLOTS:
         d, al = per[s], alliance[s]
@@ -1598,7 +1607,9 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
             "longest_gap_s": round(longest / fps, 2),
             "coasted_s": [[round((a - a0) / fps, 2), round((b - a0) / fps, 2)] for a, b in coast_runs],
             "start": {"x": d["x"][frames[0]], "y": d["y"][frames[0]], "status": st[0], "lane": lane_of(sy),
-                      "depth_m": round(L - sx, 2), "zone": zones_out[0]["zone"] if zones_out else None},
+                      "depth_m": round(L - sx, 2), "zone": zones_out[0]["zone"] if zones_out else None} if not_shown <= START_SEEN_S
+            else {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None,
+                  "not_shown_s": round(not_shown, 2)},
             "end": {"x": d["x"][frames[-1]], "y": d["y"][frames[-1]], "status": st[-1], "lane": lane_of(ey),
                     "depth_m": round(L - ex, 2), "zone": zones_out[-1]["zone"] if zones_out else None},
             "furthest": {"depth_m": round(depth[kmax], 2), "t": round((frames[kmax] - a0) / fps, 2),

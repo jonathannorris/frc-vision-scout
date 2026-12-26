@@ -271,6 +271,9 @@ and field holds the frame before the cut inside it (`tracks.csv` keeps six rows 
 A stretch in which the camera's fit does not hold, such as a broadcast camera that still zooms in when the match starts (2026nytr_qm6), is entered by
 hand in the match's `match.json`: `"no_picture": [{"frames": [first, end], "why": "...", "checked_by": "..."}]`. It stays match time, but the field camera's
 detections and launches there are not used, so there are no positions, speeds or attempts from it. `meta.json` `broadcast_stalls` lists it with its reason.
+When the field is first shown more than half a second after the match start, because of such a stretch or because the video begins late, the auto view gives
+no starting place (`start.not_shown_s` says how long), and the pages say so:
+the first place seen later is not where a robot started. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.

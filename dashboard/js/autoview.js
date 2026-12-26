@@ -84,7 +84,7 @@ export function drawAutos(canvas, field, autos, ends = false) {
     g.globalAlpha = one ? 1 : 0.6;
     if (!a.r.launches_false) for (const b of a.r.bursts || []) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, "#ffd83a", one ? 2 : 1.4); }
     const s = pts.find((p) => p);
-    if (s) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
+    if (s && !notShown(a.r)) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
   }
   g.globalAlpha = 1;
 }
@@ -179,9 +179,11 @@ function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false } 
   }
 }
 
+// seconds at the start of the match in which the broadcast did not show the field: where the robots started is not known then
+export const notShown = (r) => (r.start && r.start.not_shown_s) || 0;
 // where a robot started and when it scored in auto, in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s."
 export function autoWords(r) {
-  const lane = (r.start && LANES[r.start.lane]) || LANES.hub, start = `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
+  const lane = (r.start && LANES[r.start.lane]) || LANES.hub, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
   const b = r.launches_false ? [] : r.bursts || [], t = (v) => Math.round(v), at = b.map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
   return `${start}${at.length ? ` Scoring at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0]}.` : ""}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
@@ -391,7 +393,7 @@ export class AutoView {
         burstMarks(g, T, r, slotColor(s), { labels: sel === s, fs: fs - 1, falseL: r.launches_false });
         const p0 = this.pts[s].find((p) => p), p1 = [...this.pts[s]].reverse().find((p) => p);
         if (p1) endMarker(g, ...T.px(p1.x, p1.y), slotColor(s));
-        if (p0) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
+        if (p0 && !notShown(r)) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
         g.globalAlpha = 1;
       }
       this.mapStatic = { c, key };

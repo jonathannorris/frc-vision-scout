@@ -307,6 +307,30 @@ def test_no_picture_by_hand_is_match_time_without_detections(monkeypatch, tmp_pa
         raise AssertionError(bad)
 
 
+def test_a_start_the_broadcast_did_not_show_is_not_a_starting_place():
+    """the field first shown more than half a second after the match start (another picture, or a video that begins late): the export gives no
+    starting place, not the first place seen later"""
+    from frc_vision_scout import dashboard_export as E
+
+    n, a0, a1 = 120, 10, 100
+    x = [None if f < 40 else 3.0 + f / 100 for f in range(n)]
+    per = {s: {"x": x, "y": [4.0 if v is not None else None for v in x], "sp": [0.0] * n} for s in E.SLOTS}
+    ovd = {"phase": ["auto" if a0 <= f < a1 else "x" for f in range(n)]}
+
+    def start(unseen, match_start=a0):
+        out = E.auto_section(per, {s: "d" * n for s in E.SLOTS}, {s: "0" * n for s in E.SLOTS}, {s: "red" if s[0] == "R" else "blue" for s in E.SLOTS},
+                             {s: 1 for s in E.SLOTS}, None, None, {}, ovd, {"match_start": match_start}, 30.0, n, set(), ST.FrameMap([], unseen))
+        return out["robots"]["R1"]["start"]
+
+    assert start([(10, 40)]) == {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None, "not_shown_s": 1.0}
+    assert start([(10, 25), (25, 40)])["not_shown_s"] == 1.0
+    for shown in ([], [(50, 60)], [(0, 10)], [(10, 25)]):      # shown at the start, or within half a second: as ever
+        assert start(shown)["x"] == 3.4 and "not_shown_s" not in start(shown)
+    ovd["phase"][:10] = ["auto"] * 10       # the video begins during auto
+    assert start([], -81)["not_shown_s"] == 2.7 and start([], -81)["x"] is None and start([(0, 9)], -81)["not_shown_s"] == 3.0
+    assert start([], -15)["x"] == 3.4
+
+
 def test_off_switch_gives_an_empty_map(monkeypatch, tmp_path):
     ov, det, ev, _ = build([(1816, "rewind", 244, 62)])
     d = tmp_path / "m"
