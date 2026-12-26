@@ -146,7 +146,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 25 Dec 2026 the site has 3,321 matches, 1,105 teams and 36 official in-season events:
+As of 25 Dec 2026 the site has 3,414 matches, 1,123 teams and 37 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -163,6 +163,7 @@ As of 25 Dec 2026 the site has 3,321 matches, 1,105 teams and 36 official in-sea
 | Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 77 / 16 / 7% | 4.4% |
 | Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
+| Consumers Energy (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 92 / 4 / 5% | 3.8% |
 | Hemlock (Michigan) | 96 of 97 | Version 4 | two-way | 96 | none | none | 91 / 5 / 5% | 3.7% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
@@ -177,13 +178,13 @@ As of 25 Dec 2026 the site has 3,321 matches, 1,105 teams and 36 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
-  Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 3,321 matches with grades 81 / 9 / 11% of named time is confirmed, probable and unknown.
-  669 matches are flagged for a check of the names.
-- **Robots that did not play:** 186 in 173 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 183, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
-- **Not on the site:** 148 of 3,469 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Michigan).
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Consumers Energy, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee and Houston championship. Read with the two-way bumper scoring: every event.
+  Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Consumers Energy, Hemlock, UNC Asheville and Cabarrus.
+- **Names:** over the 3,414 matches with grades 81 / 9 / 10% of named time is confirmed, probable and unknown.
+  672 matches are flagged for a check of the names.
+- **Robots that did not play:** 189 in 176 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 186, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
+- **Not on the site:** 150 of 3,564 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 3 in Michigan, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -244,6 +245,13 @@ As of 25 Dec 2026 the site has 3,321 matches, 1,105 teams and 36 official in-sea
   in its high, wide picture. In qualifications 2, 4 and 58 and playoff 10 the results screen could not be read, and 7 alliance totals
   are 4 to 17 fuel too low. Qualification 35 is left out: its video skips 43 seconds of the match. A Claude agent entered team 33's
   number in three matches; no person confirmed it.
+- **Consumers Energy** (a division of Michigan's state championship): 93 of 95 matches. Qualification 29 and playoff 7 are left out. 92% of the names are
+  confirmed. One camera, so no scoring attempts are counted; fuel per robot still fits the official ratings (correlation 0.93 over the qualification
+  matches). 185 of 186 alliance totals are exactly the official ones; red's in qualification 47 is 15 too low, because fuel was still
+  counted after the score bar had vanished. The near edge of the floor lies below the picture, so robots at the near guardrail are partly cut off.
+  The blue bumpers of 3656 are almost black: the software often takes them for red or misses the robot, so 3656 has the weakest names (73% confirmed) and
+  is lost for 24% of its time. Human players get 6.9% of the fuel; those on the blue side are hardly in the picture.
+  That 5982 (qualification 31), 7598 (46) and 3767 (47) were absent was judged by two Claude agents each; no person confirmed it.
 - **Mid-Atlantic District Championship:** all 147 matches, with every alliance total exactly the official one. One camera, so no scoring
   attempts are counted; a team's fuel still fits the official ratings well (correlation 0.95). The bumper reader could not read the
   numbers of 32 teams in about 37 matches: two Claude agents read them by eye, and no person confirmed them. 107 matches are flagged for
@@ -275,7 +283,7 @@ Honest limits:
   for eight high scorers. **Robot passes are not counted at present**, so the site shows none: on 41 clips of the
   hardest event the older way found 13 where an AI count has 312. A new pass counter finds about half of those, but in one whole
   match about a quarter of what it counted were no passes.
-- **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville, Hemlock, the Mid-Atlantic District Championship and the Indiana State Championship, whose broadcasts have no alliance views, nor in 23
+- **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville, Hemlock, Consumers Energy, the Mid-Atlantic District Championship and the Indiana State Championship, whose broadcasts have no alliance views, nor in 23
   matches at Durham, ten at Humber and one at Half Moon Bay, nor for blue in Chesapeake's qualifications 16, 90, 99 and 105; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
   scored while hardly any attempt was counted, the ranges are wider: 9 of 1,236 alliances at nine Ontario events.
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
