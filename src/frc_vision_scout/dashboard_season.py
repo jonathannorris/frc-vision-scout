@@ -38,6 +38,9 @@ STATS (per team, over the matches where it was named in a slot; per-match values
   dnp       (only when > 0) matches it was scheduled in but did not play (no-show rule); not in n
   doubt     (only when > 0) matches where it may not have played (possible no-show, meta robots[slot].doubtful):
             its numbers there are withheld, so they are not in n or any average
+  not_shown (only when > 0) matches of n of which the broadcast did not show a whole part (meta.json "not_shown", not_shown.py). What
+            needs that part is null there and in no average: auto when auto was not shown, tele when a shift was not, and every
+            whole-match figure when any part was not. det is still counted
   sb        (only when the rating files have the team; added keys, older pages ignore them): epa/ (worked out here with
             Statbotics' method, frc_vision_scout.epa), or statbotics/ (Statbotics' own, same shape) where epa/ is missing
             per event: {epa, auto, tele, fuel, rank, of, n} from data/dashboard/statbotics/<event>.json
@@ -93,7 +96,8 @@ each robot's tracked numbers without loading any meta.json:
   matches   {match_id: {"bar": [red, blue] fuel read from the video (counted_fuel), "s": [[...fields] per slot]}}
             plus "off": [red, blue], the official fuel count (The Blue Alliance's, meta.json tba), only when there is one; and
             "video_of_replayed_play": true where "off" is another play's than the video's (right_play.py)
-            plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
+            plus "not_shown": [periods] of which the broadcast showed nothing, only when there are any (their figures are null); and
+            "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
             the match has one; plus "range_method" / "grade_method" (meta.json "fuel_method"), only for matches whose
             fuel files name them (made since 2026-12-14); older matches have neither key
 Added key in totals{...} of the season and of each event, only when at least one of its matches names a range method:
@@ -127,6 +131,8 @@ MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land
                 "att", "att_lo", "att_hi", "att_few", "defd_s")
 MIN_MATCHES = 3          # the page marks per-match averages from fewer matches and ranks them after the rest
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
+NEEDS_ALL = ("fuel", "fuel_lo", "fuel_hi", "hub", "pass", "shoot_s", "att", "att_lo", "att_hi", "att_few", "dist_m", "spd_p95", "z_own", "z_opp", "z_mid", "z_bump",
+             "pass_own", "pass_own_land", "dead_s", "def_s", "defd_s")   # per-match figures over the whole match (not_shown.py)
 HAND_METHODS = ("bumper_read", "override")
 PLAYOFF_LEVELS = ("ef", "qf", "sf", "f")
 
@@ -262,6 +268,7 @@ def team_stats(rows: list[dict]) -> dict:
         "pass_n": sum(1 for r in rows if r.get("pass_own") is not None),
         "dead_n": sum(1 for r in rows if r.get("dead_s") is not None),
         **att, "att_n": len(counted), **({"att_few": few} if few else {}),
+        **({"not_shown": k} if (k := sum(1 for r in rows if r.get("not_shown"))) else {}),
     }
 
 
@@ -458,6 +465,8 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
         res["off"] = [None if v is None else int(round(v)) for v in off]
     if meta.get("video_of_replayed_play"):
         res["video_of_replayed_play"] = True
+    if (meta.get("not_shown") or {}).get("periods"):   # added key (only in matches with one): parts the broadcast did not show at all
+        res["not_shown"] = meta["not_shown"]["periods"]
     dnp = [s for s in SLOTS if (by.get(s) or {}).get("absent")]
     if dnp:   # added key (only in matches with a no-show): slots whose team did not play
         res["dnp"] = dnp
@@ -513,6 +522,9 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         for r in rows:   # close defence (None: not counted); never for a robot that did not play or may not have
             c = None if r.get("absent") or r.get("doubt") else close.get(r["slot"])
             r["def_s"], r["defd_s"] = (c["def_s"], c["defd_s"]) if c else (None, None)
+        if (meta.get("not_shown") or {}).get("periods"):   # a whole part of the match was not shown: what is counted over the whole match is not known
+            for r in rows:
+                r.update(not_shown=not (r.get("absent") or r.get("doubt")), xtra=False, **{k: None for k in NEEDS_ALL})
         ids.append(mid)
         if figures is not None:
             figures[mid] = _match_figures(meta, rows)

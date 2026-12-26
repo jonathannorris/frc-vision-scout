@@ -30,6 +30,8 @@ Writes data/dashboard/:
                           "tables" keep only slot/team/alliance(/period) plus "withheld", its Auto facts and its
                           per-frame fuel are left out, and alliance_fuel gets "robots_in_doubt"; robots[s].hidden: true
                           when someone saw that it stood on the field, hidden all match (no_show_checks.json "hidden")
+                          "not_shown": {"rule", "periods", "shown_s"} where the broadcast showed nothing of a whole part of the match
+                          (auto or a shift): the robots' numbers of it, and the sums that need it, are null (not_shown.py)
                           "human_throws_not_shown": {alliance: sentence} where no camera shows a human player's throws
                           "human_throws_partly_shown": {alliance: sentence} where the camera shows some of them and people got fuel for those
   <match>/frames.json     per-frame data indexed by video frame: positions, boxes, status, zone, shooting,
@@ -1739,6 +1741,9 @@ def export_match(match_id: str, retries: int, wait: float, tba_events: dict | No
     meta, frames, win = match_trim(meta, frames)
     if not win["applied"]:
         meta = not_applied(meta, win["reason"])
+    from . import not_shown as NS      # a part of the match the broadcast did not show at all: not known, not 0
+
+    meta, frames, _ = NS.apply(meta, frames)
     DASH_DIR.mkdir(parents=True, exist_ok=True)
     tmp = DASH_DIR / f".{match_id}.tmp-{os.getpid()}"
     if tmp.exists():
