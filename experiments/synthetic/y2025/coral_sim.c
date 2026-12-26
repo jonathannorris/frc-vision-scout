@@ -11,9 +11,6 @@
 #define ROUND 24
 #define NP (RINGS * ROUND * 2)
 #define NEAR 900
-#define HOLD_K 4900.                                      /* a robot's hold: about 11 swings a second, no overshoot, at most 8 times the coral's weight */
-#define HOLD_C 140.
-#define HOLD_MAX 80.
 #define PUSH_MAX 1200.                                     /* what one contact can push at most, so that a deep overlap does not blow a heap apart */
 #define FASTEST 9.
 
@@ -108,9 +105,8 @@ static double contact(double deep, const double n[3], const double v[3], double 
 }
 
 /* state: 13 numbers a body (place, turn wxyz, speed, spin), awake: 1 moves, 0 asleep until it is pushed.
-   hand: places and turns (7 numbers, one row every `every` steps, nh rows) along which a robot leads the last body with a limited force, until the rows end.
    Writes the place and turn of all bodies every `every` steps; returns the steps made (it stops when all are asleep). deepest: largest overlap seen at the end. */
-int run(int n, double *state, int *awake, double dt, int steps, int every, double *out, double *deepest, int nh, const double *hand) {
+int run(int n, double *state, int *awake, double dt, int steps, int every, double *out, double *deepest) {
     I1 = (R * R + H * H) / 2; I2 = (3 * (R * R + H * H) + 4 * L2 * L2) / 12;
     double *still = calloc(n, sizeof(double)), *age = calloc(n, sizeof(double)), *xa = calloc((size_t)n * npipe * 3, sizeof(double)), *xb = calloc((size_t)n * NP * 6, sizeof(double));
     int *near = malloc(sizeof(int) * n * NEAR), *nn = calloc(n, sizeof(int)), rows = 0, i, st;
@@ -124,7 +120,7 @@ int run(int n, double *state, int *awake, double dt, int steps, int every, doubl
         for (i = 0; i < n; i++) {
             if (!awake[i]) continue;
             double *s = state + 13 * i, *m = M + 9 * i, f[3], nw[3];
-            if (st % 24 == 0) {
+            if (st % 24 == 0 || nn[i] < 0) {
                 nn[i] = 0;
                 for (int k = 0; k < npipe && nn[i] < NEAR; k++) {
                     double dx = pipe_[4 * k] - s[0], dy = pipe_[4 * k + 1] - s[1], dz = pipe_[4 * k + 2] - s[2];
@@ -151,14 +147,18 @@ int run(int n, double *state, int *awake, double dt, int steps, int every, doubl
                 for (int a = 0; a < 3; a++) { r[a] = m[3 * a] * pts[k][0] + m[3 * a + 1] * pts[k][1] + m[3 * a + 2] * pts[k][2]; p[a] = s[a] + r[a]; }
                 double v[3] = {s[7] + s[11] * r[2] - s[12] * r[1], s[8] + s[12] * r[0] - s[10] * r[2], s[9] + s[10] * r[1] - s[11] * r[0]};
                 if (p[2] < 0) { double up[3] = {0, 0, 1}; contact(-p[2], up, v, MU_TROUGH, xi + 3, dt, f); push(F + 3 * i, T + 3 * i, r, f); } else xi[3] = xi[4] = xi[5] = 0;
-                if (mid_) {
+                /* Above the back wall of the trough only the sloping deck can touch. */
+                if (mid_ && (p[2] < .528 || p[0]*p[0]+p[1]*p[1] < .33)) {
                     double g = trough(p, nw);
                     if (g < 0 && g > -.05) { if (-g > *deepest) *deepest = -g; contact(-g, nw, v, MU_TROUGH, xi, dt, f); push(F + 3 * i, T + 3 * i, r, f); } else xi[0] = xi[1] = xi[2] = 0;
                 }
                 if (other) for (int e = 0; e < other; e++) {                                 /* its points in the other tubes */
                     int j = by[e];
                     double *o = state + 13 * j, *mo = M + 9 * j, d[3] = {p[0] - o[0], p[1] - o[1], p[2] - o[2]}, u[3], nl[3];
-                    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach) continue;
+                    double rr = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    if (rr > reach * reach) continue;
+                    double axial = mo[0]*d[0]+mo[3]*d[1]+mo[6]*d[2];
+                    if (fabs(axial) > L2 || rr-axial*axial > R*R) continue;
                     for (int a = 0; a < 3; a++) u[a] = mo[a] * d[0] + mo[3 + a] * d[1] + mo[6 + a] * d[2];
                     double g = tube(u, nl);
                     if (g >= 0) continue;
@@ -168,31 +168,9 @@ int run(int n, double *state, int *awake, double dt, int steps, int every, doubl
                     double fn = contact(-g, nw, vr, MU_TUBE, 0, dt, f), back[3] = {-f[0], -f[1], -f[2]};
                     push(F + 3 * i, T + 3 * i, r, f);
                     if (awake[j]) push(F + 3 * j, T + 3 * j, d, back);
-                    else if (fn > 6) { awake[j] = 1; still[j] = age[j] = 0; nn[j] = 0; }
+                    else if (fn > 6) { awake[j] = 1; still[j] = age[j] = 0; nn[j] = -1; }
                 }
             }
-        }
-        if (nh > 1 && st < (nh - 1) * every) {
-            int h = st / every; double u = (double)(st % every) / every, sec = every * dt, *s = state + 13 * (n - 1), q[4], f[3], t[3], l = 0;
-            const double *a = hand + 7 * h, *b = a + 7;
-            for (int k = 0; k < 3; k++) f[k] = HOLD_K * (a[k] + (b[k] - a[k]) * u - s[k]) + HOLD_C * ((b[k] - a[k]) / sec - s[7 + k]);
-            f[2] += G;
-            l = sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-            if (l > HOLD_MAX) for (int k = 0; k < 3; k++) f[k] *= HOLD_MAX / l;
-            for (int k = 0; k < 4; k++) q[k] = a[3 + k] + (b[3 + k] - a[3 + k]) * u;
-            l = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-            /* turn still to make: q times the inverse of the body's own; its rate from the two rows */
-            double c[4] = {s[3], -s[4], -s[5], -s[6]}, e[3], e0, g[4] = {a[3], -a[4], -a[5], -a[6]}, d[3], d0;
-            for (int k = 0; k < 4; k++) q[k] /= l;
-            e0 = q[0] * c[0] - q[1] * c[1] - q[2] * c[2] - q[3] * c[3];
-            e[0] = q[0] * c[1] + q[1] * c[0] + q[2] * c[3] - q[3] * c[2]; e[1] = q[0] * c[2] - q[1] * c[3] + q[2] * c[0] + q[3] * c[1]; e[2] = q[0] * c[3] + q[1] * c[2] - q[2] * c[1] + q[3] * c[0];
-            d0 = b[3] * g[0] - b[4] * g[1] - b[5] * g[2] - b[6] * g[3];
-            d[0] = b[3] * g[1] + b[4] * g[0] + b[5] * g[3] - b[6] * g[2]; d[1] = b[3] * g[2] - b[4] * g[3] + b[5] * g[0] + b[6] * g[1]; d[2] = b[3] * g[3] + b[4] * g[2] - b[5] * g[1] + b[6] * g[0];
-            for (int k = 0; k < 3; k++) t[k] = I2 * (HOLD_K * 2 * (e0 < 0 ? -e[k] : e[k]) + HOLD_C * (2 * (d0 < 0 ? -d[k] : d[k]) / sec - s[10 + k]));
-            l = sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-            if (l > HOLD_MAX * .10) for (int k = 0; k < 3; k++) t[k] *= HOLD_MAX * .10 / l;
-            for (int k = 0; k < 3; k++) { F[3 * (n - 1) + k] += f[k]; T[3 * (n - 1) + k] += t[k]; }
-            still[n - 1] = 0;
         }
         for (i = 0; i < n; i++) {
             if (!awake[i]) continue;

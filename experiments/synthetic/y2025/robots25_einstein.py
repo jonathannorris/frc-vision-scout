@@ -73,8 +73,8 @@ def pitch(deg):
     return np.array([np.cos(a), 0., np.sin(a)])
 
 
-def build(team):
-    return BUILDERS[str(team)]().finish()
+def build(team, scoring=False):
+    return BUILDERS[str(team)](scoring).finish()
 
 
 def pose(team, lift=0., arm=0., intake=0., joints=None):
@@ -142,7 +142,7 @@ def pose(team, lift=0., arm=0., intake=0., joints=None):
                      tip=(1, 'arm'), wrist=(1, 'arm'), intake=(0, 'intake')),
          1.34, (0, 86), (-34, 92), ('wrist', (.166, 0, -.012), (1, 0, 0)),
          (76, 68, 48, 26, 81, 5), (.32, 61, 6), 0)
-def r2910():
+def r2910(scoring=False):
     r = Robot('2910', .659)
     k = r.base
     shoe, boom, lower, upper, tip, a, i = r.moving(_REST[r.team])
@@ -192,8 +192,8 @@ def r2910():
                     (.189, -.041), (.089, -.089), (.021, -.078)], y, .008)
         truss(a, AL, (0, y+s*.01, 0), (.175, y+s*.01, -.042), (.013, 0, .048), .007, 5)
         drive(a, y+s*.018, (.018, 0), (.126, -.06), .018)
-        wheel(a, .129, s*.058, -.069, .048, .036, GN, BL)
-        wheel(a, .124, s*.062, .064, .045, .025, BL, GN)
+        wheel(a, .129, s*.058, -.086 if scoring else -.069, .048, .036, GN, BL)
+        wheel(a, .124, s*.062, .077 if scoring else .064, .045, .025, BL, GN)
         a.bar(SH, (.047, y, .048), (.074, y, .177), .014, .018)
         a.bar(BK, (.074, y, .177), (.118, y, .196), .022, .018)
         a.cyl(BK, (.118, y, .196), (.118, s*.006, .196), .014, 12)
@@ -274,6 +274,12 @@ def r2910():
             for x in np.arange(.03, end, .023):
                 b.box(AL, x, 0, w*.5, .016, .041, .023)
                 b.cyl(GR, (x, -.023, w*.5+.012), (x, .023, w*.5+.012), .005, 10)
+    if scoring:
+        # Crosswise trough feed, beyond the side plates.
+        for side in SIDES:
+            rolls(a, GN, .257, side*.080, .172, 3, .026, .029)
+            a.bar(GR, (.124, side*.091, .064), (.257, side*.091, .080), .014)
+            a.bar(GR, (.129, side*.091, -.069), (.257, side*.091, -.080), .014)
     shaft(a, .0, 0, .127, .02)
     for x, z in ((.129, -.069), (.124, .064)):
         shaft(a, x, z, .099)
@@ -299,7 +305,7 @@ def r2910():
                      wrist=(1, 'arm'), intake=(0, 'intake'), gate=(0, 'intake')),
          1.21, (24, 107), (-19, 103), ('wrist', (.169, 0, 0), (1, 0, 0)),
          (68, 60, 42, 24, 77, 56), (.05, 65, 43), 0)
-def r1323():
+def r1323(scoring=False):
     r = Robot('1323', .711)
     k = r.base
     b, m, c, a, i, g = r.moving(_REST[r.team])
@@ -381,7 +387,7 @@ def r1323():
             a.bar(CF, (.0, y, z*.4), (.202, y, z), .026, .022)
             a.bar(BK, (.074, y, z*.65), (.208, y, z*1.8), .016)
             wheel(a, .197, s*.098, z*1.53, .032, .025, 'tyre', CF)
-            wheel(a, .163, s*.067, z*1.48, .029, .019, BK, GR)
+            wheel(a, .163, s*(.055 if scoring else .067), z*1.48, .029, .019, BK, GR)
         louvre(a, (.045, y, 0), Z, X, .067, .131, 3, BK, .011)
         drive(a, s*.119, (.03, 0), (.196, .051), .013, .008)
         a.bar(BK, (.03, y, 0), (.058, y, -.052), .034)
@@ -471,7 +477,7 @@ def r1323():
                      wrist=(1, 'arm'), feed=(1, None), intake=(0, 'intake')),
          1.59, (-49, 42), (-32, 85), ('wrist', (.235, 0, 0), (1, 0, 0)),
          (-31, -17, -17, -4, 26, -34), (.41, -21, 38))
-def r4272():
+def r4272(scoring=False):
     r = Robot('4272', .723)
     k = r.base
     m, b, c, feed, a, i = r.moving(_REST[r.team])
@@ -531,7 +537,7 @@ def r4272():
             drive(a, s*.058, (.051, t*.099), (.215, t*.098), .041, .018, GN)
             truss(a, AL, (.013, y, t*.08), (.238, y, t*.107), (-.004, 0, .031), .007, 7)
             for x in (.051, .215):
-                wheel(a, x, s*.081, t*.099, .049, .023, GN, BK)
+                wheel(a, x, s*(.036 if scoring else .081), t*.099, .049, .023, GN, BK)
                 pulley(a, (x, s*.11, t*.099), s, .018, GR)
         drive(a, s*.131, (.0, 0), (.051, -.099), .018)
         motor(a, (.057, s*.048, .091), -s*Y, .046, .021)
@@ -638,7 +644,7 @@ def r4272():
                      end=(1, 'arm'), wrist=(1, 'arm'), intake=(1, 'intake')),
          1.348, (-2, 96), (-35, 32), ('wrist', (.136, 0, 0), (1, 0, 0)),
          (63, 51, 35, 19, 84, 0), (.108, 33, 3), 0)
-def r2073():
+def r2073(scoring=False):
     r = Robot('2073', .708)
     k = r.base
     b, m, n, e, a, i = r.moving(_REST[r.team])
@@ -720,9 +726,9 @@ def r2073():
         pane(a, [(.004, y, -.039), (-.027, y, .029), (.092, y, .104), (.184, y, .079), (.159, y, -.014)], SM)
         drive(a, s*.161, (.003, .001), (.091, .071), .017, .009)
         pulley(a, (.0, y, .0), s, .03, GR)
-        for yy in (.065, .125):
+        for yy in ((.044, .125) if scoring else (.065, .125)):
             wheel(a, .099, s*yy, .079, .035, .037, 'tyre', GR)
-            wheel(i, .121, s*yy, -.068, .032, .026, BK, CF)
+            wheel(i, .121, s*yy, -.079 if scoring else -.068, .032, .026, BK, CF)
         i.bar(AL, (.0, y, 0), (.12, y, -.068), .018)
         i.bar(GR, (.12, y, -.068), (.202, y, -.081), .013)
         drive(i, s*.155, (0, 0), (.122, -.068), .014, .01)
@@ -807,7 +813,7 @@ def r2073():
                      arm=(1, 'arm'), wrist=(1, 'arm'), intake=(0, 'intake')),
          1.02, (-96, 89), (-31, 86), ('wrist', (.117, 0, 0), (1, 0, 0)),
          (38, 18, -18, -36, 69, -90), (.09, 37, -30))
-def r4414():
+def r4414(scoring=False):
     r = Robot('4414', .69)
     k = r.base
     m, n, c, a, w, i = r.moving(_REST[r.team])
@@ -865,7 +871,7 @@ def r4414():
         w.bar(BK, (.022, y, 0), (.132, y, -.065), .016)
         w.bar(GR, (.06, y, .04), (.135, y, .067), .009)
         for z in (-.065, .064):
-            wheel(w, .14, s*.067, z, .036, .023, 'tyre', CF)
+            wheel(w, .14, s*(.057 if scoring else .067), z, .036, .023, 'tyre', CF)
             pulley(w, (.14, y, z), s, .015, BK)
         drive(w, s*.092, (.029, 0), (.14, -.065), .013, .009)
         # Cable bundle, rigging lines and compact gearboxes at the foot.
@@ -988,7 +994,7 @@ def r4414():
                      wrist=(1, 'arm'), intake=(0, 'intake')),
          1.06, (-94, 86), (-29, 92), ('wrist', (.114, 0, 0), (0, 0, 1)),
          (29, 10, -12, -54, 67, -88), (.045, 5, 78))
-def r1690():
+def r1690(scoring=False):
     r = Robot('1690', .706)
     k = r.base
     m, c, a, w, i = r.moving(_REST[r.team])

@@ -61,7 +61,7 @@ class Robot:
                     joints=[dict(name=j, loc=list(p)) for j, p in self.at.items()])
 
 
-def r3683():
+def r3683(scoring=False):
     r = Robot("3683", "red", .71)
     k = r.kits[None]
     m = r.joint("stage", (0, 0, 0))
@@ -124,9 +124,18 @@ def r3683():
     chain(k, (.007, .229, .22), (.007, .229, 1.016), .027)
     cable(k, BK, [(.014, .224, .999), (-.012, .226, 1.056), (-.048, .222, 1.049), (-.078, .218, .811), (-.051, .211, .32), (.025, .21, .221)], .009)
     c.bar(AL, (.088, -.134, .327), (.088, .134, .327), .032, .05)
-    rolls(c, GN, .204, .302, .22, 4, .031, .029, 3)
-    rolls(c, GN, .31, .256, .22, 4, .032, .034, 3)
-    rolls(c, BK, .176, .418, .212, 3, .026, .032)
+    if scoring:
+        # Tilt the pinch wheels together, with the exit still on the carriage.
+        head = r.joint("outlet", (.106, 0, .404))
+        rolls(head, GN, .116, -.087, .22, 4, .031, .029, 3)
+        rolls(head, GN, .227, -.088, .22, 4, .032, .034, 3)
+        rolls(head, BK, .116, .082, .212, 3, .026, .032)
+        for side in SIDES:
+            head.bar(AL, (.116, side*.092, .082), (.227, side*.092, -.088), .013, .012)
+    else:
+        rolls(c, GN, .204, .302, .22, 4, .031, .029, 3)
+        rolls(c, GN, .31, .256, .22, 4, .032, .034, 3)
+        rolls(c, BK, .176, .418, .212, 3, .026, .032)
     rolls(a, BK, .16, .077, .35, 3, .023, .113)
     rolls(i, GN, -.042, .624, .307, 6, .043, .025, 4)
     i.bar(AL, (-.042, -.215, .412), (-.042, .215, .412), .029, .026)
@@ -210,7 +219,7 @@ def alex(k):
             line(k, BK, [(-.128 + .069*v, .16 - .084*j - .064*u, .217) for u, v in path], .014, .0015)
 
 
-def r4476():
+def r4476(scoring=False):
     r = Robot("4476", "red", .71)
     k = r.kits[None]
     m = r.joint("lift", (0, 0, 0))
@@ -273,8 +282,8 @@ def r4476():
     m.bar(BK, (.104, -.212, 1.003), (.104, .212, 1.003), .041, .026)
     truss(m, YL, (.135, -.204, 1.031), (.135, .204, 1.031), (0, 0, .043), .008, 9)
     d.bar(AL, (.109, -.167, .586), (.109, .167, .586), .045, .042)
-    rolls(h, BK, .17, .065, .161, 2, .036, .045, 3)
-    rolls(h, OR, .14, -.064, .122, 3, .015, .021)
+    rolls(h, BK, .17, .092 if scoring else .065, .161, 2, .036, .045, 3)
+    rolls(h, OR, .14, -.071 if scoring else -.064, .122, 3, .015, .021)
     rolls(k, BK, -.128, .515, .416, 1, .035, .412)
     # Continuous, wound black spring.
     u = np.linspace(0, 1, 241)
@@ -321,7 +330,7 @@ def r4476():
     return r
 
 
-def r1285():
+def r1285(scoring=False):
     r = Robot("1285", "red", .71)
     k = r.kits[None]
     m = r.joint("lift", (0, 0, 0))
@@ -438,7 +447,7 @@ def r1285():
         for y in np.linspace(.18, .254, 4):
             m.cyl(BK, (.053, s*y, .988), (.058, s*y, .988), .0045)
     d.bar(GR, (.096, -.185, .466), (.096, .185, .466), .028, .043)
-    for z in (-.075, .072):
+    for z in ((-.084, .084) if scoring else (-.075, .072)):
         rolls(h, BL, .105, z, .156, 5, .029, .019, 2)
     return r
 
@@ -458,7 +467,7 @@ def deck_script(k, p, s):
 REACH_4678 = .652  # shoulder to wrist shaft
 
 
-def r4678():
+def r4678(scoring=False):
     r = Robot("4678", "blue", .71)
     k = r.kits[None]
     m = r.joint("lift", (0, 0, 0))
@@ -527,7 +536,7 @@ def r4678():
             w.bar(AL, (.061, s*.052, t*.097), (.145, s*.052, t*.072), .013, .017)
             pulley(w, (.114, s*.062, t*.084), s, .019, WH)
     for t in SIDES:
-        rolls(w, WH, .12, t*.078, .11, 3, .023, .024, 2)
+        rolls(w, WH, .12, t*(.079 if scoring else .078), .11, 3, .023, .024, 2)
     a.cyl("motor", (reach - .039, -.056, .018), (reach - .039, .062, .018), .03, 14)
     # Narrow sloping chute with striped end cheeks.
     for s in SIDES:
@@ -585,7 +594,7 @@ def star_row(k, x, z, count):
                    (.052, .011), (.038, .006), (.015, .008))], y, .012)
 
 
-def r2056():
+def r2056(scoring=False):
     r = Robot("2056", "blue", .71)
     k = r.kits[None]
     m = r.joint("middle", (0, 0, 0))
@@ -688,8 +697,16 @@ def r2056():
     lamp(k, np.array([.035, .215, .687]))
     k.box(CF, -.059, 0, .114, .34, .574, .052)
     truss(k, "rb_brushed", (.051, -.185, .218), (.051, .185, .218), (0, 0, .079), .01, 9)
-    rolls(a, BK, .468, .066, .156, 2, .035, .042, 4)
-    rolls(a, BK, .477, -.066, .156, 3, .028, .027)
+    if scoring:
+        # The tube turns across the arm as the shoulder swings down.
+        head = r.joint("outlet", (.522, 0, .61))
+        rolls(head, BK, .012, .091, .156, 2, .035, .042, 4)
+        rolls(head, BK, .012, -.083, .156, 3, .028, .027)
+        for side in SIDES:
+            head.bar(SH, (.012, side*.096, .091), (.012, side*.096, -.083), .024, .01)
+    else:
+        rolls(a, BK, .468, .066, .156, 2, .035, .042, 4)
+        rolls(a, BK, .477, -.066, .156, 3, .028, .027)
     a.cyl("motor", (.08, -.066, 0), (.08, .066, 0), .035, 14)
     rolls(i, "rb_cobalt", -.408, -.133, .603, 20, .032, .021, 3)
     for y in np.linspace(-.276, .276, 10):
@@ -730,7 +747,7 @@ def hex_print(k, p, u, v, cols, rows, r):
             line(k, "rb_frost", [q + u*r*np.sin(t) + v*r*np.cos(t) for t in np.arange(7)*np.pi/3], .0016)
 
 
-def r7902():
+def r7902(scoring=False):
     r = Robot("7902", "blue", .71)
     k = r.kits[None]
     m = r.joint("lift", (0, 0, 0))
@@ -824,7 +841,7 @@ def r7902():
     h.box(RD, .008, 0, -.088, .081, .17, .186)
     h.box(GR, -.051, 0, -.096, .053, .183, .192)
     for z in (-.076, .077):
-        rolls(h, BK, .102, z, .19, 2, .038, .079, 2)
+        rolls(h, BK, .102, np.sign(z)*.094 if scoring else z, .19, 2, .038, .079, 2)
     k.cyl(AL, (.301, -.264, .188), (.301, .264, .188), .027, 16)
     for y in np.linspace(-.217, .217, 7):
         k.cyl(CY if abs(y) > .2 else SH if abs(y) < .1 else GR, (.301, y - .028, .188), (.301, y + .028, .188), .029, 16)
@@ -931,8 +948,8 @@ HOLD = {
 }
 
 
-def build(team):
-    return BUILDERS[team]().finish()
+def build(team, scoring=False):
+    return BUILDERS[team](scoring).finish()
 
 
 def pose(team, lift=0., arm=0., intake=0., joints=None):

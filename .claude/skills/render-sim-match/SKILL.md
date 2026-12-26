@@ -212,7 +212,7 @@ Another path from the one above: per-year code in `experiments/synthetic/y2024/`
 `experiments/synthetic/README.md` first. In short, with `SYNTH_WORK` (work folder) and `SYNTH_TRACKS` (season tracks) set:
 
 1. `past_seasons/path25.py <match>`, then `play25.py <match>` write the motion file; for 2025 run `y2025/coral25.py <motion> --out <motion with physics>`
-   next (coral let go, sliding and resting as real ones do; up to an hour when many corals go into the trough); `y2025/clip25.py --motion … --out <folder>` the job (4 minutes; new, empty folder).
+   next (each robot's own way of scoring coral, see `y2025/MECHANISMS.md`; a new robot needs its entry in `scoring25.py`; up to two minutes); `y2025/clip25.py --motion … --out <folder>` the job (4 minutes; new, empty folder).
 2. `test.sh DIR JOB "frames" 'EXTRA'` and `cmp.sh` draw stills beside the real frames; `crop.py` shows each robot beside the real one. Look for robots facing a quarter turn
    wrong and add the right heading with `newfront.py`. One front read by hand can pull a robot's whole path round with it: read one about every six seconds, then make the
    sheets again for **every** robot, before drawing the whole match. (On 26 December two matches had to be drawn twice for this.)

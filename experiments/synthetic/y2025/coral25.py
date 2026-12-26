@@ -1,11 +1,10 @@
-"""Coral that obeys physics: from the moment a robot lets go of it to where it comes to rest on the reef.
+"""Fit a robot's score to the film and run the free tube against the reef.
 
     python y2025/coral25.py <match.json> --out <match.json> [--report <file.json>]
 
-Every scored coral is let go in the pose its robot's claw really has, flies with a speed the rollers could have given it, meets the pipes and the
-trough of FIRST's drawings (coral_sim.c: hard contact, friction, tubes against tubes) and rests where that leaves it. The speed is searched: a few dozen
-ways of letting go are tried for each coral, and the gentlest one that ends on its branch (or in the trough) is kept. A later coral can knock an earlier
-one. The path goes into the piece's last step as {"sim": [[frame, x, y, z, qw, qx, qy, qz], ...]}, which clip25.py draws and which is also the truth.
+The robot drives every sample through the last roller contact. Only the
+release state goes to the integrator. A failed attempt changes that state,
+never a sample on the free trajectory.
 """
 from __future__ import annotations
 
@@ -23,6 +22,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+import scoring25 as S
 import apart25  # noqa: E402
 import build25 as B  # noqa: E402
 import clip25 as C  # noqa: E402
@@ -40,8 +40,6 @@ STUBS = {2: (.7772, .7925), 3: (.7772, 1.1955)}                      # the ends 
 # the trough as a solid turned round the hexagon: (out, height), anticlockwise
 OUTLINE = [(0, 0), (.832, 0), (.832, .457), (.8195, .457), (.8195, .409), (.584, .471), (.584, .518), (.478, .518), (.478, .527), (.400, .573), (.013, .794), (0, .794)]
 EDGE_R = .00625
-SPOT_L1 = (.70, .53)
-REACH = {"3683": 1.66, "1285": 1.66}                                  # lifts that go higher in the video than the robot file allows: the claw stands over the pipe's end
 
 
 def chain(line, step=.008):
@@ -97,18 +95,16 @@ def lib():
         _LIB.setup.argtypes = [ctypes.c_double] * 3 + [ctypes.c_int, D, ctypes.c_int, D]
         _LIB.setup(F25.CORAL_L, F25.CORAL_R, F25.CORAL_HOLE, len(_BALLS), _BALLS.ctypes.data_as(D), len(_LINE), _LINE.ctypes.data_as(D))
         _LIB.overlap.argtypes, _LIB.overlap.restype = [D], ctypes.c_double
-        _LIB.run.argtypes = [ctypes.c_int, D, ctypes.POINTER(ctypes.c_int), ctypes.c_double, ctypes.c_int, ctypes.c_int, D, D, ctypes.c_int, D]
+        _LIB.run.argtypes = [ctypes.c_int, D, ctypes.POINTER(ctypes.c_int), ctypes.c_double, ctypes.c_int, ctypes.c_int, D, D]
     return _LIB
 
 
-def run(state, awake, pictures, hand=None):
-    """Let the tubes move for some pictures; hand: places and turns, one a picture, along which a robot leads the last tube before it lets go.
-    Returns state, awake, the path [picture, body, place + turn], the deepest overlap."""
-    hand = np.zeros((1, 7)) if hand is None else np.ascontiguousarray(hand, float)
+def run(state, awake, pictures):
+    """Advance all bodies together, including any earlier coral they wake."""
     s, w = np.array(state, float).reshape(-1, 13), np.array(awake, np.int32)
     out, deep = np.zeros((pictures + 1, len(s), 7)), ctypes.c_double()
     D = ctypes.POINTER(ctypes.c_double)
-    n = lib().run(len(s), s.ctypes.data_as(D), w.ctypes.data_as(ctypes.POINTER(ctypes.c_int)), DT, pictures * EVERY, EVERY, out.ctypes.data_as(D), ctypes.byref(deep), len(hand), hand.ctypes.data_as(D))
+    n = lib().run(len(s), s.ctypes.data_as(D), w.ctypes.data_as(ctypes.POINTER(ctypes.c_int)), DT, pictures * EVERY, EVERY, out.ctypes.data_as(D), ctypes.byref(deep))
     out[n:] = s[:, :7]
     if n > pictures or not w.any():
         out[min(n, pictures)] = s[:, :7]
@@ -161,195 +157,540 @@ def in_trough(p):
     return bool(.45 < p[2] < .80 and max(p[0] * np.cos(b) + p[1] * np.sin(b) for b in np.arange(6) * np.pi / 3) < .835)
 
 
-def qmul(a, b):
-    return np.array([a[0] * b[0] - a[1:] @ b[1:], *(a[0] * b[1:] + b[0] * a[1:] + np.cross(a[1:], b[1:]))])
-
-
-def turned(q, w, t):
-    n = np.linalg.norm(w)
-    if n < 1e-9:
-        return q
-    h = n * t / 2
-    return qmul(np.r_[np.cos(h), np.sin(h) * w / n], q)
-
-
-def on_pipe(tip, way, u, depth):
-    """Middle of a tube that points along u with `depth` of the pipe inside it (less than 0: still short of the pipe's end)."""
-    return tip - way * depth / 2 + u * (F25.CORAL_L / 2 - depth / 2) if depth > 0 else tip - way * depth + u * F25.CORAL_L / 2
-
-
-def tries_low(p, q, v, spot, rng):
-    out = []
-    for t in (.10, .14, .18, .23, .28, .34, .42):
-        for dx in (-.05, 0, .05):
-            for w in ([0, 0, 0], rng.normal(size=3) * 1.5, rng.normal(size=3) * 1.5):
-                o = spot / np.linalg.norm(spot[:2]) * [1, 1, 0]
-                v0 = (spot + o * dx - p) / t + np.array([0, 0, 4.905 * t])
-                sp = np.linalg.norm(v0 - v)
-                if sp < 4.5:
-                    out.append((v0, np.array(w, float), sp + .12 * np.linalg.norm(w)))
-    return sorted(out, key=lambda r: r[2])
-
-
-RISE, STAY, FALL = 14, 3, 16                                        # pictures in which a robot takes up its corrected pose, keeps it after letting go, and leaves it
-TAKE_, PUSH = (3, 6), 7                                              # pictures from the claw's own hold to the pipe's end (the second when the first does not work), and along the pipe
+L2 = F25.CORAL_L / 2
+Z = np.array([0., 0., 1.])
+NORMALS = np.array([frame("red", k*2)[0] for k in range(6)])
+CLEAR = apart25.APOTHEM + apart25.HALF + .012
 
 
 def smooth(u):
     u = np.clip(u, 0, 1)
-    return u * u * (3 - 2 * u)
+    return u*u*(3 - 2*u)
 
 
-def settle(state, awake, p, q, v0, w0, ok, hand=None):
-    """Let one more tube go among those near it. Returns its last state and the deepest overlap, or None when it ends elsewhere."""
-    near = np.linalg.norm(state[:, :3] - p, axis=1) < .9 if len(state) else np.zeros(0, bool)
-    s, w = np.vstack([state[near], np.r_[p, q, v0, w0]]), np.r_[awake[near] * 0, 1].astype(np.int32)
-    if hand is not None:
-        s, w, _, deep = run(s, w, len(hand) - 1, hand)
-        if deep > .012:
-            return None
-    for _ in range(8):
-        s, w, _, deep = run(s, w, 18)
-        if not ok(s[-1], False) or deep > .012:
-            return None
-        if not w.any():
-            break
-    if w[-1] and s[-1, 2] < .8:                                      # still creeping about in the trough
-        return None
-    if ((state[near][:, 2] > .42) & (s[:-1, 2] < .42)).any():        # it may not knock another one out of the trough
-        return None
-    return (s[-1], deep) if ok(s[-1], True) else None
+class Driver:
+    """Tabulate the wrist pivot, not the game piece. At fixed shoulder
+    angle the slides are straight, so height gives travel directly."""
 
-
-def spilled(state, awake, rows):
-    """How many tubes lie outside the trough that lay in it, when one more is laid down along these rows (its own fall counts too)."""
-    near = np.linalg.norm(state[:, :3] - rows[-1, :3], axis=1) < 1.1 if len(state) else np.zeros(0, bool)
-    s, w, _, deep = run(np.vstack([state[near], np.r_[rows[0], np.zeros(6)]]), np.r_[awake[near] * 0, 1], len(rows) - 1, rows)
-    s, w, _, _ = run(s, w, 75)
-    return int(((state[near][:, 2] > .42) & (s[:-1, 2] < .42)).sum()) + .5 * float(s[-1, 2] < .42) + 9 * float(deep > .012)
-
-
-class Hands:
-    """A robot's claw through the match, with the small corrections of lift, arm and place that bring its coral to a branch as real robots do."""
-
-    def __init__(self, team, R, F):
-        self.team, self.R, self.F = team, R, F
+    def __init__(self, team, r, F):
+        self.team, self.F = team, F
+        self.R = R = C.Robot(team, r, F)
         self.loc = {j["name"]: j["loc"] for j in R.model["joints"]}
-        self.add = np.zeros((len(F), 5))                             # x, y, turn (degrees), lift, arm
-        lim = getattr(C.R25, "LIMITS", {}).get(team, {})
-        self.arm = tuple(lim["arm"]) if "arm" in lim else (-88., 132.)
-        self.top = REACH.get(team, C.R25.TOP_LIFT[team])
-        self.L, self.A = np.linspace(0, self.top, 36), np.arange(self.arm[0], self.arm[1] + .1, 4.)
-        rows = [[C.held(team, [0, 0, 0, 0], C.R25.pose(team, h, b, 0, self.loc), "coral") for b in self.A] for h in self.L]
-        self.x, self.z = (np.array([[c[0][k] for c in r] for r in rows]) for k in (0, 2))
-        e = axis(np.array([[c[1] for c in r] for r in rows]))
-        self.way = np.arctan2(e[..., 2], -e[..., 0])                 # its rise when the robot looks at the reef, 0 to 180 degrees
+        self.top = S.TOP.get(team, C.R25.TOP_LIFT[team])
+        self.name = S.HEAD[team][0]
+        self.simple = self.name == "claw" or team == "4272"
+        if team == "3683":
+            pitch = np.full(len(F), 24.)
+        elif team == "2056":
+            pitch = np.clip(38 + R.v["arm"]*.7, -30, 78)
+        else:
+            pitch = np.array([np.degrees(j[self.name][4]) for j in R.joints])
+        self.base = np.c_[R.at[:, :3], R.v["lift"], R.v["arm"], pitch]
+        self.path = self.base.copy()
+        self.lock = np.zeros(len(F), bool)
+        lo, hi = getattr(C.R25, "LIMITS", {}).get(team, {}).get("arm", (-60, 82))
+        self.angles = np.arange(lo, hi+.1, .5) if not self.simple and team != "3683" else np.array([0.])
+        p = np.array([[self.joint(h, a, 0)[:3] for a in self.angles] for h in (0, self.top)])
+        self.x, self.z = p[0, :, 0], p[0, :, 2]
+        self.dx, self.dz = (p[1, :, 0]-self.x)/self.top, (p[1, :, 2]-self.z)/self.top
 
-    def pose(self, i, extra=(0, 0, 0, 0, 0)):
-        d = self.add[i] + extra
-        at = self.R.at[i] + [d[0], d[1], d[2], 0]
-        lift, arm = np.clip(self.R.v["lift"][i] + d[3], 0, self.top), np.clip(self.R.v["arm"][i] + d[4], *self.arm)
-        return C.held(self.team, at, C.R25.pose(self.team, lift, arm, self.R.v["intake"][i], self.loc), "coral")
+    def joint(self, lift, arm, pitch):
+        j = S.pose(C.R25, self.team, lift, arm, 0, self.loc)
+        S.articulate(self.team, j, pitch)
+        return j[self.name]
 
-    def reach(self, i, c, rise, o, side, room=1.):
-        """The correction at row i that brings the held coral's middle to c, rising by `rise` radians away from the reef, and what it lacks. room: how much of the way to its best place the robot may move (1: all of it, 0: it stays where it is)."""
-        x, y, h = (self.R.at[i] + np.r_[self.add[i, :3], 0])[:3]
-        turn = float((np.degrees(np.arctan2(-o[1], -o[0])) - h + 180) % 360 - 180)
-        turn = float(np.clip(turn, -15, 15)) * room if abs(turn) < 40 else 0.
-        skew = np.radians((h + turn - np.degrees(np.arctan2(-o[1], -o[0]))) % 90)
-        near = apart25.APOTHEM + .015 + apart25.HALF * (np.cos(skew) + np.sin(skew))
-        a = np.radians(h + turn)
-        fwd = np.array([np.cos(a), np.sin(a)])
-        look = -(fwd @ o[:2])
-        want, base = c[:2] @ o[:2], np.array([x, y])
-        dr = want - (base @ o[:2] - self.x * look)
-        now_ = base @ o[:2]
-        back = np.clip(dr, min(0., near - now_) if room else 0., max(.28 * room, near - now_))   # not nearer than its bumpers allow
-        bend = abs((self.way - rise + np.pi / 2) % np.pi - np.pi / 2)
-        l0, a0 = self.R.v["lift"][i] + self.add[i, 3], self.R.v["arm"][i] + self.add[i, 4]
-        gx, gz = dr - back, c[2] - self.z                              # what is missing: across the tube it must be small, along it the rollers push
-        ju, jv = gx * np.cos(rise) + gz * np.sin(rise), -gx * np.sin(rise) + gz * np.cos(rise)
-        cost = np.hypot(.35 * ju, jv) + .14 * bend + .45 * abs(back) + .0006 * abs(self.A[None] - a0) + .02 * abs(self.L[:, None] - l0)
-        j, k = np.unravel_index(cost.argmin(), cost.shape)
-        off = (c[:2] - base - fwd * self.x[j, k]) @ side[:2]
-        slip = np.clip(off, -.22 * room, .22 * room)
-        return float(cost[j, k] + 1.5 * abs(off - slip) + .1 * abs(slip)), np.r_[o[:2] * back[j, k] + side[:2] * slip, turn, self.L[j] - self.R.v["lift"][i], self.A[k] - self.R.v["arm"][i]] - np.r_[0, 0, 0, self.add[i, 3:]]
+    def pose(self, row, across, feed):
+        x, y, yaw, lift, arm, pitch = row
+        return C.held(self.team, [x, y, yaw, 0], {self.name: self.joint(lift, arm, pitch)},
+                      "coral", grip=S.grip_at(self.team, across, feed))
+
+    def solve(self, job, p, angle):
+        """Solve at the last instant of contact. Keep the chassis outside
+        the face and choose the shoulder nearest the filmed approach."""
+        t = self.team
+        b = self.base[job.i]
+        pitch = angle - 90 if t == "1690" and not job.across else angle
+        x = S.grip_at(t, job.across, job.stroke)[1][0]
+        a = np.radians(pitch)
+        want = p[2] + x*np.sin(a) - self.R.at[job.i, 3]
+        h = (want - self.z)/np.where(self.dz > .05, self.dz, 1.)
+        kx = self.x + self.dx*h + x*np.cos(a)
+        if t == "4272":
+            kx = self.x + .144*np.clip((h-.185)/.43, 0, 1) + x*np.cos(a)
+        out = p @ job.o + kx
+        legal = (h >= 0) & (h <= self.top) & (out >= CLEAR + (.046 if t == "2056" and job.level == 4 else 0)) & (self.dz > .05)
+        if not legal.any():
+            return
+        dr = out - (b[:2] - job.c[:2]) @ job.o[:2]
+        cost = abs(dr) + .003*abs(self.angles-b[4]) + .08*abs(h-b[3])
+        k = np.argmin(np.where(legal, cost, np.inf))
+        yaw = np.degrees(np.arctan2(-job.o[1], -job.o[0]))
+        arm = -pitch if self.simple else self.angles[k]
+        return np.r_[(job.c+p+job.o*kx[k])[:2], b[2]+(yaw-b[2]+180)%360-180, h[k], arm, pitch]
 
 
-def clash(hands, team, rows, extras):
-    """How deep a robot's outline would stand in another robot, a wall or a reef (metres), over some rows, with these corrections."""
-    H, worst = hands[team], 0.
-    for i, e in zip(rows, extras):
-        if not 0 <= i < len(H.F):
+class Score:
+    def __init__(self, piece, driver, al, rng, lanes):
+        self.last, self.st = piece["steps"][-1], piece["steps"][-2]
+        self.piece, self.driver, self.al = piece, driver, al
+        self.level, self.team = lv, t = int(piece["note"][-1]), driver.team
+        self.c = np.r_[F25.REEF[al], 0]
+        self.f = self.st["f"][1]
+        self.lane = lanes.get((t, self.f))
+        self.angle, self.speed, self.depth, self.pause, self.fall = S.SCORES[t][lv-1]
+        self.across = lv == 1 and t in ("2910", "1690")
+        self.stroke = S.feed(t, self.across)
+        self.g = max(self.f - (4 if lv == 4 and self.depth < .05 else 3 if lv == 1 or self.depth < .05 else 1), self.st["f"][0]+3)
+        self.i = self.g - driver.F[0]
+        self.rng = rng
+        self.row = dict(team=t, level=lv, frame=self.f, alliance=al, let_go=self.g)
+        if lv > 1:
+            n = self.last["node"][1]
+            self.tip, self.way = branch(al, n, lv)
+            self.o, self.side, _ = frame(al, n)
+            self.row["branch"] = n
+        else:
+            at = self.last["at"]-self.c
+            self.o, self.side, _ = frame("red", round(np.arctan2(at[1], at[0])*3/np.pi)*2)
+
+    def seated(self, r):
+        if self.level == 1:
+            return in_trough(r)
+        return seated(r[:3], r[3:7], self.tip, self.way, self.level, self.o)
+
+    def shots(self):
+        """Aim the bore over the cap. At a shallow angle the free
+        leading lip catches the cap and tips the tube up."""
+        for k in range(240):
+            r = self.rng.normal(size=5) * min(2., .45+k/45)
+            deg = np.clip(self.angle+3*r[0], 15, 88)
+            speed = np.clip(self.speed+.22*r[1], .5, 3.6)
+            depth = self.depth+.018*r[2]
+            u = self.o*np.cos(np.radians(deg)) + Z*np.sin(np.radians(deg))
+            p = self.tip + u*(L2-depth) + .5*max(depth, 0)*(u-self.way)
+            # Allow for gravity on a stand-off shot.
+            p += self.side*(.004*r[3]) + Z*(.005*r[4] + .004 + 4.905*(min(depth, 0)/speed)**2)
+            yield p, deg, speed, depth
+
+    def low(self, state):
+        """Prefer the nearest open lane, including the corners on a full face."""
+        y0 = np.clip((self.driver.base[self.i, :2]-self.c[:2]) @ self.side[:2], -.34, .34)
+        near = state[(state[:, 2] < .79) & (state[:, :3] @ self.o > .4)]
+        slots = []
+        for y in np.linspace(-.386, .386, 29):
+            dy = abs(near[:, :3] @ self.side-y)
+            span = abs(axis(near[:, 3:7]) @ self.side)*.145
+            busy = np.maximum(0, (.23 if self.across else .145)+span-dy)
+            slots.append((busy.sum()*3 + abs(y-y0)*.35, y))
+        slots.sort()
+        for k in range(1200):
+            # Turn the wand to slip between two end-on pieces in a full trough.
+            if k == 160 and self.team == "1690":
+                self.across = False
+            r = self.rng.normal(size=5)
+            y = np.clip(slots[k % min(29, 4+k//3)][1] + .012*r[0], -.41, .41)
+            speed = np.clip(self.speed + r[1]*.24, .32, 2.25)
+            deg = np.clip(self.angle + r[2]*min(19, 6+k*.3), 2, 76)
+            x = (.813 if self.across else .865) + r[3]*.038
+            z = (.637 if self.across else .685) + r[4]*.038
+            if k > 30:
+                z += .032
+            if k >= 160:
+                y = self.rng.uniform(-.46, .46)
+                if self.team == "1690":
+                    x = self.rng.uniform(.74, .88)
+                    deg = self.rng.uniform(45, 86)
+                    z = self.rng.uniform(.705, .84)
+                    speed = self.rng.uniform(.4, 1.15)
+                else:
+                    z = self.rng.uniform(.65, .835)
+                    deg = self.rng.uniform(15, 70)
+            yield self.o*x+self.side*y+Z*z, deg, speed, 0.
+
+    def releases(self, state, stats):
+        if self.level > 1:
+            yield from self.shots()
+            return
+        # L1 has no assigned pipe. When the face is full, try the
+        # nearest corner of the next trough before risking a spill.
+        origin = self.o.copy()
+        side = self.side.copy()
+        order = sorted((-1, 1), key=lambda sign: sum((state[:, 2] < .74) & (state[:, :3] @ (.5*origin+sign*.866*side) > .58)))
+        for sign in [0, *order]:
+            if sign:
+                self.o = .5*origin+sign*np.sqrt(.75)*side
+                self.side = .5*side-sign*np.sqrt(.75)*origin
+            self.row["trough_turn_deg"] = sign*60
+            before = stats[4]
+            attempts = self.low(state)
+            if self.lane and not sign:
+                # Replay the best previous fit first, then search from
+                # the beginning if this heap has settled differently.
+                seed = self.rng.bit_generator.state
+                across = self.across
+                lane, *trim = self.lane
+                for _ in range(lane):
+                    candidate = next(attempts)
+                if trim:
+                    dx, dy, dz, da, dv = trim
+                    p, deg, speed, depth = candidate
+                    candidate = p+self.o*dx+self.side*dy+Z*dz, deg+da, speed+dv, depth
+                self.row["lane"] = lane
+                yield candidate
+                del self.row["lane"]
+                self.rng.bit_generator.state = seed
+                self.across = across
+                attempts = self.low(state)
+            for candidate in attempts:
+                if stats[4]-before >= (18 if self.team == '1690' else 95):
+                    break
+                yield candidate
+
+    def motion(self, final, speed, depth):
+        """Joint samples through release. Accelerate then run at wheel
+        speed. Cup and dunk scores move the head down onto the branch."""
+        d, t = self.driver, self.team
+        sweep = t == "1690" or depth > self.stroke+.012
+        n = min(self.g-self.st["f"][0], max(2, int(np.ceil(1.32*self.stroke*30/speed))))
+        # Integral of a linear rise to speed followed by constant feed.
+        duration = 1.32*self.stroke*30/speed
+        j = np.arange(-n, 1)
+        u = np.maximum(0, 1+j/max(duration, 1.e-8))
+        feed = self.stroke*np.where(u < .485, u*u/.97, u-.2425)/.7575
+        if duration > n:
+            return
+        lead = 6 if sweep else 3
+        rows = np.tile(final, (n+lead+1, 1))
+        if sweep:
+            # A short stroke along the branch. Only the cup is still
+            # travelling at vent. The roller head brakes as the nip clears.
+            a = np.radians(final[-1] + (90 if t == "1690" and not self.across else 0))
+            u = self.o*np.cos(a)+Z*np.sin(a)
+            if t == "1690":
+                back = np.minimum(np.arange(n+lead, -1, -1)*speed/30, .218)
+            else:
+                back = (.10 if self.level < 4 else .148)*smooth((-np.arange(-n-lead, 1)-1)/(n+lead-1))
+            # At a fixed shoulder angle, lift translates the pivot in
+            # a known direction. Subtract that travel from the drive.
+            k = np.argmin(abs(d.angles-final[4]))
+            dh = back*u[2]/d.dz[k]
+            rows[:, 3] += dh
+            rows[:, :2] += (back*np.cos(a)+dh*d.dx[k])[:, None]*self.o[:2]
+            if t == "2056":
+                da = back * (90 if self.level == 4 else 65)
+                rows[:, 4] += da
+                a0, a1 = np.radians(final[4]), np.radians(rows[:, 4])
+                rows[:, 3] -= .47*(np.sin(a1)-np.sin(a0))
+                rows[:, :2] += (.47*(np.cos(a1)-np.cos(a0)))[:, None]*self.o[:2]
+            if np.max(rows[:, 3]) > d.top+.0001 or np.min(rows[:, 3]) < 0:
+                return
+        samples = []
+        for row, x in zip(rows, np.r_[np.zeros(lead), feed]):
+            p, q = d.pose(row, self.across, x)
+            samples.append(np.r_[p-self.c, q])
+        samples = np.array(samples)
+        p, q = samples[-1, :3], samples[-1, 3:]
+        v = 30*(p-samples[-2, :3]) if t == "1690" else -speed*(self.o*np.cos(np.radians(final[-1]))+Z*np.sin(np.radians(final[-1])))
+        return rows, feed, samples, np.r_[p, q, v, 0., 0., 0.]
+
+    def set_path(self, rows, feed):
+        d, i = self.driver, self.i
+        start = i-len(rows)+1
+        # Match the tracked path outside the approach and exit windows.
+        # Keep the scoring frames exact even when two pickups are very close.
+        j = np.arange(len(d.F))
+        dist = np.linalg.norm(rows[0, :2]-d.base[start, :2])
+        rise = int(np.clip(13 + dist*15, 15, 29))
+        fall = max(self.fall, int(np.clip(dist*18, 0, 26)))
+        # Finish turning the wrist before crossing the lip. A straight
+        # interpolation of shoulder and lift can sweep through a lower stub.
+        w = smooth(1+(j-start+4)/rise)*smooth(1+(i+self.pause-j)/fall)
+        w[d.lock] = 0
+        aim = rows[np.clip(j-start, 0, len(rows)-1)]
+        # Peel the cup off sideways. The dunk head has to clear the
+        # trailing lip before swinging past it on the return.
+        if self.team == "1690":
+            pull = 1 - np.clip(1-(j-i)/4, 0, 1)**2
+            aim[:, :2] += (.180*pull)[:, None]*self.o[:2]
+            aim[:, 3] = np.maximum(0, aim[:, 3]-.052*pull)
+        elif self.team == "2056" or (self.team in ("2910", "1323", "4414") and self.level < 4):
+            # Back out along the mouth to leave room for the first bounce.
+            pitch = np.radians(rows[-1, 5])
+            pull = .21*(1 - np.clip(1-(j-i)/5, 0, 1)**2)
+            k = np.argmin(abs(d.angles-rows[-1, 4]))
+            dh = np.minimum(d.top-aim[:, 3], pull*np.sin(pitch)/d.dz[k])
+            aim[:, 3] += dh
+            aim[:, :2] += (pull*np.cos(pitch)+dh*d.dx[k])[:, None]*self.o[:2]
+        aim[:, 2] = d.path[:, 2] + (aim[:, 2]-d.path[:, 2]+180)%360-180
+        drive = smooth(1+(j-start)/rise)*smooth(1+(i+self.pause-j)/fall)
+        drive[d.lock] = 0
+        d.path[:, :3] += drive[:, None]*(aim[:, :3]-d.path[:, :3])
+        d.path[:, 3:] += w[:, None]*(aim[:, 3:]-d.path[:, 3:])
+        for k in range(max(0, start-rise, self.st["f"][0]-d.F[0]), start):
+            if d.lock[k]:
+                continue
+            p, q = d.pose(d.path[k], self.across, 0.)
+            side = np.argmax(NORMALS @ (p-self.c))
+            out = NORMALS[side]
+            a = abs(axis(q) @ out)
+            nose = (p-self.c) @ out - L2*a - F25.CORAL_R*np.sqrt(max(0., 1-a*a))
+            back = max(0., .844-nose)*smooth((start-k)/4)
+            d.path[k, :2] += back*out[:2]
+        d.lock[start:i+1] = True
+        self.st["f"][1] = self.g
+        self.st["feed"] = feed.tolist()
+        if self.across:
+            self.st["across"] = True
+        self.row["from_"] = self.g-len(feed)+1
+        self.row["aligned"] = int(d.F[start])
+
+
+def cuts(samples, state):
+    """Conservative check of the guided stroke against neighbouring coral.
+    Closest approach of the two finite centre lines, sampled every 8 mm."""
+    if not len(state):
+        return False
+    near = state[np.linalg.norm(state[:, :3]-samples[-1, :3], axis=1) < .72]
+    if not len(near):
+        return False
+    points = samples[:, None, :3] + np.linspace(-L2, L2, 39)[None, :, None]*axis(samples[:, 3:])[:, None]
+    for r in near:
+        d = points-r[:3]
+        a = axis(r[3:7])
+        along = d @ a
+        rad = np.sqrt(np.maximum(0, (d*d).sum(-1)-along**2))
+        if ((rad < 2*F25.CORAL_R-.005) & (abs(along) < L2-.004)).any():
+            return True
+    return False
+
+
+def simulate(jobs, end):
+    """Try from the same state each time. Commit only up to the next
+    release so even simultaneous shots fall in the same physics world."""
+    state, awake = np.empty((0, 13)), np.zeros(0, np.int32)
+    for k, job in enumerate(jobs):
+        wait = (jobs[k+1].g if k+1 < len(jobs) else end) - job.g
+        stats = [0]*5
+        trials = job.releases(state, stats)
+        for p, angle, speed, depth in trials:
+            stats[0] += 1
+            row = job.driver.solve(job, p, angle)
+            if row is None:
+                continue
+            stats[1] += 1
+            motion = job.motion(row, speed, depth)
+            if motion is None:
+                continue
+            rows, feed, samples, release = motion
+            stats[2] += 1
+            # A parked neighbour cannot yield while it too is feeding.
+            if job.level == 1:
+                conflict = False
+                for other in jobs[:k][::-1]:
+                    if other.g < job.g-len(rows):
+                        break
+                    if other.team == job.team:
+                        continue
+                    first = job.i-len(rows)+1
+                    for h in range(first, other.i+1):
+                        if apart25.push(apart25.square(rows[h-first], .46), apart25.square(other.driver.path[h], .46)) is not None:
+                            conflict = True
+                if conflict:
+                    continue
+            if any(overlap(r[:3], r[3:]) > .001 for r in samples[::-1]):
+                continue
+            stats[3] += 1
+            if cuts(samples, state):
+                continue
+            stats[4] += 1
+            if stats[4] % 10 == 0:
+                print("  trying", job.team, job.f, stats, flush=True)
+            s, w = np.vstack([state, release]), np.r_[awake, 1]
+            # Predict to rest, but keep the state right before any other
+            # shot. This also checks the entire pile for late spills.
+            # Quickly discard a miss before waiting for an unrelated
+            # heap to settle. The accepted trajectory always starts afresh.
+            if stats[4] > 2:
+                near = np.linalg.norm(s[:, :3]-p, axis=1) < .75
+                early = run(s[near], w[near], 15)[0][-1]
+                if early[2] < .41 or (job.level > 1 and early[2] < job.tip[2]-.4):
+                    continue
+            span = min(wait, 90)
+            mid, on, path, deep = run(s, w, span)
+            test, moving = mid, on
+            if span < 90 and on.any():
+                test, moving, _, deep = run(mid, on, 90-span)
+            if job.level == 1 and moving.any() and all(j.seated(r) for j,r in zip(jobs, test)):
+                later, _, _, _ = run(test, moving, 180)
+                if not all(j.seated(r) for j,r in zip(jobs, later)):
+                    continue
+            if deep > .006 or not all(j.seated(r) for j, r in zip(jobs, test)):
+                continue
+            if moving[-1] and np.linalg.norm(test[-1, 7:10]) > .1:
+                continue
+            if wait > span and on.any():
+                mid, on, rest, deep = run(mid, on, wait-span)
+                if not all(j.seated(r) for j, r in zip(jobs, mid)):
+                    continue
+                path = np.vstack([path, rest[1:]])
+            break
+        else:
+            raise ValueError((job.row, "no release", stats))
+        job.set_path(rows, feed)
+        job.row.update(across=job.across, ok=True, rises_deg=round(float(angle), 2), speed_m_s=round(float(np.linalg.norm(release[7:10])), 4),
+                       stroke_m=round(job.stroke, 5), trials=stats[0], shots=stats[4])
+        print(job.team, job.level, job.f, stats, flush=True)
+        job.path = [[job.g, *release[:7]]]
+        for j, a in enumerate(jobs[:k+1]):
+            if len(path) > 1:
+                changed = np.max(abs(np.diff(path[:, j], axis=0)), axis=1) > 1.e-7
+                for index in np.flatnonzero(changed):
+                    if a.path[-1][0] < job.g+index:
+                        a.path.append([job.g+index, *path[index, j]])
+                    a.path.append([job.g+index+1, *path[index+1, j]])
+        state, awake = mid, on
+    for job, r in zip(jobs, state):
+        job.row["seated"] = bool(job.seated(r))
+        p = np.array(job.path)
+        job.row["first_seated"] = next((int(a[0]) for a in p if job.seated(a[1:])), None)
+        p[:, 1:4] += job.c
+        target = dict(node=job.last["node"]) if job.level > 1 else dict(level=1)
+        job.piece["steps"][-1] = dict(f=[job.g+1, job.last["f"][1]], sim=[[int(r[0]), *r[1:].round(8).tolist()] for r in p], **target)
+
+
+def process(spec):
+    B.screen(spec["layout"])
+    C.R25 = B.robots(spec.get("robots_from", "robots25"))
+    first, end = spec["clip"]
+    F = np.arange(first-C.PAD, end+C.PAD)
+    drivers = {t: Driver(t, r, F) for t, r in spec["robots"].items()}
+    todo = []
+    for piece in spec["pieces"]:
+        if piece["kind"] == "coral" and "scores it on level" in piece.get("note", ""):
+            before, last = piece["steps"][-2:]
+            al = last["node"][0] if "node" in last else ("blue" if last["at"][0] < F25.CX else "red")
+            rng = np.random.default_rng([25, before["f"][1], int(before["held"])])
+            todo.append(Score(piece, drivers[before["held"]], al, rng, S.LANES.get(spec.get("match"), {})))
+    # A pair sharing the same face needs room to trade places. Use
+    # a little of the uncertainty in the score-bar reading on each side.
+    last = {}
+    for j in sorted(todo, key=lambda j: j.f):
+        if j.level == 1:
             continue
-        S = apart25.square(H.R.at[i, :3] + H.add[i, :3] + e[:3])
-        for p, v in _WALLS:
-            worst = max(worst, -((S - p) @ v).min())
-        others = [apart25.square(h.R.at[i, :3] + h.add[i, :3]) for t, h in hands.items() if t != team and np.abs(h.R.at[i, :2] - H.R.at[i, :2]).max() < 1.9]
-        for q in [*_HEXES, *others]:
-            m = apart25.push(S, q)
-            if m is not None:
-                worst = max(worst, float(np.linalg.norm(m)))
-    return worst
+        face = (j.al, j.row["branch"]//2)
+        prev = last.get(face)
+        if prev and prev.team != j.team and j.f-prev.f < 25:
+            for job, shift in ((prev, -1), (j, 2)):
+                job.g += shift
+                job.i += shift
+                job.row["let_go"] = job.g
+        last[face] = j
+    todo.sort(key=lambda j: j.g)
+    for al in ("blue", "red"):
+        simulate([j for j in todo if j.al == al], end+C.PAD)
+    return drivers, todo
 
 
-def plan(hands, team, F, al, n, level, gs, TAKE=3, look=False):
-    """Every way of coming to a branch from picture gs on, best first."""
-    H, c0, out = hands[team], np.r_[F25.REEF[al], 0.], []
-    (tip, way), (o, side, _) = branch(al, n, level), frame(al, n)
-    ga, gb = gs + TAKE, gs + TAKE + PUSH
-    for deg in range(50, 131, 10) if level == 4 else range(15, 66, 10):
-        r = np.radians(deg)
-        u = o * np.cos(r) + np.array([0, 0, np.sin(r)])
-        skew = abs(np.sin(r - (np.pi / 2 if level == 4 else np.radians(35))))
-        depth = min(.13 if level == 4 else .17, .045 / max(skew, 1e-6))
-        lift = np.array([0, 0, .012 * (level != 4)])
-        wa, wb = on_pipe(tip, way, u, -.035) + lift, on_pipe(tip, way, u, depth) + lift * .5
-        for room in (1., .5, .2, 0.) if look else (1.,):
-            ca, xa = H.reach(ga - F[0], wa + c0, r, o, side, room)
-            cb, xb = H.reach(gb - F[0], wb + c0, r, o, side, room)
-            cost = ca + cb + .15 * skew
-            if look:                                                 # no robot may be pushed into another, or into the field
-                n_ = [g - F[0] for g in (ga - 7, ga, ga + 3, gb, gb + STAY + 3, gb + STAY + 9)]
-                e_ = [(xa + (xb - xa) * smooth((i + F[0] - ga) / PUSH)) * lead(i + F[0], ga, gb) for i in n_]
-                cost += 8 * max(0., clash(hands, team, n_, e_) - max(clash(hands, team, n_, np.zeros((6, 5))), .015))
-            out.append((cost, deg, u, wa, wb, xa, xb))
-    return sorted(out, key=lambda q: q[0])
-
-
-def lead(g, ga, gb):
-    """How much of its correction a robot has taken up at picture g."""
-    return smooth((g - (ga - RISE)) / RISE) * smooth((gb + STAY + FALL - g) / FALL)
-
-
-def when_to(hands, team, F, al, n, level, f, soon, stop):
-    """The pictures at which it could start for a branch, best first."""
-    lo = max(soon, f - 3 - PUSH - 5)
-    return sorted((plan(hands, team, F, al, n, level, g)[0][0] + .012 * abs(g + 3 + PUSH - 1 - f), g) for g in range(lo, max(lo, min(f - 3 - PUSH + 6, stop - 6 - PUSH - 1)) + 1))
-
-
-def line_up(hands, F, todo, first, end):
-    """Bring every robot to where its claw reaches the branch it scores on; the others give way, so that no two stand in each other."""
-    firm = {t: np.ones(len(F)) for t in hands}
-    for f, al, piece in sorted(((f, al, p) for al, j in todo.items() for f, p in j), key=lambda q: q[0]):
-        level = int(piece["note"].split()[-1])
-        if level == 1:
+def measure(job, robot, retreat):
+    """Re-read the output at the grip, including the rendered head mesh.
+    Negative gap is compression into the tube's outer envelope."""
+    st, d, row = job.st, job.driver, job.row
+    names = [d.name] + (["intake"] if job.team == "2073" else [])
+    verts = []
+    for part in robot.model["parts"]:
+        if part["kind"] != "mesh" or part.get("joint") not in names:
             continue
-        last, before = piece["steps"][-1], piece["steps"][-2]
-        team, n = before["held"], last["node"][1]
-        gs = when_to(hands, team, F, al, n, level, f, max(before["f"][0] + 1, first), min(last["f"][1], end) - 2)[0][1]
-        ga, gb = gs + 3, gs + 3 + PUSH
-        _, _, _, _, _, xa, xb = plan(hands, team, F, al, n, level, gs)[0]
-        w = lead(F, ga, gb)
-        hands[team].add[:, :3] += ((xa + (xb - xa) * smooth((F - ga) / PUSH)[:, None]) * w[:, None])[:, :3]
-        firm[team] = np.maximum(firm[team], 1 + 40 * w)
-    X, worst = apart25.apart({t: H.R.at[:, :3] + H.add[:, :3] for t, H in hands.items()}, firm=firm)
-    for t, H in hands.items():
-        H.add[:, :2] = X[t][:, :2] - H.R.at[:, :2]
-    return worst
+        v = np.asarray(part["verts"])
+        verts.append(v)
+        # Midpoints catch the centre of the roller tread and long shafts.
+        for size in set(map(len, part["faces"])):
+            f = np.array([f for f in part["faces"] if len(f) == size])
+            verts.append(.5*(v[f]+v[np.roll(f, 1, axis=1)]).reshape(-1, 3))
+    pts = np.vstack(verts)
+    worst, gap, opening, insert, compression, mismatch, held = 0., 0., None, 0., 0., 0., 0.
+    times = [sample[0] for sample in job.path]
+    for f in range(row["aligned"], min(d.F[-1]+1, job.g+18)):
+        i = f-d.F[0]
+        x, y, h, z = robot.at[i]
+        a = np.radians(h)
+        c, s = np.cos(a), np.sin(a)
+        base = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.]])
+        j = robot.joints[i][d.name]
+        c, s = np.cos(j[4]), np.sin(j[4])
+        R = base @ np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+        pivot = base @ j[:3]+[x, y, z]
+        if f <= job.g:
+            p, q = robot.carry(i, st, "coral")
+            if f == job.g:
+                mismatch = np.linalg.norm(p-job.c-job.path[0][1:4])
+            worst = max(worst, overlap(p-job.c, q))
+            if job.level > 1:
+                deep = threaded(p-job.c, q, job.tip, job.way)
+                if deep > 0 and opening is None:
+                    opening = f
+                if f == job.g:
+                    insert = max(0, deep)
+        else:
+            sample = job.path[np.searchsorted(times, f, side="right")-1]
+            p, q = sample[1:4]+job.c, sample[4:]
+        centre = R.T @ (p-pivot)
+        ax = R.T @ axis(q)
+        def distance(v):
+            r = pts-v
+            along = r @ ax
+            radial = np.linalg.norm(r-along[:, None]*ax, axis=1)
+            return np.maximum(abs(along)-L2, radial-F25.CORAL_R).min()
+        margin = distance(centre)
+        compression = max(compression, -margin)
+        if f > job.g and margin < -.0045 and retreat is not None:
+            # When a folding arm would sweep back through a scored
+            # tube, reverse a little earlier, leaving the tube alone.
+            for step in np.arange(.025, .46, .025):
+                if distance(centre-step*(R.T @ job.o)) > .008:
+                    break
+            for k in range(max(job.i+1, i-6), min(len(d.F), i+7)):
+                dist = step*smooth(1-abs(k-i)/7)
+                if not d.lock[k] and dist > np.linalg.norm(retreat[k]):
+                    retreat[k] = dist*job.o[:2]
+        if f <= job.g:
+            gap = max(gap, margin)
+            held = compression
+        if f == job.g:
+            if job.level > 1:
+                target = job.tip
+            else:
+                target = .832*job.o+job.side*((p-job.c) @ job.side)+.457*Z
+            row["claw_to_tip_m"] = round(float(np.linalg.norm(pts-R.T @ (target+job.c-pivot), axis=1).min()), 5)
+    correction = np.linalg.norm(d.path[:, :2]-d.base[:, :2], axis=1)
+    row.update(held_compression_m=round(float(held), 6), claw_off_m=round(float(gap), 6), claw_overlap_m=round(float(compression), 6),
+               join_error_m=round(float(mismatch), 8), guided_reef_overlap_m=round(float(worst), 6),
+               first_hook=opening, insertion_m=round(float(insert), 4),
+               moved_m=round(float(correction[job.i]), 4), max_move_m=round(float(max(correction[job.i-14:job.i+13])), 4))
 
 
-_WALLS, _HEXES = apart25.planes(), [apart25.hexagon(c) for c in apart25.REEF]
+def save(spec, drivers, todo, passes=3):
+    retreat = {t: np.zeros_like(d.path[:, :2]) for t, d in drivers.items()}
+    xy, error = apart25.locked_apart({t: d.path for t, d in drivers.items()}, {t: d.lock for t, d in drivers.items()})
+    print("clearance residual", error)
+    for t, d in drivers.items():
+        r, F = spec["robots"][t], d.F
+        d.path[:, :2] = xy[t]
+        # The original tracks can be sampled every other picture. Preserve
+        # the in-between poses too, including simultaneous scores.
+        p = np.c_[d.path[:, :3], d.R.at[:, 3]]
+        p[:, 2] = np.degrees(np.unwrap(np.radians(p[:, 2])))
+        r["path"] = [[int(f), *v] for f, v in zip(F, p.round(7).tolist())]
+        for k, name in enumerate(("lift", "arm", "coral_pitch"), 3):
+            r[name] = [[int(f), v] for f, v in zip(F, d.path[:, k].round(7).tolist())]
+        R = C.Robot(t, r, F)
+        for j in todo:
+            if j.team == t:
+                measure(j, R, retreat[t] if passes else None)
+    if passes and any(p.any() for p in retreat.values()):
+        for t, d in drivers.items():
+            d.path[:, :2] += retreat[t]
+        return save(spec, drivers, todo, passes-1)
+    return [j.row for j in todo]
 
 
 def main():
@@ -357,227 +698,16 @@ def main():
     ap.add_argument("motion")
     ap.add_argument("--out", required=True)
     ap.add_argument("--report")
-    a = ap.parse_args()
-    spec = json.loads(Path(a.motion).read_text())
+    args = ap.parse_args()
+    spec = json.loads(Path(args.motion).read_text())
     if any("sim" in s for p in spec["pieces"] for s in p["steps"]):
         raise SystemExit("this file already has physics in it")
-    B.screen(spec["layout"])
-    C.R25 = B.robots(spec.get("robots_from"))
-    first, end = spec["clip"]
-    F = np.arange(first - C.PAD, end + C.PAD)
-    hands = {t: Hands(t, C.Robot(t, r, F), F) for t, r in spec["robots"].items()}
-    rng = np.random.default_rng(25)
-    report, todo = [], dict(blue=[], red=[])
-    for piece in spec["pieces"]:
-        if piece["kind"] == "coral" and "scores it on level" in piece.get("note", ""):
-            last = piece["steps"][-1]
-            todo[last["node"][0] if "node" in last else ("blue" if last["at"][0] < F25.CX else "red")].append((piece["steps"][-2]["f"][1], piece))
-    print("robots lined up; what still overlaps:", round(line_up(hands, F, todo, first, end), 3), "m", flush=True)
-    for al, jobs in todo.items():
-        c0 = np.r_[F25.REEF[al], 0.]
-        jobs.sort(key=lambda j: j[0])
-        state, awake, paths, now = np.zeros((0, 13)), np.zeros(0, np.int32), [], None
-
-        def on(to, hand=None):                                       # let what still moves go on until picture `to`
-            nonlocal state, awake, now
-            if now is not None and to > now and awake.any():
-                s, w, out, _ = run(state, awake, to - now, hand)
-                for i, k in enumerate(paths):
-                    k += [[now + j, *out[j, i]] for j in range(1, to - now + 1)]
-                state, awake = s, w
-            now = to if now is None else max(now, to)
-
-        for f, piece in jobs:
-            last, before = piece["steps"][-1], piece["steps"][-2]
-            team, level = before["held"], int(piece["note"].split()[-1])
-            H = hands[team]
-            soon = max(before["f"][0] + 1, now if now is not None else first)
-            stop = min(last["f"][1], end) - 2
-            row = dict(team=team, level=level, frame=f, alliance=al)
-            if level > 1:
-                n = last["node"][1]
-                tip, way = branch(al, n, level)
-                o, side, _ = frame(al, n)
-                row["branch"] = n
-
-                def ok(e, done):
-                    if e[2] < tip[2] - .40:
-                        return False
-                    return not done or (seated(e[:3], e[3:7], tip, way, level, o) and np.linalg.norm(e[7:10]) < .05)
-
-                starts = when_to(hands, team, F, al, n, level, f, soon, stop)
-                found = None
-                for TAKE, (_, gs) in [(t, g) for t in TAKE_ for g in starts[:3]]:
-                    if now is not None and gs < now:
-                        continue
-                    on(gs)
-                    ga, gb = gs + TAKE, gs + TAKE + PUSH
-                    for cost, deg, u, wa, wb, xa, xb in plan(hands, team, F, al, n, level, gs, TAKE, True)[:8]:
-                        g_ = np.arange(gs, gb + 1)
-                        ramp = smooth((g_ - (ga - RISE)) / RISE)[:, None]
-                        along = smooth((g_ - ga) / PUSH)[:, None]
-                        extra = (xa + (xb - xa) * along) * ramp
-                        C_ = [H.pose(g - F[0], e) for g, e in zip(g_, extra)]
-                        q1 = F25.quat([1, 0, 0], u)
-                        turn = axis(C_[0][1])
-                        if turn @ u < 0:
-                            q1 = F25.quat([1, 0, 0], -u)
-                        q1 = q1 if q1 @ C_[0][1] >= 0 else -q1
-                        rows = []
-                        for j, (p, q) in enumerate(C_):
-                            t = smooth(j / TAKE)
-                            rows.append(np.r_[(p - c0) * (1 - t) + (wa + (wb - wa) * along[j]) * t, C.slerp(q if q @ q1 >= 0 else -q, q1, t)])
-                        rows = np.array(rows)
-                        p, q = rows[0, :3], rows[0, 3:]
-                        v = (rows[1, :3] - rows[0, :3]) * 30
-                        r = settle(state, awake, p, q, v, np.zeros(3), ok, rows)
-                        if r:
-                            found = (gs, cost, deg, xa, xb, rows, p, q, v, r, TAKE)
-                            break
-                    if found:
-                        break
-                row["ok"] = found is not None
-                if found:
-                    gs, cost, deg, xa, xb, rows, p, q, v, r, TAKE = found
-                    ga, gb = gs + TAKE, gs + TAKE + PUSH
-                    H.add += (xa + (xb - xa) * smooth((F - ga) / PUSH)[:, None]) * lead(F, ga, gb)[:, None]
-                    miss = [np.linalg.norm(H.pose(g - F[0])[0] - c0 - w_) for g, w_ in ((ga, rows[TAKE, :3]), (gb, rows[-1, :3]))]
-                    row.update(from_=gs, let_go=gb, rises_deg=deg, claw_off_m=np.round(miss, 3).tolist(), moved_m=round(float(np.linalg.norm(xb[:2])), 3), turned_deg=round(float(xb[2]), 1),
-                               lift_m=round(float(xb[3]), 2), arm_deg=round(float(xb[4])))
-                else:
-                    gs, rows = max(now if now is not None else soon, soon), None
-            else:
-                h = np.array(last["at"]) - c0
-                k = round(np.degrees(np.arctan2(h[1], h[0])) / 60)
-                o = np.array([np.cos(k * np.pi / 3), np.sin(k * np.pi / 3), 0])
-                side = np.array([-o[1], o[0], 0])
-
-                def ok(e, done):
-                    return e[2] > .42 and (not done or (np.linalg.norm(e[7:10]) < .05 and in_trough(e)))
-
-                when = []
-                for g in range(max(soon, f - 8), max(soon, min(f + 5, stop)) + 1):
-                    p, v = H.pose(g - F[0])[0] - c0, H.pose(g - F[0])[0] - H.pose(g - F[0] - 1)[0]
-                    when.append((abs(p @ o - .74) + .5 * max(0, abs(p @ side) - .28) + 3 * np.linalg.norm(v) + .012 * abs(g - f), g))
-                found, rows, left = None, None, 60
-                for _, gs in sorted(when)[:3]:
-                    if now is not None and gs < now:
-                        continue
-                    on(gs)
-                    i = gs - F[0]
-                    v = (H.pose(i)[0] - H.pose(i - 1)[0]) * 30
-                    for up in (0, .05, .10, .16, .24):
-                        extra = np.r_[0, 0, 0, up, 0]
-                        p, q = H.pose(i, extra)
-                        p = p - c0
-                        if overlap(p, q) > .002:
-                            continue
-                        T = []                                       # the emptiest stretch of the trough within its reach, and not on top of a heap
-                        for y in np.clip(p @ side, -.34, .34) + np.arange(-.45, .46, .15):
-                            if abs(y) > .36:
-                                continue
-                            at = o * SPOT_L1[0] + side * (y + rng.normal() * .02)
-                            d = np.linalg.norm(state[:, :2] - at[:2], axis=1) if len(state) else np.zeros(0)
-                            heap = d[(d < .30) & (state[:, 2] < .85)] if len(state) else d
-                            T += [(v0, w0, c_ + 4 * float((.30 - heap).sum()) + .5 * abs(y - p @ side)) for v0, w0, c_ in tries_low(p, q, v * .4, at + [0, 0, SPOT_L1[1] + .06 + (.05 if len(heap) else 0)], rng)]
-                        for v0, w0, _c in sorted(T, key=lambda t_: t_[2])[:20]:
-                            left -= 1
-                            if left < 0:
-                                break
-                            r = settle(state, awake, p, q, v0, w0, ok)
-                            if r:
-                                found = (gs, p, q, v0, w0, r)
-                                break
-                        if found:
-                            break
-                    if found:
-                        break
-                row["ok"] = found is not None
-                if found:
-                    gs, p, q, v, w0, r = found
-                    H.add += (smooth((F - (gs - RISE)) / RISE) * smooth(((gs + STAY + FALL) - F) / FALL))[:, None] * extra
-                    row.update(from_=gs, let_go=gs, speed_ft_s=round(float(np.linalg.norm(v)) / .3048, 1), lift_m=up)
-            report.append(row)
-            if not found:                                            # its robot is nowhere near: it drops from just above its place
-                gs = max(now if now is not None else soon, min(f, stop - 30))
-                on(gs)
-                p, q = H.pose(gs - F[0])
-                p = p - c0
-
-                def carry(p1, u):
-                    """Led from the claw to p1, where it lies along u."""
-                    q1 = F25.quat([1, 0, 0], u)
-                    q1 = q1 if q1 @ q >= 0 else -q1
-                    m = int(np.clip(np.linalg.norm(p1 - p) / .12, 5, 14))
-                    return np.array([np.r_[p + (p1 - p) * smooth(j / m), C.slerp(q, q1, smooth(j / m))] for j in range(m + 1)])
-
-                if level > 1:
-                    rows = carry(on_pipe(tip, way, way, .05 if level < 4 else .02) + [0, 0, .012], way)
-                else:                                                # laid down in the trough, where there is most room
-                    ways = []
-                    for z in (.60, .68, .76, .84):
-                        for y in (0, -.12, .12, -.24, .24, -.34, .34, -.42, .42):
-                            for u in (side, o):
-                                p1 = o * SPOT_L1[0] + side * y + [0, 0, z]
-                                if overlap(p1, F25.quat([1, 0, 0], u)) < .001:
-                                    d = np.linalg.norm(state[:, :3] - p1, axis=1) if len(state) else np.zeros(0)
-                                    ways.append((float((.24 - d[d < .24]).sum()) * 4 + z + .3 * abs(y - np.clip(p @ side, -.34, .34)), len(ways), p1, u))
-                    ways = [w_[2:] for w_ in sorted(ways, key=lambda t_: t_[:2])[:24]]
-                    for p1, u in ways:
-                        rows = carry(p1, u)
-                        if settle(state, awake, rows[0, :3], rows[0, 3:], np.zeros(3), np.zeros(3), ok, rows):
-                            row["laid"] = True
-                            break
-                    else:
-                        ways = [carry(p1, u) for p1, u in ways] or [carry(o * SPOT_L1[0] + [0, 0, .84], side)]
-                        lost = [spilled(state, awake, w_) for w_ in ways]          # a full trough: where it costs least
-                        rows, row["spills"] = ways[int(np.argmin(lost))], min(lost)
-                m = len(rows) - 1
-                if "laid" not in row:
-                    print("  no clean way:", row, flush=True)
-                on(gs + m)                                           # the others go on while it is on its way
-                paths.append([[gs + j, *r_] for j, r_ in enumerate(rows)])
-                state, awake = np.vstack([state, np.r_[rows[-1], np.zeros(6)]]), np.r_[awake, 1].astype(np.int32)
-                piece["_path"] = len(paths) - 1
-                continue
-            state, awake = np.vstack([state, np.r_[p, q, v, w0 if level == 1 else np.zeros(3)]]), np.r_[awake, 1].astype(np.int32)
-            paths.append([[gs, *p, *q]])
-            piece["_path"] = len(paths) - 1
-            if rows is not None:
-                on(gs + len(rows) - 1, rows)
-        on(end + C.PAD)
-        for r_, i_ in zip([r for r in report if r["alliance"] == al], range(len(paths))):   # where each of them is at the end
-            e = np.array(paths[i_][-1][1:])
-            if r_["level"] > 1:
-                tip, way = branch(al, r_["branch"], r_["level"])
-                r_["seated"] = bool(seated(e[:3], e[3:], tip, way, r_["level"], frame(al, r_["branch"])[0]))
-            else:
-                r_["seated"] = in_trough(e)
-        for _, piece in jobs:
-            P = np.array(paths[piece.pop("_path")])
-            P[:, 1:4] += c0
-            step = np.r_[0, abs(np.diff(P[:, 1:], axis=0)).max(1)] > 1e-5
-            keep = [i for i in range(len(P)) if i == 0 or step[i] or (i + 1 < len(P) and step[i + 1])]
-            g, old = int(P[0, 0]), piece["steps"][-1]
-            piece["steps"][-2]["f"][1] = g
-            piece["steps"][-1] = dict(f=[g + 1, old["f"][1]], sim=[[int(r[0]), *np.round(r[1:4], 4).tolist(), *np.round(r[4:], 5).tolist()] for r in P[keep]],
-                                      **({"node": old["node"]} if "node" in old else {"level": 1}))
-    for t, H in hands.items():                                       # the corrected robots, in the motion file's own terms
-        r, d = spec["robots"][t], H.add
-        if not np.abs(d).max() > 0:
-            continue
-        for row in r["path"]:
-            j = int(np.clip(int(row[0]) - F[0], 0, len(F) - 1))
-            row[1], row[2], row[3] = (round(row[1 + q] + float(d[j, q]), 4) for q in range(3))
-        for name, col, lim, places in (("lift", 3, (0, H.top), 3), ("arm", 4, H.arm, 2)):
-            if np.abs(d[:, col]).max() > 0:
-                y = np.clip(H.R.v[name] + d[:, col], *lim)
-                r[name] = [[int(F[j]), round(float(y[j]), places)] for j in C.thinned(F, y[:, None], .002 if name == "lift" else .25)]
-    good = [r for r in report if r["ok"]]
-    print(len(good), "of", len(report), "coral placed cleanly;", sum(r["seated"] for r in report), "where they belong at the end")
-    Path(a.out).write_text(json.dumps(spec))
-    if a.report:
-        Path(a.report).write_text(json.dumps(report, indent=0))
+    drivers, todo = process(spec)
+    report = save(spec, drivers, todo)
+    print(sum(r["seated"] for r in report), "of", len(report), "seated")
+    Path(args.out).write_text(json.dumps(spec, separators=(",", ":")))
+    if args.report:
+        Path(args.report).write_text(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

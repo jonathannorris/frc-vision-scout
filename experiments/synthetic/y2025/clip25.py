@@ -27,6 +27,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import apart25  # noqa: E402
 import build25 as B  # noqa: E402
 import field25 as F25  # noqa: E402
+import scoring25 as S
 import robots25 as R25  # noqa: E402
 import people_kit  # noqa: E402
 import synth_camera as SC  # noqa: E402
@@ -65,9 +66,9 @@ def slerp(a, b, u):
 STOWED = np.array([-.08, 0, .32])                                    # a coral lying across the inside of a robot
 
 
-def held(team, at, joints, kind, out=0.):
+def held(team, at, joints, kind, out=0., grip=None):
     """Place and turn of a piece in a robot's claw. at: x, y, yaw (degrees), z."""
-    j, p0, ax = R25.HOLD[team]
+    j, p0, ax = grip or R25.HOLD[team]
     px, py, pz, _, ry, _ = joints[j]
     c, s = np.cos(ry), np.sin(ry)
     R = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
@@ -82,12 +83,49 @@ def held(team, at, joints, kind, out=0.):
 
 class Robot:
     def __init__(self, team, spec, F):
-        self.team, self.F, self.model = team, F, R25.build(team)
+        self.scoring = "coral_pitch" in spec
+        self.team, self.F = team, F
+        self.model = R25.build(team, scoring=True) if self.scoring else R25.build(team)
         loc = {j["name"]: j["loc"] for j in self.model["joints"]}
         p = curve(spec["path"], F)
         self.at = np.c_[p[:, :3], p[:, 3] if p.shape[1] > 3 else np.zeros(len(F))]
         self.v = {k: curve(spec.get(k, [[0, 0.]]), F)[:, 0] for k in ("lift", "arm", "intake")}
-        self.joints = [R25.pose(team, *(self.v[k][i] for k in ("lift", "arm", "intake")), loc) for i in range(len(F))]
+        make = (lambda *v: S.pose(R25, *v)) if self.scoring else R25.pose
+        self.joints = [make(team, *(self.v[k][i] for k in ("lift", "arm", "intake")), loc) for i in range(len(F))]
+
+        if self.scoring:
+            self.v["coral_pitch"] = curve(spec["coral_pitch"], F)[:, 0]
+            for joints, pitch in zip(self.joints, self.v["coral_pitch"]):
+                S.articulate(team, joints, pitch)
+
+    def vertices(self, i):
+        if not self.scoring:
+            return np.vstack([np.asarray(p["verts"]) for p in R25.posed(self.model, self.joints[i]) if p["kind"] == "mesh"])
+        # Avoid a round trip through Python lists for every moving vertex
+        # in every frame of a full match. Only extrema are used below.
+        if not hasattr(self, "groups"):
+            parts = {}
+            for p in self.model["parts"]:
+                if p["kind"] == "mesh":
+                    parts.setdefault(p.get("joint"), []).append(p["verts"])
+            self.groups = {k: np.unique(np.vstack(v), axis=0) for k, v in parts.items()}
+        out = []
+        for name, v in self.groups.items():
+            q = self.joints[i].get(name)
+            if q is not None:
+                c, s = np.cos(q[4]), np.sin(q[4])
+                v = v @ np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]]) + q[:3]
+            out.append(v)
+        return np.vstack(out)
+
+    def carry(self, i, st, kind):
+        if not self.scoring or kind != "coral":
+            return held(self.team, self.at[i], self.joints[i], kind, st.get("out", 0.))
+        # The last few held pictures may advance through the pinch wheels.
+        across = st.get("across", False)
+        slide = st.get("feed", [0.])
+        x = slide[max(0, self.F[i] - st["f"][1] + len(slide) - 1)]
+        return held(self.team, self.at[i], self.joints[i], kind, 0., S.grip_at(self.team, across, x + st.get("out", 0.)))
 
 
 def travel(piece, F, bots, rng):
@@ -126,7 +164,7 @@ def travel(piece, F, bots, rng):
                 i = f - f0
                 if "held" in st:
                     R = bots[st["held"]]
-                    P[i], Q[i] = held(st["held"], R.at[i], R.joints[i], piece["kind"], st.get("out", 0.))
+                    P[i], Q[i] = R.carry(i, st, piece["kind"])
                 elif "stow" in st:
                     x, y, h, z = bots[st["stow"]].at[i]
                     c, s = np.cos(np.radians(h)), np.sin(np.radians(h))
@@ -263,11 +301,21 @@ def main():
                 tracks.append(dict(kind=kind, note="pushed", xyz=np.round(P[PAD:-PAD], 3).tolist()))
     for piece in spec["pieces"]:
         P, Q = travel(piece, F, bots, rng)
+        original = P
         P = shoved(P, piece["kind"], bots, [(st.get("held", st.get("stow")), st["f"][0] - F[0] - 30, st["f"][1] - F[0] + 25) for st in piece["steps"] if "held" in st or "stow" in st])
+        # A floor push ends at pickup. Preserve every held key, including
+        # the accelerating feed and the boundary with free motion.
+        held_keys = []
+        for st in piece["steps"]:
+            if "feed" in st:
+                held_keys = np.flatnonzero((F >= st["f"][0]) & (F <= st["f"][1]))
+                P[F >= st["f"][0]] = original[F >= st["f"][0]]
         for i in range(1, len(Q)):
             if Q[i] @ Q[i - 1] < 0:
                 Q[i] = -Q[i]
         k = thinned(F, np.c_[P, Q * .3], .002)
+        if len(held_keys):
+            k = np.union1d(k, held_keys)
         mover(piece["kind"], count.setdefault(piece["kind"], 0), bf[k], P[k], Q[k])
         count[piece["kind"]] += 1
         tracks.append(dict(kind=piece["kind"], note=piece.get("note", ""), xyz=np.round(P[PAD:-PAD], 3).tolist()))
@@ -285,7 +333,7 @@ def main():
             R = bots[t]
             x, y, h, z = R.at[i]
             c, q = np.cos(np.radians(h)), np.sin(np.radians(h))
-            V = np.vstack([np.asarray(p["verts"]) for p in R25.posed(R.model, R.joints[i]) if p["kind"] == "mesh"]) @ np.array([[c, q, 0], [-q, c, 0], [0, 0, 1]]) + [x, y, z]
+            V = R.vertices(i) @ np.array([[c, q, 0], [-q, c, 0], [0, 0, 1]]) + [x, y, z]
             uv = SC.project(cam, V)
             has = [p["kind"] for p in spec["pieces"] for st in p["steps"] if t in (st.get("held"), st.get("stow")) and st["f"][0] <= f <= st["f"][1]]
             row.append(dict(slot=s, team=t, alliance=R.model["alliance"], x=float(x), y=float(y), yaw=float(np.radians(h)), lift_m=float(R.v["lift"][i]), arm_deg=float(R.v["arm"][i]),

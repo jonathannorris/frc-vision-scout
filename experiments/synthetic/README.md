@@ -3113,30 +3113,32 @@ a robot that is somewhere else: compare whole end views too, and run `places.py`
 **The fault.** A coral used to stay in the claw until the score changed and then slid through the air to a set place in seven pictures. On level 4 that place was some 15 cm
 too high, on level 1 it floated.
 
-**What real robots do** (read by Claude from the provincials' final 1): nobody throws. The claw brings the tube to the pipe's end, rollers or the arm push it
-along the pipe, it is let go and slides the rest of the way down. Every coral in that video ends all the way down its branch.
+A first version led every tube from the claw to the pipe along the easiest path. The owner rejected it: real robots hook the coral and spit it out with rollers, or shoot it on, each in its own way. The
+outside model (GPT-6.3 Astra) then studied all 12 robots in the three videos frame by frame, read what teams have published, and rebuilt it. Its notes are in [y2025/MECHANISMS.md](y2025/MECHANISMS.md).
 
-**`y2025/coral25.py`** takes a motion file and writes one with physics in it: `python y2025/coral25.py match.json --out match_with_physics.json --report report.json`
-(3 minutes to an hour, one process, any computer with a C compiler). `coral_sim.c` moves the hollow tubes: gravity, hard contact and friction against the pipes, the trough with its lip and the carpet of
-FIRST's drawings, and tube against tube, at 6,000 steps a second. For each coral it tries several ways of coming to the branch and keeps the easiest one whose tube, once let go, really ends where it
-should. The robot's place, turn, lift and arm are corrected a little so that its claw is where the tube is; `apart25.py` makes the other robots give way, so none stand in each other. Everything
-goes into the motion file, so the truth stays exact. The path is the piece's last step, `"sim"`, which `clip25.py` draws.
+**`y2025/coral25.py`** takes a motion file and writes one with the scoring in it: `python y2025/coral25.py match.json --out scored.json --report report.json` (15 seconds to two minutes, needs a C compiler).
+`y2025/scoring25.py` says for each robot and level how it scores: roller shot (3683, 4476, 1285, 4272, 2073), arm swing and dunk (2056, 4414), hook then feed (4678, 2910, 1323), suction cup let go on the
+pipe (1690), short feed (7902), and the low ways into the trough. The tube stays in its claw until that robot lets go, the wheels push it out along its own axis at the speed read from the
+video, and from then on only physics acts: `coral_sim.c` moves hollow tubes with gravity, hard contact and friction against the pipes, the trough with its lip and the carpet of FIRST's drawings, and
+against each other, at 6,000 steps a second. Small variations of the release are tried until the tube ends where it belongs. Robots are brought to where their claw reaches, and none may stand in another
+or in the field (`apart25.py`). The path is the piece's last step, `"sim"`, which `clip25.py` draws and which is also the truth.
 
-Pipe friction is the one number set by eye: with more than about .15 some tubes jam on the pipe's end, and none did in the real match, so it is .12.
-Measured against the real pictures, levels 2 and 3 lie on the real ones, and level 4 agrees to about 3 cm once the camera fit's own error at that height is taken out.
-
-| Match | Coral scored | At rest where they belong at the end | Time |
+| Match | Coral | In place at the end | Time |
 |---|---|---|---|
-| 2025 provincials final 1 | 73 | 73 | 3 min |
-| 2025 provincials final 2 | 75 | 72 | 17 min |
-| 2025 Einstein final 1 | 114 | 110 | 65 min |
+| 2025 provincials final 1 | 73 | 73 | 16 s |
+| 2025 provincials final 2 | 75 | 75 | 27 s |
+| 2025 Einstein final 1 | 114 | 114 | 110 s |
 
-Six of the seven others are level 1 coral that a later one pushes over the trough's lip, or that roll out of a full trough; the seventh hangs crooked on level 3. In 27 cases no gentle way was found (nearly all a full
-trough, or a robot whose track is too far away) and the tube is carried to a spot just above its place and dropped there. Robots are moved by more than 5 cm in 2 to 4% of the time, by 44 cm at most.
-The three `y2025/match_*.json` hold the version with physics; `coral25.py` does not take a file that already has it, so start again from `play25.py` (or the version before this one in git).
+Checked by Claude: two of the three runs give the same file again, every tube at rest recomputed from the written files, and the comparison clip looked at beside the real video for all 12 robots.
+The three `y2025/match_*.json` hold the version with scoring; `coral25.py` starts from `play25.py`'s file, not from these.
 
-What is not modelled: coral against algae, against robots and against the claw itself; what the robots do is still read or invented. `REACH` in `coral25.py` lets two lifts (3683, 1285) go as
-high as the video shows. Where a robot's track is wrong (3683 in final 2, see above), its coral still flies from the claw to the pipe.
+Known limits:
+
+- Speeds and angles are read from blurred pictures (±0.5 m/s, 5 to 15 degrees). Clearly seen: 3683, 4476, 1285 on level 3, 2056 on level 4, 4678 on level 2, 1690, 2073 on level 3, 4272 on level 2. The rest, above all
+  level 1 and 7902 on level 4, is assumed from the same robot elsewhere.
+- Where a track was wrong the robot is moved: by more than half a metre at ten releases, and by up to 2 m on the way to one (4414, late in the Einstein final).
+- A few lifts rise faster than a real one could (2056 twice, 2910 twice, 7902 twice; up to 13 m/s), mostly because the tracks leave too little time between pickup and score. Older than this change.
+- Coral does not touch algae, and wheels do not spin.
 
 **Black flashes.** In 2024 provincials final 1 black slabs came and went on the speaker 105 times, in final 2 nine times. FIRST's drawings have clear sheets lying exactly on metal. A ray that passes the sheet
 first starts again at that same depth and misses the metal, and which of the two it meets first changes as the renderer rebuilds its search structure. `past_seasons/clear_gap.py` moves the

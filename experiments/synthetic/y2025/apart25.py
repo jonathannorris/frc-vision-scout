@@ -81,3 +81,69 @@ def apart(paths, gap=.01, sigma=5., rounds=60, firm=None):
                 D[t] = s * min(g, 2.)
             X[t][:, :2] += D[t]
     return X, worst
+
+def locked_apart(paths, locked, gap=.006, rounds=110):
+    """apart() with fixed scoring frames. Project all pictures at once.
+    Rectangles and regular hexagons are centrally symmetric, so on each
+    separating axis only the distance and two half widths are needed."""
+    xy = {t: p[:, :2].copy() for t, p in paths.items()}
+    axes, teams = {}, list(paths)
+    for t, p in paths.items():
+        a = np.radians(p[:, 2])
+        axes[t] = np.stack([np.c_[np.cos(a), np.sin(a)], np.c_[-np.sin(a), np.cos(a)]], 1)
+    hexes = np.arange(3)*np.pi/3
+    sides = np.c_[np.cos(hexes), np.sin(hexes)]
+    verts = hexagon(np.zeros(2))
+    wall = planes()
+    half = HALF+gap/2
+
+    def width(pair, n):
+        return half*abs(n @ pair.transpose(0, 2, 1)).sum(2)
+
+    def delta(d, a, b=None):
+        n = np.concatenate([a, b if b is not None else np.broadcast_to(sides, (len(d), 3, 2))], 1)
+        h = (n*d[:, None]).sum(2)
+        overlap = width(a, n) + (width(b, n) if b is not None else (n @ verts.T).max(2)) - abs(h)
+        i = np.arange(len(d))
+        k = np.argmin(overlap, 1)
+        return n[i, k]*(np.maximum(0, overlap[i, k])*np.where(h[i, k] >= 0, 1, -1))[:, None]
+
+    for k in range(rounds+1):
+        shifts = {t: np.zeros_like(x) for t, x in xy.items()}
+        for i, t in enumerate(teams):
+            x = xy[t]
+            for p, v in wall:
+                depth = half*abs(axes[t] @ v).sum(1)-(x-p) @ v
+                shifts[t] += np.maximum(0, depth)[:, None]*v
+            for p in REEF:
+                use = np.max(abs(x-p), 1) < 1.7
+                shifts[t][use] += delta(x[use]-p, axes[t][use])
+            for s in teams[:i]:
+                d = x-xy[s]
+                use = np.max(abs(d), 1) < 1.35
+                if not use.any():
+                    continue
+                m = delta(d[use], axes[t][use], axes[s][use])
+                a = np.where(locked[t][use], 0., np.where(locked[s][use], 1., .5))
+                shifts[t][use] += m*a[:, None]
+                shifts[s][use] -= m*(1-a[:, None])
+        worst = max(np.linalg.norm(d, axis=1).max() for d in shifts.values())
+        # A stationary scorer may have to yield immediately after
+        # release. Spread the resulting push along the exit path.
+        if k < rounds-10:
+            for t, x in xy.items():
+                step = np.diff(x, axis=0)
+                excess = np.linalg.norm(step, axis=1)-.187
+                idx = np.flatnonzero(excess > .0001)
+                if not len(idx):
+                    continue
+                worst = max(worst, excess.max())
+                move = step[idx]*(excess[idx]/(.187+excess[idx]))[:, None]
+                shifts[t][idx] += move*(.35+.35*locked[t][idx+1])[:, None]
+                shifts[t][idx+1] -= move*(.35+.35*locked[t][idx])[:, None]
+        if worst < .0002 or k == rounds:
+            return xy, worst
+        for t, d in shifts.items():
+            if k < 12:
+                d = gaussian_filter1d(d, 3, axis=0)
+            xy[t][~locked[t]] += d[~locked[t]]
