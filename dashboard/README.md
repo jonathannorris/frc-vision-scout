@@ -627,6 +627,10 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
   shooting bursts were detected). A scrubber in seconds of auto has
   the same lanes as Playback's timeline. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
   wall on the left), with its fuel and that estimate's range (`barHtml`), where it started and when it scored (`autoWords`).
+- Auto times are match time. The export counts them from the first frame of auto on the video, so where the video begins after the match did
+  (`start.not_shown_s` on the robots and a negative `events.match_start`) `autoLead` adds the missing seconds to all of them: the sentence, the clock, the
+  scrubber, its tooltip and the marks on the map. Where the video runs from the start but shows something else, `match_start` is not negative and nothing is
+  added. In both cases the scrubber hatches the seconds not shown.
 - A team's autos are drawn in one "own-alliance" frame. The REBUILT field is point-symmetric: the red and
   blue towers (y 4.32 / 3.75 m), depots (2.11 / 5.96 m) and outposts (7.40 / 0.67 m) and the AprilTags map onto each
   other under a 180-degree rotation about the field centre, (x, y) -> (L - x, W - y), not under a mirror (which would

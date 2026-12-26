@@ -37,14 +37,14 @@ export function quality(r) {
   if (r.detected_frac >= 0.5) return "partial";
   return "uncertain";
 }
-// auto path samples: [{x, y, d (detected), t (s from auto start), f (frame)}] or null for gaps
-export function autoPoints(r, auto, field, own = false) {
+// auto path samples: [{x, y, d (detected), t (s from auto start; lead: autoLead), f (frame)}] or null for gaps
+export function autoPoints(r, auto, field, own = false, lead = 0) {
   const p = r.path, out = [];
   for (let i = 0; i < p.x.length; i++) {
     if (p.x[i] === null) { out.push(null); continue; }
     const [x, y] = own ? ownXY(field, p.x[i], p.y[i], r.alliance) : [p.x[i], p.y[i]];
     const f = p.f0 + i * p.step;
-    out.push({ x, y, d: p.status[i] === "d", t: (f - auto.a0) / auto.fps, f });
+    out.push({ x, y, d: p.status[i] === "d", t: (f - auto.a0) / auto.fps + lead, f });
   }
   return out;
 }
@@ -166,12 +166,12 @@ function tickDots(g, T, pts, color, { labels = false, fs = 10, dur = 20 } = {}) 
   }
   g.restore();
 }
-function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false } = {}) {
+function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false, lead = 0 } = {}) {
   for (const b of r.bursts || []) {
     const [x, y] = T.px(b.x, b.y);
     drawRays(g, x, y, 5, 10, falseL ? STYLE.shoot_false_color : STYLE.shoot_color, 2);
     if (labels) {
-      const t = `scoring ${fmtRange(b.t0, b.t1)}`;
+      const t = `scoring ${fmtRange(b.t0 + lead, b.t1 + lead)}`;
       g.save(); g.font = `600 ${fs}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "top";
       g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,0.9)"; g.strokeText(t, x, y + 11);
       g.fillStyle = "#1a1a1a"; g.fillText(t, x, y + 11); g.restore();
@@ -181,10 +181,18 @@ function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false } 
 
 // seconds at the start of the match in which the broadcast did not show the field: where the robots started is not known then
 export const notShown = (r) => (r.start && r.start.not_shown_s) || 0;
+// the same for a match: the longest of its robots
+export const matchNotShown = (meta) => Math.max(0, ...Object.values((meta.auto && meta.auto.robots) || {}).map(notShown));
+// seconds to add to the auto times of the export (bursts, path, frames), which count from the first frame of auto on the video. Where the video begins
+// after the match did, events.match_start lies before that frame (it is negative). 0 where the video ran from the start but showed something else: its times are match time already
+export function autoLead(meta) {
+  const A = meta.auto, ms = meta.events && meta.events.match_start;
+  return A && Number.isFinite(ms) && ms < 0 && matchNotShown(meta) ? (A.a0 - ms) / A.fps : 0;
+}
 // where a robot started and when it scored in auto, in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s."
-export function autoWords(r) {
+export function autoWords(r, lead = 0) {
   const lane = (r.start && LANES[r.start.lane]) || LANES.hub, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
-  const b = r.launches_false ? [] : r.bursts || [], t = (v) => Math.round(v), at = b.map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
+  const b = r.launches_false ? [] : r.bursts || [], t = (v) => Math.round(v + lead), at = b.map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
   return `${start}${at.length ? ` Scoring at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0]}.` : ""}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
 // ================================================================== the view
@@ -211,6 +219,7 @@ export class AutoView {
   get pb() { return this.app.pb; }
   get layers() { return this.pb.layers; }
   get auto() { return this.m && this.m.meta.auto; }
+  get lead() { return this.m ? autoLead(this.m.meta) : 0; }
   get selected() { return this.app.selected; }
   visible(s) { return this.pb.visible(s); }
   active() { return this.app.view === "auto" && this.m && this.auto; }
@@ -272,7 +281,7 @@ export class AutoView {
     $("autoNote").innerHTML = off && Number.isFinite(off.red.official) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
     const hp = throwsNote(m.meta);
     if (hp) $("autoNote").insertAdjacentHTML("beforeend", ` ${esc(hp)}`);
-    $("aTEnd").textContent = `${fmtS(A.duration_s)} s`;
+    $("aTEnd").textContent = `${fmtS(A.duration_s + this.lead)} s`;
     const f0 = startFrame !== null ? Math.max(A.a0, Math.min(A.a1 - 1, startFrame)) : A.a0;
     if (!same) {
       this.frame = f0;
@@ -314,9 +323,9 @@ export class AutoView {
   step(df) { this.player.pause(); this.seekFrame(this.frame + df); }
   seekSeconds(ds) { this.seekFrame(this.frame + ds * this.m.fps); }
   jumpTick(dir) {
-    const A = this.auto, t = (this.frame - A.a0) / A.fps;
+    const A = this.auto, t = (this.frame - A.a0) / A.fps + this.lead;
     const k = dir > 0 ? Math.floor(t / TICK_S + 1e-6) + 1 : Math.ceil(t / TICK_S - 1e-6) - 1;
-    this.seekFrame(A.a0 + Math.max(0, k * TICK_S) * A.fps);
+    this.seekFrame(A.a0 + (Math.max(0, k * TICK_S) - this.lead) * A.fps);
   }
   seekFrame(f, opts) {
     if (!this.m || !this.auto) return;
@@ -358,7 +367,7 @@ export class AutoView {
     this.drawScrub();
     if (this.fv) this.fv.onFrame(this.frame); // the 3D field view follows this frame (js/field3d.js)
     const A = this.auto;
-    $("aTNow").textContent = `${fmtS((this.frame - A.a0) / A.fps)} s`;
+    $("aTNow").textContent = `${fmtS((this.frame - A.a0) / A.fps + this.lead)} s`;
     $("aVNow").textContent = fmtVideoTime(this.frame / this.m.fps);
     if (force || this.lastSel !== this.selected) {
       this.lastSel = this.selected;
@@ -382,15 +391,15 @@ export class AutoView {
       g.fillStyle = "rgba(255,255,255,0.25)"; g.fillRect(0, 0, w, h);
       const order = SLOTS.filter((s) => this.visible(s) && s !== sel).concat(sel && this.visible(sel) ? [sel] : []);
       this.pts = {};
-      for (const s of SLOTS) { const r = A.robots[s]; this.pts[s] = r && r.has_track ? autoPoints(r, A, field) : []; }
+      for (const s of SLOTS) { const r = A.robots[s]; this.pts[s] = r && r.has_track ? autoPoints(r, A, field, false, this.lead) : []; }
       for (const s of order) {
         const r = A.robots[s]; if (!r || !r.has_track) continue;
         const dim = sel && sel !== s;
         // the whole auto path, faint: the part already driven is drawn bold on top each frame
         strokePath(g, T, this.pts[s], slotColor(s), { lw: 2.2, alpha: dim ? 0.18 : 0.42, chevrons: !dim });
         g.globalAlpha = dim ? 0.3 : 1;
-        tickDots(g, T, this.pts[s], slotColor(s), { labels: !dim && (sel === s || (!sel && T.s > 34)), fs: fs - 1, dur: A.duration_s });
-        burstMarks(g, T, r, slotColor(s), { labels: sel === s, fs: fs - 1, falseL: r.launches_false });
+        tickDots(g, T, this.pts[s], slotColor(s), { labels: !dim && (sel === s || (!sel && T.s > 34)), fs: fs - 1, dur: A.duration_s + this.lead });
+        burstMarks(g, T, r, slotColor(s), { labels: sel === s, fs: fs - 1, falseL: r.launches_false, lead: this.lead });
         const p0 = this.pts[s].find((p) => p), p1 = [...this.pts[s]].reverse().find((p) => p);
         if (p1) endMarker(g, ...T.px(p1.x, p1.y), slotColor(s));
         if (p0 && !notShown(r)) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
@@ -443,8 +452,8 @@ export class AutoView {
     let y = top;
     rows.axis = [y, 16]; y += 20;
     for (const s of SLOTS) { rows[s] = [y, lane]; y += lane + 3; }
-    const A = this.auto, n = A.a1 - A.a0;
-    return { G, R, rows, H: y + 2, narrow, x: (f) => G + ((f - A.a0) / Math.max(1, n - 1)) * (w - G - R), f: (x) => A.a0 + ((x - G) / (w - G - R)) * (n - 1) };
+    const A = this.auto, f0 = A.a0 - this.lead * A.fps, n = A.a1 - f0; // f0: the start of the match, before the first frame where the video begins late
+    return { G, R, rows, H: y + 2, narrow, f0, x: (f) => G + ((f - f0) / Math.max(1, n - 1)) * (w - G - R), f: (x) => f0 + ((x - G) / (w - G - R)) * (n - 1) };
   }
   drawScrub() {
     const wrap = $("aScrubWrap");
@@ -474,8 +483,8 @@ export class AutoView {
     // axis: seconds of auto
     const [ay] = L.rows.axis;
     g.font = "10px system-ui, sans-serif"; g.textBaseline = "middle"; g.textAlign = "center";
-    for (let t = 0; t <= A.duration_s + 1e-6; t += 1) {
-      const x = X(A.a0 + t * A.fps), major = t % TICK_S === 0;
+    for (let t = 0; t <= A.duration_s + this.lead + 1e-6; t += 1) {
+      const x = X(L.f0 + t * A.fps), major = t % TICK_S === 0;
       g.fillStyle = major ? text2 : grid;
       g.fillRect(Math.round(x), ay + 10, 1, major ? 6 : 3);
       if (major || (w > 900 && t % 1 === 0)) { g.fillStyle = major ? text : text2; g.fillText(`${t}`, x, ay + 4); }
@@ -493,6 +502,16 @@ export class AutoView {
       drawLane(g, m, s, X, y, hh, A.a0, A.a1 - 1);
       g.globalAlpha = 1;
     }
+    // the start of the match that the broadcast did not show: hatched over all lanes, with its name (upright where it is narrow)
+    const no = matchNotShown(m.meta);
+    if (no) {
+      const x0 = X(L.f0), x1 = X(L.f0 + no * A.fps), y0 = L.rows[SLOTS[0]][0], y1 = L.rows[SLOTS[5]][0] + L.rows[SLOTS[5]][1], bw = x1 - x0, bh = y1 - y0;
+      g.save(); g.beginPath(); g.rect(x0, y0, bw, bh); g.clip(); g.strokeStyle = grid; g.lineWidth = 1; g.beginPath();
+      for (let x = x0 - bh; x < x1; x += 7) { g.moveTo(x, y1); g.lineTo(x + bh, y0); }
+      g.stroke(); g.font = "600 11px system-ui, sans-serif"; g.textAlign = "center"; g.fillStyle = text2;
+      const t = "Not shown", tw = g.measureText(t).width; g.translate((x0 + x1) / 2, (y0 + y1) / 2); if (tw + 12 > bw) g.rotate(-Math.PI / 2);
+      g.save(); g.fillStyle = css.getPropertyValue("--bg").trim() || "#121316"; g.fillRect(-tw / 2 - 4, -8, tw + 8, 16); g.restore(); g.fillText(t, 0, 0.5); g.restore();
+    }
   }
   bindScrub() {
     bindTimelinePointer(this.scC, $("aTip"), {
@@ -501,8 +520,10 @@ export class AutoView {
       onGutter: (r) => { if (SLOTS.includes(r)) this.app.select(r === this.selected ? null : r); },
       seek: (f, scrub) => { if (scrub && !this.paused) this.pause(); this.seekFrame(f, { scrub }); },
       tipHtml: (x, y, row) => {
-        const A = this.auto, f = Math.max(A.a0, Math.min(A.a1 - 1, Math.round(this.sc.f(x))));
-        let s = `<b>${fmtS((f - A.a0) / A.fps)} s</b> into auto`;
+        const A = this.auto, at = this.sc.f(x), sec = (at - this.sc.f0) / A.fps;
+        if (sec < matchNotShown(this.m.meta)) return `<b>${fmtS(Math.max(0, sec))} s</b> into auto<br>Not shown by the broadcast`;
+        const f = Math.max(A.a0, Math.min(A.a1 - 1, Math.round(at)));
+        let s = `<b>${fmtS((f - this.sc.f0) / A.fps)} s</b> into auto`;
         if (SLOTS.includes(row)) {
           const t = trackAt(this.m, row, f), ns = t && t.notSeen ? notSeenAt(this.m, row, f) : null;
           s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} ` : t ? zoneWord(t.zone, this.m.meta.robots[row].alliance).toLowerCase() : "no track"}`;
@@ -522,7 +543,7 @@ export class AutoView {
       const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : "Not seen in auto";
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
-        <small>${why || autoWords(r)}</small></button>`;
+        <small>${why || autoWords(r, autoLead(m.meta))}</small></button>`;
     }).join("");
     this.drawCards();
     for (const c of document.querySelectorAll("#aCards .acard")) { const on = c.dataset.slot === this.selected; c.classList.toggle("is-sel", on); c.setAttribute("aria-pressed", String(on)); }
