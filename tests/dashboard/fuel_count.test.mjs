@@ -1,7 +1,7 @@
 // The official fuel count beside ours (dashboard/js/fuelcount.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchCounts, countsHtml, diffWords, ourCount, countCell, hasCounts, countKey } from "../../dashboard/js/fuelcount.js";
+import { matchCounts, countsHtml, diffWords, ourCount, skippedNote, countCell, hasCounts, countKey } from "../../dashboard/js/fuelcount.js";
 
 const meta = (r, b) => ({ tba: { red: { hub: { totalCount: 219 } }, blue: { hub: { totalCount: 249 } } }, final: { red_fuel: r, blue_fuel: b } });
 const rows = [{ t: { id: "a" } }, { t: { id: "b" } }, { t: null }], figs = { matches: { a: { off: [219, 249], bar: [218, 244] }, b: { off: [30, 40], bar: [30, null] } } };
@@ -37,4 +37,18 @@ test("the result screen in the video: used where the pipeline used it, and said"
   assert.deepEqual(ourCount({ ...meta(210, 240), results_screen: { why: "no results screen in the video" } }, "red"), { n: 210, screen: false });
   assert.deepEqual(ourCount({ ...S(ok(219), ok(249)), final: { red_fuel: 210, blue_fuel: null } }, "blue"), { n: 249, screen: true }, "the bar unread at the end, the screen read");
   const lost = countsHtml(meta(null, null)); assert.match(lost, /could not be read to the end/); assert.doesNotMatch(lost, /null|NaN|>0</);
+});
+test("a recording that skips the end of the match: said from 2 seconds, not for a bar that stood still", () => {
+  const W = (s, red = 17, more = {}) => ({ match_window: { bar: { clock_vs_video_s: s, blind_s: 0 }, closing: { red: { balls: red }, blue: { balls: 0 } }, ...more } });
+  assert.match(skippedNote(W(12.2)), /about the last 12 seconds of this match\. The score bar still gives each alliance's total.*most of that fuel is split between the robots by estimate\.$/);
+  assert.equal(skippedNote(W(8.8, 0)), "The recording skips about the last 9 seconds of this match.", "no fuel came in those seconds");
+  assert.match(skippedNote(W(2.3)), /last 2 seconds/);
+  assert.deepEqual([W(1.5), W(-5), W(0), W(null), W(12.2, 17, { applied: false }), {}, { match_window: { bar: null } }].map(skippedNote), ["", "", "", "", "", "", ""]);
+});
+test("a match that names its gaps itself (meta.clock_gaps): its sentences, and not ours", () => {
+  const old = { match_window: { bar: { clock_vs_video_s: 12.2 }, closing: { red: { balls: 17 } } } };
+  const a = { note: "39 seconds are missing from the recording (clock 2:09 to 1:30). The 45 red and 50 blue fuel scored in that time is not given to any robot." }, b = { note: "12 seconds are missing from the recording (clock 0:12 to 0:00)." };
+  assert.equal(skippedNote({ ...old, clock_gaps: [a] }), a.note);
+  assert.equal(skippedNote({ clock_gaps: [a, b] }), `${a.note} ${b.note}`);
+  for (const g of [[], null, [{}]]) assert.match(skippedNote({ ...old, clock_gaps: g }), /skips about the last 12 seconds/);
 });
