@@ -7,6 +7,7 @@ import pandas as pd
 from .config import work_dir
 from . import config as cfg
 from .field import FIELD_LENGTH, FIELD_WIDTH
+from .distance_seen import shares
 from .overlay import load_overlay
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
@@ -45,7 +46,7 @@ def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict, doubtful: set | Non
                  detected_frac_auto=round((au.status == "detected").mean(), 3),
                  detected_frac_teleop=round((te.status == "detected").mean(), 3),
                  longest_coasted_gap_s=round(max(gaps, default=0) / cfg.FPS, 2),
-                 distance_m=round(_dist(gm), 1),
+                 distance_m=round(_dist(gm), 1), **shares(det | (gm.pos_state == "v").to_numpy() if "pos_state" in gm else det, cfg.FPS),
                  mean_speed_mps=round(gm.speed_mps.mean(), 2),
                  p95_speed_mps=round(gm.speed_mps.quantile(0.95), 2),
                  distance_auto_m=round(_dist(au), 1), distance_teleop_m=round(_dist(te), 1))
