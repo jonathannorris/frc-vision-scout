@@ -1779,7 +1779,19 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 
   (The first three with the second measuring of the stripes still in it, about 6 s.) The kept files are equal, see above. The pass on its own, decoding only, took 4 to 6 seconds
   longer a match; the detector is slower than that. The detection process
-  grows by 0.5 to 0.7 GB; the two worker processes that held the same tables are no longer started. Not yet timed on the home PC, and not tried on an interlaced video.
+  grows by 0.5 to 0.7 GB; the two worker processes that held the same tables are no longer started.
+
+  On the home PC (25 Dec 2026, the queue's own commands on copies: ten matches of `2026micmp1` named by two workers beside the detection of ten others, two runs each):
+
+  | | Before | Now | Now, three naming workers |
+  |---|---|---|---|
+  | Naming ten matches | 338 and 336 s | 220 and 223 s | 207 s |
+  | Detection of ten matches beside it | 300 and 306 s | 291 and 287 s | 302 s |
+  | Processor time of the naming | 1,457 and 1,442 s | 398 and 403 s | 399 s |
+  | Least free memory of the PC | 4.2 and 4.4 GB | 4.2 and 4.2 GB | 4.3 GB |
+
+  Both streams together went from 107 to 124 matches an hour. Detection now sets the pace, so a third worker brings nothing. The kept fuel was equal to the byte on 13 matches there: ten with
+  a field camera, two with side views, one interlaced (Curie; two more on the Mac). Names, robot totals and alliance fuel of the ten named matches were the same.
 - **What may wait behind the detector** (`one_pass.Behind`): the colours and the matcher's pictures are worked out by a helper thread each. It gets copies of the
   cut-outs, not the frames, and at most 32 batches wait for it; after that the detector waits. Before, whole batches of 1080p frames (100 MB each) waited, without a limit.
   In a normal run nothing waits (at most 1 batch, two Tallahassee matches on the Mac), so memory and time stay the same; with a helper made 20 times slower the

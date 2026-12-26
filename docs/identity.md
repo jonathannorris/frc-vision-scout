@@ -895,7 +895,7 @@ on the NAS, `FRC Match Tracker Data/exp106_small_reader_20261225/small_reader_20
 bumper strip (48 x 192 pixels) and gives the digits along its width. Each of the match's six numbers gets the exact probability of its digits, so
 a team it has never seen is compared like any other. The rest of the stage is unchanged. The rule of the short reading does not apply to it.
 
-**Training.** 234,491 strips with a confirmed name from 293 matches of five events (`2026chcmp`, `incmp`, `flta`, `iscmp`, `mrcmp`), 7,000 steps, 80 minutes on
+**Training.** 167,913 strips with a confirmed name from 223 matches of five events (`2026chcmp`, `incmp`, `flta`, `iscmp`, `mrcmp`), 7,000 steps, 80 minutes on
 the Mac. The names are the pipeline's own, not confirmed by a person. The teams of the first two test events are left out of training, and so are the
 reserved test matches. The first try learned the robots' looks instead of the digits: 39 % right on unseen teams where the big model reads a number, with 33 % by
 chance. What helped was a random number painted on a bumper over the real strip, in all strips of the first quarter of the training and half of them after.
@@ -932,6 +932,19 @@ name, 60 with the present reader. Where both names are confirmed the strips spea
 made a read of "8" out of a small logo. `2026cancmp_qm114` had 701 confirmed as 8 for 11 seconds. Without medians this and a second case are gone, the rest stays the same.
 
 **Passing unsure strips on to the big reader** was replayed as well and is not built: the same names, no more of them confirmed, and 1,200 to 1,800 slices a match for the big reader on top.
+
+**The trial on the season run** (25 Dec 2026, the first 20 matches of `2026micmp1`, an event neither reader had seen; every match named by both readers in the run's own way, each with
+its own photo library). After it the season run took the small reader.
+
+| | Present reader | Small reader |
+|---|---|---|
+| Confirmed / probable / unknown | 85.3 / 10.2 / 4.5 % | 94.4 / 4.1 / 1.5 % |
+| Photos in the library after 20 matches | 1,143 | 1,200 |
+| Naming, 20 matches, seconds | 1,435 | 1,222 |
+
+The two give another name for 15 seconds (0.08 %), and never confirm two different ones. A Claude agent read the bumpers without knowing which reader said what, so no person has confirmed this. Of 11 places
+with different names the small reader was right in 6 and the present one in 3; 2 could not be read. Of 146 stretches that only the small reader confirms, 30 were drawn and looked at: 30 right.
+One photo in its library is wrong: 67 stands there as 9771 (`2026micmp1_qm4`). The track is at fault, on two robots in one box, and carries that name with the present reader as well, which took its photo from another frame.
 
 **Time on the home PC's card** (25 Dec 2026, the queue's own naming command on copies of five matches of `2026micmp2` with kept pictures, names to export):
 
