@@ -63,6 +63,7 @@ BAR_PATCHES = {
 GLYPH_W, GLYPH_H = 20, 30
 TEMPLATE_PATH = Path(__file__).with_name("overlay_templates.npz")
 REJECT_DIST = 0.30  # max allowed nearest-template distance for a glyph (tuned on qm31)
+COLON_DIST = 0.45   # the same for the ":" of the shift's countdown alone (GlyphClassifier.read_shift): 0.36-0.38 at two of nine events with the large top bar
 
 # Speed settings (outputs byte-identical either way; see docs/pipeline.md "Faster overlay").
 #   FRC_OVERLAY_FAST unset / empty  the default: reuse the previous read of a byte-identical crop (GlyphClassifier.read)
@@ -231,6 +232,19 @@ class GlyphClassifier:
             return None, worst
         return s, worst
 
+    def read_shift(self, img: np.ndarray, mode: str) -> str | None:
+        """A shift text ("k/6:SS") that read() refused because of its ":" alone: two dots a few pixels high, which a bar drawn a fraction
+        of a pixel lower squares off. Every digit and the "/" still have to be within REJECT_DIST, and k/n plus two digits say all without it."""
+        mask = text_mask(img, mode)
+        glyphs = segment(mask)
+        if len(glyphs) != 6:
+            return None
+        X, y = self.kinds["shift"]
+        d = feature_distance(np.stack([glyph_feature(g, mask.shape[0]) for g in glyphs]), X)
+        best, dist = d.argmin(axis=1), d.min(axis=1)
+        s = "".join(str(y[b]) for b in best)
+        return s if s[3] == ":" and dist[3] <= COLON_DIST and np.delete(dist, 3).max() <= REJECT_DIST else None
+
 
 # ----------------------------------------------------------------------------- per-frame reading
 def _patch_fraction(frame: np.ndarray, rect, colour: str) -> float:
@@ -318,6 +332,8 @@ def read_frame_values(frame: np.ndarray, clf: GlyphClassifier) -> dict:
         s = said.get(name, ...)
         if s is ...:                    # no kernel, or it was too close to call
             s, _ = clf.read(frame[y0:y1, x0:x1], mode, kind)
+        if s is None and name == "shift":
+            s = clf.read_shift(frame[y0:y1, x0:x1], mode)
         v = parse(kind, s)
         if name == "timer" and v:
             row["timer_s"] = v[0]
