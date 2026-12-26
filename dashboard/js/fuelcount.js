@@ -26,9 +26,14 @@ export function notShownText(meta) {
   const known = partsNotShown(meta).filter((p) => PART[p]), l = [...known.filter((p) => !partlyShown(meta, p)).map((p) => PART[p]), ...known.filter((p) => partlyShown(meta, p)).map((p) => `most of ${PART[p]}`)];
   return l.length ? `The broadcast did not show ${l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]}, so each robot's fuel and distance for the whole match are not known.` : "";
 }
-export const skippedNote = (meta) => [recordingNote(meta), notShownText(meta)].filter(Boolean).join(" ");
+const notes = (l) => (Array.isArray(l) ? l : []).map((g) => g && g.note).filter(Boolean), darkNote = (meta) => notes((meta.broadcast_stalls || {}).stalls).join(" ");
+// The stalls' own note says already what was not shown. Where nothing else is missing (no skip in the recording, no late start of the video), only the cost follows it
+export function skippedNote(meta) {
+  const rec = recordingNote(meta), dark = darkNote(meta), all = notShownText(meta), told = dark && rec === dark && !((meta.events || {}).match_start < 0);
+  return [rec, all && told ? "Each robot's fuel and distance for the whole match are not known either." : all].filter(Boolean).join(" ");
+}
 function recordingNote(meta) {
-  const notes = (l) => (Array.isArray(l) ? l : []).map((g) => g && g.note).filter(Boolean), told = notes(meta.clock_gaps), dark = notes((meta.broadcast_stalls || {}).stalls).join(" ");
+  const told = notes(meta.clock_gaps), dark = darkNote(meta);
   if (told.length) return [dark, ...told].filter(Boolean).join(" ");
   const w = meta.match_window || {}, s = (w.bar || {}).clock_vs_video_s;
   if (w.applied === false || !fin(s) || s < SKIP_S) return dark;

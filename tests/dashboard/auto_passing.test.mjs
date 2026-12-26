@@ -54,7 +54,11 @@ test("a part the broadcast did not show is named, and nobody's fuel in it is giv
   const ns = (...periods) => ({ not_shown: { periods } });
   assert.equal(skippedNote(ns("auto", "shift1")), "The broadcast did not show auto and the transition, so each robot's fuel and distance for the whole match are not known.");
   assert.match(skippedNote(ns("shift4", "shift5", "shift6")), /did not show shift 3, shift 4 and the end game, so/);
-  assert.equal(skippedNote({ ...ns("auto"), broadcast_stalls: { stalls: [{ note: "The main camera was black." }] } }).indexOf("The main camera was black. The broadcast did not show auto, so"), 0);
+  // a stall's note says already what was not shown: only the cost follows, unless something else is missing too
+  const dark = { ...ns("auto"), broadcast_stalls: { stalls: [{ note: "The main camera was black." }] } };
+  assert.equal(skippedNote(dark), "The main camera was black. Each robot's fuel and distance for the whole match are not known either.");
+  assert.match(skippedNote({ ...dark, events: { match_start: -400 } }), /black\. The broadcast did not show auto, so/);
+  assert.match(skippedNote({ ...dark, clock_gaps: [{ note: "The recording skips 30 seconds." }] }), /30 seconds\. The broadcast did not show auto, so/);
   // a second or more of a part was shown: most of it is missing; the parts that are missing whole come first
   const some = (shown_s) => skippedNote({ not_shown: { periods: Object.keys(shown_s), shown_s } }).split(", so")[0];
   assert.equal(some({ auto: 5.4 }), "The broadcast did not show most of auto"); assert.equal(some({ auto: 0.9 }), "The broadcast did not show auto");
