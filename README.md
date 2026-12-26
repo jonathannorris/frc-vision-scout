@@ -346,6 +346,17 @@ Honest limits:
   defended itself has had no check against video.
 - **Curie**'s recording weaves every frame from two moments. The code undoes that, and since 24 Dec 2026 the site has Curie's matches made that
   way: 76% of named time is confirmed, before 71%. Galileo now has the lowest share in Houston, 74%.
+- **Archimedes** was made again on 26 Dec 2026, all 138 matches, for two reasons. The old camera model was inches off along the walls,
+  and the software left out a strip of the picture just below the score bar in which fuel flies in plain sight, so whole bursts of throws
+  were not counted. The counted scoring attempts rose by 7% (139,000 to 149,000). Fuel per team is now
+  nearer to the official ratings (off by 27.8 a match, before 29.3; correlation 0.90, before 0.89). For a single robot in a single
+  match no gain could be measured. In 11 stretches of video where it could be judged, a Claude agent who did not know which count was which
+  found the new one nearer in ten and could not decide the last. The alliance totals did not change. A robot's fuel in one match moved by 8
+  (median), in 197 of 828 cases by more than 20; a team's average over the event moved by 6, for 6 of 75 teams by more than 20.
+  In qualification 38 the camera was turned for the first 80 seconds, and that part comes from a straightened copy of the video.
+  The other divisions follow one by one, so until then the Houston divisions are not all made the same way.
+- **Fuel scored from behind the own hub** is often missed in Houston, because the main camera does not see the robot there. At Archimedes that
+  is about one autonomous period in ten and 1.5% of all fuel; the missed fuel goes partly to the robot's partners.
 - **Heading**: the 3D replay turns robots by their measured angle where it is known; which side is the front
   is sure for 15% of the time in Houston and 8 to 11% elsewhere ([docs/headings.md](docs/headings.md)).
 - **Coverage**: some official matches are missing. In Ontario the largest groups are McMaster's (18, of which 15 playoffs)

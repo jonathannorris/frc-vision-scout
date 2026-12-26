@@ -238,7 +238,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 
 ## Cost, alerts and the spend cap
 
-The site's data was 3,981 matches in 11,060 files, 8,152 MB, on 2026-12-26, and about 9.9 GB with the events' ZIPs (the bucket also keeps
+The site's data was 3,981 matches in 11,060 files, 8,152 MB, on 2026-12-26, and about 10.0 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
 `python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are about at the 10 GB that R2 stores for free. That sets no limit
 for new events: the same account holds about 1 TB of match videos, so storage is paid for anyway. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
