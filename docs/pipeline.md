@@ -2102,9 +2102,10 @@ matcher never saw is not measured. The weights are model files outside the repos
   Not called fine, but named for a look (`walls_to_look_at`, a flag in the match's status and a line of
   `check_event.py`): a pair 4 to 6 in off (`WALL_MISS_LOOK_IN`), a wall where a tag should be seen and neither tag nor
   plate was found, and one with plates only far from their place.
-  Tried on 958 fits of the 2026 Championship whose error is known from lenses fitted over many matches, the limits
-  chosen on the even match numbers. On the other half, of 304 fits that put the floor near a wall more than 6 in off,
-  189 are refused, 113 named and 2 pass; of 185 within 4 in, 5 are refused and 44 named.
+  Tried on 1,075 fits of the 2026 Championship whose error is known from lenses fitted over many matches. The 6 in were
+  settled on the even match numbers, the 4 in with both halves in view. On the odd numbers, of 334 fits that put the
+  floor near a wall more than 6 in off, 212 are refused, 117 named and 5 pass; of 197 within 4 in, 5 are refused and
+  46 named. What passes is mostly a wall whose tags are all outside the picture: it is not named.
 - A new fit that is not pinned must also put the camera where the event's other fits do
   (`field.check_event_camera`): its camera centre within the larger of 3 m and 15% of the camera distance of the
   nearest trusted fit of the event, or of any other own fit when none is trusted yet. A broadcast camera stays on
