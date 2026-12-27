@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { simItem, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
+import { simItem, slug, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
 import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
 
 const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
@@ -71,6 +71,15 @@ test("the simulated matches: each has its still, video, data and score, and one 
   }
   const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
   assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
+});
+test("every title of the page is a link to itself, and the homepage's link leads to one of them", () => {
+  const read = (f) => readFileSync(new URL(`../../dashboard/${f}`, import.meta.url), "utf8"), src = read("js/datapage.js");
+  const slugs = [...src.matchAll(/\$\{title\("([^"]+)"/g)].map((m) => slug(m[1]));
+  assert.equal(slugs.length, 8); assert.equal(new Set(slugs).size, 8);
+  assert.ok(!/<h2[ >]/.test(src));
+  const links = [...read("index.html").matchAll(/href="\/data#([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(links, ["how-long-a-match-takes"]); assert.ok(links.every((l) => slugs.includes(l)));
+  for (const s of slugs) assert.ok(!read("app.html").includes(`id="${s}"`), s);
 });
 test("the finals of earlier seasons: no score, and the real match is on The Blue Alliance", () => {
   const dir = new URL("../../dashboard/img/landing/", import.meta.url), rows = JSON.parse(readFileSync(new URL("sim_past.json", dir), "utf8"));
