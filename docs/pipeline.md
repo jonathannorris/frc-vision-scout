@@ -1694,10 +1694,10 @@ text model. The settings below that speak of windows, splits, medians, the adapt
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `FRC_IDENTITY_SMALL` | the file above, where it lies | `off`: the large model. `<file>`: other weights, also those of the look-and-read network, which is being tested and is not the default |
+| `FRC_IDENTITY_SMALL` | the file above, where it lies | `off`: the large model. `<file>`: other weights. Since 27 Dec 2026 the file is the look-and-read network |
 | `FRC_IDENTITY_OTHER` | on | a number that fits a robot of the other alliance better is no read. `0` = off |
 | `FRC_IDENTITY_LONE` | on with the small reader | a team's only read on a piece does not count when the piece's other crops speak for another team. `0` = off |
-| `FRC_IDENTITY_LONE_READ` | off | a rule of the grades: one contrary read no longer makes a whole stretch unknown ([below](#name-certainty-grades-on-by-default-since-19-dec-2026)) |
+| `FRC_IDENTITY_LONE_READ` | on | `0` = off. A rule of the grades: one contrary read no longer makes a whole stretch unknown ([below](#name-certainty-grades-on-by-default-since-19-dec-2026)) |
 | `FRC_PHOTO_NUMBER_GUARD` | on | no photo from a crop on which another team's number was read; works with either reader ([below](#combined-naming-the-default-with---identity-since-19-dec-2026)) |
 
 Off by default in the code: without `FRC_IDENTITY_AUTO`, `tracks.csv`, `identities.json` and `robot_summary.csv`
@@ -2092,7 +2092,7 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   (`FRC_DETECT_OFFLOAD` part `place`; `video.PLACE_AHEAD`, 8 pictures ahead of the next step), the search for fuel may be 40 frames behind (`one_pass.Fuel.WAIT`; 8 when
   less than 4 GB of memory is free as a match begins), and in the split layout its two searches, alliance views and field picture, have a helper each (part `finders`). Same
   pictures in the same order, same files. At most 250 MB more memory a match. `seconds_split.helper_wait.fuel` is time of the thread that places the pictures, not of the detector's.
-- **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards, off by default; experiment 106, 26 Dec 2026). PyTorch sends the network to the
+- **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards; used by the season queue since 27 Dec 2026, off where no folder is named; experiment 106, 26 Dec 2026). PyTorch sends the network to the
   card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.84 to 1.57 ms a picture at 448 rows (1.38
   with `--mode balanced`). On 128 real pictures all 541 boxes of confidence 0.3 and more were found again, half of them within 0.02 px and 99 % within 0.5 px; a few
   move by more, where two cells give nearly the same confidence for one robot and the other one wins. The box decoding stays in PyTorch, FP32, and so do both guards
@@ -2107,9 +2107,10 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
       pip install --no-deps --target <folder>/lib onnx onnxscript onnx-ir ml-dtypes protobuf
       python -m frc_vision_scout.detect_compiled --folder <folder> --weights data/work/models/robot_pose.pt
 
-  The MIGraphX version must fit the ROCm that PyTorch brings. Whatever is missing takes the PyTorch network and is said once in the log; `status.json` lists the sizes
+  The MIGraphX version must fit the ROCm that PyTorch brings: the lines above are for ROCm 10.0. The home PC has had PyTorch 2.16 for ROCm 10.2 since 27 Dec 2026 and takes
+  `migraphx==2.19.0+rocm10.2.0`; its programs have to be made anew, the old ones are refused. Whatever is missing takes the PyTorch network and is said once in the log; `status.json` lists the sizes
   that ran compiled (`compiled_sizes`). `FRC_DETECT_HEAD_HALF=1` is the smaller step without MIGraphX: the pose head's convolutions in FP16 as well, 3.17 ms.
-  Neither switch keeps every byte (other last digits, and now and then the other one of two equal boxes or its key point): both stay off unless somebody asks for them.
+  Neither switch keeps every byte (other last digits, and now and then the other one of two equal boxes or its key point): both need to be asked for.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are
@@ -2254,7 +2255,7 @@ that fell back to the reader is graded on bumper reads alone.
 |---|---|---|
 | `FRC_IDENTITY_CERTAINTY` | on | `0`, `off`, `false` or `no` turn it off: no joins file and no added export fields |
 | `FRC_IDENTITY_CERTAINTY_RULES` | `3` | `2` grades as before experiment 100 (22 Dec 2026; [identity.md](identity.md), "Rules 3"). `1` grades as before experiment 87 (21 Dec 2026): weaker bumper crops do not count, and unsupported vote-fill and carried names are probable |
-| `FRC_IDENTITY_LONE_READ` | off | `1`: one read of another team no longer makes a whole stretch unknown where the matcher's pictures show the named team before and after it ([identity.md](identity.md), "Lone reads of another team"); rules 3 only |
+| `FRC_IDENTITY_LONE_READ` | on (since 27 Dec 2026) | `0` = off. One read of another team no longer makes a whole stretch unknown where the matcher's pictures show the named team before and after it ([identity.md](identity.md), "Lone reads of another team"); rules 3 only |
 | `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 

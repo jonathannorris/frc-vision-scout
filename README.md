@@ -147,9 +147,9 @@ flowchart TD
 Field, clock, score bar and scoring of the 2026 game live in a folder of their own, so that the next game can be added beside them
 ([docs/seasons.md](docs/seasons.md)). The slowest loops are written in [Blood](https://blood-lang.org), with the Python code as reference.
 
-**Ready, but switched off** until a comparison over whole events is done: a new number reader ("look-and-read"), a rule for a single read
-that contradicts all others, and the robot detector as a compiled program for AMD cards. No match in the table below was made with them
-([docs/architecture.md](docs/architecture.md#ready-but-switched-off)).
+**New since 27 Dec 2026:** a new number reader ("look-and-read"), a rule for a single read that contradicts all others, and the robot detector
+as a compiled program for AMD cards. Events processed from then on use them; the matches in the table below were made before
+([docs/architecture.md](docs/architecture.md#new-since-27-december-2026)).
 
 More: [docs/architecture.md](docs/architecture.md) for the system end to end, [docs/identity.md](docs/identity.md)
 for the identity work, [docs/season-queue.md](docs/season-queue.md) for running whole events in the background.

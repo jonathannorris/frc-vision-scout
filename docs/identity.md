@@ -52,8 +52,8 @@ flowchart TD
   ([below](#a-team-without-a-photo-24-dec-2026)).
 - **Guards against wrong reads:** a number that fits a robot of the other alliance better is no read; a team's only read on a piece does not count when the piece's
   other crops speak for another team; a crop on which another team's number was read never becomes a photo.
-- **Merged on 27 Dec 2026, off by default, being tested on whole events:** the [look-and-read network](#the-look-and-read-network-27-dec-2026) and the rule for
-  [lone reads of another team](#lone-reads-of-another-team-26-dec-2026-frc_identity_lone_read1-off-by-default). No match on the site was made with them.
+- **On since 27 Dec 2026:** the [look-and-read network](#the-look-and-read-network-27-dec-2026) and the rule for
+  [lone reads of another team](#lone-reads-of-another-team-26-dec-2026-frc_identity_lone_read-on-by-default). No match that was on the site that day was made with them.
 
 On the site, every team number named by software carries a small grey "A", flagged or not; its tooltip says how the
 slot was named.
@@ -770,10 +770,10 @@ Rules 2 with six changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The l
   alliance is right there or was lost within 2 m (6.6 ft) of it. Otherwise the detector only got the colour of a
   half-hidden robot wrong, as it often does, and the name stays.
 
-#### Lone reads of another team (26 Dec 2026, `FRC_IDENTITY_LONE_READ=1`, off by default)
+#### Lone reads of another team (26 Dec 2026, `FRC_IDENTITY_LONE_READ`, on by default)
 
 "One odd read" above still made a whole stretch unknown when the robot had no right read of its own near it. In `2026ontor_qm38` one read of 4039
-on a strip without a visible number took 62 s from 2634, although the matcher's pictures showed 2634 all along. With this setting a lone read is
+on a strip without a visible number took 62 s from 2634, although the matcher's pictures showed 2634 all along. Since 27 Dec 2026 (`0` = off) a lone read is
 weighed against those pictures (`identity_certainty.lone_conflicts`):
 
 - **Lone**: the reads of another team between two right ones make one voice. Reads less than 1 s apart are one voice. Two voices for the same team
@@ -928,7 +928,8 @@ seen. The levels are therefore some points too high. The differences between the
 big text model reads as before. `FRC_IDENTITY_SMALL=off` keeps the big one although the file is there; `FRC_IDENTITY_SMALL=<file>` takes another file, and a missing one
 stops the run. Whoever asks for a big model by name (`FRC_IDENTITY_MODEL`) or for the cascade gets it. Each match's log says it: `[identify] read with the small
 bumper reader, <file> (sha256 e36bf86a)`, or `read with the big text model, ... (the small one: <reason>)`; `auto_reads.json` has it under `model`. The weights are not in git: they are
-on the NAS, `FRC Match Tracker Data/exp106_small_reader_20261225/small_reader_20261225.pt`, to be copied to that place under that name.
+on the NAS under `FRC Match Tracker Data/exp106_small_reader_20261225/`, to be copied to that place under that name: `night_20261227/look3.pt`, the
+[look-and-read network](#the-look-and-read-network-27-dec-2026), since 27 Dec 2026; before that `small_reader_20261225.pt`, the network described next.
 
 `FRC_IDENTITY_SMALL=<weights file>` (`identity_small.py`) replaces the big text model by a network of 2.5 million parameters. It looks once at the whole
 bumper strip (48 x 192 pixels) and gives the digits along its width. Each of the match's six numbers gets the exact probability of its digits, so
@@ -1048,6 +1049,20 @@ other alliance (`FRC_IDENTITY_OTHER`, above).
 | Robots more than a point better / worse | | 217 / 46 | | 91 / 12 |
 
 On the 48, the two readers never confirm two different names in the 1,093,166 boxes that both confirm. The gain is 1.2 points (95 % range 0.9 to 1.5) and 1.4 (0.9 to 2.2). About a third of it comes from the rule for lone reads.
+
+**Two events processed twice** (27 Dec 2026: the 85 matches of the NE District UVM Event and ten of the Ontario provincials, Technology Division), before and after, with the compiled detector and
+PyTorch for ROCm 10.2 on the new side:
+
+| 570 robots | before | after |
+|---|---|---|
+| Confirmed / probable / unknown, share of the match | 69.7 / 8.7 / 21.7 % | 70.5 / 8.0 / 21.5 % |
+| Robots more than a point better / worse | | 168 / 79 |
+| Boxes under another name | | 2,274 of 2.2 million, none confirmed on both sides |
+| Fuel, all robots | 44,589 | 44,598 |
+
+A Claude agent that did not know which side was which named the robot in 38 of the largest differences: the new side was right in 18, the old one in 16. Twelve of the 38 were chosen because the new side
+was less sure and twelve because it was surer, so the count does not say how often each happens. Where the names differ, both sides were right equally often. In two cases the old name was
+confirmed and right and the new one wrong, about 3 s each, never confirmed.
 
 **Limits.** The names used as truth are the pipeline's own or were read by Claude agents, not by a person. The 48 matches were used to judge four versions of the network, so they no longer choose between versions fairly. A
 further training with 42,531 rendered strips brought nothing more. Weights: `look3.pt` (sha256 90999ea5) on the NAS, `FRC Match Tracker Data/exp106_small_reader_20261225/night_20261227/`; training scripts beside it.
@@ -1169,12 +1184,12 @@ read: the rule reads 10 of them, none wrongly.
 
 | Piece | Status |
 |---|---|
-| Small bumper reader (`FRC_IDENTITY_SMALL`), field and end views | The default since 25 Dec 2026 where its file lies; six events on the site |
+| Small bumper reader (`FRC_IDENTITY_SMALL`), field and end views | The default where its file lies; the network of 25 Dec 2026 read six events on the site |
 | Large bumper reader (TrOCR large plus adapter) | Used where the small one's file is missing; all other events on the site |
 | Check against the other alliance's numbers (`FRC_IDENTITY_OTHER`) | On by default with the small reader; merged on 27 Dec 2026, so no match on the site had it that day |
 | A lone read on a piece whose other crops say otherwise (`FRC_IDENTITY_LONE`) | On by default with the small reader |
 | No photo from a crop with another team's number (`FRC_PHOTO_NUMBER_GUARD`) | On by default |
-| Look-and-read network; lone reads of another team (`FRC_IDENTITY_LONE_READ`) | Available, off by default, being tested (27 Dec 2026) |
+| Look-and-read network; lone reads of another team (`FRC_IDENTITY_LONE_READ`) | On since 27 Dec 2026 |
 | Tracker with reads as evidence, elimination, vote fill, check flags | Live |
 | Manual reads (`bumper_reads.json`) | Used on the development matches; hand entries are kept in every re-run |
 | Vision-model line-ups at match start | Experiment |

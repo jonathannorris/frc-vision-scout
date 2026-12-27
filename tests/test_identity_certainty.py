@@ -214,8 +214,10 @@ def _lone(reads, pics, n=1200, M=None):
     return G[G.slot == "R1"].set_index("frame").cls
 
 
-def test_lone_read_is_off_by_default(monkeypatch):
+def test_lone_read_is_on_by_default(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_LONE_READ", raising=False)
+    assert IC.lone_reads()
+    monkeypatch.setenv("FRC_IDENTITY_LONE_READ", "0")
     assert not IC.lone_reads()
     monkeypatch.setenv("FRC_IDENTITY_LONE_READ", "1")
     assert IC.lone_reads()

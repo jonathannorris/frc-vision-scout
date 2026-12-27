@@ -145,15 +145,18 @@ A match on video has holes, and the software says so instead of filling them. De
 | A robot is out of sight for more than a second | Shown as "not seen". The data files say how much of the match a robot's distance rests on (`distance_seen.py`); the pages do not show it yet |
 | A robot stood hidden all match, or was never there | No track and no fuel. The software only names such robots; the video decides, and two Claude agents look at it |
 
-### Ready, but switched off
+### New since 27 December 2026
 
-These were merged on 27 Dec 2026 and are being tested on whole events. None of the matches on the site that day was made with them.
+The owner switched these on after a comparison over 95 matches of two events. Events processed from then on use them; no match that was on
+the site that day was made with them. In the comparison the time robots have a sure name rose from 69.7 to 70.5 %, 168 of 570 robots gained
+more than a point and 79 lost more than one, and the 85 matches of the NE District UVM Event took 43 instead of 50 minutes.
 
-- **A new number reader** ("look-and-read"): a network that says for every digit where it looks. It is used only when its file is
-  named (`FRC_IDENTITY_SMALL=<file>`); the file in the default place is still the small reader above
+- **A new number reader** ("look-and-read"): a network that says for every digit where it looks. Its file takes the default place of
+  the small reader above; `FRC_IDENTITY_SMALL=<file>` names another one
   ([identity.md](identity.md#the-look-and-read-network-27-dec-2026)).
-- **One lone contrary read** no longer makes a whole stretch of a robot's track unknown (`FRC_IDENTITY_LONE_READ=1`).
-- **The robot detector as a compiled program** for AMD cards (`FRC_DETECT_COMPILED=<folder>`): the same weights, meant to be faster.
+- **One lone contrary read** no longer makes a whole stretch of a robot's track unknown (`FRC_IDENTITY_LONE_READ`, on by default).
+- **The robot detector as a compiled program** for AMD cards: the same weights, 27 instead of 32 s a match. It needs a program made
+  beforehand for the card, so it runs only where `FRC_DETECT_COMPILED=<folder>` names them; the season queue does.
 
 One part of the same work is on by default: the small reader does not count a number that fits a robot of the other alliance better
 (`FRC_IDENTITY_OTHER`).
@@ -471,7 +474,7 @@ As of 27 Dec 2026:
   camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high there, often by 2 to 3 each; the site says so on those matches.
 - **Side cameras in Houston and at three California events:** they were read with a picture centre that had been measured at another event. Places seen by a side camera
   alone (2 to 3% of robot time in Houston, under 2% in California) are typically 0.3 to 2 ft further off than they need be. Houston is to be made again.
-- **Built, not in use:** the new number reader, the rule for one lone contrary read and the compiled detector ([Ready, but switched off](#ready-but-switched-off)); a pass counter (off by default: right on simulated matches, finds about half of the passes at the
+- **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
 
 ### What the re-match brought
