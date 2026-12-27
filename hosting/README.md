@@ -1,8 +1,9 @@
 # Hosting
 
 The dashboard is live at **https://frcscout.app**, in the owner's Cloudflare account. It was first deployed on 2026-12-04
-at another address, which since 2026-12-22 redirects to frcscout.app. Public: anyone with an address can open it. It asks
-search engines not to index it.
+at another address, which since 2026-12-22 redirects to frcscout.app. Public: anyone with an address can open it. Search
+engines may list the public pages (the owner's decision, 27 Dec 2026); `/review/*`, `/data/*` and `/review/api/*` send
+`X-Robots-Tag: noindex`.
 
 Two names are left open in this file. `<old address>` is the first address, the second `pattern` under `routes` in `wrangler.jsonc`.
 `<bucket>` is the bucket of the match data, `bucket_name` in the same file.
@@ -81,7 +82,7 @@ wrangler deploy
 ```
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
-(`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
+(`app.html`, `style.css`), `robots.txt` and `sitemap.xml`, every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
 page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) and the Teams page's icons
 (`img/teams/avatars.png` and `avatars.json`, only those two and only together) into `public/`, and writes `public/_redirects`
 (the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`,
@@ -223,7 +224,8 @@ python3 hosting/sync.py --verify                            # upload, then compa
 Then the homepage's counts and its team search list (since 24 Dec 2026 the hosting session does this itself):
 
 1. After `add_event.py`, run `python3 dashboard/landing_bake.py`.
-2. `git diff --stat` may show only `dashboard/index.html` and `dashboard/img/landing/teams.json`, and in `index.html` only the
+2. `git diff --stat` may show only `dashboard/index.html`, `dashboard/img/landing/teams.json` and `dashboard/sitemap.xml` (the
+   list of public pages, which `landing_bake.py` also writes: commit it with the other two), and in `index.html` only the
    counts may differ. If anything else changed, for example the bars of the latest events, stop: the website session looks at it.
 3. Run the page tests (`node --test tests/dashboard/*.test.mjs tests/hosting/*.test.mjs`), commit to main as "feat(dashboard):
    homepage counts with ...", and push: `git fetch` first, fast-forward only.
@@ -327,7 +329,8 @@ at that time.
 
 An unlisted page, `/review/` (on both addresses; the owner's link is `https://frcscout.app/review/#k=<key>`), for going
 through the bumper-reader-against-visual-matcher comparison videos with comments and verdicts per match. Not linked
-from the site, `noindex` like everything else.
+from the site, and the only page that sends `noindex` (`headers()` in `build.py`). `robots.txt` does not name it: that file
+is public, and a crawler told to stay away would never see the `noindex`.
 
 - **Page:** `build.py` copies the `.html`, `.js`, `.json` and `.css` files at the top of
   `experiments/synthetic/review/` into `public/review/` once `REVIEW_PAGE_LIVE = True` in `build.py`; until then

@@ -22,6 +22,8 @@ and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` ma
             teams.json: team number to name, for the search field
   counts    the matches and teams so far, in the opening lines
 
+It also writes sitemap.xml, the list of every public page, from the same index.json (sitemap.py).
+
 Coordinates: clip.json is already turned to the picture (x = metres from the left, red, wall; y = metres from the
 far side). field.json has x from the blue wall, so its geometry becomes length - x, y.
 Every figure is read from the two files and rounded for display. Standard library only. Run it again if clip.json is
@@ -35,6 +37,8 @@ import math
 import re
 import urllib.request
 from pathlib import Path
+
+import sitemap  # dashboard/sitemap.py
 
 DASH = Path(__file__).resolve().parent
 HERE = DASH / "img/landing"
@@ -283,6 +287,7 @@ def main() -> None:
             raise SystemExit(f"no {mark} in {PAGE.name}")
     PAGE.write_text(html)
     print("wrote", ", ".join(out), "into", PAGE.name)
+    print("wrote", sitemap.write(index), "pages into", sitemap.OUT.name)
 
 
 if __name__ == "__main__":
