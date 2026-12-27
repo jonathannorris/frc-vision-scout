@@ -23,7 +23,7 @@ Before you train with it:
 
 - **Software made the labels of the real strips, not people.** Some are wrong. `none` means that our earlier readers could not read a number there, not that there is none.
 - The grades are those of the reader's last training. `left_out` strips were not used in it.
-- The matches and teams the reader is tested on are not in it.
+- No picture from the matches the reader is tested on is in it. In 1,299 of the 16,732 Blender pictures the robots stand where they stood in three of the test matches (`match_poses` names the match); the numbers on them are random.
 - The real strips are small cut-outs of public broadcasts. The rights to that footage stay with its owners; we cannot grant them.
 
 The training pictures of the robot detector and of the photo matcher are not public: they hold whole broadcast frames and photos taken by others.
