@@ -95,8 +95,9 @@ export class TrainingView {
   }
 
   async show(ek) {
-    const el = $("view-training");
+    const el = $("view-training"), turn = this.app.turn;
     await this.loadLibrary();
+    if (this.app.turn !== turn) return; // the visitor moved on while it loaded
     if (!this.lib) {
       el.innerHTML = `${this.head()}<p class="note">The photo library has not been published on this copy of the site yet.</p>`;
       return;
@@ -108,7 +109,7 @@ export class TrainingView {
       go(`/training/${encodeURIComponent(first)}`, { replace: true });
       return;
     }
-    this.ek = ek;
+    this.ek = ek; this.doc = null; // until this event's photos are here, no filter may draw the last one's
     const L = this.lib, c = L.counts || {};
     const sources = Object.keys(L.source || {});
     el.innerHTML = `${this.head()}
@@ -143,13 +144,15 @@ export class TrainingView {
       d.className = "lib-noimg"; d.textContent = "Photo file not available here";
       img.replaceWith(d);
     }, true);
+    let doc;
     try {
-      this.doc = await this.loadEvent(ek);
+      doc = await this.loadEvent(ek);
     } catch (e) {
-      if (this.ek === ek) box.innerHTML = `<p class="error">Could not load this event's photos (${esc(e.message)}).</p>`;
+      if (this.app.turn === turn) box.innerHTML = `<p class="error">Could not load this event's photos (${esc(e.message)}).</p>`;
       return;
     }
-    if (this.ek !== ek || this.app.view !== "training") return;
+    if (this.app.turn !== turn) return; // a slow file of an event already left must not replace the one now shown
+    this.doc = doc;
     this.byFile = new Map();
     for (const t of this.doc.teams) for (const p of t.photos) this.byFile.set(p.file, { p, team: t.team });
     this.draw();
