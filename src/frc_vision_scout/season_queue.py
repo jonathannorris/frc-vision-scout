@@ -998,14 +998,20 @@ class Queue:
         def todo(*st):
             return [m for m in (self.matches(ev) if only is None else only) if not self.left_out(m) and not (st and self.ok(m, *st))]
 
+        want = ev.get("matches")
+        if want == []:
+            return
         if not self.matches(ev) or [m for m in todo() if not (self.out / m / "match.json").exists()]:
             self.wait_clear()
-            want = ev.get("matches")
-            self.step("prepare", self.batch("prepare", ev["event"], *(["--matches", *want] if want else [])),
+            code, _ = self.step("prepare", self.batch("prepare", ev["event"], *(["--matches", *want] if want else [])),
                       False, self.cfg["step_timeout_s"])
+            if code:                                  # the NAS or its list of videos: no match may be left out for that, nor the event end without its matches
+                raise RuntimeError(f"{self.rid(ev)}: the matches could not be prepared (exit {code}, logs/steps.log)")
             if not want:
-                write_json(self.root / "lists" / f"{ev['event']}.json",
-                           sorted(p.parent.name for p in self.out.glob(f"{ev['event']}_*/match.json")))
+                found = sorted(p.parent.name for p in self.out.glob(f"{ev['event']}_*/match.json"))
+                if not found:
+                    raise RuntimeError(f"{self.rid(ev)}: no video of this event in the NAS list (manifest_all.csv)")
+                write_json(self.root / "lists" / f"{ev['event']}.json", found)
             for m in todo():
                 if not (self.out / m / "match.json").exists():
                     self.leave_out(m, "no video on the NAS")
