@@ -144,3 +144,28 @@ def test_head_in_fp16_decodes_in_fp32():
         p, q = a(x)[0], b(x.half())[0]
     assert q.dtype == torch.float32 and b.model[-1].cv2[0][0].conv.weight.dtype == torch.float16
     assert torch.allclose(p[:, 4:6], q[:, 4:6], atol=2e-2) and torch.allclose(p[:, :4], q[:, :4], atol=1.0)
+
+
+def test_a_number_that_is_none_is_computed_again(net, tmp_path, monkeypatch):
+    """The guard of the detector (test_detect_twice.py) stands behind the compiled network as well."""
+    d, p, broken = _det(net, tmp_path), _Program(net), [True]
+
+    def once_wrong(x):
+        y = p(x)
+        if broken.pop() if broken else False:
+            y[0, 0, 0] = float("nan")
+        return y
+
+    monkeypatch.delenv("FRC_DETECT_FILL", raising=False)
+    d.compiled = _compiled(d, tmp_path, monkeypatch, once_wrong)
+    out = d._detect_batch_fast([np.zeros((H, W, 3), np.uint8)] * 2)
+    assert len(out) == 2 and d.computed_again == 1 and len(p.sizes) == 2
+
+
+def test_the_views_sizes_are_in_the_list():
+    from frc_vision_scout.layout import COMPOSITES
+    from frc_vision_scout.views import layout_views
+
+    lay = layout_views(COMPOSITES["cmp2026"])
+    assert (lay["pad"], 1920) in C.SIZES["robot_pose_cmp2026"]
+    assert all(h % 32 == 0 and w % 32 == 0 for v in C.SIZES.values() for h, w in v)
