@@ -49,24 +49,25 @@ Line counts are those of 24 Dec 2026; the column "tied by" names the constants t
 
 | Part | Modules | Generic? | Tied to 2026 by |
 |---|---|---|---|
-| Video, frames, interlacing | `video`, `interlace`, `config`, `parallel`, `gpu_share`, `stage_limit` | yes | `interlace` names the `cmp2026` layout for its picture parts |
-| Screen layouts | `layout` | mechanism yes, content no | `CANON` (the small bar's places), `LARGE`, `COMPOSITES`, `STRIPS`, `ABOVE_MASKS` |
+| Video, frames, interlacing | `video`, `interlace`, `config`, `parallel`, `gpu_share`, `stage_limit`, `bar_video` | yes | `interlace` names the `cmp2026` layout for its picture parts |
+| Screen layouts | `layout`, `layout_change` | mechanism yes, content no | `CANON` (the small bar's places), `LARGE`, `COMPOSITES`, `STRIPS`, `ABOVE_MASKS` |
 | Score bar and clock | `overlay`, `overlay_templates` | clock yes, rest no | 0:20 and 2:20 (now `game.AUTO_S`, `TELEOP_S`); `N / target` counters, `k / 6` shift, hub arrows; digit templates |
-| Camera fit | `field`, `field_landmarks`, `fit_rule` | yes | drawing of hubs and towers; the limits in `check_robots_on_field` (10 to 15.45 m along the field, 4.6 to 7.4 m across) come from 2026 matches; `MANUAL_PICKS` is one match |
-| Robot detector | `detect`, `detect_train`, `detect_eval` | code yes, weights no | trained on 2026 pictures only |
+| Camera fit | `field`, `field_landmarks`, `fit_rule`, `wall_plates` | yes | drawing of hubs and towers; the limits in `check_robots_on_field` (10 to 15.45 m along the field, 4.6 to 7.4 m across) come from 2026 matches; `MANUAL_PICKS` is one match |
+| Robot detector | `detect`, `detect_train`, `detect_eval`, `detect_compiled` | code yes, weights no | trained on 2026 pictures only |
 | Alliance views | `views`, `view_tags`, `side_views` | yes | `view_camera_library.json`; `expected()` skips tags lower than 0.7 m (2026's wall tags) |
 | Tracking | `track`, `track_milp`, `track_joint`, `track_views`, `track_noshow` | yes | `hub_boxes` (now `SOLIDS`); tuned on 2026 matches |
-| Colours of a robot | `track_appearance` | nearly | masks yellow, the colour of 2026's fuel, as well as the grey carpet |
+| Colours of a robot, boxes with the wrong alliance colour | `track_appearance`, `box_colours` | nearly | masks yellow, the colour of 2026's fuel, as well as the grey carpet |
 | Naming | `identity*` | yes | the matcher's and reader's weights saw 2026 robots; photos never cross seasons |
 | Freezes and rewinds | `stalls` | yes | also compares the fuel counters and the shift; without them it has the clock and the picture |
 | Match length, seconds after the buzzer | `match_window` | trimming yes | `FINAL_MAX_S`; knows every fuel and shift file by name |
 | Headings | `headings` | nearly | which side is the front is learnt from scoring at the hub |
 | Fuel in flight, attempts, passes | in `seasons/y2026/`: `shots*`, `view_launches`, `view_balls`, `view_passes`; kernels in `native` | no | yellow, ball radius, hub place and height, human players' places |
 | Fuel per robot | in `seasons/y2026/`: `fuel*`, `standstill`, `clock_gap`, `results_screen`, `right_play` | no | counters, shifts at 0, 10, 35, 60, 85, 110 s, hub arrows |
+| What the video did not show | `not_shown`, `distance_seen` | rule yes | the parts of a match (auto, shifts, end game) are 2026's |
 | Defence, dead time | `defence`, `dead_time` | rules yes, zones no | the opponents' side comes from 2026's zones |
 | Site data | `dashboard_export`, `dashboard_season`, `dashboard_extras`, `render` | half | tracks, names and distances are generic; periods, fuel, lanes past the hub and `field.json` are not |
 | Blue Alliance, ratings | `tba`, `statbotics`, `epa` (`PARTS`, `slim_side`) | yes | `hubScore` in the score breakdown |
-| Queue, batch | `batch`, `batch_matcher`, `season_queue`, `one_pass` | yes | the list of stages after the tracker |
+| Queue, batch | `batch`, `batch_matcher`, `season_queue`, `season_page`, `one_pass`, `kept_crops` | yes | the list of stages after the tracker |
 | Website | `dashboard/`, `experiments/replay3d` | half | field drawing, 3D field, fuel charts, the words |
 
 ## The order of the move
