@@ -37,6 +37,9 @@ test("positions: time from the match start, feet, heading by its step, seen or e
 test("a comma, a quote or a line break in a name stays in its cell", () => {
   assert.equal(toCsv(["a", "b"], [['x, "y"', 1], ["", "p\nq"]]), 'a,b\r\n"x, ""y""",1\r\n,"p\nq"\r\n');
 });
+test("a team name that begins like a formula stays text in a spreadsheet; numbers are left alone", () => {
+  assert.equal(toCsv(["name", "x"], [["=1+1", -3.5], ['@SUM(A1,"b")', 2], ["A-Team", 0]]), "name,x\r\n'=1+1,-3.5\r\n\"'@SUM(A1,\"\"b\"\")\",2\r\nA-Team,0\r\n");
+});
 test("file sizes", () => assert.deepEqual([990685, 1616401, 62891, 200].map(sizeOf), ["1 MB", "1.6 MB", "63 KB", "1 KB"]));
 test("the script is for the event asked for", () => assert.match(script("2026onnob"), /^EVENTS = \["2026onnob"\]$/m));
 test("an event's ZIP: its address with its version, and whether the site has newer matches", () => {

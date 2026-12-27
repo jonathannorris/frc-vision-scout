@@ -90,8 +90,10 @@ export const POSITION_COLUMNS = [
   ["seen", "yes: a camera saw it in this frame; no: the position is estimated"],
 ];
 export const sizeOf = (bytes) => (bytes >= 1e6 - 5e4 ? `${+(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+// a name that begins like a formula is text, also for a spreadsheet program (names come from The Blue Alliance; numbers are not strings here)
+const plainText = (v) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? ""));
-export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map((v) => cell(plainText(v))).join(",")).join("\r\n")}\r\n`;
 const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
 
 // a row per robot per match, in the order of the match list; robots that did not play are left out. ek: one event, or "" for all
