@@ -31,8 +31,8 @@ The publishable folder is `data/work/exp57_review_ui_20261218/site/` (page files
 
 Run on the home PC (CPU only; it decodes the broadcast videos from the NAS):
 
-    PYTHONDONTWRITEBYTECODE=1 nice -n 10 /home/deck/frc-train/venv/bin/python build_pack.py build --workers 2 \
-        --out "/home/deck/nas/Backup/FRC Match Tracker Data/exp57_review_ui_20261218/pack"
+    PYTHONDONTWRITEBYTECODE=1 nice -n 10 ~/frc-train/venv/bin/python build_pack.py build --workers 2 \
+        --out "$HOME/nas/Backup/FRC Match Tracker Data/exp57_review_ui_20261218/pack"
 
 `build_pack.py plan` chooses frames and photos without decoding (light). Then copy the pack next to the page files
 and check it: `node check_pack.mjs <site dir> [<second build dir>]`.
