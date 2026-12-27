@@ -61,6 +61,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import fcntl
 import json
 import os
 import re
@@ -349,6 +350,59 @@ def load_status(m: str) -> dict:
 def save_status(st: dict) -> None:
     st["updated_at"] = now()
     write_json_atomic(status_path(st["match"]), st)
+
+
+@contextlib.contextmanager
+def status_lock(m: str):
+    """Held while a match's status.json is read, changed and written: two processes may note something about the same match (the season queue's
+    score bars beside its detections). The lock is on the match's folder, so no file is added to it."""
+    d = status_path(m).parent
+    d.mkdir(parents=True, exist_ok=True)
+    fd = os.open(d, os.O_RDONLY)
+    try:
+        with contextlib.suppress(OSError):      # a file system without locks: as before there were any
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def plain(st: dict) -> dict:
+    """A status as its file has it."""
+    return json.loads(json.dumps(st, default=_json_default))
+
+
+def take_over(st: dict, base: dict, disk: dict) -> set:
+    """Into st, in place, what another process has written to the match's status.json (disk) since this one last read or wrote it (base). What this process
+    changed itself stays: each stage and each entry of "info" is one piece. Returns the stages taken over."""
+    mine, taken = plain(st), set()
+    for part in ("stages", "info"):
+        old, own, there = (x.get(part) or {} for x in (base, mine, disk))
+        for k in {*old, *own, *there}:
+            if own.get(k) != old.get(k) or there.get(k) == old.get(k):
+                continue
+            if part == "stages":
+                taken.add(k)
+            if k in there:
+                dict.__setitem__(st[part], k, there[k])      # not a stage done again: nothing goes into "earlier"
+            else:
+                dict.pop(st[part], k, None)
+    tm = st.setdefault("timing", {})
+    old, own, there = (x.get("timing") or {} for x in (base, mine, disk))
+    for k in {*own, *there}:
+        if there.get(k) == old.get(k):
+            continue
+        if isinstance(there.get(k), list):                   # both add to these: theirs, then what is new here
+            have = tm.setdefault(k, [])
+            have[:] = [*there[k], *(x for x, y in zip(have, own.get(k) or []) if y not in (old.get(k) or []) and y not in there[k])]
+        elif isinstance(there.get(k), (int, float)):
+            tm[k] = round(there[k] + (own.get(k) or 0) - (old.get(k) or 0), 3)
+        elif own.get(k) == old.get(k) and k in there:
+            tm[k] = there[k]
+    for k in {*mine, *disk} - {"stages", "info", "timing", "verdict", "flags", "updated_at"}:
+        if mine.get(k) == base.get(k) and k in disk:
+            st[k] = disk[k]
+    return taken
 
 
 def stage_outputs(m: str, stage: str) -> list[Path]:
@@ -1358,6 +1412,8 @@ class Runner(MatcherFirstMixin):
         self.matches = sorted(matches, key=match_order_key)
         self.order = {m: i for i, m in enumerate(self.matches)}
         self.st = {m: load_status(m) for m in self.matches}
+        self.seen = {m: plain(st) for m, st in self.st.items()}      # what this process last read or wrote of each status.json: see save()
+        self.others: dict[str, set] = {}                             # stages of a match that another process has written meanwhile
         self.events = sorted({event_of(m) for m in self.matches})
         self.id_on = identity_enabled()
         self.mf = matcher_first_enabled()   # matcher first (batch_matcher.py); False = the batch as before
@@ -1463,14 +1519,32 @@ class Runner(MatcherFirstMixin):
             st["info"][k] = v
         self.refresh(m)
 
+    def catch_up(self, m: str) -> None:
+        """What another process wrote into the match's status.json since this one last did is taken over; under status_lock()."""
+        st, base, disk = self.st[m], self.seen[m], read_json(status_path(m))
+        own = plain(st)["stages"]
+        self.others[m] = {k for k in self.others.get(m, ()) if own.get(k) == base["stages"].get(k)}
+        if disk and disk != base:
+            self.others[m] |= take_over(st, base, disk)
+
+    def save(self, m: str, numbers: bool = False) -> None:
+        """The match's status.json, with what others have put into it since. Until 27 Dec 2026 each process wrote its own copy, read at its start: the score bars read
+        beside the detector took the records of 18 finished detections of 2026cascmp back at their end."""
+        st = self.st[m]
+        with status_lock(m):
+            self.catch_up(m)
+            if numbers:
+                try:
+                    collect_info(m, st)
+                except Exception as e:  # noqa: BLE001 - status numbers must never stop the batch
+                    st["info"]["collect_error"] = f"{type(e).__name__}: {e}"
+                st["verdict"], st["flags"] = verdict(st, self.a.until)
+            save_status(st)
+            self.seen[m] = plain(st)
+
     def refresh(self, m: str) -> None:
         st, t = self.st[m], time.perf_counter()
-        try:
-            collect_info(m, st)
-        except Exception as e:  # noqa: BLE001 - status numbers must never stop the batch
-            st["info"]["collect_error"] = f"{type(e).__name__}: {e}"
-        st["verdict"], st["flags"] = verdict(st, self.a.until)
-        save_status(st)
+        self.save(m, numbers=True)
         write_event_files(event_of(m))
         tm = st.setdefault("timing", {})       # in the main process, which starts nothing meanwhile; the last time is noted by the next
         tm["bookkeeping_s"] = round(tm.get("bookkeeping_s", 0) + time.perf_counter() - t, 3)
@@ -1543,7 +1617,8 @@ class Runner(MatcherFirstMixin):
     def mark_interrupted(self, m: str) -> None:
         """Stages left "running" (this run stopped, or an earlier one was killed) become "interrupted": not done."""
         st = self.st.get(m)
-        if not st or not any(r.get("status") == "running" for r in st["stages"].values()):
+        running = [k for k, r in (st or {"stages": {}})["stages"].items() if r.get("status") == "running" and k not in self.others.get(m, ())]      # not another process's
+        if not running:
             return
         cut = {"identify": t} if (t := (self.split_main.get(m) or {}).get("timing")) else {}
         for key in [k for k in self.begun if k[1] == m]:      # the first stage of a task stands for the task: it says what it finished only at its end
@@ -1554,9 +1629,8 @@ class Runner(MatcherFirstMixin):
                 TM.task(st, f"{key[0]}, stopped with the batch", doc)
             else:
                 cut[k] = TM.joined([cut.get(k), doc])
-        for k, rec in list(st["stages"].items()):
-            if rec.get("status") == "running":
-                st["stages"][k] = {**rec, "status": "interrupted", "interrupted_at": now(), **({"timing": cut[k]} if k in cut else {})}
+        for k in running:
+            st["stages"][k] = {**st["stages"][k], "status": "interrupted", "interrupted_at": now(), **({"timing": cut[k]} if k in cut else {})}
         try:
             self.refresh(m)
         except Exception as e:  # noqa: BLE001 - best effort while stopping
@@ -1883,7 +1957,7 @@ class Runner(MatcherFirstMixin):
                 self.split_main[m] = rec
                 self.st[m]["stages"]["identify"] = {"status": "running", "at": now(), "note": "main view read; "
                                                     "tracker pass on a CPU worker, then end views"}
-                save_status(self.st[m])
+                self.save(m)
                 if getattr(self, "ahead", {}).get(m) and self.phase.get(m) == "await_decide":      # read ahead: the tracker pass uses the decision
                     self.ahead[m] = "read"
                     self.log(f"{m}: identify main view ok {rec.get('seconds')}s, ahead of the decision")
@@ -1900,7 +1974,7 @@ class Runner(MatcherFirstMixin):
             if rec.get("status") == "ok":
                 self.phase[m] = "identify_end"
                 self.st[m]["stages"]["identify"]["note"] = "tracker pass done; end views queued (GPU)"
-                save_status(self.st[m])
+                self.save(m)
                 self.det_q.insert(0, ("identify_end", m))
                 return True
             fail = dict(rec, error="identify tracker pass (CPU worker) failed: " + str(rec.get("error")))
@@ -2058,7 +2132,7 @@ class Runner(MatcherFirstMixin):
                     for s_ in marks:
                         self.st[m]["stages"][s_] = {"status": "running", "at": now()}
                     if kind != "fitrule":
-                        save_status(self.st[m])
+                        self.save(m)
                     fut = cpu.submit(fn, *args)
                     running[fut], queued[fut] = (kind, m), (prio, kind, args)
                     self.begun[(kind, m)] = (time.time(), self.waited(kind, m), ["identify"] if kind == "pretrack" else marks)
@@ -2069,7 +2143,7 @@ class Runner(MatcherFirstMixin):
                     gk, m = self.det_q.pop(0)
                     if gk != "identify_end":
                         self.st[m]["stages"][gk] = {"status": "running", "at": now()}
-                    save_status(self.st[m])
+                    self.save(m)
                     if watch:
                         stage_note(m).unlink(missing_ok=True)
                     fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
@@ -2623,10 +2697,11 @@ def accept_robot_check(matches: list[str], by: str = "person") -> int:
         rec.update(accepted_by=by, accepted_at=now())
         write_json_atomic(p, rec)
         print(f"{m}: robots check of the camera fit accepted by {by}")
-        st = load_status(m)
-        collect_info(m, st)
-        st["verdict"], st["flags"] = verdict(st, None)
-        save_status(st)
+        with status_lock(m):
+            st = load_status(m)
+            collect_info(m, st)
+            st["verdict"], st["flags"] = verdict(st, None)
+            save_status(st)
         write_event_files(event_of(m))
     return rc
 
@@ -2647,9 +2722,10 @@ def approve_calibration(matches: list[str], by: str = "person") -> int:
         cb.update(approved=True, needs_review=False, approved_at=now(), approved_by=by)
         write_json_atomic(p, cb)
         print(f"{m}: calibration approved by {by}; matches reusing it are no longer needs_calibration_review")
-        for st in event_statuses(event_of(m)):
-            if (st["info"].get("calibration") or {}).get("root") == m:
-                collect_info(st["match"], st)
+        for x in [st["match"] for st in event_statuses(event_of(m)) if (st["info"].get("calibration") or {}).get("root") == m]:
+            with status_lock(x):
+                st = load_status(x)
+                collect_info(x, st)
                 st["verdict"], st["flags"] = verdict(st, None)
                 save_status(st)
         write_event_files(event_of(m))
@@ -2664,22 +2740,23 @@ def run_fit_rule(ek: str, matches: list[str] | None = None, refit: bool = True, 
     out = fit_rule.apply(ek, matches, refit=refit, dry_run=dry_run)
     if dry_run:
         return 0
-    for st in event_statuses(ek):
-        m = st["match"]
+    for m in [st["match"] for st in event_statuses(ek)]:
         c = read_json(OUT_DIR / m / "calibration.json") or {}
         root = c.get("reused_from") or m
         rec = out.get(root)
         if not rec:
             continue
-        cal = st["stages"].get("calibration") or {}
-        cal["fit_rule"] = {k: rec.get(k) for k in ("decision", "reasons", "group", "from_consensus_m") if k in rec}
-        cal["fit_rule"]["root"] = root
-        if rec.get("decision") == "accept_refit" and root == m and cal.get("status") != "ok":
-            cal.update(status="ok", at=now(), error=None)   # a refused free fit, fitted again at the consensus
-        st["stages"]["calibration"] = cal
-        collect_info(m, st)
-        st["verdict"], st["flags"] = verdict(st, None)
-        save_status(st)
+        with status_lock(m):
+            st = load_status(m)
+            cal = st["stages"].get("calibration") or {}
+            cal["fit_rule"] = {k: rec.get(k) for k in ("decision", "reasons", "group", "from_consensus_m") if k in rec}
+            cal["fit_rule"]["root"] = root
+            if rec.get("decision") == "accept_refit" and root == m and cal.get("status") != "ok":
+                cal.update(status="ok", at=now(), error=None)   # a refused free fit, fitted again at the consensus
+            st["stages"]["calibration"] = cal
+            collect_info(m, st)
+            st["verdict"], st["flags"] = verdict(st, None)
+            save_status(st)
     write_event_files(ek)
     n = {}
     for r in out.values():
