@@ -18,6 +18,7 @@ DATA_DIR = PROJECT_ROOT / "data"          # symlink to data.nosync (kept out of 
 # project tree (some reports store paths relative to PROJECT_ROOT). FRC_VIDEO_DIR redirects the local video folder.
 # FRC_NAS_DIR (read at call time): a read-only tree "<root>/<event_key> - <name>/<tba_match_key>.<ext>" (the NAS match
 # video archive) searched by video_path() when the local video folder has no file for a full TBA match key.
+# FRC_SHARE_DIR: the NAS share that holds it as "FRC <year> Match Videos" (default ~/nas/Backup); only the batch looks there when FRC_NAS_DIR is unset.
 VIDEO_DIR = Path(os.environ.get("FRC_VIDEO_DIR") or DATA_DIR / "videos")
 OUT_DIR = Path(os.environ.get("FRC_OUT_DIR") or DATA_DIR / "out")     # final per-match outputs:  out/<match_id>/...
 WORK_DIR = Path(os.environ.get("FRC_WORK_DIR") or DATA_DIR / "work")  # scratch: frames, debug images, training sets, weights

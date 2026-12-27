@@ -27,7 +27,7 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_FAST      --fast     on a CUDA/ROCm GPU: the fast path (default on; off = ultralytics predict()). Fast
                                     path = fused model, FP16 with the pose head in FP32, preprocessing and one batched
                                     torchvision NMS on the GPU, batch 16, decoding in a background thread. Tuned on the
-                                    SteamOS PC (data/work/steammachine_speedtest/tuning/tuning_results.txt): qm31 in
+                                    SteamOS PC (tuning_results.txt of its speed test): qm31 in
                                     15.3 s vs 81 s, detections matching the FP32 baseline (median 0.0 px). Never used on
                                     MPS / CPU.
     FRC_DETECT_CUDNN     --cudnn    on|off: torch.backends.cudnn.enabled (MIOpen on ROCm). Default: torch's default, and
@@ -269,7 +269,7 @@ class YoloRobotDetector:
         gpu = self.device not in ("cpu", "mps") and torch.cuda.is_available()
         if fast is None:
             fast = _env_flag("FRC_DETECT_FAST")
-        # CUDA/ROCm fast path (measured on the SteamOS PC, data/work/steammachine_speedtest/tuning): fused model,
+        # CUDA/ROCm fast path (measured on the SteamOS PC): fused model,
         # preprocessing and one batched NMS on the GPU, one copy each way per batch. MPS / CPU always keep the
         # ultralytics predict() path, unchanged.
         self.fast = bool(gpu and (fast is None or fast))
