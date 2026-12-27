@@ -323,7 +323,7 @@ def load_inputs(match_id: str) -> Inputs:
         views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
         views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
-        views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[hub.best_slot.fillna("").map(lambda s: bool(s) and alliance_of(s) == al)] for al in ALLIANCES}, inc, f0)
+        views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[FV.side_of(hub) == al] for al in ALLIANCES}, inc, f0)
         views["low"] = [al for al in views["low"] if al not in views["few"]]
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
@@ -1057,7 +1057,7 @@ def cross_validate_eff(inp: Inputs, kparams: tuple, conf: Config) -> dict:
 # ============================================================================ tables
 def wasted_flags(inp: Inputs, med_lag: int) -> pd.DataFrame:
     L = inp.launches.copy()
-    al = L.best_slot.map(alliance_of)
+    al = FV.side_of(L)
     cnt = np.zeros(len(L), bool)
     after = np.zeros(len(L), bool)
     for a in ALLIANCES:
@@ -1588,7 +1588,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             k = int(np.searchsorted(inp.frames, inp.events["teleop_start"]))
             bar_auto = int(inp.counter[al][k - 1]) if k else 0      # (0: the recording begins in teleop)
             bar_total = int(inp.counter[al][-1])
-            aft = W[(W.best_slot.map(alliance_of) == al) & W.after_buzzer]
+            aft = W[(FV.side_of(W) == al) & W.after_buzzer]
             g[al] = dict(bar_total=bar_total, official_total=off[al]["auto"] + off[al]["teleop"],
                          gap=off[al]["auto"] + off[al]["teleop"] - bar_total,
                          bar_auto_at_teleop_start=bar_auto, official_auto=off[al]["auto"],
