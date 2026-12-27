@@ -35,3 +35,28 @@ def test_other_sizes(tmp_path):
     assert isinstance(V.open_video(full), cv2.VideoCapture) and "native_size" not in V.video_info(full)
     assert V.video_info(small)["width"] == 640 and V.video_info(odd)["width"] == 960      # the precheck refuses these, as before
     assert not V.open_video(tmp_path / "none.mp4").isOpened()
+
+
+def test_a_reader_that_stops_early_closes_the_file(tmp_path, monkeypatch):
+    p, shut = make(tmp_path / "a.mp4", 1920, 1080), []
+
+    class Cap:                  # around it, not a subclass: Python's garbage collector crashes on one of an OpenCV class
+        def __init__(self):
+            self.c = cv2.VideoCapture(str(p))
+
+        def __getattr__(self, k):
+            return getattr(self.c, k)
+
+        def release(self):
+            shut.append(1)
+            self.c.release()
+
+    monkeypatch.setattr(V, "open_video", lambda *a, **k: Cap())
+    monkeypatch.setattr(V, "video_path", lambda m: p)
+    monkeypatch.setattr(V, "video_frame_step", lambda m: 1)
+    for it in (V._iter_raw("x_qm1", 1, 0, None), V._iter_woven("x_qm1", 1, 0, None, None, ((0, 540),))):
+        shut.clear()
+        next(it)
+        assert not shut
+        it.close()                      # the loop over it was left, or stopped with an error
+        assert shut == [1]

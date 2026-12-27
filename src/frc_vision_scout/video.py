@@ -236,22 +236,24 @@ def _iter_raw(
         cap.set(cv2.CAP_PROP_POS_FRAMES, first * k)
     idx = first
     sub = 0  # file frames grabbed since the last analysis frame (0 = this grab is an analysis frame)
-    while True:
-        if stop is not None and idx >= stop:
-            break
-        ok = cap.grab()
-        if not ok:
-            break
-        if sub == 0 and (idx in want if want is not None else (idx - start) % step == 0):
-            ok, frame = cap.retrieve()
+    try:                       # a reader that stops early closes the file and ends its threads now
+        while True:
+            if stop is not None and idx >= stop:
+                break
+            ok = cap.grab()
             if not ok:
                 break
-            yield idx, frame if as_broadcast else as_before(frame, idx, spec)
-        sub += 1
-        if sub == k:
-            sub = 0
-            idx += 1
-    cap.release()
+            if sub == 0 and (idx in want if want is not None else (idx - start) % step == 0):
+                ok, frame = cap.retrieve()
+                if not ok:
+                    break
+                yield idx, frame if as_broadcast else as_before(frame, idx, spec)
+            sub += 1
+            if sub == k:
+                sub = 0
+                idx += 1
+    finally:
+        cap.release()
 
 
 def _iter_woven(match_id: str, step: int, start: int, stop: int | None, want: frozenset[int] | None, rows) -> Iterator[tuple[int, np.ndarray]]:
@@ -265,17 +267,19 @@ def _iter_woven(match_id: str, step: int, start: int, stop: int | None, want: fr
     if f:
         cap.set(cv2.CAP_PROP_POS_FRAMES, f)
     a = b = None                                      # the file's frames f - 2 and f - 1, None when not needed
-    while True:
-        ok = (stop is None or f <= (stop - 1) * k + 1) and cap.grab()
-        c = None
-        if ok and needed(f):
-            ok, c = cap.retrieve()
-        if b is not None and (f - 1) % k == 0 and asked((f - 1) // k):
-            yield (f - 1) // k, interlace.undo(b if a is None else a, b, c if ok and c is not None else b, rows)
-        if not ok:
-            break
-        a, b, f = b, c, f + 1
-    cap.release()
+    try:
+        while True:
+            ok = (stop is None or f <= (stop - 1) * k + 1) and cap.grab()
+            c = None
+            if ok and needed(f):
+                ok, c = cap.retrieve()
+            if b is not None and (f - 1) % k == 0 and asked((f - 1) // k):
+                yield (f - 1) // k, interlace.undo(b if a is None else a, b, c if ok and c is not None else b, rows)
+            if not ok:
+                break
+            a, b, f = b, c, f + 1
+    finally:
+        cap.release()
 
 
 def read_frame(match_id: str, frame_index: int) -> np.ndarray:
