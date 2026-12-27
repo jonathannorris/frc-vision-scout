@@ -73,6 +73,37 @@ def test_threads_put_back(monkeypatch):
         cv2.setNumThreads(before)
 
 
+def _run(monkeypatch, tmp_path, step):
+    from frc_vision_scout import bar_video
+    from frc_vision_scout.seasons.y2026 import results_screen
+
+    monkeypatch.setattr(results_screen, "enabled", lambda: False)
+    monkeypatch.setattr(overlay, "iter_frames", lambda m, step=1, **kw: ((i, np.zeros((1080, 1920, 3), np.uint8)) for i in range(0, 12, step)))
+    monkeypatch.setattr(overlay.cfg, "use_match", lambda m: 30.0)
+    monkeypatch.setattr(bar_video, "enabled", lambda: False)
+    monkeypatch.setattr(overlay, "out_dir", lambda m: tmp_path)
+    return overlay.run("2026test_qm1", step=step, verbose=False)
+
+
+def test_a_sampled_read_leaves_the_real_one(monkeypatch, tmp_path):
+    """every later stage takes overlay.csv for one row per frame: --step 5 over it moved the clock's frames in the fuel count and the stalls"""
+    _run(monkeypatch, tmp_path, 1)
+    kept = {f: (tmp_path / f).read_bytes() for f in ("overlay.csv", "overlay_summary.json")}
+    _run(monkeypatch, tmp_path, 5)
+    assert {f: (tmp_path / f).read_bytes() for f in kept} == kept
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["overlay.csv", "overlay_step5.csv", "overlay_summary.json", "overlay_summary_step5.json"]
+
+
+def test_the_files_are_put_in_place_whole(monkeypatch, tmp_path):
+    """other processes read them meanwhile: one that has the old file open reads it to its end"""
+    files = [tmp_path / f for f in ("overlay.csv", "overlay_summary.json")]
+    for p in files:
+        p.write_text("the old one")
+    opened = [p.open() for p in files]
+    _run(monkeypatch, tmp_path, 1)
+    assert [f.read() for f in opened] == ["the old one"] * 2 and all(p.read_text() != "the old one" for p in files)
+
+
 if __name__ == "__main__":
     import os
 

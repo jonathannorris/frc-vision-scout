@@ -716,7 +716,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     raw_cols = [c + "_raw" for c in VALUE_COLS] + ["red_arrow_raw", "blue_arrow_raw"]
     extra = ["bar", "red_arrow_score", "blue_arrow_score"]
     out = df[COLUMNS + raw_cols + extra]
-    out.to_csv(od / "overlay.csv", index=False, float_format="%.4g")
+    part = "" if step == 1 else f"_step{step}"      # a sampled read goes to files of its own: every later stage takes overlay.csv for one row per frame
+    tmp = od / f".overlay{part}.csv.tmp"
+    out.to_csv(tmp, index=False, float_format="%.4g")
+    tmp.replace(od / f"overlay{part}.csv")
 
     summary = build_summary(df, ev, team_reads, step, elapsed)
     if by_clock is not None:   # key only present when no shift was read
@@ -735,8 +738,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
         if verbose:
             print("WARNING: the video skips match time:", gaps, flush=True)
     apply_match_teams(match_id, summary, verbose)
-    with open(od / "overlay_summary.json", "w") as fh:
-        json.dump(summary, fh, indent=2)
+    cfg.write_atomic(od / f"overlay_summary{part}.json", json.dumps(summary, indent=2))
     if step == 1:
         from .seasons.y2026 import results_screen
 
@@ -968,7 +970,7 @@ def require_events(match_id: str = DEFAULT_MATCH_ID, keys: tuple[str, ...] = REQ
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--match", default=DEFAULT_MATCH_ID)
-    ap.add_argument("--step", type=int, default=1)
+    ap.add_argument("--step", type=int, default=1, help="only every so many frames, to look at: written to overlay_step<n>.csv and overlay_summary_step<n>.json, which no stage reads")
     ap.add_argument("--fast", default=None, help="sets FRC_OVERLAY_FAST (unset = on; '0' = the original code)")
     a = ap.parse_args()
     if a.fast is not None:

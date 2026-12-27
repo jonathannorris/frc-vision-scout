@@ -95,6 +95,13 @@ def work_dir(match_id: str = DEFAULT_MATCH_ID, name: str = "") -> Path:
     return d
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """The file with this text, whole or not at all: other matches' processes read it meanwhile, and one that exists counts as finished."""
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def native_fps_fraction(match_id: str) -> Fraction:
     """Exact frame rate of the video file (e.g. 30/1, 30000/1001, 60/1), from the container via OpenCV. When the video is gone:
     the rate the batch noted in the match's status.json."""
