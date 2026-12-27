@@ -486,7 +486,7 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
                     "team": int(r.pred), "margin": round(float(r.margin), 2), "alliance": r.alliance,
                     "det_conf": round(float(t.det_conf), 3),
                     "box": [round(float(t.x0), 1), round(float(t.y0), 1), round(float(t.x1), 1), round(float(t.y1), 1)],
-                    "source": "automatic", **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
+                    "source": "automatic", "view": str(r.view), **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
     return out
 
 

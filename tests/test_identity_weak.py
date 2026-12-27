@@ -257,3 +257,19 @@ def test_a_crop_that_gives_no_read_does_not_count_as_one(match, monkeypatch):
     reads = [r["frame"] for r in json.loads((match / I.READS_FILE).read_text())["reads"]]
     E = pd.read_csv(p)
     assert 60 not in reads and sorted(reads) == E.frame[E.counts_as.notna()].tolist()
+
+
+def test_the_lone_rule_holds_for_a_read_of_an_alliance_view(match, monkeypatch):
+    """A read of an alliance view did not say so in auto_reads.json, and the rule looks for the read by its view."""
+    from frc_vision_scout import identity_endview as EV
+
+    p = side_view(match, monkeypatch, [4.0, 6.0, 11.6, 5.0, 2.0], "", pred=[272, 272, 5408, 272, 272])
+    E, T, rp = pd.read_csv(p), pd.read_csv(match / "tracks.csv"), match / I.READS_FILE
+    doc = json.loads(rp.read_text())
+    doc["reads"] = EV.end_reads(EV.assign(E, {}, T), T, 10.0)
+    rp.write_text(json.dumps(doc))
+    assert [(r["frame"], r["team"], r["view"]) for r in doc["reads"]] == [(60, 5408, "blue")]
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "1")
+    assert IW.apply("m", "0") == {"lone": 1} and json.loads(rp.read_text())["reads"] == []
+    IW.apply("m", "0", lone_top=0.0)
+    assert json.loads(rp.read_text())["reads"] == doc["reads"]
