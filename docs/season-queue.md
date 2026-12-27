@@ -66,6 +66,13 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
 comes back to it by itself.
 
+**Side views.** An event on Houston's screen (`cmp2026`, two low views under the field) is also passed over, with "side views not
+measured" in the log, until its entry says where they are: `"side_place": {"rows": [752, 1080], "centre": {"blue": 920, "red":
+840}}` ([how to measure it](pipeline.md#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)), written into every
+match before it is detected, or `"env": {"FRC_SIDE_VIEWS": "off"}`. The centre row differs from event to event, and the layout
+alone would use Central Valley's. `side_place` in the matches' own `match.json` counts too. If the screen is only recognised while the queue reads
+the videos, the queue pauses before the first detection. Matches detected earlier are left as they are.
+
 ### A second pass over some matches
 
 For matches worth doing again with newer code, for example with a better alliance-camera fit, while detections, score bar and field

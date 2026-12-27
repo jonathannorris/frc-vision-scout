@@ -173,9 +173,11 @@ LAYOUT_WEIGHTS_ENV = "FRC_DETECT_LAYOUT_WEIGHTS"
 
 def layout_name(match_id: str) -> str | None:
     """Name of the match's composite layout (layout.COMPOSITES key), None for any other layout."""
-    from .layout import COMPOSITES, match_spec
+    from .layout import COMPOSITES, is_cmp2026, match_spec
 
     spec = match_spec(match_id)
+    if is_cmp2026(spec):
+        return "cmp2026"
     return next((name for name, s in COMPOSITES.items() if s == spec), None)
 
 

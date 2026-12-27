@@ -1591,12 +1591,11 @@ def find_balls(match_id: str) -> None:
     count in yet its one camera is searched all the same: a later counter then needs no video (docs/vast-rematch.md)."""
     from ...layout import match_spec
     from .shots_detect import keep_enabled
-    from ...views import match_views
 
     if not keep_enabled():
         return
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
-    if one_camera(spec) or match_views(match_id) is None:
+    if _field_only(match_id, spec):
         VB.search(match_id, start, end, workers(), VB.field_area(spec, match_id), raw=True)
     else:
         VB.search(match_id, start, end, workers())
@@ -1605,10 +1604,9 @@ def find_balls(match_id: str) -> None:
 def sightings(match_id: str) -> VB.Sightings:
     """find_balls() for frames that somebody else reads."""
     from ...layout import match_spec
-    from ...views import match_views
 
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
-    if one_camera(spec) or match_views(match_id) is None:
+    if _field_only(match_id, spec):
         return VB.Sightings(match_id, start, end, VB.field_area(spec, match_id), raw=True)
     return VB.Sightings(match_id, start, end)
 
@@ -1616,19 +1614,26 @@ def sightings(match_id: str) -> VB.Sightings:
 def balls_kept(match_id: str) -> bool:
     """Has find_balls() nothing left to do?"""
     from ...layout import match_spec
-    from ...views import match_views
 
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
-    if one_camera(spec) or match_views(match_id) is None:
+    if _field_only(match_id, spec):
         return VB._open_kept(match_id, start, end, VB.field_area(spec, match_id)) is not None
     return all(VB._open_kept(match_id, start, end, a) is not None for a in ((VB.SPLIT, VB.FIELD) if VB.field_wanted() else (VB.SPLIT,)))
 
 
+def _field_only(match_id: str, spec) -> bool:
+    """A layout without the split layout's alliance views: its one field camera is searched. Side views placed by broadcast.side_place are low and cut as
+    Houston's: for the names, not for the counter."""
+    from ...views import match_views
+
+    return one_camera(spec) or bool(spec.side_place) or match_views(match_id) is None
+
+
 def one_camera(spec) -> bool:
     """A layout counted in its field camera (Houston, California)."""
-    from ...layout import COMPOSITES
+    from ...layout import is_cmp2026
 
-    return spec == COMPOSITES["cmp2026"]
+    return is_cmp2026(spec)
 
 
 def scene(match_id: str, passes: bool = False) -> Scene | None:

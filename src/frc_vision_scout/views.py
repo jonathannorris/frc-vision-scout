@@ -92,21 +92,20 @@ def enabled() -> bool:
 def layout_views(spec) -> dict | None:
     """The views of a broadcast layout (layout.Spec): {"name", "views", "band", "pad", "masks"}, or None when the
     layout has none or is not one of the known ones."""
-    from .layout import COMPOSITES, STANDARD, open_end_views, over_views
+    from .layout import STANDARD, open_end_views, over_views
 
     if spec == STANDARD:
         return {"name": "split", **_SPLIT}
     if open_end_views(spec):      # nothing is drawn over the views
         return {"name": "split", **_SPLIT, "masks": over_views(spec)}
-    if spec == COMPOSITES["cmp2026"]:
-        from . import side_views as SV
-        from .layout import SIDE_VIEW_BANNER, SIDE_VIEW_ROWS
+    from . import side_views as SV
+    from .layout import SIDE_VIEW_BANNER
 
-        if not SV.enabled():   # FRC_SIDE_VIEWS=off
-            return None
-        return {"name": "cmp2026", "views": dict(SV.RECTS), "band": SIDE_VIEW_ROWS, "pad": 384,
-                "masks": [SIDE_VIEW_BANNER], "side_views": True}
-    return None
+    at = SV.place_of(spec)
+    if at is None or not SV.enabled():   # FRC_SIDE_VIEWS=off
+        return None
+    return {"name": "cmp2026", "views": dict(at.rects), "band": at.band, "pad": 384,
+            "masks": [SIDE_VIEW_BANNER] if at.name_box else [], "side_views": True, "place": at}
 
 
 def match_views(match_id: str) -> dict | None:
@@ -114,7 +113,8 @@ def match_views(match_id: str) -> dict | None:
     a camera per steady stretch, "blue", "blue2" ...: those names are listed too, with the view's rectangle."""
     from .layout import match_spec
 
-    lay = layout_views(match_spec(match_id))
+    spec = match_spec(match_id)
+    lay = layout_views(spec)
     if lay is not None and lay.get("side_views"):
         from . import side_views as SV
 
@@ -122,7 +122,8 @@ def match_views(match_id: str) -> dict | None:
         names = doc.get("cameras") or {}
         if doc.get("banner"):
             lay["masks"] = [tuple(doc["banner"])]
-        lay["views"].update({n: SV.rect(n) for n in names if n not in lay["views"] and SV.base(n) in SV.RECTS})
+        at = SV.place_of(spec)
+        lay["views"].update({n: SV.rect(n, at) for n in names if n not in lay["views"] and SV.base(n) in at.rects})
     return lay
 
 
@@ -144,7 +145,7 @@ class ViewPass:
         if lay.get("side_views"):   # cmp2026 (side_views.py): the tags all through the match, a camera per steady stretch
             from . import config as cfg, side_views as SV
 
-            self.tag_at, self.tags = set(SV.tag_frames(self.f0, self.f1, cfg.FPS)), SV.TagReader()
+            self.tag_at, self.tags = set(SV.tag_frames(self.f0, self.f1, cfg.FPS)), SV.TagReader(lay["place"])
         self.tag_pics, self.search = {v: [] for v in lay["views"]}, search if search is not None else Search()
         self.rows: list = []
         self.buf_i, self.buf_f = [], []
@@ -234,7 +235,7 @@ class ViewPass:
         """finish for cmp2026: a camera per steady stretch, and only boxes that can be robots, under their camera's name."""
         from . import side_views as SV
 
-        cams = self.tags.cameras()
+        cams, banner = self.tags.cameras(), self.tags.banner()
         keep, name = SV.sift(df, cams)
         out = df.assign(view=name)[keep]
         out.to_csv(od / DETECTIONS_FILE, index=False)
@@ -242,7 +243,7 @@ class ViewPass:
                        "(view pixels: x - view x0, y - view y0)",
                "layout": self.lay["name"], "views": self.lay["views"], "tag_frames": sorted(self.tag_at),
                "boxes_found": int(len(df)), "boxes_placed": int((name != "").sum()), "boxes_kept": int(keep.sum()),
-               "banner": list(self.tags.banner()), "cameras": cams}
+               "banner": list(banner) if banner else None, "cameras": cams}
         (od / CAMERAS_FILE).write_text(json.dumps(doc, indent=1))
         return {"layout": self.lay["name"], "view_detections": int(len(out)), "of_boxes": int(len(df)),
                 "frames": self.frames_read, "fits_ok": {v: bool(c.get("ok")) for v, c in cams.items()}}
