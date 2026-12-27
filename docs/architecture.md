@@ -171,7 +171,7 @@ minutes of training raised the share of robots found in 2025 from 65 to 92%. How
   always a scoring attempt), starting within 4.1 ft of the robot and travelling at least 10 ft toward its own alliance wall. The 10 ft
   cut-off is a judgement. **The site shows no passes since the re-match:** the old way missed most of them (on 41 clips of the
   provincials' Technology division 13 where an AI count has 312), and the new counter is not good enough yet.
-- **Dead time**: a robot counts as still when it stays within 0.5 ft for a second; dead time is still stretches of
+- **Dead time**: a robot counts as still when a camera (the field's or an alliance's) sees it stay within 0.5 ft for a second; dead time is still stretches of
   at least 3 s that are not while scoring or passing and not at its tower in the endgame, with the auto-teleop pause and
   frozen-video stretches left out. The season build works it out from each match's own data (`dead_time.py`), since the re-match for
   every match on the site: mean 9.5 s per robot per match (23 Dec 2026, 2,037 matches).
