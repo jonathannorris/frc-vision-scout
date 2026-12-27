@@ -742,6 +742,8 @@ def task_pre(m: str, todo: list[str], measure: bool) -> dict:
             if not run_stage_fn("overlay", ov, res):
                 return {"stages": res, "info": info}
         if measure:
+            (match_batch_dir(m) / "reuse_measure.npz").unlink(missing_ok=True)      # an earlier one (another video?) must not stand in for one that fails now
+
             def meas():
                 with TM.part(TM.LOADING):
                     import numpy as np
@@ -1415,6 +1417,8 @@ def first_stage(kind: str, args: tuple) -> str:
         return args[1]
     if kind == "post":
         return (args[1] or ["track"])[0]
+    if kind == "pre" and args:
+        return (args[1] or ["calibration"])[0]      # nothing but the measurement for the camera
     return {"pre": "precheck", "autocal": "calibration", "fitrule": "fit_rule", "identify_end": "identify", "balls": "fuel"}.get(kind, kind)
 
 
@@ -2223,7 +2227,7 @@ class Runner(MatcherFirstMixin):
                                 self.finish(k2, m2, {"stages": {("identify" if k2 == "identify_end" else k2): rec}})
                             if det_deaths > self.a.detect_restarts:
                                 for gk, x in self.det_q:
-                                    self.st[x]["stages"][gk] = {
+                                    self.st[x]["stages"]["identify" if gk == "identify_end" else gk] = {
                                         "status": "failed", "at": now(),
                                         "error": "not run: the GPU process died earlier in this batch"}
                                     self.phase[x] = "stopped"
@@ -2231,15 +2235,14 @@ class Runner(MatcherFirstMixin):
                                 self.det_q.clear()
                             continue
                         # a CPU worker died (killed, out of memory?): every CPU task in flight is lost
-                        lost = [(kind, m)] + [running.pop(g) for g, (k2, _) in list(running.items()) if k2 not in GPU_KINDS]
+                        lost = [(f, kind, m)] + [(g, *running.pop(g)) for g, (k2, _) in list(running.items()) if k2 not in GPU_KINDS]
                         cpu.shutdown(wait=False, cancel_futures=True)
                         cpu = new_cpu()
-                        for k2, m2 in lost:
+                        for f2, k2, m2 in lost:
                             if k2 == "fitrule":
                                 self.finish(k2, m2, {"error": "a CPU worker process died during the fit rule"})
                                 continue
-                            st_name = {"pre": "overlay", "autocal": "calibration", "post": "track",
-                                       "pretrack": "pretrack"}.get(k2) or self.mf_track.get(m2, "track_noreads")
+                            st_name = first_stage(k2, queued[f2][2])      # what was finished before in this task is not known here
                             rec = failure_rec(time.time(), e)
                             rec["error"] = "a CPU worker process died (out of memory?); re-run the batch to retry"
                             self.finish(k2, m2, {"stages": {st_name: rec}})

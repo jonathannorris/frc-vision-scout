@@ -2,6 +2,7 @@
 import json
 import types
 
+import numpy as np
 import pytest
 
 from frc_vision_scout import batch
@@ -57,3 +58,21 @@ def test_a_match_time_outside_the_frames_looked_at_asks_for_a_new_detection(out,
     (out / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": start, "match_end": start + 4800}}))
     r.update(A, ok("overlay"))
     assert r.needs(A, "detect") is again
+
+
+def test_an_old_measurement_does_not_stand_in_for_a_failed_one(out, monkeypatch):
+    from frc_vision_scout import field
+
+    old = batch.match_batch_dir(A) / "reuse_measure.npz"
+    np.savez(old, early_median=np.zeros(1), frames_sampled=1, step=1)
+
+    def fails(m):
+        raise RuntimeError("no picture")
+    monkeypatch.setattr(field, "reuse_measure", fails)
+    assert batch.task_pre(A, [], True)["stages"]["calibration_measure"]["status"] == "failed"
+    assert batch.load_measure(A) is None
+
+
+def test_a_task_is_known_by_the_stage_it_begins_with():
+    assert batch.first_stage("pre", (A, [], True)) == "calibration" and batch.first_stage("pre", (A, ["overlay"], True)) == "overlay"
+    assert batch.first_stage("post", (A, ["shots", "fuel"])) == "shots" and batch.first_stage("autocal", (A, None, [])) == "calibration"
