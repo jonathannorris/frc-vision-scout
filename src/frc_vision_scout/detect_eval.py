@@ -49,6 +49,8 @@ def match_frame(gts: list[dict], preds: pd.DataFrame):
     ok = np.zeros_like(D, bool)
     for i, g in enumerate(gts):
         rad = max(0.6 * (g["x1"] - g["x0"]), 35)
+        if g["flag"] == "hidden":      # takes no detection from a visible robot; below it only excuses what is left over
+            continue
         for j, a in enumerate(preds["alliance"].to_numpy()):
             ok[i, j] = D[i, j] <= rad and (g["flag"] == "noall" or a == g["alliance"])
     C = np.where(ok, D, 1e6)
@@ -84,17 +86,15 @@ def evaluate(det: pd.DataFrame, labels: dict[int, list[dict]], conf: float = 0.0
                              half="near" if g["by"] >= NEAR_Y else "far", hit=j is not None,
                              err=err, gx=g["bx"], gy=g["by"]))
         mp = {j for _, j in m}
-        # matches to hidden GTs are not TPs nor FPs
-        hidden_m = {j for i, j in m if gts[i]["flag"] == "hidden"}
         for j in range(len(preds)):
-            if j in hidden_m or j in ign:
+            if j in ign:
                 continue
             if j in mp:
                 tp_preds += 1
             else:
                 fps.append(dict(frame=f, bx=preds.bx[j], by=preds.by[j], alliance=preds.alliance[j],
                                 conf=preds.conf[j]))
-    R = pd.DataFrame(rows)
+    R = pd.DataFrame(rows, columns=["frame", "alliance", "flag", "half", "hit", "err", "gx", "gy"]).astype({"hit": bool, "err": float})      # none when all are hidden
     F = pd.DataFrame(fps)
     out = {"n_gt": len(R), "recall": R.hit.mean(), "n_pred_scored": tp_preds + len(F),
            "precision": tp_preds / max(1, tp_preds + len(F)), "n_fp": len(F),
@@ -127,9 +127,9 @@ def run_on_frames(match_id, frames, method="yolo", weights=None) -> pd.DataFrame
     want = set(frames)
     rows = []
     if method == "yolo":
-        from .detect import DEFAULT_WEIGHTS, YoloRobotDetector, detect_band
+        from .detect import YoloRobotDetector, detect_band, weights_for
 
-        det = YoloRobotDetector(weights or DEFAULT_WEIGHTS, band=detect_band(match_id))
+        det = YoloRobotDetector(weights or weights_for(match_id), band=detect_band(match_id))
         fn = lambda f: det.detect_batch([f])[0]
     else:
         from .detect_classical import ClassicalDetector
@@ -217,8 +217,10 @@ def compare(match_id: str, weights_list, labels_name: str, out_path: Path | None
            "note": "measured against blind hand labels; matching radius max(0.6*GT width, 35 px), "
                    "alliance must agree unless flag noall; 'hidden' robots excluded", "models": {}}
     hits = {}
-    for w, det in preds.items():
-        det.to_csv(work_dir(match_id, "detect") / f"cmp_pred_{Path(w).stem}.csv", index=False)
+    stems = [Path(w).stem for w in preds]
+    for k, (w, det) in enumerate(preds.items()):
+        name = stems[k] if stems.count(stems[k]) == 1 else f"{stems[k]}_{k + 1}"      # two runs' last.pt
+        det.to_csv(work_dir(match_id, "detect") / f"cmp_pred_{name}.csv", index=False)
         res["models"][w] = {}
         for c in (0.01, 0.3):
             m, R = extended_metrics(det, labels, c, cal)

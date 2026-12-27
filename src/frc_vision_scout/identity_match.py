@@ -74,7 +74,7 @@ MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 SOFT_STAGES = MATCHER_STAGES
 TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.csv", "track_report.json",
               "identity_sheet.png")
-JOINS_FILE = "identity_joins.json"   # kept with the no-reads pass for risky_cut (not in files.json: restore ignores it)
+JOINS_FILE = "identity_joins.json"   # kept with a pass for risky_cut and the grades (not in files.json: it does not count in restore's comparison)
 RISKY_CUT_ENV = "FRC_MATCHER_RISKY_CUT"
 
 
@@ -275,6 +275,10 @@ def restore_track_pass(m: str, name: str) -> bool:
         shutil.copyfile(dd / f, od / f)
     if "identity.json" not in shas:   # the saved pass wrote none: one from another run must not survive
         (od / "identity.json").unlink(missing_ok=True)
+    if (dd / JOINS_FILE).exists():
+        shutil.copyfile(dd / JOINS_FILE, od / JOINS_FILE)
+    else:      # the grades take the joins for those of these tracks
+        (od / JOINS_FILE).unlink(missing_ok=True)
     (od / "identity_sheet.jpg").unlink(missing_ok=True)   # trim makes it again from the restored PNG
     if (dd / "slot_dets.json").exists():
         shutil.copyfile(dd / "slot_dets.json", cfg.WORK_DIR / m / "track" / "slot_dets.json")
@@ -440,6 +444,10 @@ class MatchData:
         self.m0, self.m1 = events_of(m)
         md = match_dir(m)
         self.C = pd.read_csv(md / "crops.csv.gz")
+        self.was_cut = "stretch_uncut" in self.C
+        if self.was_cut:      # an earlier decision's cuts and scores (risky_cut); the stretches of the frames below are the match step's own
+            self.C["stretch"] = self.C.pop("stretch_uncut")
+            self.C = self.C.drop(columns=["score0", "score1", "score2"], errors="ignore")
         self.e = np.load(md / "emb.npz")["e"].astype(np.float32)
         sf = pd.read_csv(md / "stretch_frames.csv.gz")
         self.sid = {s: g.set_index("frame").stretch for s, g in sf.groupby("slot")}
@@ -536,6 +544,7 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
     if cut is not None:   # the combined naming reads each crop's stretch, and its score for each team of its alliance
         for j in range(3):
             X.C[f"score{j}"] = np.round(S3[:, j], 4)
+    if cut is not None or X.was_cut:
         X.C.to_csv(match_dir(m) / "crops.csv.gz", index=False)
     R, cache = decide_match(X, sc)
     R["match"] = m

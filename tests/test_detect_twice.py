@@ -161,3 +161,29 @@ def test_a_recording_that_ends_before_the_reckoned_buzzer(monkeypatch, tmp_path,
         return
     with pytest.raises(RuntimeError, match="301 missing up to the end of the match"):
         detect.run("m", det=_Det(), prefetch=False)
+
+
+def test_a_file_that_says_it_ends_before_the_buzzer_is_read_on(monkeypatch, tmp_path):
+    """The header of a joined recording counts its first part alone; the score bar was read from all of its frames."""
+    _ends_at(monkeypatch, tmp_path, 100, says=40)
+    det = _Det()
+    assert detect.run("m", det=det, prefetch=False).exists() and max(det.calls) + 16 > 60
+
+
+def test_a_card_given_by_its_number_is_named_for_torch():
+    assert [detect.resolve_device(x) for x in ("0", " 1 ", "cuda:0", "cpu")] == ["cuda:0", "cuda:1", "cuda:0", "cpu"]
+
+
+def test_a_band_of_any_height_stays_on_the_fast_path():
+    """The predict path cannot take the fast path's network, whose head is FP32 under an FP16 body."""
+    d = detect.YoloRobotDetector.__new__(detect.YoloRobotDetector)
+    d.fast, d.imgsz, seen = True, 64, []
+
+    def net(crops):
+        seen.append(np.stack(crops))
+        return [np.array([[1, 30, 9, 47, 0.9, 1, 5, 44], [1, 2, 9, 12, 0.8, 0, 5, 8]], np.float32) for _ in crops]
+
+    d._detect_batch_fast = net
+    got = d.detect_crops([np.full((40, 64, 3), 7, np.uint8)] * 2, 100)
+    assert seen[0].shape == (2, 64, 64, 3) and (seen[0][:, :40] == 7).all() and not seen[0][:, 40:].any()
+    assert [(b["y0"], b["y1"], b["by"], b["alliance"], round(b["conf"], 3)) for b in got[1]] == [(130, 140, 140, detect.NAMES[1], 0.9), (102, 112, 108, detect.NAMES[0], 0.8)]

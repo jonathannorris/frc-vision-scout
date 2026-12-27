@@ -162,6 +162,11 @@ def use_match(match_id: str) -> float:
     return FPS
 
 
+def rule_fps(fps: float) -> float:
+    """The rate for a rule given in seconds: 30 for the usual videos (29.6 to 30), on which the rules were measured in frames, else the rate itself (25)."""
+    return 30.0 if abs(fps - 30.0) < 1.0 else float(fps)
+
+
 def match_info_path(match_id: str) -> Path:
     return OUT_DIR / match_id / "match.json"
 

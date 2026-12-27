@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -45,6 +46,16 @@ def effective(sc: pd.DataFrame | None) -> pd.DataFrame | None:
     if sc is None or COUNTS not in sc:
         return sc
     return sc.assign(margin=sc[COUNTS].fillna(sc.margin)).drop(columns=COUNTS)
+
+
+def replace(p: Path, write) -> None:
+    """write(path) to a file beside p, which then takes p's place: a run stopped here leaves the old file or the new one, never half of one."""
+    tmp = p.with_name(f".tmp{os.getpid()}-{p.name}")
+    try:
+        write(tmp)
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _own(sc: pd.DataFrame | None) -> pd.DataFrame | None:
@@ -203,7 +214,7 @@ def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str,
     for r in attach_reads(T, [{**r, "margin": 99.0} for r in hand]).itertuples() if hand else ():
         if (int(r.frame), r.slot) in at:
             reads.setdefault((r.slot, at[int(r.frame), r.slot][0]), set()).add(int(r.ev_team))
-    V = voices(F, int(round(block * cfg.FPS)), lo, clear)
+    V = voices(F, int(round(block * cfg.rule_fps(cfg.FPS))), lo, clear)
     named = name_pieces(V, reads, span, int(need), share)
     clean = {k: bool((g.team == named[k]).all()) for k, g in V.groupby(["slot", "seg"]) if k in named} if len(V) else {}
     V = V[[named.get((k, g)) == tm for k, g, tm in zip(V.slot, V.seg, V.team)]] if len(V) else V
@@ -230,7 +241,7 @@ def apply(match_id: str, weak: str | None = None, dry: bool = False, lone_top: f
     if not (od / READS_FILE).exists() or not (od / SCORES_FILE).exists():
         return {"skipped": "the match has not been read"}
     doc = json.loads((od / READS_FILE).read_text())
-    before = "weak" in doc or "lone" in doc
+    before = "weak" in doc or "lone" in doc or any(COUNTS in pd.read_csv(p, nrows=0) for p in (od / SCORES_FILE, ep) if p.exists())      # or stopped between two files
     if not weak and not top and not before:
         return {}
     sc, E = pd.read_csv(od / SCORES_FILE), pd.read_csv(ep) if ep.exists() else None
@@ -280,19 +291,21 @@ def apply(match_id: str, weak: str | None = None, dry: bool = False, lone_top: f
         doc["n_reads"] = len(doc["reads"])
         doc["reads_per_team"] = {str(t): sum(int(r["team"]) == int(t) for r in doc["reads"]) for al in ("red", "blue") for t in doc["teams"][al]}
         doc["reads"] = doc.pop("reads")      # last in the file, as before
-        sc.to_csv(od / SCORES_FILE, index=False)
+        replace(od / SCORES_FILE, lambda p: sc.to_csv(p, index=False))
         if E is not None:
-            E.to_csv(ep, index=False)
-        (od / READS_FILE).write_text(json.dumps(doc, indent=1))
+            replace(ep, lambda p: E.to_csv(p, index=False))
+        replace(od / READS_FILE, lambda p: p.write_text(json.dumps(doc, indent=1)))
     return log
 
 
 def before_track(match_id: str) -> None:
     """The start of the track stage (batch and single match): apply(), one line of what it did."""
+    from . import config as cfg
     from .identity import enabled
 
     if not enabled():
         return
+    cfg.use_match(match_id)      # the tracker does it only after this; the blocks of seconds need the match's own rate
     log = apply(match_id)
     if log.get("lone"):
         print(f"[lone reads] {match_id}: {log['lone']} reads do not count, another team's crops on the piece add up to more", flush=True)

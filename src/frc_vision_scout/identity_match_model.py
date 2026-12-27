@@ -438,6 +438,12 @@ class Models:
             torch.cuda.synchronize()
 
 
+def all_there(m: str, got: int, want: int) -> None:
+    """The boxes were found in these frames, so a picture that does not come means that the video could not be read to its end."""
+    if got != want:
+        raise RuntimeError(f"{m}: the matcher got {got} of {want} pictures: the video gave out")
+
+
 # ------------------------------------------------------------------ mat22.one_match, inputs as arguments
 def cut_match(m, tracks_path, det_path, events, rate=2.0):
     """The crop half of one_match: crops of every detected slot box every 1/rate s on the given tracks, with their
@@ -491,9 +497,7 @@ def cut_match(m, tracks_path, det_path, events, rate=2.0):
                 r.update(box_px=max(b[2] - b[0], b[3] - b[1]), x0=b[0], y0=b[1], x1=b[2], y1=b[3], **geometry(b, oth))
             t_cut += time.time() - t0
     T["decode"], T["cut"], T["frames_decoded"] = t_dec, t_cut, n_dec
-    keep = [i for i in range(len(rows)) if imgs[i] is not None]
-    rows = [rows[i] for i in keep]
-    imgs = [imgs[i] for i in keep]
+    all_there(m, sum(x is not None for x in imgs), len(rows))
     C = pd.DataFrame(rows).drop(columns=["box", "others"], errors="ignore")
     return C, imgs, tr, T
 
@@ -712,6 +716,7 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     TM.mark("judging and writing the numbers")
     T["decode"], T["cut"], T["frames_decoded"] = stats["decode"], stats["cut"], stats["frames_decoded"]
     T["resize"], T["to_float"], T["pipe_wall"] = stats["prep"], stats["to_float"], time.time() - t_wall
+    all_there(m, len(kept), len(rows))
     rows = [rows[i] for i in kept]
     C = pd.DataFrame(rows).drop(columns=["box", "others"], errors="ignore")
     e = torch.cat(e_parts).numpy().astype(np.float32) if e_parts else np.zeros((0, 1), np.float32)

@@ -382,10 +382,14 @@ class MatcherFirstMixin:
             return self.mf_stop(m)
         if rec.get("status") == "ok" and isinstance(rec.get("result"), dict):
             rec["result"]["matcher_first"] = True
+        if not self.wanted("track"):
+            return self.mf_stop(m, "done")
         tr = S.get("track") or {}
+        # a matcher step of this run: its tracker pass has overwritten the final tracks, and the answers the names came from are others
         if (tr.get("status") not in ("ok", "adopted") or self.forced(m, "track")
                 or (tr.get("result") or {}).get("identity_source") != ("combined" if self.cb else "reader")
-                or any(d in self.ran[m] for d in ("overlay", "calibration", "detect", "identify"))):
+                or any(d in self.ran[m] for d in ("overlay", "calibration", "detect", "track_noreads", "match", "match_decide", "identify"))
+                or self.mf_soft_failed(m)):
             self.phase[m] = "final_track"
             S["track"] = {"status": "queued", "at": _now()}
             self.push(FINAL_TRACK_PRIO, "post", (m, ["track"], self.a.trim, not self.a.no_export, True))

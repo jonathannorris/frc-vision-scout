@@ -353,7 +353,7 @@ def attach_matcher(T: pd.DataFrame, D: pd.DataFrame | None, C: pd.DataFrame | No
     from .identity_combine import piece_labels
 
     lab = piece_labels(D, tau)
-    gate = set()
+    gate = None      # not known; an empty set: no crop passed
     if C is not None and "gate_pass" in C:
         gate = set(zip(C[C.gate_pass].slot.astype(str), C[C.gate_pass].frame.astype(int)))
     q = D[D.team.notna() & (D.stretch >= 0)]
@@ -372,7 +372,7 @@ def attach_matcher(T: pd.DataFrame, D: pd.DataFrame | None, C: pd.DataFrame | No
             continue
         ref = (getattr(r, "gallery_base", 1) or 0) + (getattr(r, "gallery_own", 0) or 0)
         strong = (lab.get((str(r.slot), int(r.stretch))) == int(r.team)
-                  and (not gate or (str(r.slot), int(r.frame)) in gate) and ref > 0)
+                  and (gate is None or (str(r.slot), int(r.frame)) in gate) and ref > 0)
         rows.append((int(r.frame), g.slot.iloc[i], int(r.team), bool(strong)))
     return pd.DataFrame(rows, columns=["frame", "slot", "ev_team", "strong"])
 

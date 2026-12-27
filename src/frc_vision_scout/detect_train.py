@@ -218,6 +218,8 @@ def build_dataset(match_id: str, offsets=(-2, 0, 2), val_every: int = 6, root=No
 
 
 def combined_dir(name: str):
+    if not name or name in (".", "..") or "/" in name or "\\" in name:      # build_combined empties the folder
+        raise ValueError(f"the set's name must be one plain folder name, not {name!r}")
     return WORK_DIR / "combined" / name
 
 
@@ -241,6 +243,11 @@ def train(match_id: str, epochs: int = 100, base: str = "yolo11n-pose.pt", imgsz
     hyp: ultralytics train() overrides of the augmentation settings below (e.g. {"scale": 0.5})."""
     from pathlib import Path
 
+    from .detect import LAYOUT_WEIGHTS
+
+    dst = MODELS_DIR / f"robot_pose_{out_name or match_id}.pt"
+    if not install and dst.name in LAYOUT_WEIGHTS.values() and dst.exists():      # before the hours of training
+        raise ValueError(f"{dst.name} is in use for its broadcast layout; give the new weights another --name")
     from ultralytics import YOLO
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -260,7 +267,6 @@ def train(match_id: str, epochs: int = 100, base: str = "yolo11n-pose.pt", imgsz
     best = data_root / "runs" / "pose" / "weights" / "best.pt"
     last = best.with_name("last.pt")
     src = last  # tiny val set -> best.pt selection is noisy; ship last epoch
-    dst = MODELS_DIR / f"robot_pose_{out_name or match_id}.pt"
     shutil.copy(src, dst)
     if install:
         shutil.copy(src, MODELS_DIR / "robot_pose.pt")
