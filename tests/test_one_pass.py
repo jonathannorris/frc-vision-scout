@@ -8,6 +8,7 @@ import types
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from frc_vision_scout import batch, batch_matcher, detect, headings, one_pass, shots_detect, track_appearance, video
 
@@ -420,3 +421,35 @@ def test_the_search_rides_along_only_with_the_kernels(monkeypatch):
     assert one_pass.fuel_wanted("m")
     monkeypatch.setenv("FRC_ONE_PASS_FUEL", "0")
     assert not one_pass.fuel_wanted("m")
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_search_that_fails_never_leaves_the_pass_waiting(monkeypatch, late):
+    """An error while frames still come, and one after the last frame was taken (end() used to wait for ever); the first error is kept, end() may be called again."""
+    import threading
+
+    def broken(frames, *a, **k):
+        for n, (i, _) in enumerate(frames):
+            if not late and n == 3:
+                raise ValueError("early")
+            yield i, []
+        raise ValueError("late")
+
+    monkeypatch.setattr(shots_detect, "_blobs_from_frames", broken)
+    monkeypatch.setattr(shots_detect, "area_max", lambda m=None: 360)
+    col = shots_detect.BlobCollector("m", threads=2)
+    f = np.zeros((540, 8, 3), np.uint8)
+
+    def feed():
+        for i in range(200):               # more than the queue holds
+            col.give(i, f)
+        col.end()
+        col.end()
+        for i in range(200):               # what comes too late is not kept, and nobody waits for it
+            col.give(i, f)
+
+    t = threading.Thread(target=feed, daemon=True)
+    t.start()
+    t.join(20)
+    assert not t.is_alive() and not col.th.is_alive()
+    assert [str(e) for e in col.err] == ["late" if late else "early"]

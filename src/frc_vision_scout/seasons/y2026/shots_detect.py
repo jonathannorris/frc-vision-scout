@@ -728,13 +728,16 @@ class BlobCollector:
         self.END = object()
         self.items: list = []
         self.err: list = []
+        self.ended = False
         self.n_cv = cv2.getNumThreads()
         th = MASK_THREADS if (threads is None and _fast_enabled("mpool")) else (threads or 0)
+        taken = threading.Event()      # the worker has read END: nothing comes after it
 
         def frames():
             while True:
                 x = self.q.get()
                 if x is self.END:
+                    taken.set()
                     return
                 yield x
 
@@ -743,14 +746,15 @@ class BlobCollector:
                 self.items.extend(_blobs_from_frames(frames(), 0, 0, th, amax=area_max(match_id)))
             except BaseException as e:  # noqa: BLE001 - reported by close()
                 self.err.append(e)
-                while self.q.get() is not self.END:   # drain so the producer never blocks
+                while not taken.is_set() and self.q.get() is not self.END:   # drain so the producer never blocks
                     pass
 
         self.th = threading.Thread(target=work, daemon=True)
         self.th.start()
 
     def give(self, i: int, fr) -> None:
-        self.q.put((i, fr[:TOP].copy()))
+        if not self.ended:            # nobody reads the queue any more
+            self.q.put((i, fr[:TOP].copy()))
 
     def tee(self, frames):
         for i, fr in frames:
@@ -758,10 +762,12 @@ class BlobCollector:
             yield i, fr
 
     def end(self) -> list:
-        """No more frames: the blobs of all frames given (one_pass.py saves them itself)."""
-        self.q.put(self.END)
-        self.th.join()
-        cv2.setNumThreads(self.n_cv)
+        """No more frames: the blobs of all frames given (one_pass.py saves them itself). May be called again."""
+        if not self.ended:
+            self.ended = True
+            self.q.put(self.END)
+            self.th.join()
+            cv2.setNumThreads(self.n_cv)
         return self.items
 
     def close(self, complete: bool) -> str | None:
