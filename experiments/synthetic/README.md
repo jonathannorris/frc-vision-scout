@@ -3199,5 +3199,7 @@ box, heading, and for each side what is on it, how far it faces the camera and t
   the way 10980 is set, which the reader took for 2590). Every cover has a new number (`--uses 1`), `--avoid` keeps out the reader's test numbers, `--fresh` keeps away from the moments of the earlier set, fast and crowded
   moments come up more often. The first try was too hard: half the numbers could not be read by eye. `cut` now measures the digits and the smear on the best side, leaves most unreadable ones out and marks the rest
   `clear: false` (`digit_px`, `smear_px` in the labels). Set 1 was made with the version of commit 756596b.
+  Parts 0 and 1 (1,858 pictures) were drawn on the home PC; the rest on a rented RTX 4090 after the last match of 2025, four pieces at a time (16 pictures a piece, about 3 minutes each).
+  Baku counts card slots over all sessions on a machine: with fewer slots than sessions the second pass of a job fails ("GPU residency slots are held"), so give every session its slot.
 - Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.

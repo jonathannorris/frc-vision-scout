@@ -218,6 +218,13 @@ def main():
         if not a.check:
             page.write_text(new)
             print(name, "list rewritten" if new != s else "list already up to date")
+    # links written by hand outside the lists (the short tables at the top) must name a video the lists link to, not a replaced one
+    linked = {m[0] for m in LINK.findall(md)}
+    for name in sorted({p[0] for p in PAGES}):
+        old = sorted(set(re.findall(r"sim_\w+\.mp4", (HERE / name).read_text())) - linked)
+        if old:
+            stale += 1
+            print(name, "links to videos that VIDEOS.md does not link to:", ", ".join(old))
     if a.check:
         sys.exit(1 if stale else 0)
 
