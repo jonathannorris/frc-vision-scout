@@ -1,6 +1,7 @@
 # Simulated match video with exact truth: findings
 
 **Videos:** every finished simulated video is on the public share bucket; the running list with links is [VIDEOS.md](VIDEOS.md).
+**Downloads for others:** exact data, training packages with masks, bumper pictures and the modelled people are listed in [DATA.md](DATA.md).
 
 
 Status as of 12 Dec 2026: **two rounds complete** (the second, the field rebuilt to the official drawings and the
