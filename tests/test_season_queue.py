@@ -875,7 +875,7 @@ def test_progress_page_failure_does_not_stop_the_queue(tmp_path):
     check_whole(root, tmp_path)
     assert "progress page not written: copy failed" in (root / "logs/queue.log").read_text()
     t0 = time.time()                                              # a target that never answers
-    os.mkfifo(tmp_path / "hang")
+    os.mkfifo(tmp_path / ".hang.new")                              # the name it is copied to first
     assert SP.put(root / "QUEUE.md", str(tmp_path / "hang"), 0.5)
     assert time.time() - t0 < 3
 

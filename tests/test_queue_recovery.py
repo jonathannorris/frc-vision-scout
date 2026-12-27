@@ -2,6 +2,7 @@
 while the queue only waits. No daemon, no video."""
 import json
 import os
+import subprocess
 import time
 import types
 
@@ -97,3 +98,69 @@ def test_half_a_staged_folder_makes_room(q, monkeypatch):
     assert q.staged(m) and (q.staged_dir(m) / "meta.json").read_text() == '"new"' and not (q.dash / m).exists()
     (aside,) = q.staged_dir(m).parent.glob(f".{m}.incomplete-*")
     assert (aside / "meta.json").read_text() == '"old"'
+
+
+def beside(q, text=""):
+    """a second process on the card, as beside_start() leaves it"""
+    log = q.root / "logs" / "steps_beside.log"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text("===== GPU Hang of an earlier one\n")
+    at = log.stat().st_size
+    with open(log, "a") as fh:
+        fh.write(text)
+    q.two = {"p": types.SimpleNamespace(poll=lambda: None, pid=0), "ev": q.ev, "ms": MS[:1], "kind": "detect", "at": at, "t0": time.time(), "fh": open(log, "a")}
+
+
+def test_the_second_process_gives_way_while_the_queue_only_waits(q, monkeypatch):
+    ended = []
+    monkeypatch.setattr(q, "end_group", lambda p: ended.append(p))
+    beside(q)
+    q.sleep(0.03)
+    assert q.two and not ended                        # a pause between two holds alone does not stop it
+    (q.root / "PAUSE").write_text("")
+    q.sleep(0.03)
+    assert q.two is None and len(ended) == 1 and q.fault is None
+
+
+def test_a_gpu_fault_of_a_stopped_second_process_halts_the_queue(q, monkeypatch):
+    monkeypatch.setattr(q, "end_group", lambda p: open(q.root / "logs" / "steps_beside.log", "a").write("the GPU process died\n"))
+    beside(q, "all well\n")
+    q.beside_end("a test")
+    q.check_stop()                                    # what it says of being stopped is no fault, nor is what an earlier one said
+    beside(q, "HIP error: unknown\n")
+    q.beside_end("a test")
+    with pytest.raises(SQ.Halt, match="HIP error"):
+        q.check_stop()
+
+
+def test_a_fault_found_while_the_queue_ends_is_kept(q, monkeypatch):
+    monkeypatch.setattr(q, "next_event", lambda: (_ for _ in ()).throw(SQ.Stop()))
+    monkeypatch.setattr(q, "end_group", lambda p: None)
+    monkeypatch.setattr(q, "recover", lambda: beside(q, "HIP error: unknown\n"))
+    monkeypatch.setattr(SQ.signal, "signal", lambda *a: None)
+    q.run()
+    assert "HIP error" in json.loads((q.root / "HALTED").read_text())["why"]
+
+
+def test_the_progress_page_is_replaced_whole(tmp_path):
+    from frc_vision_scout import season_page as SP
+
+    src, dst = tmp_path / "text", tmp_path / "nas" / "QUEUE.md"
+    dst.parent.mkdir()
+    dst.write_text("old")
+    src.write_text("new")
+    with open(dst) as reader:                         # whoever reads the old page goes on reading the old one
+        assert SP.put(src, str(dst)) is None and reader.read() == "old"
+    assert dst.read_text() == "new" and [x.name for x in dst.parent.iterdir()] == ["QUEUE.md"]
+    src.unlink()
+    assert SP.put(src, str(dst)) and dst.read_text() == "new"
+
+
+def test_a_copy_that_hangs_is_ended_with_everything_it_started(tmp_path):
+    from frc_vision_scout import season_page as SP
+
+    os.mkfifo(tmp_path / "pipe")                      # cp waits for a writer for ever
+    t = time.time()
+    assert "no answer" in SP.put(tmp_path / "pipe", str(tmp_path / "page"), 0.3) and time.time() - t < 3
+    time.sleep(0.2)
+    assert not subprocess.run(["pgrep", "-f", str(tmp_path / "pipe")], capture_output=True, text=True).stdout.strip()

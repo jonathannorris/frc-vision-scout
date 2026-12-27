@@ -313,6 +313,7 @@ class Queue:
         self.tuned: dict | None = None                # the tune.json this process has taken; the one in the state is for the reader
         self.bars: dict | None = None                 # the score bars being read beside the card's work: {"p", "ms", "t0", "fh"}
         self.bars_wait = 0.0
+        self.fault: str | None = None                 # a GPU fault of the second process, found when it was stopped: check_stop() halts the queue
         self.two_on = False                           # both() allows it while its own steps run
         self.two_tried: set = set()                   # matches it did not finish are left to the usual detect step
         self.naming: list = []                        # the group both() is at
@@ -510,6 +511,8 @@ class Queue:
                     break
 
     def check_stop(self) -> None:
+        if self.fault:
+            raise Halt(self.fault)
         if self.stopping:
             raise Stop
 
@@ -517,6 +520,12 @@ class Queue:
         end = time.time() + s
         while time.time() < end:
             self.check_stop()
+            if (self.two or self.bars or self.packing) and (b := self.blocked()):      # what goes on beside a pause gives way as beside a step
+                self.beside_end(b[1])
+                self.pack_end(b[1])
+                self.bars_end(b[1])
+            elif self.two is not None:
+                self.beside_poll()
             time.sleep(min(POLL_S, max(0.0, end - time.time())))
 
     # ----------------------------------------------------------------- a step cut off from outside
@@ -855,12 +864,19 @@ class Queue:
         if self.two is None:
             return
         t, self.two = self.two, None
+        with open(self.root / "logs" / "steps_beside.log", "rb") as fh:      # before it is stopped: what it says of being stopped is no fault
+            fh.seek(t["at"])
+            text = fh.read().decode(errors="replace")
         self.end_group(t["p"])
         self.spent(f"beside: {t['kind']}, stopped", time.time() - t["t0"], self.rid(t["ev"]))
         t["fh"].close()
         os.sync()
         self.save(open_beside=None)
         self.log(f"beside: stopped after {time.time() - t['t0']:.0f} s, {sum(self.ok(m, t['kind']) for m in t['ms'])} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} ({why})")
+        try:
+            self.check_gpu(t["t0"], text)
+        except Halt as e:                             # not raised here: this is called while other things are being stopped
+            self.fault = str(e)
 
     def beside_wait(self, ms: list[str]) -> None:
         """Let it finish the matches that are needed now: two processes never work on the same match."""
@@ -1751,6 +1767,8 @@ class Queue:
             self.beside_end("the queue ends")
             self.pack_end("the queue ends")
             self.bars_end("the queue ends")
+            if self.fault and not (self.root / "HALTED").exists():
+                write_json(self.root / "HALTED", {"at": now(), "why": self.fault})
             if self.child is not None:
                 self.kill_child()
             self.lock.give()
