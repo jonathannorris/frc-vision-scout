@@ -27,27 +27,33 @@ a referee or a camera operator, the tracker can join the wrong pieces and the la
 
 ## What the live pipeline does today
 
-New runs with `--identity` name robots with the reader and the matcher together
-([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). On the
-site only part of the matches are: the table in the [README](../README.md#status-and-limits) says for every event how many
-were named by both together, how a number was scored and how sure the names are. Where the matcher could not be used, as a
-rule because a team of the match had no photo yet, the reader worked alone; most of an event's first matches are like that.
-The two ways of scoring a number are described
-[below](#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default). The reader's part, which runs on every
-match either way:
+Runs with `--identity` name robots with the bumper reader and the visual matcher together
+([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)), and so are nearly all matches
+on the site. The table in the [README](../README.md#status-and-limits) says for every event which reader it had and how sure the names are.
 
 ```mermaid
 flowchart TD
-  crops["Bumper crops, every 10th frame"] --> reader["Number reader: TrOCR large plus adapter"]
+  crops["Bumper crops, every 20th frame"] --> reader["Bumper reader: small network"]
   sched[("Six scheduled teams")] --> reader
-  reader -- "margin at least 10" --> reads["auto_reads.json"]
-  reads --> milp["Tracker stitching: reads are hard constraints"]
-  milp --> elim["Unread slots: elimination, then vote fill"]
-  elim --> idj["identity.json: how each slot was named"]
-  idj --> flag{"Alliance needs a check?"}
-  flag -- "yes" --> mark["Flagged for an identity check"]
-  flag -- "no" --> named["Not flagged"]
+  reader -- "clear lead" --> reads["Reads"]
+  reader -- "no clear lead" --> weak["Weak reads: count when several agree"]
+  crops --> matcher["Visual matcher"]
+  lib[("Photos of the teams")] --> matcher
+  reads --> trk["Tracker: names are evidence"]
+  weak --> trk
+  matcher --> trk
+  trk --> elim["Still unnamed: elimination, then a vote"]
+  elim --> grade["Grade for every moment: confirmed, probable, unknown"]
 ```
+
+- **Which reader:** the [small network](#the-small-reader-experiment-106-25-dec-2026) where its file lies, else TrOCR large with an adapter. Six events on the site were
+  read with the small one, the others with the large one.
+- **A robot without a photo** can only be named by its number or by elimination; its partners get both methods
+  ([below](#a-team-without-a-photo-24-dec-2026)).
+- **Guards against wrong reads:** a number that fits a robot of the other alliance better is no read; a team's only read on a piece does not count when the piece's
+  other crops speak for another team; a crop on which another team's number was read never becomes a photo.
+- **Merged on 27 Dec 2026, off by default, being tested on whole events:** the [look-and-read network](#the-look-and-read-network-27-dec-2026) and the rule for
+  [lone reads of another team](#lone-reads-of-another-team-26-dec-2026-frc_identity_lone_read1-off-by-default). No match on the site was made with them.
 
 On the site, every team number named by software carries a small grey "A", flagged or not; its tooltip says how the
 slot was named.
@@ -60,10 +66,10 @@ slot was named.
   numbers is. Each number's typical score over the match is subtracted, which removes the model's built-in preference
   for some digit strings. A crop counts as a read only when the best of its alliance's three numbers beats the second
   best by a wide margin.
-- **The tracker** treats reads as hard constraints when it stitches track pieces into six chains. A slot still
+- **The tracker** treats reads as strong evidence, no longer as hard constraints, when it stitches track pieces into six chains. A slot still
   unnamed is named by elimination or by a vote over weaker crops, and its alliance is flagged for a check.
 
-What it measures (labels by Claude agents unless stated):
+What the large reader alone measured in the rerun of 10 Dec 2026 (labels by Claude agents unless stated):
 
 | Measure | Before the 10 Dec rerun | After |
 |---|---|---|
@@ -102,7 +108,7 @@ Claude agent from six video frames per alliance; none is confirmed by a person. 
 
 ### What the reader costs, and how much of its reading is needed (12 Dec 2026)
 
-The reader is the slowest stage: a mean 171 s per match in the 9 to 10 Dec reruns. A study of its own logs for 727
+This section is about the large reader. It was the slowest stage then: a mean 171 s per match in the 9 to 10 Dec reruns. A study of its own logs for 727
 matches, with no new GPU runs, found:
 
 | Step | Mean time per match |
@@ -1163,8 +1169,13 @@ read: the rule reads 10 of them, none wrongly.
 
 | Piece | Status |
 |---|---|
-| Closed-set bumper reader (TrOCR large plus adapter), field and end views | Live on every site match since the 10 Dec 2026 rerun |
-| Tracker with reads as constraints, elimination, vote fill, check flags | Live |
+| Small bumper reader (`FRC_IDENTITY_SMALL`), field and end views | The default since 25 Dec 2026 where its file lies; six events on the site |
+| Large bumper reader (TrOCR large plus adapter) | Used where the small one's file is missing; all other events on the site |
+| Check against the other alliance's numbers (`FRC_IDENTITY_OTHER`) | On by default with the small reader; merged on 27 Dec 2026, so no match on the site had it that day |
+| A lone read on a piece whose other crops say otherwise (`FRC_IDENTITY_LONE`) | On by default with the small reader |
+| No photo from a crop with another team's number (`FRC_PHOTO_NUMBER_GUARD`) | On by default |
+| Look-and-read network; lone reads of another team (`FRC_IDENTITY_LONE_READ`) | Available, off by default, being tested (27 Dec 2026) |
+| Tracker with reads as evidence, elimination, vote fill, check flags | Live |
 | Manual reads (`bumper_reads.json`) | Used on the development matches; hand entries are kept in every re-run |
 | Vision-model line-ups at match start | Experiment |
 | Risky-join rule | Experiment |

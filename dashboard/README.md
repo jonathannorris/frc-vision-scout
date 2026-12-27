@@ -383,6 +383,9 @@ real match it follows. The list is `img/landing/sim.json`; the list, the stills 
 --from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
 site: upload a new match's ZIP before the page that links to it goes live.
 
+**How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. Its figures are from
+before the small bumper reader and the fuel search in the detector's pass, so they are due for a new measurement.
+
 **The ZIPs** are made by `python3 dashboard/event_zips.py`, after an export and before `hosting/sync.py`: `data/dashboard/downloads/<event>.zip`
 and the list of them, `downloads/index.json` (version = hash of the file, asked for with `?v=`). A rerun makes only the events that
 changed; `--check` compares every ZIP with the match files, byte for byte. Where the site has newer matches than a ZIP, the page says so;
