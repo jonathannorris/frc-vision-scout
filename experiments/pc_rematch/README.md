@@ -21,7 +21,7 @@ people or things in front, side views. An event with much of the floor missing r
 
 **A new camera:** `fit_check.py` on the event's first fit before it is approved ([why](../../docs/pipeline.md)). An event with side views: `side_row.py tags` before its first match, `side_row.py field` after the first ten ([why and what then](../../docs/pipeline.md)).
 
-**Start:** `ssh steammachine '~/frc-rematch/ctl go 2026onosh 2026onham'` (events in this order; or `go plan.json`, a list of queue entries).
+**Start,** on the PC: `~/frc-rematch/ctl go 2026onosh 2026onham` (events in this order; or `go plan.json`, a list of queue entries).
 It runs the check first and starts nothing when a point fails.
 
 **Stop:** `ctl stop` ends everything of the run within seconds and keeps it off, also after a reboot. Finished matches stay in `staged/`; `ctl start` goes on with the

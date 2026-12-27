@@ -28,6 +28,31 @@ pixel aspect up to |log| 0.06 (`field.COMPOSITE_LIMITS`) and a refused first fit
 may not fold back inside the field (`batch.NOFOLD_TRY`, `field.AUTO_PRIOR_RECT_NOFOLD`). Quals use a wide view and
 playoffs a zoomed view of the same mount, so each is its own calibration root.
 
+### The layouts that are known
+
+`precheck` finds the layout and writes it to `match.json` `broadcast`; `layout.normalise` then redraws every frame into the split layout, so all pixels in the
+output files are those of the redrawn frame. The names are those of `layout.COMPOSITES`.
+
+| Layout | Used by (2026) | Bar | Alliance or side views |
+|---|---|---|---|
+| split (nothing in `match.json`) | Ontario | small, at the bottom | the two alliance views below the field |
+| bar along the top (`large_top`) | Durham's last qualification matches and playoffs | large, squeezed, at the top | the alliance views at the usual place, nothing drawn over them |
+| full-frame camera (`small` or `large` bar) | some matches of Durham and Humber, Kentwood | at the bottom | none |
+| `cmp2026` | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City | small, at the top, blue on the left | two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default) below the field |
+| `cmp2026_full` | single matches of the same events | the same | switched off |
+| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it |
+| `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
+| `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
+| `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
+| `large_top_stone` | the divisions of Michigan's state championship (Apollo's screen is close to it) | large, at the top | two low cameras below the field, not read |
+
+- **A field picture of fewer rows** than the window of 540 (`field_rows`): the rest of the window is blacked out.
+- **A new layout of this kind** is one line in `COMPOSITES` and one in `STRIPS` (the coloured strip beside the field picture that tells it from others). Its side
+  views are read only when [`side_place`](#side-views-elsewhere-broadcastside_place-in-matchjson) says where they are.
+- **A broadcast that changes its layout during the match** is entered by hand: `"later": {"from_frame": ..., "field_dy": ..., "views": false}` in `broadcast`. `layout_change.py`
+  warns of it for every match whose camera is fitted anew ([seasons.md](seasons.md#a-new-season-step-by-step)).
+- **Videos of 1280 x 720** (Israel) are enlarged to 1920 x 1080 as they are opened (`video.open_video`), so everything after that sees one size.
+
 ### Interlaced pictures (`FRC_DEINTERLACE`, on by default since 23 Dec 2026)
 
 Some broadcasts weave a camera's two half pictures into one frame of a normal video: the even rows show one instant, the odd rows the next. Everything that moves is then
@@ -89,12 +114,15 @@ message.
 | Score bar | `overlay.py` | video | `overlay.csv` (per frame: timer, scores, fuel counters and targets, shift k/6 and countdown, hub arrows, phase), `overlay_summary.json` (match start, auto end, teleop start, match end frames) |
 | Calibration (per camera position) | `field.py`, `field_landmarks.py` | video, `landmarks.json` | `calibration.json`, `calibration_overlay.png`, `calibration_topdown.png`, `field_diagram.png` |
 | Detection | `detect.py` (+ `detect_train.py`, `detect_eval.py`) | video, `data/work/models/robot_pose.pt` | `detections.csv` (box, alliance, confidence, bumper-centre point per detection) |
-| Identity (opt-in) | `identity.py`, `identity_endview.py` | video, detections, overlay summary | `auto_reads.json`, `auto_read_scores.csv` |
+| Identity (opt-in) | `identity.py`, `identity_small.py` or the large text model, `identity_endview.py` | video, detections, overlay summary | `auto_reads.json`, `auto_read_scores.csv` |
 | Tracking | `track.py` (+ `track_milp.py`, `track_identity.py`, `track_appearance.py`, `track_report.py`) | detections, calibration, overlay summary, `bumper_reads.json` and/or `auto_reads.json` | `tracks.csv` (six rows per frame: slot, team, field x/y in metres, speed, image point, matched box, `detected`/`coasted`, zone), `identities.json`, `identity.json` (with automatic identity), `identity_sheet.png`, `robot_summary.csv`, `track_report.json` |
 | Shots | `shots.py` (+ `shots_detect.py`, `shots_fit.py`, `shots_fastfit.py`, `shots_gpu.py`, `shots_verify.py`) | video, calibration, tracks, overlay summary | `launches.csv` (one row per detected ball flight: launch frame, launcher slot or candidates, target `own_hub` / `pass` / `unknown` after the own-zone rule, `target_fit` before it, `target_rule`, fit), `shooting.csv` (six rows per frame: shooting flag, launch rates), `shots_summary.csv`, `shots_report.json` |
 | Fuel | `fuel.py` (+ `fuel_validate.py`, `fuel_plot.py`) | overlay, launches, shooting, tracks, robot summary | `fuel_timeline.csv`, `fuel_alliance_timeline.csv` (counter = robots + human player + unattributed), `robot_fuel.csv` (robot x period), `alliance_fuel.csv`, `scouting_summary.csv` / `.md` (one row per team), `fuel_report.json`, `fuel.png` |
 | Review | `render.py` | tracks, overlay, video (+ shooting and fuel outputs) | `review.mp4`, `paths.png`, `heatmaps.png`, `zones.png` |
 | Dashboard export | `dashboard_export.py` | the files above | `data/dashboard/<match>/meta.json`, `frames.json` (see [dashboard/README.md](../dashboard/README.md)) |
+
+The modules of the stages Shots and Fuel are 2026's own and lie in `src/frc_vision_scout/seasons/y2026/` ([seasons.md](seasons.md)). `python -m frc_vision_scout.fuel` and the
+other old names go on working.
 
 Display units: everything people read (review video, figure titles, `scouting_summary.md`, the dashboard) shows
 speeds in ft/s and distances in feet; data files, the tracker and the field model stay in metres (conversion in
@@ -145,6 +173,10 @@ never overwritten). Keys:
 - `slot_teams`: optional, fixes which team is R1..B3. Without it slots follow start positions, which can swap two
   slots when two robots start level.
 - `detect_band`: optional `[y0, y1]`, the image rows the detector scans (see "Detector").
+- `view_places`: optional, `{"blue": [x, y, z], "red": [x, y, z]}` in metres: where an event's alliance cameras stand, when they stay in one place and are only turned
+  ([below](#placing-the-alliance-view-cameras-frc_views_tags-auto-by-default)).
+- `no_picture`: stretches without a usable field picture, and `steadied`: stretches in which the picture was moved and has been laid back
+  ([below](#broadcast-stalls-frc_stall_cut-on-by-default-since-21-dec-2026)).
 
 ## Calibration
 
@@ -243,7 +275,8 @@ below finds that a team did not play:
    offset correction below); off-carpet points, duplicates and fixed-pixel false positives are dropped.
 2. Detections are linked into short, conservative tracklets that end wherever robots meet.
 3. One integer program (`track_milp.py`) stitches tracklets into six chains, using motion, alliance colour, a
-   colour-histogram appearance cost (`track_appearance.py`) and the team reads as hard constraints.
+   colour-histogram appearance cost (`track_appearance.py`) and the team reads as strong evidence
+   ([below](#reads-as-evidence-overlapping-pieces-a-softer-jump-limit-frc_track_relax-on-by-default-since-22-dec-2026)).
 4. A Kalman filter and smoother in field metres fills gaps; frames with no assigned detection are `coasted`.
 
 ### Boxes with the wrong alliance colour (`box_colours.py`, a step of its own since 26 Dec 2026)
@@ -387,6 +420,12 @@ before the fuel did, when that alliance's hub had long been off: such a jump is 
 with the official count by period); `meta.json` `bar_standstills` and `fuel_report.json` `bar_standstill` name the stretches. A match where nothing was
 caught up and no shift is affected stays byte for byte the same.
 
+Against the official fuel by shift (The Blue Alliance) 40 matches at four events were off by 4,216 in all as shown and by 2,224 mended. On 21
+simulated matches with the bar frozen twice, the error per robot (5.8 with a steady bar) went from 12.4 to 6.5 at 14 s and from 24.5 to 6.8 at 30 s,
+the true value inside the range from 80% to 97% and from 58% to 95%. It happened in 19 of 56 matches at McMaster, 11 of 66 at Niagara, 6 of 77 at
+Waterloo and 4 of 37 at Durham, and at none of nine other events, Half Moon Bay, Pinnacles and the Galileo division of Houston among them. `python -m frc_vision_scout.standstill <match> ...`
+names the matches.
+
 ### Seconds missing from the recording (`FRC_CLOCK_GAP`, on by default since Dec 2026)
 
 In some recordings a piece of the match is gone: from one frame to the next the clock loses more time than the video took, and the fuel jumps with it
@@ -399,12 +438,6 @@ ranges of the fuel that was seen. Nothing is made up for the missing time, so su
 `clock_gaps` (first frame after it, clock before and after, seconds, fuel per alliance), in `meta.json` with a sentence for the page in `note`. A match without a gap stays
 byte for byte the same. `check_event.py` reports a gap in the middle of a match as a fault when it is over 10 s: decide whether the match can stay. At the buzzer it is
 only a look, because the last seconds are missing at whole events. It reads the clock itself, so it also finds the gaps of matches made before this rule.
-
-Against the official fuel by shift (The Blue Alliance) 40 matches at four events were off by 4,216 in all as shown and by 2,224 mended. On 21
-simulated matches with the bar frozen twice, the error per robot (5.8 with a steady bar) went from 12.4 to 6.5 at 14 s and from 24.5 to 6.8 at 30 s,
-the true value inside the range from 80% to 97% and from 58% to 95%. It happened in 19 of 56 matches at McMaster, 11 of 66 at Niagara, 6 of 77 at
-Waterloo and 4 of 37 at Durham, and at none of nine other events, Half Moon Bay, Pinnacles and the Galileo division of Houston among them. `python -m frc_vision_scout.standstill <match> ...`
-names the matches.
 
 ### The results screen (`FRC_RESULTS_SCREEN`, on by default since Dec 2026)
 
@@ -546,6 +579,11 @@ tags with three reads each on the normal picture. Since experiment 92 (`view_tag
 3. **Location**, only with one or two readable tags: the rough camera predicts where the large near hub and trench tags
    must be, and unread dark squares found there in three frames are taken as those tags. With no readable tag the view
    is refused: the field looks the same from both ends.
+4. **Overexposed views** (`scan_glare`, 24 Dec 2026), only when that gave no camera. At Chesapeake the white of the tags has run over their black squares in the
+   blue view, least so in the red colour channel. That channel is read, darkened more.
+5. **The event's own camera places** (`held_fit`, 24 Dec 2026), when fewer than three tags are left. Some events never move the cameras, only turn them. The places, the
+   middle of the matches with four tags or more, go into `match.json` as `view_places`, and one or two tags then give the direction. On 20 Chesapeake matches with four
+   tags or more, points on the floor move by 0.02 to 0.18 m (0.1 to 0.6 ft, median of a match) with two tags and by 0.07 to 0.28 m (0.2 to 0.9 ft) with one.
 
 A new fit is refused when its tags are more than 1.5 px (rms) or 3.5 px (worst corner) off, its camera is over 1 m
 (3.3 ft) from where these cameras stand, or its focal is over 12% off. `view_tags.settle` then compares it with the
@@ -1384,6 +1422,8 @@ matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), m
 **Where it cannot count** (matches on the site, 23 Dec 2026): 102 of 2,061 have no count for either alliance, so
 their fuel is split as before and their `source` is `none`: all of Cabarrus (71), whose broadcast has no alliance views, 23 of 61 at Durham (added after the re-match), 7 of 70 at Humber (qm5, qm6, qm8,
 qm10 and the three finals) and `2026cahal_qm40`. In ten more one of the two alliances has no count: seven at Niagara, two at Technology, one at Windsor.
+Of the events added since, the nine with one field camera have no count (UNC Asheville, Mid-Atlantic, Indiana, Apollo and Michigan's five), nor have three more matches at Humber and
+`2026cancmp_qm74`; in seven matches one alliance has none (four at Chesapeake, three in South Florida).
 
 ### The same counter for every layout with one field camera (tried, off)
 
@@ -1648,6 +1688,18 @@ copying the pictures back makes it slower, and it was never tried beside ROCm, t
 
 ## Automatic team identification
 
+**Which reader.** The batch runner and the single-match command read with the small network when `data/work/models/small_bumper_reader.pt` is there, else with the large
+text model. The settings below that speak of windows, splits, medians, the adapter, `FRC_IDENTITY_FAST` and `FRC_IDENTITY_SHORT` belong to the large model. These belong to the small one
+([identity.md](identity.md#the-small-reader-experiment-106-25-dec-2026)):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FRC_IDENTITY_SMALL` | the file above, where it lies | `off`: the large model. `<file>`: other weights, also those of the look-and-read network, which is being tested and is not the default |
+| `FRC_IDENTITY_OTHER` | on | a number that fits a robot of the other alliance better is no read. `0` = off |
+| `FRC_IDENTITY_LONE` | on with the small reader | a team's only read on a piece does not count when the piece's other crops speak for another team. `0` = off |
+| `FRC_IDENTITY_LONE_READ` | off | a rule of the grades: one contrary read no longer makes a whole stretch unknown ([below](#name-certainty-grades-on-by-default-since-19-dec-2026)) |
+| `FRC_PHOTO_NUMBER_GUARD` | on | no photo from a crop on which another team's number was read; works with either reader ([below](#combined-naming-the-default-with---identity-since-19-dec-2026)) |
+
 Off by default in the code: without `FRC_IDENTITY_AUTO`, `tracks.csv`, `identities.json` and `robot_summary.csv`
 are byte-identical to the manual-reads path. With it on, robots are named by the reader and the matcher together
 (combined naming, the default since 19 Dec 2026; see
@@ -1812,7 +1864,8 @@ flowchart TD
 Processing time, measured on the Linux PC on 13 Dec 2026 with `--identity`, the adapter and end views (experiment
 26, 18 brand-new matches from all 11 in-season events, three workers): 1,999 s in all, about 111 s per match as
 batch throughput; one match alone took 141, 147 and 167 s end to end.
-This is from before the matcher, the alliance views and the speed work of 19 and 20 Dec. The target is about one match length
+This is from before the matcher, the alliance views, the speed work since 19 Dec, the small reader and the queue's second stream; the newest figures are in
+[One pass over the video](#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026). The target is about one match length
 (roughly 160 s) per match.
 
 | Stage | Mean s per match in the batch (min to max) |
@@ -2098,6 +2151,9 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   stage fail, so that the match is detected anew. In one process the same pictures give the same numbers to the last digit. Between two processes
   they do not have to: about 1 row in 500 differs by 0.0001 in its confidence. All 3,793 matches on the site were searched for this kind of fault
   afterwards (boxes without a position, doubles left in): none.
+- **A fault in ROCm 10.0** on the RX 9070 XT (gfx1201): its library for products of matrices, hipBLASLt, can read past the end of a matrix, and the card faults with an
+  error in the kernel log (ROCm/rocm-libraries PR 8909, repaired in ROCm 10.1). It hit training runs. So do not train in `bf16` on this card with ROCm 10.0. A compiled program that would
+  call hipBLASLt or rocBLAS is refused (`detect_compiled.blas_steps`). This is not the fault above, which leaves no error at all.
 - **Four threads for the video decoder** (`video.open_video`, `FRC_DECODE_THREADS=N`, 0 = as before). OpenCV used one per processor thread: about
   40 % more processor time for the same pictures.
 - **The shot counter's balls are looked for early**, on a processor worker while the card reads the match (`batch.task_balls`). Needs
@@ -2617,7 +2673,7 @@ position was only carried on, whole streams from inside were taken for passes, a
   that robot).
 - Identity is the main weakness: a robot that is never read is named by elimination or a vote, and two alliance
   partners can exchange tracks where their paths cross. See [identity.md](identity.md).
-- Per-robot fuel is an estimate with a range; alliance totals come from the score bar. When two partners shoot
+- Per-robot fuel is an estimate with a range; alliance totals come from the results screen or the score bar. When two partners shoot
   together the split follows their detected launch counts, so a robot whose stream is undercounted can lose balls to
   a partner. Per-robot fuel away from the development matches has no labelled shots to check it against. The range
   was set on one simulated match (6 robots); on real video, where fewer launches are seen, how often the true

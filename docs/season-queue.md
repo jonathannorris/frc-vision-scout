@@ -8,7 +8,7 @@ its own on the PC, `~/frc-rematch`: [experiments/pc_rematch](../experiments/pc_r
 
 ## For other sessions on the PC
 
-It lives in `/home/deck/frc-season-queue` and runs as the user unit `frc-season-queue`.
+It lives in `~/frc-season-queue` and runs as the user unit `frc-season-queue`.
 
 | To | Do |
 |---|---|
@@ -19,7 +19,7 @@ It lives in `/home/deck/frc-season-queue` and runs as the user unit `frc-season-
 | keep it off after a reboot too | `systemctl --user disable --now frc-season-queue` |
 
 You usually need none of these:
-- **Taking the GPU lock** (`mkdir /home/deck/frc-cmp-lock`) pauses it as well, its CPU steps too. If the queue holds the lock
+- **Taking the GPU lock** (`mkdir ~/frc-cmp-lock`) pauses it as well, its CPU steps too. If the queue holds the lock
   itself, wait (10 minutes at most) or use `pause`, which frees it within about 6 seconds.
   If other jobs pass the lock on so fast that the CPU half of a group is cut off twice in six hours, it runs inside the queue's own hold,
   right after the reads, until six hours after that.

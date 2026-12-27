@@ -5,7 +5,7 @@ Code: `src/frc_vision_scout/headings.py`; study: `experiments/orientation/`; tes
 
 ## The key in frames.json
 
-One added top-level key, `headings`. Nothing else in the export changes. The 3D replay reads it (tried on made-up headings only, until the first event has the key).
+One added top-level key, `headings`. Nothing else in the export changes. The 3D replay reads it. The events on the site have it since the re-match of 23 Dec 2026.
 
 ```json
 "headings": {
@@ -52,9 +52,10 @@ of it, with its own certainty.
 
 ## Running it
 
-- **In the pipeline** (unless `FRC_HEADINGS=0`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
-  turns the looks into headings just before the export. A match without alliance views is looked at in a decode of its own.
-  Cost on the home PC with two cores: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
+- **In the pipeline** (unless `FRC_HEADINGS=0`): with one reading of the video (`FRC_ONE_PASS=1`, the season queue) the looks are taken in the robot detector's
+  pass, also where there are no alliance views. Without it the alliance-view pass takes them in the frames it decodes anyway, and a match
+  without alliance views gets a decode of its own. The batch turns the looks into headings just before the export.
+  Cost on the home PC with two cores, before the one reading: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
   (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
 - **In the season queue:** put the two files into the queue's own `data/work/models/headings/`, or name them under `env` in `queue.json`:
   `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS` (full paths). The views and final phases then do the rest.

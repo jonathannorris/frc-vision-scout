@@ -11,6 +11,8 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 - **Same results as the PC**, apart from rounding: see [How equal](#how-equal).
 - **Cost:** 107 s and about $0.008 a match on an RTX 5070 Ti with four lanes, everything read afresh: score bars, side views, scoring attempts, robot angles (code of 23 December 2026).
   A machine does about 330 matches in 10 hours for $3 with traffic.
+- **These figures are from before the small bumper reader** (25 Dec 2026). The kit does not carry its file yet, so a rented machine would read with the large text model.
+  To use the small one, its file has to be added at `data/work/models/small_bumper_reader.pt`. No run has been timed that way.
 - The home PC takes a share at the same time, one event after another (`experiments/pc_rematch/`).
 - Nothing secret goes there: no API key, no NAS or GitHub login. The machine downloads only public packages and two public Hugging Face models
   (pinned, compared by sha256). TBA data comes from the cache files.
@@ -19,7 +21,8 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 
 `W` is a work folder on the Mac's big disk, `R` stands for `python3 experiments/vast_rematch/remote.py --work $W`.
 
-0. **Inputs that must exist** (do not delete before the re-match), on the NAS under `FRC Match Tracker Data`: `rerun_20261215/out` (score bars and checked fits of all Ontario
+0. **Inputs that must exist.** The list is that of the re-match of 23 Dec 2026, which is done. On 27 Dec 2026 match data from before 23 December moved from the NAS to a private archive in the cloud,
+   so look there for what is missing. On the NAS under `FRC Match Tracker Data`: `rerun_20261215/out` (score bars and checked fits of all Ontario
    matches; the PC's `seed_v4` consists of links into it), `cmp2026_run_20261215/out` (the same for the Houston divisions and Einstein), `exp91_season_queue_20261221` (`inputs`
    and `packs`: Central Valley, Cabarrus, Half Moon Bay, Pinnacles), `pc_experiments_20261222` (photo stores of North Bay and Waterloo), and, beside that folder,
    `FRC 2026 Match Videos` (the videos, Houston's divisions and Einstein included). On the PC: `~/frc-season-queue` (`seed_v4`, `seed_v5`, `new/prep/data/out`, `models`, `data/work/models`, `code/data/tba`).
