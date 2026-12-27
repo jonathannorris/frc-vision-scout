@@ -820,22 +820,22 @@ def team_front(fronts: dict, team: str, event: str = "") -> tuple[int, bool]:
     return int(f.get("turn", 0)), bool(f.get("settled"))
 
 
-def evidence(match_id: str, D: pd.DataFrame, turns: dict) -> dict:
+def evidence(match_id: str, D: pd.DataFrame, turns: dict, fps: float = 30.0) -> dict:
     """What a match says about each robot's front, counted in the network's own quarters (0 = the side it calls the
     front, counter-clockwise), for the fronts file: {slot: {"drive": [4], "launch": [4]}}.
     drive: looks at which the robot drives faster than DRIVE_MPS, by the side that leads (the intake usually does).
     launch: bursts of launches at the own hub (BURST_S apart, robot slower than AIM_MPS), by the side facing the hub,
     counted only when a side does (within 20 degrees); a turret spreads them, a fixed shooter does not."""
-    from .config import out_dir
+    from .config import out_dir, rule_fps
     from .field_geometry import HUB_BLUE, HUB_RED
 
-    od, out = out_dir(match_id), {}
+    od, out, fps = out_dir(match_id), {}, rule_fps(fps)
     tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "slot", "x_m", "y_m"])
     la = pd.read_csv(od / "launches.csv") if (od / "launches.csv").exists() else None
     for s, g in D[(D.sure == 1) & (D.front_p >= .8)].groupby("slot"):
         t = tr[tr.slot == s].drop_duplicates("frame").set_index("frame").sort_index()
         t = t.reindex(range(int(t.index.min()), int(t.index.max()) + 1))
-        v = (t.shift(-6)[["x_m", "y_m"]] - t.shift(6)[["x_m", "y_m"]]) * 2.5         # m/s over 0.4 s
+        v = (t.shift(-6)[["x_m", "y_m"]] - t.shift(6)[["x_m", "y_m"]]) * (fps / 12)  # m/s over 12 frames
         head = (g.angle + 90 * ((g.quarter - turns.get(s, 0)) % 4)).to_numpy(float)
         x, vx = t.reindex(g.frame)[["x_m", "y_m"]].to_numpy(float), v.reindex(g.frame).to_numpy(float)
         sp = np.hypot(vx[:, 0], vx[:, 1])
@@ -852,7 +852,7 @@ def evidence(match_id: str, D: pd.DataFrame, turns: dict) -> dict:
             brg = np.degrees(np.arctan2(hub[:, 1], hub[:, 0]))
             ok = (sp < AIM_MPS) & (np.hypot(hub[:, 0], hub[:, 1]) > 1) & (np.abs(wrap90(brg - head)) <= 20)
             q, fr = side(brg), g.frame.to_numpy(int)
-            for b in np.split(f, np.where(np.diff(f) > BURST_S * 30)[0] + 1) if len(f) else []:
+            for b in np.split(f, np.where(np.diff(f) > BURST_S * fps)[0] + 1) if len(f) else []:
                 j = np.where(ok & (fr >= b[0] - LOOK_STEP) & (fr <= b[-1] + LOOK_STEP))[0]
                 if len(j):
                     launch[np.bincount(q[j], minlength=4).argmax()] += 1
@@ -926,7 +926,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
            "sha256": info["sha256"], "fronts": fronts.get("version"), "looks": int(len(frame)),
            "looks_on_a_robot": int((slot >= 0).sum()), "robots": counts}
     if len(D):
-        for name, e in evidence(match_id, D, {k: c["front_turn"] for k, c in counts.items()}).items():
+        for name, e in evidence(match_id, D, {k: c["front_turn"] for k, c in counts.items()}, fps).items():
             counts[name]["evidence"] = e
     if write:
         for name, text in ((CSV_FILE, D.to_csv(index=False)), (REPORT_FILE, json.dumps(rep, indent=1))):

@@ -203,7 +203,7 @@ def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str,
     for r in attach_reads(T, [{**r, "margin": 99.0} for r in hand]).itertuples() if hand else ():
         if (int(r.frame), r.slot) in at:
             reads.setdefault((r.slot, at[int(r.frame), r.slot][0]), set()).add(int(r.ev_team))
-    V = voices(F, int(round(block * cfg.FPS)), lo, clear)
+    V = voices(F, int(round(block * cfg.rule_fps(cfg.FPS))), lo, clear)
     named = name_pieces(V, reads, span, int(need), share)
     clean = {k: bool((g.team == named[k]).all()) for k, g in V.groupby(["slot", "seg"]) if k in named} if len(V) else {}
     V = V[[named.get((k, g)) == tm for k, g, tm in zip(V.slot, V.seg, V.team)]] if len(V) else V
@@ -289,10 +289,12 @@ def apply(match_id: str, weak: str | None = None, dry: bool = False, lone_top: f
 
 def before_track(match_id: str) -> None:
     """The start of the track stage (batch and single match): apply(), one line of what it did."""
+    from . import config as cfg
     from .identity import enabled
 
     if not enabled():
         return
+    cfg.use_match(match_id)      # the tracker does it only after this; the blocks of seconds need the match's own rate
     log = apply(match_id)
     if log.get("lone"):
         print(f"[lone reads] {match_id}: {log['lone']} reads do not count, another team's crops on the piece add up to more", flush=True)

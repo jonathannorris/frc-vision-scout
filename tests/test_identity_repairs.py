@@ -58,3 +58,30 @@ def test_a_match_without_a_crop_gives_empty_files(dirs, monkeypatch):
     doc = read_match(monkeypatch, 0)
     assert doc["n_reads"] == 0 and set(I.SCORE_COLS) <= set(pd.read_csv(cfg.out_dir("m") / I.SCORES_FILE).columns)
     assert I.load_auto("m")["reads"] == [] and len(I.load_auto("m")["scores"]) == 0
+
+
+# ------------------------------------------------------------------------------------------ other frame rates
+def test_the_weak_reads_count_seconds_of_their_own_match(dirs, monkeypatch):
+    """A batch worker starts with 30 frames a second; the tracker sets the match's own rate only after this step."""
+    from frc_vision_scout import identity_weak as IW
+
+    seen = []
+    monkeypatch.setenv("FRC_IDENTITY_AUTO", "1")
+    monkeypatch.setattr(IW, "apply", lambda m: seen.append(cfg.FPS) or {})
+    monkeypatch.setattr(cfg, "match_fps_fraction", lambda m: 25)
+    monkeypatch.setattr("frc_vision_scout.seasons.check_match", lambda m: None)
+    IW.before_track("m")
+    assert seen == [25.0]
+    assert [cfg.rule_fps(x) for x in (29.6, 29.97, 30.0, 25.0, 50.0)] == [30.0, 30.0, 30.0, 25.0, 50.0]      # the usual videos: as ever
+
+
+@pytest.mark.parametrize("fps, drives", [(30.0, 0), (25.0, 0), (29.8, 0), (30.0, 1), (25.0, 1), (29.8, 1)])
+def test_the_side_that_leads_by_metres_a_second(dirs, fps, drives):
+    """2.0 m/s is driving and 1.7 is not (DRIVE_MPS 1.8), whatever the video's rate."""
+    from frc_vision_scout import headings as H
+
+    speed = 2.0 if drives else 1.7
+    fr = np.arange(200)
+    pd.DataFrame({"frame": fr, "slot": "R1", "x_m": 2 + speed * fr / (30 if fps > 26 else fps), "y_m": 4.0}).to_csv(cfg.out_dir("m") / "tracks.csv", index=False)
+    D = pd.DataFrame({"frame": [60, 90], "slot": "R1", "angle": 0.0, "sure": 1, "quarter": 0, "front_p": 0.9})
+    assert H.evidence("m", D, {}, fps)["R1"]["drive"] == [2 * drives, 0, 0, 0]
