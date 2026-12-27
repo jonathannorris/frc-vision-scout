@@ -203,7 +203,7 @@ def weights_for(match_id: str, default: Path | None = None) -> Path:
 
 def resolve_device(spec: str | None) -> str:
     """None/"" -> MPS if available, else CPU (the behaviour before devices were configurable); "auto" -> CUDA/ROCm
-    GPU 0 if available, else MPS, else CPU; anything else is passed to torch / ultralytics as is."""
+    GPU 0 if available, else MPS, else CPU; "0" -> "cuda:0"; anything else is passed to torch / ultralytics as is."""
     import torch
 
     spec = (spec or "").strip()
@@ -213,7 +213,7 @@ def resolve_device(spec: str | None) -> str:
         if torch.cuda.is_available():
             return "cuda:0"
         return "mps" if torch.backends.mps.is_available() else "cpu"
-    return spec
+    return f"cuda:{spec}" if spec.isdigit() else spec      # ultralytics takes "0", torch (the headings' networks) does not
 
 
 def _no_gpu_queries(torch) -> None:
@@ -401,9 +401,13 @@ class YoloRobotDetector:
     def detect_crops(self, crops: list[np.ndarray], CROP_Y0: int) -> list[list[dict]]:
         """Detections on full-width crops whose first row is frame row CROP_Y0 (frame pixels out)."""
         h, w = crops[0].shape[:2]
-        if self.fast and h % 32 == 0 and w == self.imgsz:   # else (band height not a multiple of 32): predict path
-            return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0)
-                    for a in self._detect_batch_fast(crops)]
+        if self.fast and w == self.imgsz:
+            if h % 32:      # a band set by hand: black rows below it. The predict path cannot take the half-precision network prepared here
+                crops = [np.vstack([c, np.zeros((-h % 32, *c.shape[1:]), c.dtype)]) for c in crops]
+            got = self._detect_batch_fast(crops)
+            for a in got if h % 32 else ():
+                np.minimum(a[:, 1:8:2], [h, h, np.inf, h], out=a[:, 1:8:2], casting="same_kind")      # y0, y1, (class), ky: no box in the black rows
+            return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0) for a in got]
         kw = dict(half=True) if self.half else {}
         res = self.model.predict(crops, imgsz=self.imgsz, conf=self.conf, iou=self.iou,
                                  device=self.device, verbose=False, agnostic_nms=False, **kw)
@@ -500,7 +504,8 @@ def frames_to_read(match_id: str, n_total: int, batch: int) -> tuple[int, int]:
     a, b = ev.get("match_start"), ev.get("match_end")
     if a is None or b is None:
         return 0, n_total
-    return max(0, int(a) - AROUND) // batch * batch, min(n_total, -(-(int(b) + AROUND) // batch) * batch)
+    first, last = max(0, int(a) - AROUND) // batch * batch, -(-(int(b) + AROUND) // batch) * batch
+    return first, min(n_total, last) if n_total > b else last      # a file that says it ends before the buzzer is wrong: the bar was read from its frames
 
 
 def drawn_twice(match_id: str, first: int, last: int, batch: int, fast: bool) -> set[int]:

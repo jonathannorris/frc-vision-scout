@@ -67,7 +67,7 @@ def geometry(match_id: str) -> dict:
     if spec != STANDARD and not spec.end_views:
         at = SV.place_of(spec) or SV.USUAL
         right = "red" if at.left == "blue" else "blue"
-        return {"views": at.rects, "rows": at.band, "pad": 8, "split": (at.rects[at.left][2], at.rects[right][0]),
+        return {"views": at.rects, "rows": at.band, "pad": (at.band[0] - at.band[1]) % 32, "split": (at.rects[at.left][2], at.rects[right][0]),
                 "hidden": None, "side": True, "open": False, "place": at}
     free = open_end_views(spec)
     return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": next(iter(over_views(spec)), None) if free else OVERLAY,
@@ -96,7 +96,7 @@ def detector(match_id: str | None = None):
 
     w = DEFAULT_WEIGHTS if match_id is None else weights_for(match_id)
     if w not in _DET:
-        _DET[w] = YoloRobotDetector(w, conf=0.01, device="cuda:0", fast=True)
+        _DET[w] = YoloRobotDetector(w, conf=0.01, device="auto", fast=True)
     return _DET[w]
 
 
@@ -180,7 +180,11 @@ class EndViews:
 
         geo, SPLIT_, HIDDEN, row0 = self.geo, self.geo["split"], self.geo["hidden"], self.geo["rows"][0]
         t = time.perf_counter()
-        res = self.det._detect_batch_fast(self.buf_f)
+        if getattr(self.det, "fast", True):
+            res = self.det._detect_batch_fast(self.buf_f)
+        else:      # no CUDA or ROCm card: the detector has only its ordinary path
+            res = [[(b["x0"], b["y0"], b["x1"], b["y1"], b["conf"], int(b["alliance"] == NAMES[1]), b["bx"], b["by"]) for b in got]
+                   for got in self.det.detect_crops(self.buf_f, 0)]
         self.network_s += time.perf_counter() - t
         for (fi, full), arr in zip(self.buf_i, res):
             for r in arr:

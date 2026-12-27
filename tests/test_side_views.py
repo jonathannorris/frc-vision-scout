@@ -1,6 +1,7 @@
 """The two side views of the Houston and California layout "cmp2026" (experiment 97). No video is read.
 Run: python -m pytest tests (or the repository's no-pytest runner)."""
 import json
+import types
 
 import numpy as np
 import pandas as pd
@@ -382,3 +383,42 @@ def test_headings_know_a_view_whose_camera_moved(monkeypatch, tmp_path):
     assert set(c.rect) == {0, 1, 2}
     c.add(3, frame(3))
     assert c.tiles[0].std() > 0
+
+
+def test_end_views_without_a_card(monkeypatch):
+    """On a Mac or a processor the detector has only its ordinary path (detect_crops); and a band of any height is filled up to whole 32 rows."""
+    from frc_vision_scout import identity_endview as EV
+    from frc_vision_scout.detect import NAMES
+
+    row = dict(x0=1200.0, y0=20.0, x1=1300.0, y1=90.0, conf=0.7, alliance=NAMES[1], bx=1250.0, by=70.0)
+
+    class Fast:
+        def _detect_batch_fast(self, fs):
+            return [np.array([[row["x0"], row["y0"], row["x1"], row["y1"], row["conf"], 1, row["bx"], row["by"]]]) for _ in fs]
+
+    class Plain:
+        fast = False
+
+        def detect_crops(self, fs, y):
+            return [[{**row, "y0": row["y0"] + y, "y1": row["y1"] + y, "by": row["by"] + y}] for _ in fs]
+
+    out = []
+    for det in (Fast(), Plain()):
+        ev = EV.EndViews.__new__(EV.EndViews)
+        ev.det, ev.geo, ev.network_s, ev.rows, ev.crops = det, {"split": (955, 965), "hidden": None, "rows": (540, 1080), "side": False}, 0.0, [], []
+        ev.buf_i, ev.buf_f = [(5, np.zeros((1080, 1920, 3), np.uint8))], [np.zeros((544, 1920, 3), np.uint8)]
+        ev._flush()
+        out.append(ev.rows)
+    assert out[0] == out[1] and out[0][0]["y0"] == 560.0 and out[0][0]["view"] == "blue"
+
+    from frc_vision_scout import layout as L
+
+    pads = []
+    for a, b in ((704, 1080), (700, 1060), (696, 1080)):
+        place = types.SimpleNamespace(rects=SV.RECTS, band=(a, b), left="blue")
+        monkeypatch.setattr(SV, "place_of", lambda spec, p=place: p)
+        monkeypatch.setattr(L, "match_spec", lambda m: CMP)
+        g = EV.geometry("m")
+        pads.append(g["pad"])
+        assert (b - a + g["pad"]) % 32 == 0
+    assert pads == [8, 24, 0]
