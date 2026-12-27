@@ -344,8 +344,8 @@ export function notSeenAt(m, s, f) {
   const t = m.tracks[s], i = f - m.f0;
   if (!t || !t.cRun || i < 0 || i >= t.cRun.length) return null;
   if (!(t.cRun[i] > m.notSeenN)) return null;
-  const k = t.cDepth[i];
-  const j = i - k, src = t.seenSrc || t.status;   // the last "d" (or "v") frame before the gap
+  const k = t.cDepth[i], src = t.seenSrc || t.status;
+  let j = i; while (j >= 0 && src[j] === "c") j--;   // the last "d" (or "v") frame before the gap; not i - k: a stall's cut inside the gap is not in k
   const last = j >= 0 && (src[j] === "d" || src[j] === "v") ? { x: t.x[j], y: t.y[j], u: t.u[j], v: t.v[j] } : null;
   return { secs: k / m.fps, lastFrame: j + m.f0, last };
 }
