@@ -234,7 +234,7 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
         if doc.get("floor") is not None:      # the stored scores are from before the floor
             T = mark_unlikely(T, teams, float(doc["floor"]))
             out.loc[T.index, ["margin", "unlikely"]] = T[["margin", "unlikely"]]
-        if st.get("small") and st.get("other"):      # the same check as for every other crop, now against the alliance the box had before
+        if "other" in sc:      # only where the reading had it (small reader): the same check as for every other crop, now against the alliance the box had before
             T = mark_other_alliance(T, teams)
             out.loc[T.index, ["margin", "other"]] = T[["margin", "other"]]
         gone = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)) for r in T.itertuples()}
