@@ -28,6 +28,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+from ... import timing as TM
 from ...interlace import row_comb
 
 ROWS = (540, 905)
@@ -452,6 +453,7 @@ def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> No
 _HELD: dict = {}                  # (match, first, last) -> the field picture's (balls, masks, grey), found with the alliance views
 
 
+@TM.part("fuel in the views (kept, else from the video)")
 def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = SPLIT, raw: bool = False,
            field_too: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """_search(), all the counter ever needs from the video. With FRC_KEEP_SIGHTINGS=1 the result is kept with the match's work files (docs/vast-rematch.md)

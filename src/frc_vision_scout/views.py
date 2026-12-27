@@ -49,6 +49,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import timing as TM
+
 ENV = "FRC_ALLIANCE_VIEWS"
 VIEW_STEP = 3            # analysis frames between view detections (10 per second at 30 fps)
 STORE_CONF = 0.10        # view_detections.csv keeps rows at least this confident
@@ -836,6 +838,7 @@ def fill_status(view_k: np.ndarray, field_k: np.ndarray, n: int) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------------------------ standalone pass
+@TM.part("setting up the pass")
 def run(match_id: str, det=None, looker=None) -> dict | None:
     """The view pass alone, for a match whose detections.csv already exists (its own decode of the match period; with
     FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views.
@@ -856,10 +859,12 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
     lo, hi = window(a, b)
     vp = ViewPass(det, lay, (lo, hi), (a, b), det.default_batch())
     tap = _headings(match_id, lambda H: H.Tap(match_id, lay, looker)) if looker is not None else None
+    TM.mark("video and network on the alliance views")
     for i, fr in iter_frames(match_id, start=lo, stop=hi + 1, side_views=True):
         vp.add(i, fr)
         if tap is not None and _headings(match_id, lambda H: tap.add(i, fr, vp) or True) is None:
             tap = None      # it failed and said so: the view pass goes on without it
+    TM.mark("cameras of the views, and headings")
     out = vp.finish(out_dir(match_id))
     if tap is not None:
         _headings(match_id, lambda H: tap.finish(vp))
@@ -879,6 +884,16 @@ def _headings(match_id: str, fn):
         return None
 
 
+def _note_time(m: str, doc: dict) -> None:
+    """This pass is no stage of the batch: its time goes among the tasks of the match's status.json, when there is one (nobody else writes it meanwhile:
+    two processes never work on the same match)."""
+    from .batch import read_json, status_path, write_json_atomic
+
+    if st := read_json(status_path(m)):
+        TM.task(st, "alliance views, a pass of their own", doc)
+        write_json_atomic(status_path(m), st)
+
+
 def main():
     import argparse
 
@@ -894,15 +909,19 @@ def main():
     dets: dict = {}   # one detector per weights file (the Championship layout has its own)
     for m in [x for x in a.match.split(",") if x]:
         with stage_limit.alarm("views"):              # FRC_STAGE_LIMIT
-            if match_views(m) is None:
-                print(f"{m}: no alliance views in this layout", flush=True)
-                if looker is not None:
+            with TM.stage() as clock:
+                if match_views(m) is None:
+                    print(f"{m}: no alliance views in this layout", flush=True)
+                    if looker is None:
+                        continue
                     _headings(m, lambda H: H.look(m, looker))       # its own decode: there is no other
-                continue
-            w = weights_for(m)
-            if w not in dets:
-                dets[w] = YoloRobotDetector(w)
-            gpu_share.call(lambda m=m, w=w: run(m, dets[w], looker))
+                else:
+                    w = weights_for(m)
+                    if w not in dets:
+                        with TM.part("loading the detector"):
+                            dets[w] = YoloRobotDetector(w)
+                    gpu_share.call(lambda m=m, w=w: run(m, dets[w], looker))
+                _note_time(m, clock.doc())
 
 
 if __name__ == "__main__":

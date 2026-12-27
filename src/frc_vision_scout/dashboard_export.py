@@ -85,6 +85,7 @@ from pathlib import Path
 from . import field_geometry as G
 from .seasons.y2026 import right_play
 from . import tba as TBA
+from . import timing as TM
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, event_excluded, load_match_info, match_excluded
 from .track_noshow import HIDDEN
 
@@ -1721,6 +1722,7 @@ def swap_in(tmp: Path, final: Path) -> None:
         shutil.rmtree(old)
 
 
+@TM.part("reading the match's files")
 def export_match(match_id: str, retries: int, wait: float, tba_events: dict | None = None,
                  yt: YouTubeTitles | None = None) -> dict:
     t0 = time.time()
@@ -1733,6 +1735,7 @@ def export_match(match_id: str, retries: int, wait: float, tba_events: dict | No
             raise Unstable(f"{match_id}: {', '.join(changed)} kept changing while reading")
         print(f"  {match_id}: {', '.join(changed)} changed during the export; re-reading in {wait:.0f} s", flush=True)
         time.sleep(wait)
+    TM.mark("putting the match together")
     meta, frames = build(match_id, src, sig, tba_events, yt)
     del src
     # records cover the match only (match_window.py: start of autonomous to the buzzer); the same function trims
@@ -1744,6 +1747,7 @@ def export_match(match_id: str, retries: int, wait: float, tba_events: dict | No
     from . import not_shown as NS      # a part of the match the broadcast did not show at all: not known, not 0
 
     meta, frames, _ = NS.apply(meta, frames)
+    TM.mark("writing the site's files")
     DASH_DIR.mkdir(parents=True, exist_ok=True)
     tmp = DASH_DIR / f".{match_id}.tmp-{os.getpid()}"
     if tmp.exists():

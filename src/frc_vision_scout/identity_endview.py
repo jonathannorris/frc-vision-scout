@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from . import timing as TM
 from .config import out_dir, work_dir
 
 VIEWS = {"red": (0, 540, 956, 1080), "blue": (964, 540, 1920, 1080)}   # x0, y0, x1, y1 in the 1920x1080 frame
@@ -533,6 +534,7 @@ def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame, hidden: tuple | N
     return settle(pose, pts, field, SETTLE_MIN, position_offset_m())
 
 
+@TM.part("end views: camera and robots")
 def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         tracks: pd.DataFrame | None = None, end_data: tuple | None = None) -> tuple[list, dict]:
     """End-view reads for one match: (reads, meta for auto_reads.json "end_view"). tracks: rows of a tracks.csv
@@ -587,6 +589,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
                      "pose": {v: {k: p.get(k) for k in POSE_META if k in p or k in POSE_META[:4]} for v, p in pose.items()},
                      "timing_s": {"total": round(time.time() - t0, 1), **tm}})
         return [], meta
+    TM.mark("end views: reading the numbers")
     if tied is not None:   # read only the tied crops; items keep the indices of d (end_crops.csv)
         ik = np.where(tied)[0]
         if len(ik) and s.get("short"):   # FRC_IDENTITY_SHORT
@@ -604,6 +607,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         S, items, timing = I.score_windows(reader, d, crops, wset, int(s["batch"]))
     else:
         S, items, timing = np.zeros((0, 6)), [], {"model_calls_s": 0.0}
+    TM.mark("end views: weighing the reads")
     np.savez_compressed(wd / "end_scores.npz", **I.score_arrays(S),
                         crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
                         teams=np.array(teams["red"] + teams["blue"]))

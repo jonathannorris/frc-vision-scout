@@ -24,6 +24,7 @@ import time
 import traceback
 
 from . import config as cfg
+from . import timing as TM
 
 GPU_PRIO = {"identify": 0, "identify_end": 0, "match": 1, "detect": 2}
 CPU_PRIO = {"track_noreads": -1, "track_matched": -2}
@@ -41,14 +42,16 @@ def task_track_pass(m: str, stage: str) -> dict:
     res: dict = {}
     with batch.match_log(m, f"matcher first: {stage}"):
         def fn():
-            from . import track as T
+            with TM.part(TM.LOADING):
+                from . import track as T
 
             cli.check_inputs("track", m)
             if stage == "track_noreads":
                 rep = T.run(m, sheet=False, auto_identity=False)
             else:
                 rep = T.run(m, sheet=True, auto_identity=True, identity_source="matcher")
-            IM.save_track_pass(m, stage)
+            with TM.part("putting the pass aside"):
+                IM.save_track_pass(m, stage)
             pl = rep.get("pipeline_log", {})
             return {"runtime_s": rep.get("runtime_s"), "peak_rss_mb": rep.get("peak_rss_mb"),
                     "solver_status": pl.get("milp_status"), "tracklets": pl.get("tracklets"),
@@ -72,7 +75,8 @@ def task_match(m: str) -> dict:
         def fn():
             import os
 
-            from . import identity_match_model as MM
+            with TM.part(TM.LOADING):
+                from . import identity_match_model as MM
 
             files = IM.matcher_files()
             if IM.combined_mode() and os.environ.get("FRC_MATCHER_DEVICE", "auto").strip().lower() in ("", "auto"):
@@ -86,7 +90,8 @@ def task_match(m: str) -> dict:
             if files["model_id"] not in _MODELS:
                 t = time.time()
                 _MODELS.clear()
-                _MODELS[files["model_id"]] = MM.Models(files, os.environ.get("FRC_MATCHER_DEVICE", "auto"))
+                with TM.part("loading the matcher"):
+                    _MODELS[files["model_id"]] = MM.Models(files, os.environ.get("FRC_MATCHER_DEVICE", "auto"))
                 load_s = round(time.time() - t, 2)
             ev = IM.events_of(m)
             T = MM.one_match(_MODELS[files["model_id"]], m, IM.pass_tracks_path(m, "track_noreads"),
@@ -172,10 +177,12 @@ class MatcherFirstMixin:
     def main_step(self, m: str, name: str, fn):
         """A step in the main process with the same failure record as a stage: (ok, result or error)."""
         t = time.time()
-        try:
-            out, ok = fn(), True
-        except Exception as e:  # noqa: BLE001 - one bad match must not stop the runner
-            out, ok = {"error": f"{type(e).__name__}: {e}", "traceback_tail": traceback.format_exc()[-1500:]}, False
+        with TM.stage() as clock:
+            try:
+                out, ok = fn(), True
+            except Exception as e:  # noqa: BLE001 - one bad match must not stop the runner
+                out, ok = {"error": f"{type(e).__name__}: {e}", "traceback_tail": traceback.format_exc()[-1500:]}, False
+            TM.task(self.st[m], {"library": "photo store", "rule": "matcher's rule"}.get(name, name), clock.doc())
         s = round(time.time() - t, 2)
         self.mf_info(m).setdefault("steps", {})[name] = {"status": "ok" if ok else "failed", "seconds": s, "at": _now(),
                                                          **({} if ok else {"error": out["error"]})}
@@ -475,7 +482,7 @@ class MatcherFirstMixin:
         from . import identity_library as IL
         from . import identity_match as IM
 
-        t0 = time.time()
+        t0, clock, waited = time.time(), TM.Clock(), self.waited("await_decide", m)
         S = self.st[m]["stages"]
 
         def go():
@@ -488,7 +495,8 @@ class MatcherFirstMixin:
             doc = go()
             S["match_decide"] = {"status": "ok", "seconds": round(time.time() - t0, 2), "at": _now(),
                                  "result": {k: doc.get(k) for k in ("matcher_reads", "robot_seconds",
-                                                                    "confident_seconds", "seed_index", "pre_rule")}}
+                                                                    "confident_seconds", "seed_index", "pre_rule")},
+                                 "timing": {**clock.doc(), "waited_s": waited}}
             self.ran[m].add("match_decide")
             info = self.mf_info(m)
             info.update(seed_index=doc.get("seed_index"), library=doc.get("library"), pre_rule=doc.get("pre_rule"))
@@ -498,7 +506,7 @@ class MatcherFirstMixin:
         except Exception as e:  # noqa: BLE001 - a failed decision sends the match to the reader
             from .batch import failure_rec
 
-            S["match_decide"] = failure_rec(t0, e)
+            S["match_decide"] = failure_rec(t0, e, clock)
             self.mf_note_failure(m, "match_decide")
             self.log(f"{m}: match_decide FAILED ({type(e).__name__}: {e}); the reader will run")
         self.mf_advance(m)

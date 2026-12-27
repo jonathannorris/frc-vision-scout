@@ -445,7 +445,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
    Edit these, then republish. Nothing below the "RENDERING" line needs to change
    when numbers change. Mark anything not measured in its text ("estimate", "untested").   */
 
-const META = { updated: "2026-12-24" };
+const META = { updated: "2026-12-27" };
 
 const FACTS = [
   ["Last updated", META.updated],
@@ -1054,7 +1054,10 @@ const RUNS = [
     chips: [["looks, without the model", "11.5 s, now 5.0 s (Mac)"], ["final tracking", "16.8 s, now 5.7 s (Mac)"], ["tracks and names", "the same"]] },
   { when: "24 Dec 2026", tag: "speed", title: "Fuel in the air is found with less work",
     text: "To see which robot scores, every frame is searched for moving yellow. That search now runs in Blood. The first version differed from the old one in the last digit of 5 radii out of 826,798, because the PC's picture library rounds large shapes in its own way; such shapes now go to the old code, and the results are the same.",
-    chips: [["one match alone", "31 s, now 18 s"], ["four at once", "47 s, now 29 s"], ["results", "the same"]] }
+    chips: [["one match alone", "31 s, now 18 s"], ["four at once", "47 s, now 29 s"], ["results", "the same"]] },
+  { when: "27 Dec 2026", tag: "speed", title: "Every step says where its time goes",
+    text: "Each step of a match now notes when it ran, how long it waited, and how many seconds each of its big pieces took. One command adds that up for an event or puts two runs side by side. Tried on the notes of 85 matches from Vermont, which had the times of whole steps only. The new, finer times had not been collected in a real run yet when this was written.",
+    chips: [["Vermont, work a match", "1.8 min"], ["of it finding robots", "45%"], ["results", "not touched"]] }
 ];
 
 /* Detection time per match. seconds = bar length; range = [low, high] if a range was measured;

@@ -35,6 +35,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from . import timing as TM
+
 FPS = 30
 
 # ------------------------------------------------------------------ lib19
@@ -509,6 +511,7 @@ def gate_match(M, C, imgs, T):
     return C
 
 
+@TM.part("choosing the pictures")
 def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     """Crops of every detected slot box every 1/rate s on the given tracks, matcher embedding, gate, stretches.
     events = (match_start, match_end). Writes od/crops.csv.gz, emb.npz, stretch_frames.csv.gz, timing.json."""
@@ -670,6 +673,7 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     th_r = threading.Thread(target=reader, daemon=True, name=f"matcher-reader-{m}")
     th_p = threading.Thread(target=prep, daemon=True, name=f"matcher-prep-{m}")
     t_wall = time.time()
+    TM.mark("waiting for pictures")
     th_r.start()
     th_p.start()
     e_parts, f_parts, t_gpu = [], [], 0.0
@@ -702,6 +706,10 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
         th_p.join()
     if err:
         raise err[0]
+    TM.add("network", t_gpu)
+    for name, k in (("reading the video", "decode"), ("cutting pictures", "cut"), ("resizing", "prep"), ("filling batches", "to_float")):      # in the two threads
+        TM.beside(name, stats[k])
+    TM.mark("judging and writing the numbers")
     T["decode"], T["cut"], T["frames_decoded"] = stats["decode"], stats["cut"], stats["frames_decoded"]
     T["resize"], T["to_float"], T["pipe_wall"] = stats["prep"], stats["to_float"], time.time() - t_wall
     rows = [rows[i] for i in kept]
