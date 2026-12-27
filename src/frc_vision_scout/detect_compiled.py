@@ -157,7 +157,8 @@ def export(weights: Path, h: int, w: int, out: Path) -> None:
 def build(where: Path, weights: Path, h: int, w: int, mode: str = "eager") -> Path:
     import torch
 
-    os.environ.setdefault("MIGRAPHX_PROBLEM_CACHE", str(where / "problems.json"))       # which kernel won, for the next size
+    if mode != "eager":         # which kernel won, for the next size; eager would write down its untried first proposals
+        os.environ.setdefault("MIGRAPHX_PROBLEM_CACHE", str(where / "problems.json"))
     mgx = library(where)
     f = where / program_name(weights, h, w, mgx.__version__, card(torch))
     if f.exists():
