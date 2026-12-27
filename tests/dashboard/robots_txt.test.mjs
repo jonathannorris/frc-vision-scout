@@ -26,7 +26,7 @@ test("three groups: every crawler, AI search and answers, AI training", () => {
 });
 
 test("a crawler named in a group ignores the * group, so each group has its own rules", () => {
-  for (const g of groups) assert.deepEqual(g.rules, [["content-signal", "search=yes, ai-input=yes"], ["allow", "/"]], g.agents[0]);
+  for (const g of groups) assert.deepEqual(g.rules, [["content-signal", "search=yes, ai-input=yes, ai-train=yes"], ["allow", "/"]], g.agents[0]);
 });
 
 test("one sitemap line", () => {

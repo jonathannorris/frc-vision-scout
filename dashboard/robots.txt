@@ -1,10 +1,10 @@
 # FRC Vision Scout: https://frcscout.app/
 # Any crawler may read the site, and search engines may list it.
-# Content-Signal (contentsignals.org) says what the content may be used for: search results and
-# AI answers, yes. Training is left out, which neither allows nor forbids it.
+# Content-Signal (contentsignals.org) says what the content may be used for: search results,
+# AI answers and training AI models, all yes.
 
 User-agent: *
-Content-Signal: search=yes, ai-input=yes
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 
 # AI search and answers
@@ -21,7 +21,7 @@ User-agent: Meta-WebIndexer
 User-agent: Meta-ExternalFetcher
 User-agent: MistralAI-Index
 User-agent: MistralAI-User
-Content-Signal: search=yes, ai-input=yes
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 
 # AI training
@@ -34,7 +34,7 @@ User-agent: CCBot
 User-agent: Amazonbot
 User-agent: Meta-ExternalAgent
 User-agent: MistralAI-Training
-Content-Signal: search=yes, ai-input=yes
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 
 Sitemap: https://frcscout.app/sitemap.xml
