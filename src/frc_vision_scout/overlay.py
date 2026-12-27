@@ -585,8 +585,8 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # auto: first frame showing 0:19
     i19 = _first_run(t == game.AUTO_S - 1)
     i219_any = _first_run(t == game.TELEOP_S - 1)
-    if i19 is not None and i219_any is not None and i19 > i219_any:
-        # the only 0:19 is teleop's: the video starts after 0:19 of auto (a recording that begins mid-auto)
+    if i219_any is not None and (i19 is None or i19 > i219_any):
+        # no 0:19 but teleop's, or not even that one (the bar was gone or stood still then): the video starts after 0:19 of auto (a recording that begins mid-auto)
         i19 = _late_auto_start(t, fr, i219_any)
         if i19 is not None:
             ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
