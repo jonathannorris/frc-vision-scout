@@ -99,7 +99,7 @@ const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"`
 export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map((v) => cell(plainText(v))).join(",")).join("\r\n")}\r\n`;
 const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
 
-// a row per robot per match, in the order of the match list; robots that did not play are left out. ek: one event, or "" for all
+// a row per robot per match, in the order of the match list; robots that did not play or may not have (no numbers) are left out, as in the team averages. ek: one event, or "" for all
 export function robotRows(index, figs, ek = "", events = TBA.events) {
   const official = new Map(Object.values(events).flatMap((e) => ((e && e.matches) || []).map((o) => [o.key, o]))), out = [];
   for (const m of index.matches) {
@@ -109,7 +109,7 @@ export function robotRows(index, figs, ek = "", events = TBA.events) {
     const o = isReplayed(x) ? null : official.get(m.tba_match_key);
     for (const slot of SLOTS) {
       const f = figs.get(m.id, slot), a = allianceOf(slot), b = a === "red" ? "blue" : "red";
-      if (!f || (x.dnp || []).includes(slot)) continue;
+      if (!f || (x.dnp || []).includes(slot) || (x.doubt || []).includes(slot)) continue;
       out.push({ ek: m.event_key || "", label: m.tba_label || m.id, id: m.id, slot, team: (m.teams || {})[slot] || "", f, bar: (x.bar || [])[a === "red" ? 0 : 1], score: o ? o[a].score : null, against: o ? o[b].score : null });
     }
   }

@@ -16,6 +16,8 @@ test("a row per robot per match: the right alliance's scores, feet, and blanks f
   const rows = robotRows(index, figs, "2026a", events).map((r) => row(ROBOT_COLUMNS, r));
   assert.equal(rows.length, 5);                                          // B3 did not play
   assert.equal(robotRows(index, figs, "", events).length, 11);
+  const maybe = { ...figs, matches: { m1: { ...figs.matches.m1, doubt: ["R2"] } } };
+  assert.deepEqual(robotRows(index, maybe, "2026a", events).map((r) => r.slot), ["R1", "R3", "B1", "B2"]);   // R2 may not have played
   assert.deepEqual([rows[0].team, rows[0].alliance_fuel, rows[0].alliance_score, rows[0].opponent_score, rows[0].distance_ft], ["610", 300, 310, 215, 328]);
   assert.deepEqual([rows[3].team, rows[3].alliance, rows[3].alliance_fuel, rows[3].alliance_score, rows[3].opponent_score], ["1114", "blue", 200, 215, 310]);
   assert.deepEqual([rows[0].attempts, rows[1].attempts, rows[2].attempts, rows[2].fuel], [120, "", "", ""]);   // too few seen; not counted
