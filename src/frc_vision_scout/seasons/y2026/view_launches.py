@@ -65,6 +65,7 @@ from scipy.spatial import cKDTree
 
 from ... import field_geometry as GEO
 from ... import native
+from ... import timing as TM
 from . import view_balls as VB
 from ...parallel import fork_map
 from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
@@ -1732,6 +1733,7 @@ def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
     return out
 
 
+@TM.part("scoring counter: cameras and tracks")
 def run(match_id: str) -> dict | None:
     """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
     from . import view_passes as PS
@@ -1745,7 +1747,9 @@ def run(match_id: str) -> dict | None:
         return None
     t1 = time.time()
     version = 2 if m.field else shots_version()
+    TM.mark("scoring counter: following the flights")
     c = count(m.pics, m.sources(homeward=version == 3), m.seen_before, m.n)
+    TM.mark("scoring counter: tables")
     flights_, robots = tables(c, m.start, m.end, m.teams, m.stalls)
     if passes:
         flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
@@ -1759,6 +1763,7 @@ def run(match_id: str) -> dict | None:
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
     (od / THROWS_FILE).unlink(missing_ok=True)
+    TM.mark("scoring counter: people's throws")
     rep["throws"] = field_throws(m.pics[0]) if m.field else _write_throws(od, match_id, m, flights_)
     if not m.field and (s := {("red", "blue")[p.ends[0]]: q for p in m.pics if (q := still(p.d[:, 0], m.start, m.end))}):
         rep["still"] = s          # its robots' launches there come from the field camera (fuel_views.read)

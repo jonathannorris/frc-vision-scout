@@ -109,6 +109,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from . import timing as TM
 from .config import out_dir, work_dir
 
 ENV_ENABLE = "FRC_IDENTITY_AUTO"
@@ -954,6 +955,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     return doc
 
 
+@TM.part("choosing the pictures")
 def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict:
     """Read one match; writes data/out/<match>/auto_reads.json + auto_read_scores.csv and
     data/work/<match>/identity/window_scores.npz. Returns the auto_reads.json content (without the read list).
@@ -975,8 +977,10 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     teams = match_teams(match_id)
     d, sel = select_crops(match_id, s)
     prev_reader = _READER
-    reader = get_reader(s)   # first: fails fast when transformers / the model is missing
+    with TM.part("loading the reader"):
+        reader = get_reader(s)   # first: fails fast when transformers / the model is missing
     load_s = reader.load_s if reader is not prev_reader else 0.0   # 0 when the model was already loaded
+    TM.mark("bumper pictures (kept ones, else from the video)")
     t = time.time()
     end_data = None
     if s["endview"]:
@@ -998,6 +1002,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     else:
         crops = cut_crops(match_id, d)
     t_crop = time.time() - t
+    TM.mark("reading the numbers")
     reader.set_candidates(teams["red"] + teams["blue"], s.get("splits", "own"))
     wset = WINDOW_SETS[s["windows"]]
     casc = None
@@ -1024,6 +1029,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
         S, items, timing = SH.score(reader, d, crops, wset, int(s["batch"]), gr, s["short"])
     else:
         S, items, timing = score_windows(reader, d, crops, wset, int(s["batch"]))
+    TM.mark("weighing the reads")
     np.savez_compressed(work_dir(match_id, "identity") / "window_scores.npz", **score_arrays(S),
                         crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
                         teams=np.array(teams["red"] + teams["blue"]), frame=d.frame.to_numpy(),
@@ -1057,6 +1063,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
                    end_reads, end_meta, pre, time.time() - t0, end_skipped)
 
 
+@TM.part("writing the reads")
 def _finish(match_id, reader, sc, teams, s, sel, casc, timing, t_crop, load_s, n_crops, n_items, end_reads, end_meta,
             pre, total_s, end_skipped=None) -> dict:
     """The end of run(): meta, write_outputs, the summary line (its own function so run_end can share it)."""
@@ -1098,6 +1105,7 @@ def split_enabled() -> bool:
     return bool(_flag(os.environ.get("FRC_BATCH_PRETRACK_CPU", "")))
 
 
+@TM.part("writing the reads")
 def split_main(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, sel: dict, part: dict) -> dict:
     """First half of a split run: the interim main-view outputs exactly as pretrack() writes them before its tracker
     pass, and the state run_end needs. Returns {"pending_end_view": True, ...}."""
@@ -1135,6 +1143,7 @@ def pretrack_cpu(match_id: str) -> dict:
     return meta
 
 
+@TM.part("end views: the main view's results")
 def run_end(match_id: str) -> dict:
     """Second half of a split run (GPU process): end views tied to pretrack_cpu's tracks, then the outputs as run()."""
     import pickle
@@ -1149,7 +1158,8 @@ def run_end(match_id: str) -> dict:
     pre = json.loads((wd / SPLIT_PRETRACK).read_text())
     s, teams = st["s"], st["teams"]
     prev_reader = _READER
-    reader = get_reader(s)
+    with TM.part("loading the reader"):
+        reader = get_reader(s)
     load_s = st["load_s"] + (reader.load_s if reader is not prev_reader else 0.0)
     reader.set_candidates(teams["red"] + teams["blue"], s.get("splits", "own"))
     tracks = pd.read_csv(out_dir(match_id) / "tracks.csv")
@@ -1163,6 +1173,7 @@ def run_end(match_id: str) -> dict:
     return doc
 
 
+@TM.part("writing the reads")
 def pretrack(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, sel: dict) -> tuple[pd.DataFrame, dict]:
     """FRC_IDENTITY_END_PRETRACK: tracks to tie end-view crops to on a match without earlier tracks. Writes this
     run's main-view reads (auto_reads.json, auto_read_scores.csv, end views not yet added) and runs the tracker on

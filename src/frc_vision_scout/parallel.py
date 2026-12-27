@@ -6,6 +6,9 @@ import os
 import queue
 import sys
 import threading
+import time
+
+from . import timing as TM
 
 _JOB: tuple = ()
 
@@ -51,8 +54,9 @@ def offload(part: str) -> bool:
     return v in ("", "1", "on", "all") or part in v.split(",")
 
 
-def prefetch(it, depth=32):
-    """Run iterator `it` (e.g. video.iter_frames: OpenCV decodes without the GIL) in a thread, `depth` items ahead."""
+def prefetch(it, depth=32, what: str | None = None):
+    """Run iterator `it` (e.g. video.iter_frames: OpenCV decodes without the GIL) in a thread, `depth` items ahead. what: the name under which the
+    thread's processor seconds go into the stage's times, beside it (timing.py)."""
     q: queue.Queue = queue.Queue(maxsize=depth)
     END = object()
     stop = threading.Event()   # set when the consumer stops early (error): the thread then ends and closes `it`
@@ -77,6 +81,8 @@ def prefetch(it, depth=32):
             close = getattr(it, "close", None)
             if close is not None:
                 close()               # runs the finally blocks of a generator `it` (e.g. the mpool clean-up)
+            if what:
+                TM.beside(what, time.thread_time())
         put(END)
 
     th = threading.Thread(target=run, daemon=True)

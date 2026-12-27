@@ -51,6 +51,7 @@ starting any batch by hand. Use the commands below for a few matches, for the ca
 uv run python -m frc_vision_scout.batch prepare <event> [--quals-only]       # match.json from data/tba cache + NAS list
 uv run python -m frc_vision_scout.batch run <event> --until calibration      # CPU only: score bar and camera decisions
 uv run python -m frc_vision_scout.batch status <event> --long                # verdicts, flags, timings
+uv run python -m frc_vision_scout.timing <event>                             # where the time went, by stage and part (--compare another run)
 uv run python -m frc_vision_scout.batch approve-calibration <match> --by "Claude agent (delegated)"   # after looking
 uv run python -m frc_vision_scout.batch run <event> --identity               # the rest; re-run to resume (combined naming)
 uv run python -m frc_vision_scout.batch run <event> --dry-run                # what would run

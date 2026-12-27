@@ -102,6 +102,7 @@ import pandas as pd
 from .config import out_dir, work_dir
 from . import config as cfg
 from . import native
+from . import timing as TM
 from .detect import load_detections
 from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
 from .overlay import load_summary
@@ -988,6 +989,7 @@ class Draft:
     finish: Callable[[], dict]
 
 
+@TM.part("comparing the passes")
 def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
         auto_identity: bool | None = None, position_offset: float | None = None,
         identity_source: str | None = None) -> dict:
@@ -1016,9 +1018,11 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
         old = os.environ.get(TV.ENV)
         if not views:
             os.environ[TV.ENV] = "0"
+        t = time.perf_counter()
         try:
             return _run(*args[:2], False, *args[3:], _view_drop=drop, _draft=True)
         finally:
+            TM.whole(f"pass {len(passes) + 1}" if views else "pass without the alliance views", time.perf_counter() - t)
             if old is None:
                 os.environ.pop(TV.ENV, None)
             else:
@@ -1080,13 +1084,15 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
     if sheet:
         from .track_appearance import identity_sheet
 
-        ident = json.loads((od / "identities.json").read_text())
-        tr = pd.read_csv(od / "tracks.csv")
-        fm = ST.frame_map(match_id)
-        identity_sheet(match_id, tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())], ident)
+        with TM.part("sheet of robot pictures"):
+            ident = json.loads((od / "identities.json").read_text())
+            tr = pd.read_csv(od / "tracks.csv")
+            fm = ST.frame_map(match_id)
+            identity_sheet(match_id, tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())], ident)
     return rep
 
 
+@TM.part("detections and tracklets")
 def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
          auto_identity: bool | None = None, position_offset: float | None = None,
          identity_source: str | None = None, _view_drop: frozenset | None = None, _draft: bool = False) -> "dict | Draft":
@@ -1170,6 +1176,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     log.update(lg)
     from . import track_joint as TJ
 
+    TM.mark("alliance views in the tracker")
     joint, jo, jlog = None, None, {}
     use_joint = TJ.active(match_id)
     if use_joint:   # all views as equal witnesses (track_joint.py): field pieces a view shows to be one robot joined
@@ -1215,6 +1222,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
               f"{vlog.get('view_tracklets', 0)} view tracklets"
               + (f" (not used: {w})" if (w := (vlog.get("observations") or {}).get("skipped")) else ""), flush=True)
 
+    TM.mark("names and colours on the tracklets")
     feats = None
     app_cost = None
     app, app_mode = None, "q"
@@ -1316,7 +1324,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if use_appearance:
         from .track_appearance import load_or_compute_features
 
-        feats = _once("features", lambda: load_or_compute_features(match_id, d if fm.empty else d.assign(frame=d.vframe), v_lo, v_end))
+        with TM.part("robots' colours"):
+            feats = _once("features", lambda: load_or_compute_features(match_id, d if fm.empty else d.assign(frame=d.vframe), v_lo, v_end))
         app = tracklet_appearance(tracks, d, feats)
         # automatic identity: FRC_IDENTITY_APP = q95 (default) | qNN | q (= q75, the hand-read rule and the
         # automatic one before 2026-12-04) | min | off (no appearance cost); hand reads only: always q
@@ -1353,6 +1362,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         from .track_milp import Relax
 
         relax = Relax(weight=rw, sure=rsure)
+    TM.mark("joining the tracklets (solver)")
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
                   relax=relax, held=joint.held if joint is not None else None,
                   core=tl_core)
@@ -1360,6 +1370,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
     # Also: a team the official record disqualified, and a team listed in no_show_checks.json (checked on video).
+    TM.mark("no-shows (and joining again)")
     from .track_noshow import (LIST_FILE, absent_teams, alliance_presence, chain_share, checked_doubtful, checked_list, checked_played,
                                decide, disqualified)
 
@@ -1444,6 +1455,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             first_rank[al] = ranks
         print(f"no-show rule: {', '.join(f'{al} {t}' for al, ts in absent.items() for t in ts)} judged absent; "
               f"alliance re-stitched with {' and '.join(str(3 - len(ts)) for ts in absent.values())} robot(s)", flush=True)
+    TM.mark("smoothing the paths")
     slot_dets, slot_team, slot_paths = {}, {}, {}
     slot_vdets: dict = {}
     absent_slots = {}
@@ -1600,6 +1612,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         log["views_tracker"]["speed_check"] = slog
         log["views_tracker"]["dropped_speed"] = len(slog)
     log["coast_constraints"] = clog
+    TM.mark("making the rows")
     frames_out = frames[frames >= m_start]
     t_out = np.round(fm.to_v(frames_out) / cfg.FPS, 4)   # video time (frames_out are match frames until written)
     out_start = int(np.searchsorted(frames, m_start))
@@ -1697,6 +1710,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         log["views_tracker"]["robot_frames_view_seen"] = int((tr.pos_state == "v").sum())
         log["views_tracker"]["view_observations_used"] = len(view_rows)
 
+    @TM.part("names, and writing the tracks")
     def finish() -> dict:
         nonlocal d, slot_dets, tr
         # ---- identities
@@ -1760,6 +1774,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
 
         from .track_report import robot_summary, verify
 
+        TM.mark("checks and report")
         summ = robot_summary(match_id, tr_kept, ev,
                              doubtful={s for s in SLOTS if isinstance(ident.get(s), dict) and ident[s].get("doubtful")})
         summ.to_csv(od / "robot_summary.csv", index=False)
@@ -1788,6 +1803,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         if sheet:
             from .track_appearance import identity_sheet
 
+            TM.mark("sheet of robot pictures")
             identity_sheet(match_id, tr_kept, ident)
         print(f"done ({time.time() - t_start:.0f}s, peak RSS {_peak_rss_mb():.0f} MB)", flush=True)
         return rep

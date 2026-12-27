@@ -24,6 +24,7 @@ import json
 import cv2
 import numpy as np
 
+from . import timing as TM
 from .config import DEFAULT_MATCH_ID, FIELD_VIEW, out_dir, work_dir
 from .video import crop, iter_frames
 
@@ -553,6 +554,7 @@ def _pinned_start(fit_pts, trusted, pin):
     return cam, float(np.sqrt(np.mean(np.sum(r ** 2, 1)))) if len(r) else float("nan")
 
 
+@TM.part("points and lines of the field")
 def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True, trusted=None,
                trusted_source: str | None = None, pin_free: tuple = (), fit_prior: str = "rectilinear") -> dict:
     """landmarks.json for a new camera position with as little hand work as possible (see block comment above).
@@ -583,8 +585,10 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                 start = max(0, int(ev["match_start"]))
             if ev.get("match_end") is not None:
                 stop = int(ev["match_end"])
-        frames, med, pre = build_reference(match_id, save_samples=False, start=start, stop=stop)
-        tags = detect_tags(frames)
+        with TM.part("reading the video for the fit"):
+            frames, med, pre = build_reference(match_id, save_samples=False, start=start, stop=stop)
+        with TM.part("looking for the tags"):
+            tags = detect_tags(frames)
         tags_path.write_text(json.dumps({str(k): v for k, v in tags.items()}, indent=1))
         del frames
     imgs = {"median": med, "prematch": pre}

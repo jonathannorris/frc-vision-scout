@@ -64,6 +64,7 @@ from ...config import DEFAULT_MATCH_ID, out_dir, work_dir
 from ... import config as cfg
 from ...field import load_calibration, zone_of
 from ... import native
+from ... import timing as TM
 from . import shots_fastfit as FAST
 from .shots_detect import Linker, above_window_rows, area_max, detect_blobs
 from .shots_fit import BALL_R, FL_MAX, RayModel, crossing_time, fit_anchored, fit_floor, fit_free, trajectory
@@ -309,6 +310,7 @@ def extract(match_id: str, f_start: int, f_stop: int, rm: RayModel, rob: RobotTa
             take(link.step(f, blobs))
     done = None if seen is None else native.use("link_blobs", [f for f, _ in seen], [b for _, b in seen])
     take([c for f, blobs in seen or () for c in link.step(f, blobs)] + link.flush() if done is None else done)
+    TM.mark("fitting the flights")
     if FAST.enabled("batch"):
         t_fit = time.time()
         # one camera call for all points (elementwise per point, so the same rays as per tracklet)
@@ -974,7 +976,9 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
             if n_video:
                 f_stop = max(rob.f1 + 1, min(f_stop, n_video))
             rob.tail = f_stop - 1 - rob.f1
-    frags, stats = extract(match_id, f_start, f_stop, rm, rob, verbose)
+    with TM.part("moving fuel (kept, else from the video)"):
+        frags, stats = extract(match_id, f_start, f_stop, rm, rob, verbose)
+    TM.mark("joining and judging the flights")
     stats["stream_frames"] = [int(f_start), int(f_stop - 1)]
     ap = attrib_params(match_id)
     if ap["low_camera"] is not None:   # FRC_SHOTS_ATTRIB (experiment 72): what the attribution used
@@ -1076,6 +1080,7 @@ def dedupe_rows(rows: list[dict]) -> tuple[list[dict], int]:
     return [r for k, r in enumerate(rows) if k not in drop], len(drop)
 
 
+@TM.part("tracks and camera")
 def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: int | None = None,
         verify: bool = True) -> dict:
     cfg.use_match(match_id)
@@ -1088,6 +1093,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: in
     rob = RobotTable(tracks)
     L, stats = detect_launches(match_id, f_start, f_stop)
     partial = f_start is not None or f_stop is not None
+    TM.mark("writing the tables")
     rep = write_outputs(match_id, L, stats, tracks, rob, frames=[int(f_start or rob.f0), int((f_stop or rob.f1 + 1) - 1)],
                         partial=partial, verify=verify)
     rep["runtime_s"] = round(time.time() - t0, 1)
@@ -1135,7 +1141,8 @@ def write_outputs(match_id: str, L: pd.DataFrame, stats: dict, tracks: pd.DataFr
     rep["parameters"].update({"FPS": cfg.FPS, "fit.FPS": cfg.FPS})   # per match (config.use_match)
     if verify and not partial:
         from .shots_verify import verify_all
-        rep["verification"] = verify_all(match_id, L, S, rob)
+        with TM.part("checks against hand labels"):
+            rep["verification"] = verify_all(match_id, L, S, rob)
     return rep
 
 

@@ -66,6 +66,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from . import timing as TM
 from .config import WORK_DIR, load_match_info, out_dir, work_dir
 from .video import iter_frames, iter_frames_selected, match_video_info
 
@@ -438,7 +439,7 @@ def _prefetched(it, depth: int = 40):
     keeps its frames in memory (experiment 105)."""
     from .parallel import prefetch
 
-    yield from prefetch(it, depth)
+    yield from prefetch(it, depth, "pictures on their way to the network (processor time of its thread)")
 
 
 def other_camera_frames(match_id: str) -> set[int]:
@@ -536,6 +537,7 @@ def _timed(it, spent: dict, what: str):
 LAST_RUN: dict = {}   # frames read and timing of the last run() in this process (read by batch.task_detect)
 
 
+@TM.part("detector's pass, the rest of its loop")
 def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: float = 0.01,
         batch: int | None = None, stop: int | None = None, out_csv: Path | None = None,
         det: YoloRobotDetector | None = None, prefetch: bool | None = None, taps=None) -> Path:
@@ -617,6 +619,11 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     out = out_csv or out_dir(match_id) / "detections.csv"
     df.to_csv(out, index=False)
     spent["table"] = time.perf_counter() - t
+    for name, k in (("waiting for the next picture", "decoder_wait"), ("network on the field picture", "network_field"), ("handing batches to the helpers", "hand_on"),
+                    ("writing the detections", "table")):
+        TM.add(name, spent[k])
+    for name, s in getattr(taps, "clocked", dict)().items():
+        TM.add(name, s)
     sec = time.time() - t0
     LAST_RUN.clear()
     if method == "yolo":

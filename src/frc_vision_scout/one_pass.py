@@ -16,12 +16,14 @@ video as before. Only a full card (gpu_share) stops the pass: the whole stage is
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config as cfg
+from . import timing as TM
 from .parallel import offload
 
 ENV = "FRC_ONE_PASS"
@@ -65,7 +67,7 @@ class Behind:
 
     def __init__(self, wait: int | None = None):
         self.pool, self.jobs, self.room = ThreadPoolExecutor(1, initializer=self._here), [], threading.Semaphore(wait or self.WAIT)
-        self.error, self.thread = None, None
+        self.error, self.thread, self.name = None, None, None      # name: for the stage's times
         self.waited = 0.0             # seconds give() had to wait
 
     def _here(self):
@@ -98,7 +100,13 @@ class Behind:
         self.jobs.append(j)
 
     def results(self) -> list:
+        cpu = None
+        if self.name:
+            with contextlib.suppress(RuntimeError):      # dropped before
+                cpu = self.pool.submit(time.thread_time)      # the last job: what the helper's thread has worked in all
         self.pool.shutdown()          # waits for all of them
+        if cpu is not None:
+            TM.beside(f"helper {self.name} (processor time of its thread)", cpu.result())
         self._check()
         return [j.result() for j in self.jobs]
 
@@ -135,13 +143,18 @@ def memory_free() -> float | None:
 
 
 def helper(part: str, wait: int | None = None):
-    return Behind(wait) if offload(part) else Inline()
+    if not offload(part):
+        return Inline()
+    b = Behind(wait)
+    b.name = {"after": "behind the network", "fuel": "looking for fuel in flight", "finish": "writing the files", "headings": "cutting the robots' pictures"}.get(part, part)
+    return b
 
 
 class Views:
     """The alliance-view pass and the headings; in a layout without views the headings of the field picture alone."""
 
     name = "views"
+    headings_s = 0.0      # of finish()
 
     def __init__(self, m: str, det, looker=None, search=None):
         from . import headings as H, views as V
@@ -204,6 +217,7 @@ class Colours:
         self.m, self.step = m, APP_STEP
         self.lo, self.hi, _ = track_window(load_summary(m)["events"], video_frames(m))
         self.work = Behind()
+        self.work.name = "robots' colours"
 
     def add(self, i, fr):
         pass
@@ -317,6 +331,8 @@ class Taps:
     WAIT batches of frames (100 MB each) late, so a part must not share what its two methods change."""
 
     WAIT = 2
+    TOLD = {"views": "alliance views and headings", "crops": "bumper pictures", "balls": "fuel for the attempts", "fuel": "fuel in flight", "looks": "robots' pictures",
+            "colours": "robots' colours"}      # the parts in the stage's times
     ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
     lock = threading.Lock()
     owner = after = files = None      # the thread that made it; the helpers of flushed() and finish()
@@ -398,6 +414,7 @@ class Taps:
         for p in list(self.parts):
             self._try(p.name, lambda p=p: p.flushed(idx, frames, rows), p)
 
+    @TM.part("end of the pass")
     def finish(self) -> dict:
         """After detections.csv is written."""
         t0, self.ends = time.perf_counter(), {}
@@ -405,10 +422,12 @@ class Taps:
         def end(p):
             t = time.perf_counter()
             try:
-                return self._try(p.name, p.finish, p)
+                with TM.part(f"end of the pass: {self.TOLD.get(p.name, p.name)}"):
+                    return self._try(p.name, p.finish, p)
             finally:
                 self.ends[p.name] = time.perf_counter() - t
 
+        TM.mark("end of the pass: waiting for the helpers")
         self.after.results()
         self.ends["waiting"] = time.perf_counter() - t0
         parts = list(self.parts)
@@ -422,6 +441,11 @@ class Taps:
         self.ends["all"] = time.perf_counter() - t0
         self.split = self._split()
         return self.out
+
+    def clocked(self) -> dict:
+        """add() so far, for the stage's times: the network calls in it, and the rest."""
+        net = sum(v for p in list(self.parts) if hasattr(p, "spent") for v in p.spent().get("network", {}).values())
+        return {"network on the alliance views": net, "alliance views and bumper pictures, frame by frame": max(0.0, self.added - net)}
 
     def _split(self) -> dict:
         """Where the time went, in seconds, for status.json. A part that was given up is not in it."""

@@ -16,6 +16,8 @@
   A second pass over some matches of an event (new camera fits, names again): an entry with "run" (its own name; staged/<run>/,
   packs/<run>.tar.gz), "matches", "library_from" (the matcher's photo store of the first run: a match uses the photos of the
   matches before it, also of those that are not run again) and "env" (settings of this entry only, e.g. FRC_VIEWS_CAMERA_POOL)
+  times   where the time went, of the matches and of the queue around them, in <root>/timing/<entry>.json and in the log (timing_report.py). It is
+          written before the folders are packed and stays
   pack    with "pack": true for the event, its working folders become one checked packs/<event>.tar.gz ("keep_folders": true
           leaves the folders too); with `packs_to` set, a compared copy goes there
 
@@ -50,6 +52,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import timing as TM
 from .seasons import AFTER_TRACK
 
 POLL_S = 2.0
@@ -300,7 +303,7 @@ class Queue:
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
         for k, v in (("tries", {}), ("left_out", {}), ("looks", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}),
-                     ("to_pack", []), ("yields", [])):
+                     ("to_pack", []), ("yields", []), ("timing", {})):
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
         self.child: subprocess.Popen | None = None
@@ -316,6 +319,7 @@ class Queue:
         self.two_wait, self.two_short = 0.0, []       # not before; when memory stopped it
         self.stopping = False
         self.last_give = 0.0
+        self.ev_t0: float | None = None               # since when the entry being run is run, as far as it is not in state["timing"] yet
 
     # ----------------------------------------------------------------- state
     def log(self, msg: str) -> None:
@@ -328,6 +332,65 @@ class Queue:
     def save(self, **kw) -> None:
         self.state.update(kw, updated_at=now())
         write_json(self.root / "state.json", self.state)
+
+    # ----------------------------------------------------------------- where the queue's own time goes (timing_report.py shows it)
+    def spent(self, what: str, s: float, e: str | None = None) -> None:
+        """Seconds of this daemon for an entry (default: the one being run): its steps, pauses, copies. "beside: ...": a process beside the steps, not part of the
+        whole. Written with the next save(); an entry that is finished has them in its timing file."""
+        e = e or (self.rid(self.ev) if self.ev else "between events")
+        p = self.root / "timing" / f"{e}.json"
+        going = self.state.setdefault("timing", {})
+        d = None if e in going else read_json(p)
+        q = d.setdefault("queue", {}) if isinstance(d, dict) else going.setdefault(e, {})
+        v = q.setdefault("spent", {}).get(what, [0, 0])
+        q["spent"][what] = [round(v[0] + s, 1), v[1] + 1]
+        if d:
+            write_json(p, d)
+
+    def clocked(self, what: str, fn):
+        t = time.time()
+        try:
+            return fn()
+        finally:
+            self.spent(what, time.time() - t)
+
+    def whole(self) -> None:
+        """The time since the entry was begun or gone on with, into its account."""
+        if self.ev_t0 is not None and self.ev:
+            q, t = self.state.setdefault("timing", {}).setdefault(self.rid(self.ev), {}), time.time()
+            q["whole_s"], self.ev_t0 = round(q.get("whole_s", 0) + t - self.ev_t0, 1), t
+
+    def event_times(self, ev: dict) -> dict | None:
+        """The summary of the entry's matches, read before their folders may go. Nothing here may stop the queue."""
+        try:
+            from . import timing_report as TR
+
+            sts = [{**st, "match": m} for m in self.matches(ev) if (st := read_json(self.out / m / "status.json"))]
+            return TR.summary(sts, title=self.rid(ev)) if sts else None
+        except Exception as e:                        # noqa: BLE001
+            self.log(f"{self.rid(ev)}: times not summed up: {type(e).__name__}: {e}")
+            return None
+
+    def keep_times(self, ev: dict, got: dict | None) -> None:
+        """timing/<entry>.json: the matches' summary, and what the queue did around them. It stays for good, to be compared with later runs."""
+        e = self.rid(ev)
+        try:
+            from . import timing_report as TR
+
+            self.whole()
+            q = self.state.setdefault("timing", {}).pop(e, {})
+            self.save()
+            if got is None:
+                return
+            p = self.root / "timing" / f"{e}.json"
+            if p.exists():                            # the entry was run before: that one's numbers stay, under the time it was finished
+                old = (read_json(p) or {}).get("finished_at") or datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds")
+                p.replace(p.with_name(f"{e}.{re.sub('[^0-9T]', '', old[:19])}.json"))
+            write_json(p, {"entry": e, "event": ev["event"], "begun_at": self.state["begun"].get(e), "finished_at": now(),
+                           "summary": got, "queue": q})
+            self.log(f"{e}: where the time went\n" + TR.table({**got, "queue": q}))
+        except Exception as x:                        # noqa: BLE001
+            self.log(f"{e}: times not kept: {type(x).__name__}: {x}")
 
     def matches(self, ev: dict) -> list[str]:
         from .batch import match_order_key
@@ -418,9 +481,14 @@ class Queue:
 
     def wait_clear(self) -> None:
         said, said_at = None, 0.0
+        since, kind = time.time(), None               # for spent()
         while True:
             self.check_stop()
             b = self.blocked_between()
+            if (b and b[0]) != kind:
+                if kind:
+                    self.spent(f"paused: {kind}", time.time() - since)
+                since, kind = time.time(), b and b[0]
             if b is None:
                 if said:
                     self.log(f"resumed (was: {said})")
@@ -460,7 +528,7 @@ class Queue:
                                       for m in ms}})
 
     def close_step(self) -> None:
-        os.sync()                                     # outputs on disk before anything counts them as finished
+        self.clocked("writing to the disk", os.sync)  # outputs on disk before anything counts them as finished
         self.save(open_step=None)
 
     def recover(self) -> None:
@@ -472,7 +540,7 @@ class Queue:
                 for m, had in b["done"].items():
                     st = read_json(self.out / m / "status.json")
                     if st is not None:
-                        st["stages"] = {s: r for s, r in st["stages"].items() if s in had}
+                        self.undo(st, had)
                         write_json(self.out / m / "status.json", st)
         self.save(open_beside=None, open_bars=None)
         o = self.state.get("open_step")
@@ -489,9 +557,16 @@ class Queue:
                 shutil.rmtree(self.out / m, ignore_errors=True)
                 self.state["views_done"].pop(m, None)
                 continue
-            st["stages"] = {s: r for s, r in st["stages"].items() if s in had}
+            self.undo(st, had)
             write_json(p, st)
         self.save(open_step=None)
+
+    @staticmethod
+    def undo(st: dict, had: list) -> None:
+        """Only these stages of a status.json count; the time the others took stays noted."""
+        TM.records(st)
+        for s in [s for s in st["stages"] if s not in had]:
+            st["stages"].pop(s)
 
     def step_text(self, at: int) -> str:
         with open(self.root / "logs" / "steps.log", "rb") as fh:
@@ -629,6 +704,9 @@ class Queue:
             s = self.state["seconds"]
             k = "gpu" if gpu else "cpu"
             s[k] = round(s.get(k, 0) + time.time() - t0 - frozen_s, 1)
+            self.spent("step: " + re.sub(r" \S+\.\.\d+$|(?<=pack) .*", "", name), time.time() - t0 - frozen_s)
+            if frozen_s:
+                self.spent("standing still, the PC strained", frozen_s)
             self.save(step=None)
         if code not in (0, 124, None):
             time.sleep(0.3)                           # systemd stops the child together with the daemon: that is no
@@ -763,6 +841,7 @@ class Queue:
         self.two_tried |= set(t["ms"]) - set(good)
         s = self.state["seconds"]
         s["beside"] = round(s.get("beside", 0) + time.time() - t["t0"], 1)
+        self.spent(f"beside: {t['kind']}", time.time() - t["t0"], self.rid(t["ev"]))
         self.save()
         self.log(f"beside: {len(good)} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} in {time.time() - t['t0']:.0f} s")
 
@@ -772,6 +851,7 @@ class Queue:
             return
         t, self.two = self.two, None
         self.end_group(t["p"])
+        self.spent(f"beside: {t['kind']}, stopped", time.time() - t["t0"], self.rid(t["ev"]))
         t["fh"].close()
         os.sync()
         self.save(open_beside=None)
@@ -790,7 +870,7 @@ class Queue:
             if not [m for m in ms if m in self.two["ms"] and not self.ok(m, "detect")]:
                 return                                # it is busy with later ones
             self.save(step="the detector finishes beside")
-            time.sleep(POLL_S / 3)
+            self.clocked("waiting for the detector beside", lambda: time.sleep(POLL_S / 3))
             self.beside_poll()
 
     def tune(self) -> None:
@@ -812,7 +892,7 @@ class Queue:
             wait = self.cfg["gpu_pause_s"] - (time.time() - self.last_give)
             if wait > 0:
                 self.save(step=f"pause between GPU holds ({wait:.0f} s)")
-                self.sleep(wait)
+                self.clocked("pause between GPU holds", lambda: self.sleep(wait))
             self.wait_clear()
             if self.lock.take():
                 break
@@ -947,7 +1027,7 @@ class Queue:
             if ready():
                 detect(once=True)
             else:
-                self.sleep(POLL_S)
+                self.clocked("waiting for the score bars", lambda: self.sleep(POLL_S))
                 self.bars_poll()
         detect()
         while todo("overlay", "calibration"):
@@ -1178,6 +1258,7 @@ class Queue:
                 copy_atomic(src / f, tmp / f)
             os.replace(tmp, dst)
             shutil.rmtree(src, ignore_errors=True)    # the export is in staged/ now
+            self.say_times(m)
             # 5.5 MB picture of the matcher's tracker pre-pass; nothing reads it after the final track
             (self.work / m / "matcher" / "track_noreads" / "identity_sheet.png").unlink(missing_ok=True)
             gaps = self.long_gaps(dst)
@@ -1185,6 +1266,17 @@ class Queue:
                 self.state["looks"] = {k: v for k, v in self.state["looks"].items() if k != m} | ({m: gaps} if gaps else {})
                 self.save()
             self.log(f"{m}: done" + (f", LOOK: {gaps}" if gaps else ""))
+
+    def say_times(self, m: str) -> None:
+        """One line on where the match's time went."""
+        try:
+            from . import timing_report as TR
+
+            st = read_json(self.out / m / "status.json") or {}
+            if (st.get("timing") or {}).get("setups"):
+                self.log(f"{m}: {TR.line(st)}")
+        except Exception as e:                        # noqa: BLE001 - numbers must not stop the queue
+            self.log(f"{m}: times not summed up: {type(e).__name__}: {e}")
 
     @staticmethod
     def long_gaps(folder: Path) -> str:
@@ -1256,6 +1348,7 @@ class Queue:
         os.sync()
         self.save(open_bars=None)
         self.no_bar([m for m in k["ms"] if not self.ok(m, "overlay", "calibration")])
+        self.spent("beside: score bars", time.time() - k["t0"])
         self.log(f"score bars beside: {sum(self.ok(m, 'overlay', 'calibration') for m in k['ms'])} of {len(k['ms'])} read in {time.time() - k['t0']:.0f} s")
 
     def bars_end(self, why: str) -> None:
@@ -1268,6 +1361,7 @@ class Queue:
         os.sync()
         self.save(open_bars=None)
         self.bars_wait = time.time() + 60
+        self.spent("beside: score bars, stopped", time.time() - k["t0"])
         self.log(f"score bars beside: stopped, {why}")
 
     def no_bar(self, ms: list[str]) -> None:
@@ -1318,6 +1412,7 @@ class Queue:
             self.state["packed"][k["e"]] = now()
             if k["direct"]:
                 self.state["packs_sent"][k["e"]] = now()
+            self.spent("beside: pack", time.time() - k["t0"], k["e"])
             self.log(f"{k['e']}: pack written to {k['to'].parent} and compared, {time.time() - k['t0']:.0f} s beside the work")
         self.save(to_pack=[x for x in self.state["to_pack"] if x != k["e"]])
 
@@ -1452,6 +1547,7 @@ class Queue:
             return False
         self.ev = ev
         self.log(f"{r}: detection and alliance views ahead of its turn")
+        self.ev_t0 = time.time()
         self.save(event=None, paused_why=None)
         self.begin(ev)
         self.wait_clear()
@@ -1459,6 +1555,8 @@ class Queue:
         self.detected(ev)
         self.views(ev)
         self.state["ahead_done"][r] = now()
+        self.whole()
+        self.ev_t0 = None
         self.save()
         return True
 
@@ -1536,10 +1634,12 @@ class Queue:
         e, self.ev = self.rid(ev), ev
         self.save(event=e, paused_why=None)
         self.log(f"{e}: start or go on")
+        self.ev_t0 = time.time()
+        self.state.setdefault("timing", {}).setdefault(e, {})      # so that nothing goes into the file of an earlier run of the entry
         self.begin(ev)
         self.page()
         self.wait_clear()
-        self.seed(ev)
+        self.clocked("copying the inputs", lambda: self.seed(ev))
         self.tune()
         # one field camera: no match waits for another's alliance-view fit, so the event can go group by group, each detected while the one before is named
         grouped = self.cfg["overlap"] and ev.get("one_camera") and ev.get("seed_from")
@@ -1560,6 +1660,7 @@ class Queue:
             if not self.crowded() or i + n >= len(ms):   # else what is left goes into the next group's hold
                 self.final(ms[:i + n])
             self.page()
+        times = self.event_times(ev)                  # before the folders go
         if ev.get("pack") and ev.get("keep_folders") and self.cfg["pack_beside"]:
             self.save(to_pack=[x for x in self.state["to_pack"] if x != e] + [e])
         elif ev.get("pack"):
@@ -1569,6 +1670,8 @@ class Queue:
                                         "left_out": {m: self.state["left_out"][m] for m in ms if self.left_out(m)}}
         self.save()
         self.log(f"{e}: finished, {len(d)} of {len(ms)} matches")
+        self.keep_times(ev, times)
+        self.ev_t0 = None
         self.page()
         self.send_packs()
 
@@ -1624,6 +1727,7 @@ class Queue:
             if self.child is not None:
                 self.kill_child()
             self.lock.give()
+            self.whole()
             self.save(running=False, stopped_why=why, step=None, pid=None)
             self.log(f"daemon ended: {why}")
             if bad:

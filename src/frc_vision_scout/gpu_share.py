@@ -14,6 +14,8 @@ import random
 import sys
 import time
 
+from . import timing as TM
+
 ENV = "FRC_GPU_SHARED"
 TRIES = 40
 BLOCKING_SYNC = 4      # CU_CTX_SCHED_BLOCKING_SYNC, cuda.h
@@ -71,4 +73,5 @@ def call(fn, wait_s: tuple[float, float] = (4.0, 12.0)):
         release()       # once more: here the error, and with it the failed step's tensors, is gone
         s = random.uniform(*wait_s)
         print(f"the card is full; the same step again in {s:.0f} s (try {i + 2} of {TRIES})", flush=True)
-        time.sleep(s)
+        with TM.part("waiting for room on the card"):
+            time.sleep(s)

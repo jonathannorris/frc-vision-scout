@@ -14,7 +14,7 @@ Videos are read in place from the NAS archive (--nas, FRC_NAS_DIR, or the first 
 <nas>/manifest_all.csv. Nothing is ever written there. Match ids are full TBA match keys (2026onham_qm22). Teams and
 official fuel come from the TBA cache in data/tba/ (event__<event>__matches.json); no network, no TBA key.
 
-Stages per match (status in data/out/<match>/status.json, one record per stage):
+Stages per match (status in data/out/<match>/status.json, one record per stage, with its times: timing.py):
   precheck     layout check on ~10 frames: 1920x1080 (another 16:9 size from 700 rows on is enlarged to it, video.py), split view (field camera on top, seam at row ~540) and the
                score bar -> verdict layout_unsupported / no_bar instead of garbage
   overlay      score bar (overlay.py); no match start/end -> verdict no_bar
@@ -48,7 +48,7 @@ separate process. Re-running skips stages recorded ok (or whose outputs already 
 ones, and re-runs everything downstream of a re-run stage. --force / --from STAGE re-run on purpose.
 
 Per event (data/work/batch/events/<event>/): status.jsonl and status.csv (one row per match), cameras.json (which
-matches share a camera position), videos.csv (from prepare), batch.log.
+matches share a camera position), timing.json (where the time went, timing_report.py), videos.csv (from prepare), batch.log.
 Verdicts: ok_no_identity (all stages done; no bumper reads, so slots R1..B3 have no team), ok (with identities),
 with --identity: ok_auto_identity (identity.json needs no check) or needs_identity_check (flags = its reasons),
 needs_calibration_review, needs_calibration (reuse refused and automatic calibration off / failed limit / refused,
@@ -72,6 +72,7 @@ from pathlib import Path
 
 from . import config as cfg
 from . import gpu_share, stage_limit
+from . import timing as TM
 from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
 from .seasons import AFTER_TRACK, YEAR
@@ -340,8 +341,8 @@ def load_status(m: str) -> dict:
     st = read_json(status_path(m)) or {}
     st.setdefault("match", m)
     st.setdefault("event_key", event_of(m))
-    st.setdefault("stages", {})
     st.setdefault("info", {})
+    TM.records(st)
     return st
 
 
@@ -390,15 +391,16 @@ def stage_done(st: dict, stage: str) -> bool:
     return False
 
 
-def stage_rec(status: str, t0: float, **kw) -> dict:
-    return {"status": status, "seconds": round(time.time() - t0, 1), "at": now(), **kw}
+def stage_rec(status: str, t0: float, clock: TM.Clock | None = None, **kw) -> dict:
+    """clock: the stage's own; its record then says where the time went ("timing", timing.py)."""
+    return {"status": status, "seconds": round(time.time() - t0, 1), "at": now(), **kw, **({"timing": clock.doc()} if clock else {})}
 
 
-def failure_rec(t0: float, e: BaseException) -> dict:
+def failure_rec(t0: float, e: BaseException, clock: TM.Clock | None = None) -> dict:
     tb = traceback.format_exception(type(e), e, e.__traceback__)
     tail = "".join(tb).rstrip().splitlines()[-TRACEBACK_LINES:]
     msg = str(e) if not isinstance(e, SystemExit) else str(e.code)
-    return stage_rec("failed", t0, error=f"{type(e).__name__}: {msg}"[:1500], traceback_tail=tail)
+    return stage_rec("failed", t0, clock, error=f"{type(e).__name__}: {msg}"[:1500], traceback_tail=tail)
 
 
 @contextlib.contextmanager
@@ -420,16 +422,17 @@ def run_stage_fn(name: str, fn, results: dict) -> bool:
     t0 = time.time()
     print(f"--- {name} {now()}", flush=True)
     stage_limit.started(name, results)
-    try:
-        r = fn()
-        results[name] = stage_rec("ok", t0, **({"result": r} if r is not None else {}))
-        return True
-    except KeyboardInterrupt:
-        raise
-    except BaseException as e:   # noqa: BLE001 - SystemExit from cli.check_inputs, anything from a stage
-        traceback.print_exc()
-        results[name] = failure_rec(t0, e)
-        return False
+    with TM.stage() as clock:
+        try:
+            r = fn()
+            results[name] = stage_rec("ok", t0, clock, **({"result": r} if r is not None else {}))
+            return True
+        except KeyboardInterrupt:
+            raise
+        except BaseException as e:   # noqa: BLE001 - SystemExit from cli.check_inputs, anything from a stage
+            traceback.print_exc()
+            results[name] = failure_rec(t0, e, clock)
+            return False
 
 
 # ============================================================================ precheck (layout)
@@ -442,13 +445,15 @@ def layout_check(m: str, n: int = 10) -> dict:
     layout, the bar on normalised frames). Without one, when the standard layout fails, recognise_layout() tries the
     known others (a full-frame camera, the large bar at the bottom or top) and, when one fits, writes it to match.json
     "broadcast" so every stage reads the match through layout.normalise. The standard path's result is unchanged."""
-    import cv2
-    import numpy as np
+    with TM.part(TM.LOADING):
+        import cv2
+        import numpy as np
 
-    from . import layout as LAYOUT
-    from .overlay import bar_visible
-    from .video import open_video
+        from . import layout as LAYOUT
+        from .overlay import bar_visible
+        from .video import open_video
 
+    TM.mark("reading pictures from the video")
     vp = cfg.video_path(m)
     if not vp.exists():
         raise FileNotFoundError(f"no video for {m}: {vp} (local video folder, or FRC_NAS_DIR / --nas)")
@@ -490,7 +495,8 @@ def layout_check(m: str, n: int = 10) -> dict:
     else:
         info.update(layout="ok", reason=None)
     if info["layout"] != "ok" and not given and raw:
-        found, evidence = recognise_layout(m, raw, split_ok)
+        with TM.part("recognising the layout"):
+            found, evidence = recognise_layout(m, raw, split_ok)
         info["layout_search"] = evidence
         if found is not None:
             add_match_json_key(m, "broadcast", found.as_dict())
@@ -661,7 +667,8 @@ def task_pre(m: str, todo: list[str], measure: bool) -> dict:
                 return {"stages": res, "info": info}
         if "overlay" in todo:
             def ov():
-                from . import overlay
+                with TM.part(TM.LOADING):
+                    from . import overlay
 
                 overlay.run(m)
                 ev = overlay.load_summary(m)["events"]
@@ -670,11 +677,13 @@ def task_pre(m: str, todo: list[str], measure: bool) -> dict:
                 return {"stages": res, "info": info}
         if measure:
             def meas():
-                import numpy as np
+                with TM.part(TM.LOADING):
+                    import numpy as np
 
-                from . import field
+                    from . import field
 
                 t = field.reuse_measure(m)
+                TM.mark("writing the measurement")
                 np.savez_compressed(match_batch_dir(m) / "reuse_measure.npz", early_median=t["early_median"],
                                     frames_sampled=t["frames_sampled"], step=t["step"], shift_frames=t["shift_frames"],
                                     **{f"tag_{k}": v for k, v in t["tag_centres"].items()})
@@ -718,9 +727,10 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     an event, or `run --allow-camera-move`)."""
     res: dict = {}
     t0 = time.time()
-    with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")):
-        from . import field, field_landmarks
-        from . import layout as LAYOUT
+    with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")), TM.stage() as clock:
+        with TM.part(TM.LOADING):
+            from . import field, field_landmarks
+            from . import layout as LAYOUT
 
         od = cfg.out_dir(m)
         lm = od / "landmarks.json"
@@ -767,7 +777,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
             if c is None:
                 if lm.exists() and tries[0][0] != "existing landmarks.json":   # a re-run starts afresh
                     lm.replace(od / "landmarks_refused.json")
-                res["calibration"] = stage_rec("needs_calibration", t0, attempts=attempts,
+                res["calibration"] = stage_rec("needs_calibration", t0, clock, attempts=attempts,
                                                error="automatic calibration refused: " + " | ".join(
                                                    a["reason"] for a in attempts if a.get("reason")))
                 return {"stages": res}
@@ -788,18 +798,19 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
             try:            # a fit holds for the match only while the broadcast keeps its layout: looked at once per fit
                 from . import layout_change
 
-                rec["layout_change"] = layout_change.look(m)
+                with TM.part("does the picture change during the match"):
+                    rec["layout_change"] = layout_change.look(m)
             except Exception as e:  # noqa: BLE001 - a warning less, never a failed stage
                 print(f"layout change not looked at: {e!r}", flush=True)
             write_json_atomic(od / "calibration_batch.json", rec)
-            res["calibration"] = stage_rec("ok", t0, result={
+            res["calibration"] = stage_rec("ok", t0, clock, result={
                 "source": "auto_fit", "root": m, "pinned_to": rec["pinned_to"],
                 **{k: rec[k] for k in ("method", "camera_position_m", "residual_px", "heldout_px")}})
         except KeyboardInterrupt:
             raise
         except BaseException as e:  # noqa: BLE001
             traceback.print_exc()
-            res["calibration"] = failure_rec(t0, e)
+            res["calibration"] = failure_rec(t0, e, clock)
     return {"stages": res}
 
 
@@ -818,10 +829,11 @@ def task_fit_rule(ek: str, matches: list[str]) -> dict:
     try:
         ed = event_dir(ek)
         ed.mkdir(parents=True, exist_ok=True)
-        out = fit_rule.apply(ek, matches, log=lines.append)
+        with TM.stage() as clock:
+            out = fit_rule.apply(ek, matches, log=lines.append)
         with open(ed / "fit_rule.log", "a") as fh:
             fh.write(f"{now()} {fit_rule.setting()} over {len(matches)} matches\n" + "\n".join(lines) + "\n")
-        return {"fit_rule": out}
+        return {"fit_rule": out, "timing": clock.doc()}
     except Exception as e:  # noqa: BLE001 - the fits are then left for review, as without the rule
         traceback.print_exc()
         return {"error": f"{type(e).__name__}: {e}", "log": lines[-20:]}
@@ -838,7 +850,8 @@ def _looker():
     from . import headings as H
 
     if not _LOOK:
-        _LOOK.append(H.looker_or_none())
+        with TM.part("loading the headings' networks"):
+            _LOOK.append(H.looker_or_none())
     return _LOOK[0]
 
 
@@ -847,25 +860,27 @@ def task_detect(m: str, stop: int | None) -> dict:
     res: dict = {}
     with match_log(m, "detect"):
         def det():
-            from . import detect
+            with TM.part(TM.LOADING):
+                from . import detect, one_pass
 
             w = detect.weights_for(m)
             if w not in _DET:   # one detector per weights file (a composite layout may have its own), loaded once
-                _DET[w] = detect.YoloRobotDetector(w)
+                with TM.part("loading the detector"):
+                    _DET[w] = detect.YoloRobotDetector(w)
                 print("detector:", _DET[w].settings, flush=True)
             det_ = _DET[w]
             band = detect.detect_band(m)
-            from . import one_pass
-
             t = time.time()
-            taps = one_pass.Taps(m, det_, _looker()) if one_pass.enabled() and stop is None else None
+            with TM.part("setting up the pass"):
+                taps = one_pass.Taps(m, det_, _looker()) if one_pass.enabled() and stop is None else None
             try:
                 detect.run(m, det=det_, stop=stop, taps=taps)
                 shared = taps.finish() if taps else {}
             finally:
                 if taps:
                     taps.drop()
-            n = detection_stats(m)
+            with TM.part("counting the detections"):
+                n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
             return {"band": list(band), "band_source": band_source(m), "settings": det_.settings,
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
@@ -929,7 +944,8 @@ def task_identify(m: str, over: dict | None = None) -> dict:
     res: dict = {}
     with match_log(m, "identify"):
         def ident():
-            from . import cli, identity
+            with TM.part(TM.LOADING):
+                from . import cli, identity
 
             cli.check_inputs("identify", m)
             doc = identity.run(m, force=True, split=identity.split_enabled(), **(over or {}))
@@ -966,7 +982,8 @@ def task_pretrack(m: str) -> dict:
     res: dict = {}
     with match_log(m, "identify: tracker pass (CPU worker)"):
         def pre():
-            from . import identity
+            with TM.part(TM.LOADING):
+                from . import identity, track  # noqa: F401 - what the pass will ask for
 
             return identity.pretrack_cpu(m)
         run_stage_fn("pretrack", pre, res)
@@ -1014,10 +1031,10 @@ def task_balls(m: str) -> dict:
     from .seasons.y2026 import view_launches as VL
 
     t = time.time()
-    with open(match_batch_dir(m) / "balls.log", "w", buffering=1) as fh, contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh):
+    with open(match_batch_dir(m) / "balls.log", "w", buffering=1) as fh, contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh), TM.stage() as clock:
         cfg.use_match(m)
         VL.find_balls(m)
-    return {"seconds": round(time.time() - t, 1)}
+    return {"seconds": round(time.time() - t, 1), "timing": clock.doc()}
 
 
 def band_source(m: str) -> str:
@@ -1036,23 +1053,28 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
         from . import cli
 
         def track():
-            from . import identity_weak, track as T
+            with TM.part(TM.LOADING):
+                from . import identity_weak, track as T
 
             cli.check_inputs("track", m)
-            identity_weak.before_track(m)
+            with TM.part("bumper numbers read weakly"):
+                identity_weak.before_track(m)
             T.run(m)
-            return track_stats(m)
+            with TM.part("counting the tracks"):
+                return track_stats(m)
 
         def shots():
-            from .seasons.y2026 import shots as S
+            with TM.part(TM.LOADING):
+                from .seasons.y2026 import shots as S
 
             cli.check_inputs("shots", m)
             S.run(m)
             return shots_stats(m)
 
         def fuel():
-            from .seasons.y2026 import fuel as F
-            from .seasons.y2026 import fuel_views as FV
+            with TM.part(TM.LOADING):
+                from .seasons.y2026 import fuel as F
+                from .seasons.y2026 import fuel_views as FV
 
             cli.check_inputs("fuel", m)
             if FV.enabled():   # unless FRC_FUEL_FROM_VIEWS=0: the split rests on the launches the alliance views show
@@ -1064,20 +1086,23 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
             return fuel_stats(m)
 
         def figures():
-            from . import render
+            with TM.part(TM.LOADING):
+                from . import render
 
             cli.check_inputs("render", m, video=False)
             render.run(m, video=False)
 
         def export():
-            from . import dashboard_export as D
-            from . import tba as TBA
+            with TM.part(TM.LOADING):
+                from . import dashboard_export as D
+                from . import headings as H
+                from . import tba as TBA
 
-            from . import headings as H
-
-            H.run_extra(m)   # robot headings (nothing with FRC_HEADINGS=0)
+            with TM.part("headings"):
+                H.run_extra(m)   # robot headings (nothing with FRC_HEADINGS=0)
             client = TBA.Client(key_file=None, offline=True)   # cache only: never reads .tba_key, no requests
-            ev = D.fetch_tba([m], client)
+            with TM.part("schedule and official results"):
+                ev = D.fetch_tba([m], client)
             r = D.export_match(m, retries=3, wait=5.0, tba_events=ev, yt=D.YouTubeTitles(offline=True))
             return {"bytes": r["bytes"], "warnings": r["warnings"][:10], "tba_status": r["tba_status"],
                     "youtube": (r.get("youtube") or {}).get("id")}
@@ -1362,6 +1387,13 @@ class Runner(MatcherFirstMixin):
         self.cpu_q: list[tuple[int, int, str, tuple]] = []   # (priority, seq, kind, args)
         self.seq = 0
         self.log_fh = None
+        # where the time goes besides the stages (timing.py): what waits since when, and what runs since when, by (kind, match)
+        self.ready: dict[tuple, float] = {}
+        self.begun: dict[tuple, tuple[float, float, list]] = {}      # (start, seconds waited before it, its stages)
+        self.told: set = set()               # matches whose line of times is in the log
+        self.setup: dict | None = None       # what this run works with (timing.setup), noted in every match it touches
+        self.t_start = time.time()
+        self.split_main: dict[str, dict] = {}      # FRC_BATCH_PRETRACK_CPU: the record of identify's main view until its end views are read
 
     # ----------------------------------------------------------------- logging and status files
     def log(self, msg: str) -> None:
@@ -1432,7 +1464,7 @@ class Runner(MatcherFirstMixin):
         self.refresh(m)
 
     def refresh(self, m: str) -> None:
-        st = self.st[m]
+        st, t = self.st[m], time.perf_counter()
         try:
             collect_info(m, st)
         except Exception as e:  # noqa: BLE001 - status numbers must never stop the batch
@@ -1440,6 +1472,72 @@ class Runner(MatcherFirstMixin):
         st["verdict"], st["flags"] = verdict(st, self.a.until)
         save_status(st)
         write_event_files(event_of(m))
+        tm = st.setdefault("timing", {})       # in the main process, which starts nothing meanwhile; the last time is noted by the next
+        tm["bookkeeping_s"] = round(tm.get("bookkeeping_s", 0) + time.perf_counter() - t, 3)
+
+    # ----------------------------------------------------------------- times (timing.py)
+    def note_waiting(self) -> None:
+        """What waits for a free worker, for the card or for another match, and since when: looked at in every turn of the loop."""
+        t = time.time()
+        for key in ([(q[2], q[3][0]) for q in self.cpu_q] + list(self.det_q)
+                    + [(p, m) for m, p in self.phase.items() if p in ("await_cal", "await_decide")]):
+            self.ready.setdefault(tuple(key), t)
+
+    def waited(self, kind: str, m: str) -> float:
+        t = time.time()
+        return round(max(0.0, t - self.ready.pop((kind, m), t)), 2)
+
+    def timed(self, kind: str, m: str, result: dict) -> None:
+        """A task ended: how long it had waited and how long its process took to begin go into its first stage's record; a stage that could not say
+        anything itself (its worker died or was ended) gets the time since the task, or the stage before it, began."""
+        at, waited, _ = self.begun.pop((kind, m), (None, 0.0, []))
+        if at is None:
+            return
+        if kind == "fitrule":      # m is the event: noted in the first match it was for
+            if result.get("timing") and (ms := self.rule_waiting.get(m)):
+                TM.task(self.st[ms[0]], "rule for the event's camera fits", {**result["timing"], "waited_s": waited})
+            return
+        st = self.st[m]
+        had = st.setdefault("timing", {}).setdefault("setups", [])
+        if self.setup and self.setup not in had:
+            had.append(self.setup)
+        recs = [r for r in (result.get("stages") or {}).values() if isinstance(r, dict)]
+        docs = [r["timing"] for r in recs if r.get("timing")] or ([result["timing"]] if result.get("timing") else [])
+        for r in recs:
+            if not r.get("timing") and r.get("status") == "failed":
+                r["timing"] = TM.cut(max([at] + [TM.seconds(d["end"]) or at for d in docs]), "the worker could not say more")
+                docs = docs or [r["timing"]]
+        if docs:
+            docs[0].update(waited_s=waited, begin_s=round(max(0.0, (TM.seconds(docs[0]["start"]) or at) - at), 2))
+        if kind == "balls":
+            TM.task(st, "fuel search ahead", result.get("timing"))
+        elif kind == "pretrack" and docs:
+            TM.task(st, "tracker pass for the end views", docs[0])
+
+    def say_times(self) -> None:
+        """One line per match when nothing more is to be done for it."""
+        for m, p in self.phase.items():
+            if p in ("done", "stopped") and m not in self.told and self.setup and self.setup in ((self.st[m].get("timing") or {}).get("setups") or []):
+                self.told.add(m)
+                try:
+                    from . import timing_report as TR
+
+                    self.log(f"{m}: {TR.line(self.st[m], self.t_start)}")
+                except Exception as e:  # noqa: BLE001 - numbers about the run must never stop it
+                    self.log(f"{m}: times not summed up: {type(e).__name__}: {e}")
+
+    def event_times(self) -> None:
+        """The table of this run's matches, and each event's summary beside its other files (it stays when the matches' folders are packed)."""
+        try:
+            from . import timing_report as TR
+
+            touched = [self.st[m] for m in self.matches if m in self.told]
+            if touched:
+                self.log("where the time went in this run\n" + TR.table(TR.summary(touched, since=self.t_start)))
+                for ek in sorted({event_of(st["match"]) for st in touched}):
+                    write_json_atomic(event_dir(ek) / "timing.json", TR.summary(event_statuses(ek), title=ek))
+        except Exception as e:  # noqa: BLE001
+            self.log(f"times not summed up: {type(e).__name__}: {e}")
 
     # ----------------------------------------------------------------- planning
     def mark_interrupted(self, m: str) -> None:
@@ -1447,9 +1545,18 @@ class Runner(MatcherFirstMixin):
         st = self.st.get(m)
         if not st or not any(r.get("status") == "running" for r in st["stages"].values()):
             return
+        cut = {"identify": t} if (t := (self.split_main.get(m) or {}).get("timing")) else {}
+        for key in [k for k in self.begun if k[1] == m]:      # the first stage of a task stands for the task: it says what it finished only at its end
+            at, _, stages = self.begun.pop(key)
+            k = next((s for s in stages if (st["stages"].get(s) or {}).get("status") == "running"), None)
+            doc = TM.cut(at, "stopped with the batch")
+            if k is None:
+                TM.task(st, f"{key[0]}, stopped with the batch", doc)
+            else:
+                cut[k] = TM.joined([cut.get(k), doc])
         for k, rec in list(st["stages"].items()):
             if rec.get("status") == "running":
-                st["stages"][k] = {**rec, "status": "interrupted", "interrupted_at": now()}
+                st["stages"][k] = {**rec, "status": "interrupted", "interrupted_at": now(), **({"timing": cut[k]} if k in cut else {})}
         try:
             self.refresh(m)
         except Exception as e:  # noqa: BLE001 - best effort while stopping
@@ -1549,7 +1656,7 @@ class Runner(MatcherFirstMixin):
             cands = order_candidates(m, roots, self.order, hint, self.a.max_reuse_candidates)
             meas = self.measures[m]
             chosen, summ = None, []
-            t0 = time.time()
+            t0, clock = time.time(), TM.Clock()
             for r in cands:
                 if (m, r) not in self.checks:
                     try:
@@ -1567,15 +1674,16 @@ class Runner(MatcherFirstMixin):
                     with match_log(m, f"calibration reuse from {chosen['from_match']}"):
                         field.reuse_apply(m, meas, chosen)
                     set_calibration_from(m, chosen["from_match"])
-                    st["stages"]["calibration"] = stage_rec("ok", t0, result={
+                    st["stages"]["calibration"] = stage_rec("ok", t0, clock, result={
                         "source": "reused", "root": chosen["from_match"], "check": summarise_check(chosen),
                         "candidates": summ})
+                    st["stages"]["calibration"]["timing"]["waited_s"] = self.waited("await_cal", m)
                     self.ran[m].add("calibration")
                     self.log(f"{m}: calibration reused from {chosen['from_match']} "
                              f"(worst tag {summarise_check(chosen)['worst_tag_px']} px, shift "
                              f"{summarise_check(chosen)['shift_px']} px)")
                 except Exception as e:  # noqa: BLE001
-                    st["stages"]["calibration"] = failure_rec(t0, e)
+                    st["stages"]["calibration"] = failure_rec(t0, e, clock)
                     self.phase[m] = "stopped"
                     self.refresh(m)
                     continue
@@ -1687,11 +1795,13 @@ class Runner(MatcherFirstMixin):
             self.phase[m] = "stopped"
             return
         if rec.get("status") in DONE and not (rec.get("result") or {}).get("partial"):
+            clock = TM.Clock()
             try:   # the robots themselves judge the camera fit (cheap: one read of detections.csv)
                 rc = camera_robot_check(m)
             except Exception as e:  # noqa: BLE001 - a check that cannot run must not stop the batch
                 rc = None
                 self.log(f"{m}: robots check of the camera fit did not run: {type(e).__name__}: {e}")
+            TM.task(self.st[m], "robots check of the camera fit", clock.doc())
             if robot_check_stops(rc):
                 self.log(f"{m}: camera fit REFUSED by the robots check, match stopped before tracking: "
                          + "; ".join(rc["problems"]))
@@ -1726,6 +1836,7 @@ class Runner(MatcherFirstMixin):
     # ----------------------------------------------------------------- main loop
     def finish(self, kind: str, m: str, result: dict) -> None:
         """A task ended (or died): record it and move the match on."""
+        self.timed(kind, m, result or {})
         if kind == "fitrule":   # m is the event key here
             return self.finish_fit_rule(m, self.rule_waiting.pop(m, []), result or {})
         if self.mf and self.mf_finish(kind, m, result):
@@ -1793,6 +1904,8 @@ class Runner(MatcherFirstMixin):
                 self.det_q.insert(0, ("identify_end", m))
                 return True
             fail = dict(rec, error="identify tracker pass (CPU worker) failed: " + str(rec.get("error")))
+            if tm := (self.split_main.get(m) or {}).get("timing"):
+                fail["timing"] = tm        # the main view's reading; the tracker pass is among the match's tasks
             result = {"stages": {"identify": fail}}
             self.update(m, result)
             self.after_identify(m)
@@ -1804,6 +1917,10 @@ class Runner(MatcherFirstMixin):
             if rec:
                 rec["split"] = {"main_s": main.get("seconds"), "end_s": rec.get("seconds"),
                                 "pretrack_s": pre.get("seconds")}
+                if tm := TM.joined([main.get("timing"), rec.get("timing")]):
+                    if pre.get("seconds") is not None:
+                        tm["beside"] = {**tm.get("beside", {}), "tracker pass on a processor worker": pre["seconds"]}
+                    rec["timing"] = tm
                 rec["seconds"] = round((main.get("seconds") or 0) + (rec.get("seconds") or 0), 1)
             self.update(m, result)
             self.log(f"{m}: identify finished -> identify {rec.get('status')} {rec.get('seconds', '')}s "
@@ -1839,6 +1956,8 @@ class Runner(MatcherFirstMixin):
                     stage_rec("failed", time.time()), error="stopped together with a stage over its time limit; re-run the batch")}})
                 continue
             self.log(f"{m}: {kind} starts again (it shared the workers with a stage that was stopped)")
+            if kind != "fitrule" and (kind, m) in self.begun:
+                TM.task(self.st[m], f"{kind}, lost with a stage that was stopped", TM.cut(self.begun.pop((kind, m))[0], "started again"))
             self.push(*queued[f])
         for f, kind, m in lost:
             if f not in over:
@@ -1888,7 +2007,7 @@ class Runner(MatcherFirstMixin):
                                        initargs=(cpu_env,), max_tasks_per_child=1)
 
         gpu_procs = gpu_procs_setting()
-        self.split_main, self.split_pre = {}, {}
+        self.split_pre = {}
 
         def new_det():
             return ProcessPoolExecutor(gpu_procs, mp_context=ctx, initializer=_gpu_worker_init, initargs=(det_env,))
@@ -1910,7 +2029,8 @@ class Runner(MatcherFirstMixin):
         queued: dict = {}           # future -> its cpu_q entry, to run it again
         watch = stage_limit.Watch() if stage_limit.factor() else None
         det_deaths = 0
-        t_start = time.time()
+        self.setup = TM.setup(workers=self.a.workers, threads=self.a.threads_per_worker, gpu_processes=gpu_procs)
+        t_start = self.t_start = time.time()
         for m in self.matches:
             self.start(m)
         try:
@@ -1920,6 +2040,8 @@ class Runner(MatcherFirstMixin):
                     self.decide_fit_rules()
                 if self.mf:
                     self.mf_decide_ready()
+                self.note_waiting()
+                self.say_times()
                 n_cpu = sum(1 for k, _ in running.values() if k not in GPU_KINDS)
                 while self.cpu_q and n_cpu < self.a.workers:
                     prio, _, kind, args = self.cpu_q.pop(0)
@@ -1939,6 +2061,7 @@ class Runner(MatcherFirstMixin):
                         save_status(self.st[m])
                     fut = cpu.submit(fn, *args)
                     running[fut], queued[fut] = (kind, m), (prio, kind, args)
+                    self.begun[(kind, m)] = (time.time(), self.waited(kind, m), ["identify"] if kind == "pretrack" else marks)
                     self.log(f"{m}: {kind} started {marks + (['calibration measurement'] if kind == 'pre' and args[2] else [])}")
                     n_cpu += 1
                 while self.det_q and sum(1 for k, _ in running.values() if k in GPU_KINDS) < gpu_procs:
@@ -1955,6 +2078,7 @@ class Runner(MatcherFirstMixin):
                            det.submit(task_identify, m, IDENTIFY_OVER) if self.mf and not self.cb else
                            det.submit(task_identify, m))
                     running[fut] = (gk, m)
+                    self.begun[(gk, m)] = (time.time(), self.waited(gk, m), ["identify" if gk == "identify_end" else gk])
                     self.log(f"{m}: {gk} started")
                 if not running:
                     if self.cpu_q or self.det_q or any(self.phase.get(x) in ("await_cal", "await_rule")
@@ -2046,6 +2170,8 @@ class Runner(MatcherFirstMixin):
                 self.log(f"dashboard index not written: {type(e).__name__}: {e}")
         for m in self.matches:
             self.refresh(m)
+        self.say_times()
+        self.event_times()
         counts: dict[str, int] = {}
         for m in self.matches:
             counts[self.st[m]["verdict"]] = counts.get(self.st[m]["verdict"], 0) + 1
