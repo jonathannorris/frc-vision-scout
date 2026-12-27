@@ -155,6 +155,15 @@ def test_short_rewind_after_a_long_hold_is_cut():
     assert any("under" in n and "no detections" in n for n in r0["notes"])
 
 
+def test_a_pause_whose_cut_would_leave_its_period_is_not_cut(monkeypatch):
+    """a replay behind a standing score bar can be up to 30 s long: at the end of auto it must not cut into teleop"""
+    ov, det, ev, _ = build([(450, "pause", 90, 0)])
+    assert ST.detect(ov, ev, FPS, det)["cuts"] == [[450, 540]]
+    monkeypatch.setattr(ST, "small_replay", lambda *a: {"offset": 300, "frames": 210, "cost_px": 1.0, "side_px": 9.0})
+    r = ST.detect(ov, ev, FPS, det)
+    assert r["cuts"] == [] and any("runs past the auto period" in n for n in r["notes"]) and [s["applied"] for s in r["stalls"]] == [False]
+
+
 def test_short_rise_after_a_field_stop_is_not_cut():
     # the clock holds for 10 s with a moving picture and reads one higher for 6 frames near the end of the hold (a
     # misread), then V again and V - 1: no frozen picture, so neither a rewind nor a pause
