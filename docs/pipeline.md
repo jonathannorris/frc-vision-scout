@@ -1932,10 +1932,11 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
   answers for the repeats are dropped. Off, because a batch of another size may be computed by another kernel: the last digit of a confidence can differ.
 - **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards, off by default; experiment 106, 26 Dec 2026). PyTorch sends the network to the
-  card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.83 to 1.38 ms a picture at 448 rows,
-  with 541 of 541 boxes of confidence 0.3 and more found again (half of them within 0.02 px, 99 % within 0.5 px; a few by more, where two cells give nearly the
-  same confidence for one robot and the other one wins). The box decoding stays in PyTorch, FP32, and so do both guards against wrong numbers of the card.
-  A program holds for one weights file, picture size, card and MIGraphX version, all in its name, and is made beforehand, about 9 minutes each:
+  card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.84 to 1.57 ms a picture at 448 rows (1.38
+  with `--mode balanced`). On 128 real pictures all 541 boxes of confidence 0.3 and more were found again, half of them within 0.02 px and 99 % within 0.5 px; a few
+  move by more, where two cells give nearly the same confidence for one robot and the other one wins. The box decoding stays in PyTorch, FP32, and so do both guards
+  against wrong numbers of the card. A program holds for one weights file, picture size, card and MIGraphX version, all in its name. It is made beforehand, 14 seconds
+  each at 448 rows (`--mode balanced` tries many kernels on the card: 9 minutes):
 
       pip install --no-deps --target <folder>/lib --index-url https://stable.repo.amd.com/rocm/migraphx/whl-next/ migraphx==2.17.0+rocm10.0.0 migraphx-libs==2.17.0+rocm10.0.0
       pip install --no-deps --target <folder>/lib onnx onnxscript onnx-ir ml-dtypes protobuf

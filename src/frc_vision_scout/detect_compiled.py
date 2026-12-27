@@ -8,7 +8,7 @@ head code as before, in FP32. The numbers are not those of the PyTorch path to t
     <folder>/lib                    MIGraphX itself, when the Python in use has none: pip install --no-deps --target <folder>/lib migraphx migraphx-libs (docs/pipeline.md)
     <folder>/<name>.mxr             one program for one weights file, picture size, card and MIGraphX version; the name says which (program_name)
 
-A program is made once, outside a run (minutes of the card and the processor for each size); without --sizes, all that the layouts use and that are not there yet:
+A program is made once, outside a run (under a minute of the card for each size); without --sizes, all that the layouts use and that are not there yet:
     python -m frc_vision_scout.detect_compiled --folder <folder> --weights robot_pose.pt [--sizes 448x1920,544x1920]
 It needs the package onnx as well (in <folder>/lib or the Python in use).
 
@@ -147,7 +147,7 @@ def export(weights: Path, h: int, w: int, out: Path) -> None:
         torch.onnx.export(m, (torch.zeros(BATCH, 3, h, w, dtype=torch.float16),), str(out), input_names=["x"], output_names=["y"], opset_version=17, dynamo=False)
 
 
-def build(where: Path, weights: Path, h: int, w: int, mode: str = "balanced") -> Path:
+def build(where: Path, weights: Path, h: int, w: int, mode: str = "eager") -> Path:
     import torch
 
     os.environ.setdefault("MIGRAPHX_PROBLEM_CACHE", str(where / "problems.json"))       # which kernel won, for the next size
@@ -174,7 +174,8 @@ def main():
     ap.add_argument("--folder", type=Path, default=folder())
     ap.add_argument("--weights", type=Path, required=True)
     ap.add_argument("--sizes", help="heights x widths of the pictures, separated by commas (default: all the layouts use)")
-    ap.add_argument("--mode", default="balanced", choices=["eager", "balanced", "max"], help="how long MIGraphX looks for the best kernels")
+    ap.add_argument("--mode", default="eager", choices=["eager", "balanced", "max"], help="how long MIGraphX looks for the best kernels: eager (default) takes "
+                    "its first proposal, under a minute a size; balanced times the proposals on the card, about nine minutes a size for a sixth less time in the network")
     a = ap.parse_args()
     if a.folder is None:
         ap.error(f"--folder or {ENV}")
