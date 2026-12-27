@@ -94,6 +94,14 @@ def slim_matches(matches: list, ev: dict) -> list[dict]:
     return out
 
 
+def whole(p: Path, ev: dict) -> bool:
+    """Were these results fetched after the event's last day? What was fetched while it was played lacks the rest of its matches."""
+    try:
+        return json.loads(p.read_text())["fetched_at"][:10] > (ev.get("end_date") or "")
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def fetch(years: list[int], results_dir: Path = RESULTS_DIR, key_file: Path = tba.KEY_FILE, refresh: bool = False) -> int:
     c = tba.Client(key_file=key_file)
     if not c.has_key:
@@ -117,7 +125,7 @@ def fetch(years: list[int], results_dir: Path = RESULTS_DIR, key_file: Path = tb
         new = 0
         for ev in events:
             p = d / f"{ev['key']}.json"
-            if p.exists() and not refresh:
+            if p.exists() and not refresh and whole(p, ev):
                 continue
             try:
                 ms = slim_matches(ask(f"/event/{ev['key']}/matches"), ev)
@@ -327,6 +335,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, help="rate: write here instead of <dash>/epa")
     a = ap.parse_args(argv)
     year = a.year or date.today().year
+    if a.cmd != "fetch" and not a.year:               # the latest season with results, not a new year's empty one
+        year = max((int(d.name) for d in a.results.glob("[0-9]*") if d.name.isdigit() and any(d.glob("*.json"))), default=year)
     if a.cmd == "fetch":
         return fetch([a.year] if a.year else list(range(FIRST_YEAR, year + 1)), a.results, a.tba_key, a.refresh)
     S, events = rate(year, a.results)

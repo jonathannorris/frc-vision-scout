@@ -1,5 +1,6 @@
 """EPA ratings worked out here (frc_vision_scout.epa): the update by hand, the starting values, what is left out, the files."""
 import json
+import types
 
 import pytest
 
@@ -87,3 +88,38 @@ def test_the_site_takes_our_files_first_and_statbotics_only_without_them(tmp_pat
     put("epa", 8)
     s, season, per = load_statbotics(tmp_path, ["2026aaa"])
     assert (s["source"], season["1"]["epa"], per["2026aaa"]["1"]["epa"]) == ("computed", 8, 8)
+
+
+def test_results_fetched_during_an_event_are_fetched_again_after_it(tmp_path, monkeypatch):
+    evs = [{"key": f"2026{k}", "event_type": 0, "week": 1, "start_date": "2026-03-01", "end_date": "2026-03-03"} for k in ("early", "late")]
+    asked = []
+
+    class Client:
+        has_key, requests, key_problem = True, 0, None
+
+        def __init__(self, **k):
+            pass
+
+        def _request(self, path, _):
+            asked.append(path)
+            return 200, json.dumps(evs if path == "/events/2026" else [path])
+
+    monkeypatch.setattr(epa.tba, "Client", Client)
+    monkeypatch.setattr(epa, "slim_matches", lambda ms, ev: ms)
+    for k, day in (("early", "2026-03-03T20:00:00+00:00"), ("late", "2026-03-04T08:00:00+00:00")):
+        epa.write_json(tmp_path / "2026" / f"2026{k}.json", {"fetched_at": day, "matches": ["had"]})
+    assert epa.fetch([2026], tmp_path) == 0
+    assert asked == ["/events/2026", "/event/2026early/matches"]
+    assert json.loads((tmp_path / "2026" / "2026late.json").read_text())["matches"] == ["had"]
+
+
+def test_without_a_year_it_is_the_latest_season_with_results(tmp_path, monkeypatch):
+    for y in (2025, 2026):
+        epa.write_json(tmp_path / str(y) / f"{y}aa.json", {})
+    (tmp_path / "2027").mkdir()
+    monkeypatch.setattr(epa, "date", types.SimpleNamespace(today=lambda: types.SimpleNamespace(year=2027)))
+    seen = []
+    monkeypatch.setattr(epa, "rate", lambda year, d: seen.append((year, d)) or (_ for _ in ()).throw(SystemExit(0)))
+    with pytest.raises(SystemExit):
+        epa.main(["--results", str(tmp_path), "rate"])
+    assert seen[0][0] == 2026
