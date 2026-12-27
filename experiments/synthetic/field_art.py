@@ -2,7 +2,7 @@
 side panels, and the sponsor band under each driver station's clear sheet.
 
 FIRST's files are not stored in the repo. The sources are read from the folder FIRST's downloads are kept in (on the
-NAS) and the finished textures go into the job's own tags/ folder under data/work:
+NAS: field_assets_2026 under FRC_SHARE_DIR, or build_job.py --art) and the finished textures go into the job's own tags/ folder under data/work:
 
     logos/unpacked/Digital RGB/first_age_frc_rebuilt_wordmark_rgb_black.png     the word and "presented by"
         from FIRST's "Game Logos" pack, https://firstfrc.blob.core.windows.net/frc2026/rebuilt-logos.zip
@@ -20,6 +20,7 @@ private. Finished videos and their stills show them by the owner's choice (READM
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import cv2
@@ -27,7 +28,7 @@ import numpy as np
 
 import field_model as FM
 
-ASSETS = Path("/Volumes/Backup/FRC Match Tracker Data/field_assets_2026")
+ASSETS = Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC Match Tracker Data/field_assets_2026"
 PX = 1200.0                                   # texture pixels per metre
 AQUA = (205, 193, 116)                        # BGR, the panel colour in FIRST's photo of the red tower wall
 BLACK = (12, 12, 12)

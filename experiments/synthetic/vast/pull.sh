@@ -4,7 +4,7 @@
 # timing records, merged into the render folder's timing.json (finish.py needs the scale from it).
 # Run on the Mac. As run on 14 December 2026, with the paths made relative to the repo; not re-run since.
 A=$1; JN=$2; RN=$3
-NAS="${NAS:-/Volumes/Backup/FRC Match Tracker Data}"
+NAS="${NAS:-${FRC_SHARE_DIR:-$HOME/nas/Backup}/FRC Match Tracker Data}"
 DST="$NAS/synthetic_20261212/$JN/$RN"
 cd "${0:A:h}/../../.."
 S=data/work/synth_20261212/$JN/vm_records; mkdir -p "$S" "$DST"

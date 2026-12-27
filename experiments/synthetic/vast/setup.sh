@@ -10,7 +10,7 @@
 # rented RTX 4090 0.7.2 took 2.50 s a frame against 1.92 to 1.98 s, though it built the scene about a minute sooner.
 A=$1; JN=$2
 H=${0:A:h}                                   # this folder
-NAS="${NAS:-/Volumes/Backup/FRC Match Tracker Data}"
+NAS="${NAS:-${FRC_SHARE_DIR:-$HOME/nas/Backup}/FRC Match Tracker Data}"
 BAKU=${BAKU:-0.7.5}
 if [[ $BAKU == 0.5.1 ]]; then ARC=baku-0.5.1.tar.gz; UNPACK="tar -xzf $ARC -C baku/versions"       # repacked from an install: holds 0.5.1/
 else ARC=baku-$BAKU-linux-x64.tar.zst; UNPACK="tar --zstd -xf $ARC -C baku/versions && mv baku/versions/baku-$BAKU-linux-x64 baku/versions/$BAKU"; fi

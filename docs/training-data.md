@@ -19,7 +19,16 @@ awk '{print $2}' SHA256SUMS | while read f; do curl -C - -O "$BASE/$f"; done
 shasum -a 256 -c SHA256SUMS
 ```
 
-Before you train with it:
+## More simulated pictures
+
+From the simulated matches ([list with links and sizes](../experiments/synthetic/DATA.md)), everything drawn in Blender, with exact labels and no real match video in it (the printed signs on the field are FIRST's artwork):
+
+- **All 25,811 bumper pictures**, of which 9,079 are not in the folder above. The other 16,732 are the same pictures as `rendered_pictures` here, so count them once.
+- **Training packages of 15 matches of 2026:** the field camera's video without graphics, every robot's outline in every frame for three cameras, close-ups, and who sent each piece of fuel.
+- **Exact data of 25 matches:** 19 of 2026, and six finals of 2024 and 2025.
+- **The 29 people** in the crowds and on the field, from Microsoft's Rocketbox avatars (MIT licence).
+
+## Before you train with the reader's pictures
 
 - **Software made the labels of the real strips, not people.** Some are wrong. `none` means that our earlier readers could not read a number there, not that there is none.
 - The grades are those of the reader's last training. `left_out` strips were not used in it.

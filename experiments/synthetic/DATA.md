@@ -23,7 +23,7 @@ and the scoreboard in these videos repeats the real match's. Made by `past_seaso
 ## Training packages, 2026
 
 For each match the field camera's video without graphics, a mask of every robot in every frame for all three cameras, close-ups of single robots with their
-masks, cameras, and the full record of robots and fuel. Made by `public_packs.py matches`.
+masks, cameras, and the full record of robots and fuel. No real match video or photo is in them; the small team icons of the broadcast's score bar are only in the linked videos. Made by `public_packs.py matches`.
 
 | Match | Video | Package | MB |
 |---|---|---|---:|
@@ -49,7 +49,9 @@ semifinal 1, Niagara semifinal 11).
 ## Bumper pictures with random numbers
 
 25,811 close-ups of robots with random numbers of one to five digits in random lettering, blurred and compressed like a match video, with the number, how much of it shows
-and where it is. They were made to train a reader of bumper numbers. Unpack a and b of a set in the same place. Made by `bumper_set.py` and `public_packs.py bumpers`.
+and where it is. No photo or broadcast picture is in them. Unpack a and b of a set in the same place. **16,732 of the 25,811 are also in
+[the bumper-number reader's training set](../../docs/training-data.md)** (as `set1_part00` and so on), beside real strips; 9,079 are only here: 1,117 of set 1, 7,962 of set 2.
+If you use both, count each picture once. In 3,061 of the 25,811 the robots stand where they stood in three matches that we test our own software on (`match_poses` names the match). Made by `bumper_set.py` and `public_packs.py bumpers`.
 
 | Set | Pictures | Different numbers | Downloads |
 |---|---:|---:|---|

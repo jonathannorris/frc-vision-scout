@@ -18,7 +18,7 @@ Names: `sim_<match>_<render or test>_<what>_<size>.mp4` for simulated video, `ov
 recorded data drawn on a real match video. Never reuse a name (a link someone already has must keep showing the same
 video).
 
-**All downloads** (exact data of 2024 to 2026, training packages, bumper pictures, people) are listed in [DATA.md](DATA.md), with what made them. The 2024 and 2025 data comes from `past_seasons/public_data.py`.
+**All downloads** (exact data of 2024 to 2026, training packages, bumper pictures, people; 26 files since 27 December) are listed in [DATA.md](DATA.md), with what made them. The 2024 and 2025 data comes from `past_seasons/public_data.py`.
 
 **The exact data of a simulated match** goes up beside its video as `sim_<match>_data.zip`, made by `dashboard/sim_matches.py`. The website's Data page (`/data`) lists every
 match in that script (19 on 25 December). A new simulated match gets a row in its `MATCHES`; then run it and upload the ZIP. The website is released separately.
