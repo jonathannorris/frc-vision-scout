@@ -9,7 +9,7 @@ head code as before, in FP32. The numbers are not those of the PyTorch path to t
     <folder>/<name>/                one program for one weights file, picture size, card and MIGraphX version; the name says which (program_name):
         program.mxr, build.json     the program, and what it was made from with its checksum (build_data). Both are checked before it is used
 
-A program is made once, outside a run (under a minute of the card for each size); without --sizes, all that the layouts use and that are not there yet:
+A program is made once, outside a run (one to one and a half minutes for each size); without --sizes, all that the layouts use and that are not there yet:
     python -m frc_vision_scout.detect_compiled --folder <folder> --weights robot_pose.pt [--sizes 448x1920,544x1920]
 It needs the package onnx as well (in <folder>/lib or the Python in use).
 
@@ -262,7 +262,7 @@ def main():
     ap.add_argument("--weights", type=Path, required=True)
     ap.add_argument("--sizes", help="heights x widths of the pictures, separated by commas (default: all the layouts use)")
     ap.add_argument("--mode", default="eager", choices=["eager", "balanced", "max"], help="how long MIGraphX looks for the best kernels: eager (default) takes "
-                    "its first proposal, under a minute a size; balanced times the proposals on the card, about nine minutes a size for a sixth less time in the network")
+                    "its first proposal, one to one and a half minutes a size; balanced times the proposals on the card, about nine minutes a size for a sixth less time in the network")
     a = ap.parse_args()
     if a.folder is None:
         ap.error(f"--folder or {ENV}")

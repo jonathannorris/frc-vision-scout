@@ -1940,8 +1940,8 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   `program.mxr`, and `build.json` with what it was made from and the program's checksum. Both are compared before it is loaded, with the weights the detector has in memory, not
   those that lie on the disk by then; after loading, its steps (no hipBLASLt, no rocBLAS), sizes and types are looked at before it gets any memory. A program that does not pass
   is refused: one line in the log, `compiled_refused` in `status.json`, and PyTorch does that size. Programs made before 27 Dec 2026 (single `.mxr` files) are not looked at any
-  more and have to be made again. Two builders at once do not meet: each works in a folder of its own, which is renamed at the end. It is made beforehand, 14 seconds
-  each at 448 rows (`--mode balanced` tries many kernels on the card: 9 minutes):
+  more and have to be made again. Two builders at once do not meet: each works in a folder of its own, which is renamed at the end. It is made beforehand, one to one and a
+  half minutes each on the home PC (`--mode balanced` tries many kernels on the card: 9 minutes):
 
       pip install --no-deps --target <folder>/lib --index-url https://stable.repo.amd.com/rocm/migraphx/whl-next/ migraphx==2.17.0+rocm10.0.0 migraphx-libs==2.17.0+rocm10.0.0
       pip install --no-deps --target <folder>/lib onnx onnxscript onnx-ir ml-dtypes protobuf
