@@ -1473,9 +1473,9 @@ def field_launches(d: pd.DataFrame) -> list[dict]:
     return out
 
 
-def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1) -> Counter:
-    """The whole method on prepared inputs."""
-    c = Counter(pics, src, workers)
+def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1, counter: type = Counter) -> Counter:
+    """The whole method on prepared inputs. counter: the kind of Counter (view_passes keeps what this one refuses)."""
+    c = counter(pics, src, workers)
     if len(pics) == 1 and len(pics[0].ends) == 2:             # the field camera
         got = [flights(pics[0], src, workers) if len(pics[0].d) else []]
     else:

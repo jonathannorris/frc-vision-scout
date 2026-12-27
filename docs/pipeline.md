@@ -1160,8 +1160,8 @@ launches that were none, and 89% instead of 91% of the robots came within 20%. O
 calibration. A pass starts anywhere outside the own side, so no single camera shows them all. The counter also runs on the field
 camera's picture, searched in the same pass over the video. The event's title banner covers the top of that picture: it is found
 as a steady dark grey box and counts as hidden. What can be a pass follows the owner's rule and physics: launched outside the own
-side, down at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field, and not at
-the opponents' hub. Then the lists of the field camera and the two views are joined ball by ball.
+side, down at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field
+(up to 2.5 m past its own wall, which stops long passes; 1.5 m elsewhere), and not at the opponents' hub. Then the lists of the field camera and the two views are joined ball by ball.
 
 Two rules since version 3.1 (experiment 94, part 6):
 
@@ -1171,6 +1171,13 @@ Two rules since version 3.1 (experiment 94, part 6):
 - **Partners side by side.** Where another robot of the alliance explains the ball nearly as well (chi2 less than 12 worse) and the named
   one has no sure pass in the alliance's unbroken stream (no pause over 2 s), the ball goes to the partner with the most sure passes in that
   stream, two at least. Hops are taken out first: they would make a passer of a robot that never passes.
+
+Since version 3.2 (part 7) a robot's own passes vouch for its weaker ones. A flight launched within 1 s and 1.5 m/s (4.9 ft/s) of two of
+them counts when one alliance view saw it with evidence 0.5 (0.9 otherwise), or when the field camera saw 50% of the stretch it should
+(70% otherwise), mostly on balls no counted flight has. Tried without gain on real matches: counting balls side by side by their yellow
+(it works in the simulated ones), and a lower homeward line inside a burst.
+
+The range is `passes_low` = 0.90 n - 4 and `passes_high` = (1.15 + 1.5 hidden share) n + 3; 0 to 1 for a robot with nothing counted.
 
 With the switch off nothing of this runs and the passes in the export are null. With it, the shots stay the same row for row, and
 `tables.robot_launches` gets per robot and period `passes`, `passes_low`, `passes_high`, and per robot `passes_open`: the share of an
@@ -1196,13 +1203,18 @@ Those tests are of version 3. Version 3.1 was built on the simulated matches, th
 test of it: that match 75 counted, all 75 passes of the right robot (before: 86, of which 67); simulated 86.3% named right (before 88.8%), 62
 under a partner (68), 42 that never happened (52).
 
+Then came a sealed test of version 3.1 on six whole matches it had never seen (27 Dec 2026; reference by an AI model, 219 passes): 72.6% found
+and given to the right robot (bar 75%, missed), 0.31 false ones a robot and match (bar 1), the range held for 83% of the robots (bar 85%, missed).
+39 of those 219 do not go 10 ft homeward, so they are no passes by the rule above. On the 180 others, version 3 and 3.1 both find 87.2%, with 20
+and 11 false. Version 3.2 was built on these matches (89.4%, 11 false), so they are no test of it. It needs a sealed test of its own.
+
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
-got its firing partner's passes. Version 3.1 is made against both, and has to pass a test on whole matches it has never seen first.
+got its firing partner's passes. Versions 3.1 and 3.2 are made against both, but none has passed a test on whole matches it had never seen yet.
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
-throws are unreliable. The range held the truth for 91% of the simulated development robots.
+throws are unreliable. The range holds the truth for 68 of 72 simulated and 46 of 47 real development robots.
 
 #### Houston and California: the same counter in the field camera
 

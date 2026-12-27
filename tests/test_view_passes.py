@@ -60,6 +60,37 @@ def test_a_low_flight_counts_only_in_a_burst_of_its_robot():
     assert PS.burst(d).tolist() == [False, True, True, True, False, False, False, False, True]
 
 
+def test_weaker_flights_count_when_the_robot_passes_like_that():
+    field = _flights((100, 0, 0.9, 0, (8, 4), HOME), (107, 0, 0.9, 0, (8, 4), HOME), (400, 0, 0.9, 0, (8, 4), HOME))
+    views = _flights(*[(f, i, p, 1, (8, 4), V) for f, i, p, V in (
+        (120, 0, 0.6, HOME), (113, 1, 0.6, HOME), (126, 0, 0.6, (5.5, 0.0, 7.5)), (410, 0, 0.6, HOME), (131, 0, 0.95, HOME))])
+    out = PS.join(field, views)                                                                # like two; a partner; another speed; one alone; sure by itself
+    assert out.f.tolist() == [100, 107, 120, 131, 400]
+
+
+def test_the_own_wall_stops_a_long_pass():
+    far = _flights((10, 0, 0.9, 0, (12.0, 4.0), HOME), (10, 0, 0.9, 0, (13.0, 4.0), HOME), (10, 3, 0.9, 0, (12.0, 4.0), HOME), (10, 3, 0.9, 0, (4.5, 4.0), (-5.5, 0.0, 5.5)))
+    assert PS.can_be(far).tolist() == [True, False, False, True]                               # 2 m past it; 3 m; the wrong way; blue, 2 m past its own
+
+
+def test_a_flight_with_a_hidden_stretch_needs_company_and_balls_of_its_own(monkeypatch):
+    monkeypatch.setattr(VL, "rolls", lambda cam, d, rms: False)
+    r = dict(k=0, f0=115.0, A=np.array([8.0, 4.0, 0.6]), V=np.array(HOME), n=12, expected=20, rms=1.0, cover=0.6, late=1, lead=30.0, r=5.0, missed=0, det=np.arange(12))
+    pic = type("Pic", (), dict(view=0, cam=None, d=np.zeros((60, 5)), ends=(0, 1)))()
+    c = PS.Weighed([pic], type("Src", (), dict(scoring=lambda self, k, f, A, V: False))())
+    monkeypatch.setattr(VL.Counter, "take", lambda self, cand, how, *a, **k: None)
+    c.take([(pic, r), (pic, r | {"cover": 0.4}), (pic, r | {"cover": 0.9}), (pic, r | {"k": 7})], "arc")
+    assert len(c.unseen) == 1                                                                  # hardly seen; not refused for that; a person's
+    mine = _flights((100, 0, 0.9, 0, (8, 4), HOME), (107, 0, 0.9, 0, (8, 4), HOME))
+    assert PS.patchy(c, mine).f.tolist() == [115.0]
+    assert not len(PS.patchy(c, mine.iloc[:1])) and not len(PS.patchy(c, mine.iloc[:0]))
+    assert not len(PS.patchy(c, pd.concat([mine, _flights((116, 0, 0.9, 0, (8, 4), HOME))])))  # the same launch is counted already
+    c.rows = [dict(flight=dict(det=np.arange(4)))]
+    assert not len(PS.patchy(c, mine))                                                         # a third of its balls belong to another
+    c.rows, c.unseen = [], [r, r | {"f0": 118.0, "det": np.arange(3, 15)}]
+    assert len(PS.patchy(c, mine)) == 1                                                        # two readings of one ball
+
+
 def _with_fits(rows, fits):
     """fits: per flight {robot: chi2}; the flight itself is the same for each, a frame later for another robot"""
     d = _flights(*rows)
@@ -177,7 +208,7 @@ def test_the_open_share_of_a_robot_without_a_pass_is_the_matchs_median():
     _, r = PS.into_tables(ev, robots, out, np.array([np.nan, 0.5, np.nan, 0.7, 0.9, np.nan]), {})
     assert np.allclose(r.passes_open, [0.7, 0.5, 0.7, 0.7, 0.9, 0.7])
     _, r = PS.into_tables(ev, robots, PS.join(_flights(), _flights()), np.full(6, np.nan), {})
-    assert r.passes_open.isna().all() and (r.passes == 0).all() and (r.passes_high == 2).all()
+    assert r.passes_open.isna().all() and (r.passes == 0).all() and (r.passes_high == 1).all()
 
 
 def _scene(field=False):
@@ -250,7 +281,12 @@ def test_switch(monkeypatch):
 def test_a_hidden_flight_widens_the_range_upward():
     lo, hi = PS.span(100, 1.0)
     lo2, hi2 = PS.span(100, 0.6)
-    assert lo == lo2 == 83 and hi == 119 and hi2 > 180 and PS.span(0, 1.0) == (0, 2)
+    assert lo == lo2 == 86 and hi == 118 and hi2 > 170
+
+
+def test_a_robot_with_nothing_counted_has_a_narrow_range():
+    assert PS.span(0, 1.0) == PS.span(0, np.nan) == (0, 1) and PS.span(0, 0.5) == (0, 2)      # wider only where much is hidden
+    assert PS.span(4, 1.0)[0] == 0                                                             # four counted may be none
 
 
 def test_shots_are_version_two_unless_three_is_asked_for(monkeypatch):
