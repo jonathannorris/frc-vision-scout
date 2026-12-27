@@ -390,6 +390,7 @@ def test_the_views_sizes_are_in_the_list():
 
     lay = layout_views(COMPOSITES["cmp2026"])
     assert (lay["pad"], 1920) in C.SIZES["robot_pose_cmp2026"]
+    assert (288, 1920) in C.SIZES["robot_pose"]        # field band of 2026oncmp2: without its program the whole event took the PyTorch path (27 Dec 2026)
     assert all(h % 32 == 0 and w % 32 == 0 for v in C.SIZES.values() for h, w in v)
 
 
