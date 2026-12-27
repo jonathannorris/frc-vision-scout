@@ -93,3 +93,36 @@ def test_a_short_batch_is_filled_up_only_on_request(monkeypatch):
     assert len(bare()._detect_batch_fast(list(range(16)))) == 16 and len(seen.pop()) == 16
     monkeypatch.setenv("FRC_DETECT_BATCH", "8")            # the end views always collect 16
     assert len(bare()._detect_batch_fast(list(range(9)))) == 9 and len(seen.pop()) == 16
+
+
+def _ends_at(monkeypatch, tmp_path, n, says=100, events=(10, 60)):
+    monkeypatch.setattr(detect, "out_dir", lambda m: tmp_path)
+    monkeypatch.setattr(detect, "AROUND", 30)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": says})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (92, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, **k: ((i, np.full((2, 2, 3), i % 256, np.uint8)) for i in want if i < n))
+    if events:
+        (tmp_path / "overlay_summary.json").write_text('{"events": {"match_start": %d, "match_end": %d}}' % events)
+
+
+@pytest.mark.parametrize("n, fine", [(100, True), (62, True), (31, True), (30, False), (0, False)])
+def test_a_video_that_gives_out_during_the_match_fails(monkeypatch, tmp_path, n, fine):
+    _ends_at(monkeypatch, tmp_path, n)
+    if fine:                                               # up to 30 frames may be missing at the buzzer (frame 60), any number after it
+        assert detect.run("m", det=_Det(), prefetch=False).exists()
+        return
+    with pytest.raises(RuntimeError, match=f"the video ends early: no picture after frame {n - 1}, {61 - n} missing up to the end of the match"):
+        detect.run("m", det=_Det(), prefetch=False)
+    assert not (tmp_path / "detections.csv").exists()
+
+
+def test_the_files_own_count_may_be_a_little_off(monkeypatch, tmp_path):
+    _ends_at(monkeypatch, tmp_path, 4000, says=4035, events=None)            # no score bar: one per cent
+    assert detect.run("m", det=_Det(), prefetch=False).exists()
+    _ends_at(monkeypatch, tmp_path, 3900, says=4035, events=None)
+    with pytest.raises(RuntimeError, match="135 missing up to its end"):
+        detect.run("m", det=_Det(), prefetch=False)
+    _ends_at(monkeypatch, tmp_path, 60, says=60)                              # a file that says itself that it ends at the buzzer
+    assert detect.run("m", det=_Det(), prefetch=False).exists()
+    _ends_at(monkeypatch, tmp_path, 64, events=None)                          # --stop: only what was asked for
+    assert detect.run("m", det=_Det(), prefetch=False, stop=64).exists()

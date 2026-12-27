@@ -416,12 +416,34 @@ def other_camera_frames(match_id: str) -> set[int]:
 AROUND = 300              # analysis frames (10 s) kept before the match and after it
 
 
+ENDS_EARLY = 30           # frames that may be missing: a file's own count can be off by a few
+
+
+def match_events(match_id: str) -> dict:
+    """What the score bar gave (match_start, match_end ...); {} without."""
+    p = out_dir(match_id) / "overlay_summary.json"
+    return (json.loads(p.read_text()).get("events") or {}) if p.exists() else {}
+
+
+def check_read(match_id: str, end: int, last: int, n_total: int) -> None:
+    """Raises when the video gave out before the match was over: end = the frame after the last one read, last = where reading was to stop. A damaged or cut-off file (or
+    a disk that went away) looks to OpenCV like the end of the video, and the rest of the match would count as empty. What is missing only after the buzzer is said:
+    nothing uses it. Without a score bar the file's own count is all there is to go by, with more room for it."""
+    want, buzzer = min(last, n_total), match_events(match_id).get("match_end")
+    need = want if buzzer is None else min(want, int(buzzer) + 1)
+    room = ENDS_EARLY if buzzer is not None else max(ENDS_EARLY, want // 100)
+    if need - end > room:
+        raise RuntimeError(f"the video ends early: no picture after frame {end - 1}, {need - end} missing up to "
+                           f"{'the end of the match' if need < want else 'its end'} (frame {need - 1}; the file says {n_total} frames)")
+    if want - end > ENDS_EARLY:
+        print(f"{match_id}: the video ends {want - end} frames earlier than its file says, after the match", flush=True)
+
+
 def frames_to_read(match_id: str, n_total: int, batch: int) -> tuple[int, int]:
     """[first, stop) of the frames the detector looks at: the match and AROUND frames on either side; nobody uses the others (experiment 105: a
     fifth of a Houston or California video). In whole batches counted from frame 0, so that every batch, and with it every row, is
     the one a pass over the whole video gives. The whole video without a score bar or with FRC_DETECT_WHOLE_VIDEO=1."""
-    p = out_dir(match_id) / "overlay_summary.json"
-    ev = (json.loads(p.read_text()).get("events") or {}) if p.exists() and not _env_flag("FRC_DETECT_WHOLE_VIDEO") else {}
+    ev = {} if _env_flag("FRC_DETECT_WHOLE_VIDEO") else match_events(match_id)
     a, b = ev.get("match_start"), ev.get("match_end")
     if a is None or b is None:
         return 0, n_total
@@ -489,8 +511,9 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         twice, again = drawn_twice(match_id, first, last, batch, getattr(det, "fast", False)), getattr(det, "computed_again", 0)
         frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None,
                                       seen=getattr(taps, "seen", None))
+        end = first
         for i, fr in (_prefetched(frames) if prefetch else frames):
-            n_read += 1
+            n_read, end = n_read + 1, i + 1
             if taps is not None:
                 taps.add(i, fr)
             buf_i.append(i)
@@ -499,6 +522,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
                 flush()
             if i % 500 == 0:
                 print(f"frame {i}/{n_total}  {time.time() - t0:.0f}s", flush=True)
+        check_read(match_id, end, last, n_total)
         if buf_f:
             flush()
     elif method == "classical":

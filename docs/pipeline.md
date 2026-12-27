@@ -1948,6 +1948,9 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **A video that gives out during the match fails the stage** (`detect.check_read`, 26 Dec 2026). To OpenCV a damaged or cut-off file, or a disk that went away, is just the
+  end of the video, and the rest of the match counted as empty. The stage now fails when more than 30 frames are missing up to the buzzer (without a score bar: up to the
+  end the file itself gives, 30 frames or 1 %). Frames missing after the buzzer are only said in the log. Of 390 finished matches none had a single frame missing.
 - **A card that miscalculates without an error is caught** (`detect.py`, 26 Dec 2026). In 2026miken_qm29 the card gave one robot no position in one
   picture; with that, no double box was removed in the whole batch of 16. Asked again it gave the right numbers, and the kernel log was empty. A batch
   with numbers that are none is now computed again (`batches_again` in status.json), and the stage fails when that does not help. Ten batches of every
