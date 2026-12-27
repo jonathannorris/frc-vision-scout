@@ -151,7 +151,7 @@ def _swapped(geo: dict) -> dict:
 class SidePlace(NamedTuple):
     """Where a layout draws the two side views (side_views.py). cmp2026's place is USUAL_SIDE_PLACE; any other layout names its own in match.json,
     broadcast.side_place {"rows": [752, 1080], "centre": 1002, "swap": false, "name_box": true}, once its rows and its centre row have been measured
-    on its videos ("centre" can also be {"blue": 920, "red": 840}: two cameras, two cuts) (experiments/pc_rematch/side_centre.py). The lens is the same everywhere."""
+    on its videos ("centre" can also be {"blue": 920, "red": 840}: two cameras, two cuts) (experiments/pc_rematch/side_row.py). The lens is the same everywhere."""
     top: int                   # frame rows of the views' pictures
     bottom: int
     blue: int                  # frame row of the picture's centre in the blue alliance's view and in the red one's; it can lie outside the rows shown
@@ -314,7 +314,7 @@ SIDE_VIEW_ROWS = (704, 1080)    # cmp2026: the rows that hold the two side views
 # 510-1409 and rows 982-1056, Half Moon Bay and Central Valley 623-1297 and 1012-1064, Pinnacles 398-1521 and 1012-1064.
 # side_views_banner measures it; this box covers all of them and is used when it cannot be measured.
 SIDE_VIEW_BANNER = (394, 978, 1526, 1068)
-SIDE_VIEW_MARK = (1680, 1010, 1855, 1070)    # the sponsor's mark over the red side view, half transparent, the same everywhere
+SIDE_VIEW_MARK = (1680, 1010, 1855, 1070)    # the sponsor's mark over the right-hand side view, half transparent: the same place at 13 events looked at, none in New England
 BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
 
 
