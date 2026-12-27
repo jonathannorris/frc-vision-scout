@@ -1905,8 +1905,9 @@ Final 1, kind `spill`.)
 
 **The old raw pictures are gone (23 December).** With the owner's yes, 645.5 GB of raw render pictures, trial scenes and replaced overlay videos of 13 to
 20 December were deleted from the NAS. Every old match keeps its videos, exact truth and job file, so it can be drawn again but not finished again. Older
-sections that point to those pictures, to `mac_2tb_archive_20261220/`, `codex_realism_20261219_jobs/` or `overlay_610_cmp2/` describe what was there. Raw
-pictures of the fifteen matches of 22 December and of qualification 75 are in `realism4_renders/`, one tar and checksum a match.
+sections that point to those pictures, to `mac_2tb_archive_20261220/`, `codex_realism_20261219_jobs/` or `overlay_610_cmp2/` describe what was there. The raw
+pictures of the fifteen matches of 22 December and of qualification 75 went the same way on 27 December ("just keep the latest version"): the finished videos are in the share bucket, and the jobs and truth
+on the Mac's 2TB disk can draw them again.
 
 Work folder with the scripts of this night (private): `data/work/synth_20261212/realism4_20261222/`.
 

@@ -1,16 +1,17 @@
 #!/bin/zsh
-# setup.sh <ssh alias> <job name>: send Baku (0.5.1 unless BAKU names another version), the CAD field, the job and the scripts to a rented machine;
+# setup.sh <ssh alias> <job name>: send Baku (0.7.5 unless BAKU names another version), the CAD field, the job and the scripts to a rented machine;
 # install the libraries Blender needs; probe the card (it must say OPTIX and use the GPU, not the CPU).
 # Run on the Mac. The ssh alias is a temporary Host block in ~/.ssh/config for the rented machine.
 # As run for the whole-match renders of 14 December 2026, with the paths made relative to the repo; not re-run since.
 # BAKU=0.7.2 ./setup.sh ... sends the release archive of that version instead (baku-<version>-linux-x64.tar.zst in the
 # NAS kit, as downloaded and signature-checked). Added on 16 December 2026; this option itself has only been
-# syntax-checked (the trial that day unpacked 0.7.2 by hand with the same commands). 0.5.1 stays the default: on a
+# syntax-checked (the trial that day unpacked 0.7.2 by hand with the same commands). 0.7.5 is the default since
+# 27 December 2026: every whole match since 22 December was drawn with 0.7.x, and 0.5.1 leaves the NAS kit. In the first trial, on a
 # rented RTX 4090 0.7.2 took 2.50 s a frame against 1.92 to 1.98 s, though it built the scene about a minute sooner.
 A=$1; JN=$2
 H=${0:A:h}                                   # this folder
 NAS="${NAS:-/Volumes/Backup/FRC Match Tracker Data}"
-BAKU=${BAKU:-0.5.1}
+BAKU=${BAKU:-0.7.5}
 if [[ $BAKU == 0.5.1 ]]; then ARC=baku-0.5.1.tar.gz; UNPACK="tar -xzf $ARC -C baku/versions"       # repacked from an install: holds 0.5.1/
 else ARC=baku-$BAKU-linux-x64.tar.zst; UNPACK="tar --zstd -xf $ARC -C baku/versions && mv baku/versions/baku-$BAKU-linux-x64 baku/versions/$BAKU"; fi
 [[ -f "$NAS/synthetic_20261212/vast_kit/$ARC" ]] || { echo "no $ARC in the NAS kit"; exit 1; }
