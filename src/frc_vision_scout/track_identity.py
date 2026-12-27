@@ -57,6 +57,9 @@ def read_votes(match_id: str, tr: pd.DataFrame, reads: list[dict]):
             if row.status == "detected" and row.x0 <= r["u"] <= row.x1 and row.y0 <= r["v"] <= row.y1:
                 inbox.append((float(np.hypot((row.x0 + row.x1) / 2 - r["u"], (row.y0 + row.y1) / 2 - r["v"])),
                               s, row.status))
+        if not cand:
+            unused.append({**r, "why": "no robot of this alliance played"})
+            continue
         cand.sort()
         if inbox:  # the read lies on the detection assigned to a slot: that slot
             inbox.sort()
@@ -64,7 +67,7 @@ def read_votes(match_id: str, tr: pd.DataFrame, reads: list[dict]):
             cand[0] = (0.0, cand[0][1], cand[0][2])
         if not inbox and (cand[0][0] > 80 or (len(cand) > 1 and cand[1][0] - cand[0][0] < 25)):
             unused.append({**r, "why": f"no unambiguous slot (nearest {cand[0][1]} {cand[0][0]:.0f}px, "
-                                       f"next {cand[1][1]} {cand[1][0]:.0f}px)"})
+                                       + (f"next {cand[1][1]} {cand[1][0]:.0f}px)" if len(cand) > 1 else "no other)")})
             continue
         votes[cand[0][1]].append({"frame": r["frame"], "team": r["team"], "dist_px": round(cand[0][0], 1),
                                   "track_status": cand[0][2]})

@@ -1037,7 +1037,7 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
     every: frozenset | None = None   # set when the next pass is the last: no view observation at all
     passes: list = []
     for k in range(TV.MAX_PASSES + 1):
-        TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL = frozenset(), {}, frozenset()
+        TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL, TJ.LAST_USED = frozenset(), {}, frozenset(), {}
         last = every is not None
         this = one(every if last else drop)
         if k == 0 and TV.DETAILS:   # the seen-twice measures of the first views-on pass, for checking the check
@@ -1846,7 +1846,9 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     src = Path(__file__).parent
     od = out_dir(match_id)
     files = [src / f for f in ("track.py", "track_milp.py", "track_appearance.py", "track_identity.py",
-                               "track_report.py", "match_window.py", "video.py")]
+                               "track_report.py", "match_window.py", "video.py",
+                               "track_joint.py", "track_views.py", "track_noshow.py", "stalls.py", "native.py")]
+    files += sorted((src / "native_src").rglob("*.blood"))
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
     files += [work_dir(match_id, "track") / "appearance.npz"]

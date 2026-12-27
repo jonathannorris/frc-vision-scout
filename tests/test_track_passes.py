@@ -86,3 +86,27 @@ def test_chain_votes_take_the_box_that_overlaps_most():
             c[int(r.pred)] = c.get(int(r.pred), 0) + 1
     got = {s: dict(v) for s, v in ID.chain_votes(sc, tr, 4.0, 0.5).items() if v}
     assert got == want and want
+
+
+def test_view_boxes_of_the_match_before_are_forgotten(tmp_path, monkeypatch):
+    monkeypatch.setattr(TJ, "LAST_USED", {"R1": [(1, 77)]})
+    _passes(tmp_path, monkeypatch, lambda on, n: 4.0, joint=True)
+    assert TJ.LAST_USED == {}
+
+
+def test_a_read_with_one_robot_or_none_to_vote_for(monkeypatch):
+    from frc_vision_scout import track_identity as TI
+
+    monkeypatch.setattr(TI, "load_summary", lambda m: {"teams": {"red": [1, 2, 3], "blue": [4, 5, 6]}})
+    tr = pd.DataFrame(dict(frame=0, slot=TI.SLOTS, status=["detected", "absent", "absent", "absent", "absent", "absent"], u_px=100.0, v_px=100.0,
+                           x0=80.0, x1=120.0, y0=80.0, y1=120.0))
+    votes, unused = TI.read_votes(M, tr, [dict(frame=0, team=2, u=500.0, v=100.0), dict(frame=0, team=5, u=100.0, v=100.0), dict(frame=0, team=1, u=100.0, v=100.0)])
+    assert [r["team"] for r in unused] == [2, 5] and "no other" in unused[0]["why"] and len(votes["R1"]) == 1
+
+
+def test_the_fingerprint_covers_the_code_that_makes_the_tracks(tmp_path, monkeypatch):
+    import inspect
+
+    src = inspect.getsource(T)
+    for f in ("track_joint.py", "track_views.py", "track_noshow.py", "stalls.py", "native.py", "track_milp.py"):
+        assert f'"{f}"' in src
