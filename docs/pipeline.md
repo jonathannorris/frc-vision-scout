@@ -204,6 +204,9 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 - Device and speed options (`--device`, `--fast`, `--cudnn`, `--half`, `--batch`, `--prefetch`, or the
   `FRC_DETECT_*` variables; see `detect.py`) only change behaviour on a CUDA/ROCm GPU; on the Mac the defaults are
   unchanged (MPS, batch 8, FP32).
+- `FRC_DETECT_WIDTH` (default 1920) shrinks every wider picture in both directions before the network, on the card, and scales
+  boxes and bumper points back. It is for weights trained at that size; version 4 at 1280 loses small, far robots
+  (experiment 106). Pictures at or under the width, the alliance views at half size, stay as they are.
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to

@@ -39,6 +39,9 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
                                     never meets a new size (fast path; default off: the last digit of a confidence may differ)
+    FRC_DETECT_WIDTH     every picture wider than this (320-1920, a multiple of 32) is shrunk to it in both directions before the network, on the card,
+                                    and boxes and points are scaled back. Default 1920: nothing is shrunk. Pictures already at or under it (the
+                                    alliance views at half size) stay as they are. Only for weights trained for it
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
 
 Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
@@ -213,6 +216,22 @@ def _no_gpu_queries(torch) -> None:
     torch.cuda.device_count = lambda: 0
 
 
+def net_width() -> int:
+    """FRC_DETECT_WIDTH: the widest picture the network is given (1920 = as filmed)."""
+    w = int(os.environ.get("FRC_DETECT_WIDTH") or 1920)
+    if not 320 <= w <= 1920 or w % 32:
+        raise ValueError(f"FRC_DETECT_WIDTH={w}: use a multiple of 32 from 320 to 1920")
+    return w
+
+
+def shrunk(h: int, w: int, width: int) -> tuple[int, int, int]:
+    """(rows, columns, rows with the black ones added below to a multiple of 32) of an h x w picture for the network."""
+    if w <= width:
+        return h, w, h
+    r = round(h * width / w)
+    return r, width, -(-r // 32) * 32
+
+
 FILLERS = 3
 
 
@@ -235,7 +254,7 @@ class YoloRobotDetector:
         if cudnn is not None:
             torch.backends.cudnn.enabled = bool(cudnn)
         self.model = YOLO(str(weights))
-        self.conf, self.imgsz, self.iou, self.band = conf, imgsz, iou, band
+        self.conf, self.imgsz, self.iou, self.band, self.width = conf, imgsz, iou, band, net_width()
         self.device = resolve_device(device if device is not None else os.environ.get("FRC_DETECT_DEVICE"))
         if self.device == "cpu":
             _no_gpu_queries(torch)
@@ -273,7 +292,7 @@ class YoloRobotDetector:
                              cuda_available=None if self.device in ("cpu", "mps") else bool(torch.cuda.is_available()),
                              torch_threads=torch.get_num_threads(),
                              gpu_name=torch.cuda.get_device_name(0) if gpu else None, weights=str(weights),
-                             conf=conf, imgsz=imgsz, iou=iou, default_batch=self.default_batch())
+                             conf=conf, imgsz=imgsz, net_width=self.width, iou=iou, default_batch=self.default_batch())
 
     def default_batch(self) -> int:
         """FRC_DETECT_BATCH, else 16 on the fast path (best measured) and 8 on the predict path (as before)."""
@@ -331,6 +350,10 @@ class YoloRobotDetector:
         with torch.inference_mode():
             x = self.to_card(crops, torch)
             x = x.flip(-1).permute(0, 3, 1, 2).contiguous()  # BGR->RGB, BCHW
+            nh, nw, padded = shrunk(h, w, self.width)
+            if nw != w:
+                x = torch.nn.functional.interpolate(x.float(), (nh, nw), mode="bilinear", antialias=True, align_corners=False)
+                x = torch.nn.functional.pad(x, (0, 0, 0, padded - nh))
             x = (x.half() if self.half else x.float()).div_(255)
             p = self.net(x)
             p = (p[0] if isinstance(p, (list, tuple)) else p).transpose(1, 2).float()  # (B, N, 4+nc+kpt)
@@ -343,6 +366,9 @@ class YoloRobotDetector:
             keep = torchvision.ops.batched_nms(box, cf, bi * self.nc + cl, self.iou)  # descending score
             kp = q[:, 4 + self.nc:].view(-1, *self.kpt_shape)[:, 0, :2]
             rows = torch.cat((box, cf[:, None], cl[:, None].float(), kp), 1)[keep]
+            if nw != w:   # back to the picture's own pixels
+                rows[:, [0, 2, 6]] *= w / nw
+                rows[:, [1, 3, 7]] *= h / nh
             for c, lim in ((0, w), (1, h), (2, w), (3, h), (6, w), (7, h)):  # clip to the band, as ultralytics does
                 rows[:, c] = rows[:, c].clamp(0, lim)
             bk = bi[keep]
@@ -367,7 +393,11 @@ class YoloRobotDetector:
             return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0)
                     for a in self._detect_batch_fast(crops)]
         kw = dict(half=True) if self.half else {}
-        res = self.model.predict(crops, imgsz=self.imgsz, conf=self.conf, iou=self.iou,
+        nh, nw, padded = shrunk(h, w, self.width)
+        fx, fy = w / nw, h / nh
+        if nw != w:
+            crops = [cv2.copyMakeBorder(cv2.resize(c, (nw, nh), interpolation=cv2.INTER_AREA), 0, padded - nh, 0, 0, cv2.BORDER_CONSTANT) for c in crops]
+        res = self.model.predict(crops, imgsz=self.imgsz if nw == w else nw, conf=self.conf, iou=self.iou,
                                  device=self.device, verbose=False, agnostic_nms=False, **kw)
         out = []
         for r in res:
@@ -377,6 +407,9 @@ class YoloRobotDetector:
                 c = r.boxes.conf.cpu().numpy()
                 k = r.boxes.cls.cpu().numpy().astype(int)
                 kp = r.keypoints.xy.cpu().numpy()[:, 0] if r.keypoints is not None else None
+                if nw != w:
+                    b, kp = b * (fx, fy, fx, fy), None if kp is None else kp * (fx, fy)
+                    b[:, 1::2] = b[:, 1::2].clip(0, h)
                 dets = self._to_dicts(b, c, k, kp, CROP_Y0)
             out.append(dets)
         return out
