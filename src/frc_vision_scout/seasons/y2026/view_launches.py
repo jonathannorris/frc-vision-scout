@@ -1618,7 +1618,7 @@ def balls_kept(match_id: str) -> bool:
     (start, end), spec = _match_frames(match_id), match_spec(match_id)
     if _field_only(match_id, spec):
         return VB._open_kept(match_id, start, end, VB.field_area(spec, match_id)) is not None
-    return all(VB._open_kept(match_id, start, end, a) is not None for a in (VB.SPLIT, VB.FIELD))
+    return all(VB._open_kept(match_id, start, end, a) is not None for a in ((VB.SPLIT, VB.FIELD) if VB.field_wanted() else (VB.SPLIT,)))
 
 
 def _field_only(match_id: str, spec) -> bool:

@@ -1554,8 +1554,11 @@ LLVM_BIN=<folder of llvm-ar and ld.lld> .../native_src/build.sh linux     # the 
   them; no Blood and no compiler is needed to run them. Linux needs glibc 2.34 or newer and a processor with AVX2. A missing
   library, one built from other sources, or one that does not load means Python, said once on stderr.
 - After a change of a `.blood` file run both commands above and commit both libraries; a test refuses old ones.
-- `build.sh` accepts exactly Blood 0.0.20, from an archive with a known checksum: the language still changes with every
-  release.
+- `build.sh` accepts exactly Blood 0.0.24, from an archive with a known checksum: the language still changes with every
+  release. Blood keeps its cache in `~/.cache/blood` (a few hundred MB; `BLOOD_CACHE_DIR` moves it).
+- From 0.0.20 to 0.0.24 (26 Dec 2026) no source changed. `atan2` and `sin` became more exact, so numbers from cameras with a
+  wide-angle lens can differ in the last digits (up to 2e-13); every other kernel gave the same bytes. In 18,159 saved flight
+  fits of two matches source and launch frame stayed the same. Whole matches and the times below were not run again.
 - **Who changes the Python code of a hot spot changes the kernel too.** The spots are the calls of `native.use(...)`;
   `tests/test_native.py` runs both and compares them.
 - The sums run in another order, so numbers differ from about the ninth digit on. The choices are the same: every
@@ -1925,16 +1928,74 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   cut-outs, not the frames, and at most 32 batches wait for it; after that the detector waits. Before, whole batches of 1080p frames (100 MB each) waited, without a limit.
   In a normal run nothing waits (at most 1 batch, two Tallahassee matches on the Mac), so memory and time stay the same; with a helper made 20 times slower the
   process stayed at 1.0 GB, where the old code was over 1.7 GB after 2.5 seconds and growing. Same features and pictures to the byte.
+  The first job that fails ends that helper's work (27 Dec 2026): the next one given gets the error, so the part is left to its own stage at once and not after the last frame, by when
+  every failed job had kept its frame. A search for tags that failed is not tried again quietly either. A pass that ends early waits until its helpers and the
+  threads that read the video have ended; only then are OpenCV's settings put back.
 - **What the detector's own thread no longer does** (experiment 106, 25 Dec 2026). On the PC that thread was 87 to 97 % busy while the processor as a whole
   was not, so it set the pace: 38 % of it was copying pictures, 21 % OpenCV, 15 % Python. `FRC_DETECT_OFFLOAD` (unset = all, `off` = none, or a comma list)
   names what goes to helper threads: `card` (the batch is filled into one pinned buffer by three threads, instead of into a new array that the driver
   copies again), `after` (what the parts of `one_pass.Taps` do with a batch's frames, at most two batches late), `headings` (cutting and packing the robots'
-  pictures), `finish` (writing the parts' files side by side) and `fuel` (the search for fuel in flight). Always on: boxes turned into rows a batch at a time, the views' band copied once, 40
+  pictures), `finish` (writing the parts' files side by side), `fuel` (the search for fuel in flight) and `tags` (the alliance cameras' tags). Always on: boxes turned into rows a batch at a time, the views' band copied once, 40
   instead of 64 frames decoded ahead. A part's `finish()` that may still run the detector has to be named in `Taps.ON_CARD`. The files are the same either
   way; on two matches (one camera; side views) with stored boxes instead of the network its own work fell from 12.6 to 2.4 and
   from 6.5 to 1.4 s a match on the Mac. On the PC, 2026cascmp, two runs each (the old code beside the naming stream: one): detection alone 41.9 -> 33.8 s a match; beside the
   naming stream 76 -> 60 s, that stream 247 -> 239 s for three matches; peak memory of the whole PC no higher; same files, but for the last digit of a few
   confidences, in which two runs of the old code differ as well.
+- **Where the pass spends its time** (26 Dec 2026): `detect.result.seconds_split` in `status.json`, beside `seconds_network_and_decode`, in seconds.
+
+  | Key | What |
+  |---|---|
+  | `decoder_wait` | the detector's thread waits for the next frame (without decoding ahead: the decoding itself) |
+  | `network_field` | the network on the field picture, the batches looked at twice included |
+  | `add` | what the parts do with each frame at once, their network calls included |
+  | `network_views` | the network on the alliance views, `views`, `views_half` and `end_views`: part of `add`, their last short batches part of `finish` |
+  | `hand_on` | handing a batch to the helpers |
+  | `helper_wait` | who waited because a helper was behind: `after` holds up the detector (part of `hand_on`), `fuel` the decoder, `colours`, `looks`, `balls` and `views` (headings) the helper `after` |
+  | `table` | writing `detections.csv` |
+  | `finish` | the end of the pass: `waiting` for the helpers, then each part, and `all` together. `views` (`views_headings` in it) and `crops` follow one another, the others run beside them |
+
+  `decoder_wait`, `network_field`, `add`, `hand_on`, `table` and `finish.all` follow one another and add up to nearly the whole.
+- **OpenCV's threads during the pass** (`one_pass.cv_threads`, 26 Dec 2026). The search for moving fuel in the field picture works in threads of its own and holds
+  OpenCV to one thread a call, but that setting holds for the whole process: also for the enlarging of a 720p video, which then takes about 8 ms a frame on one core.
+  The pass now sets it once, before its helpers start, and puts it back at the end: one thread as before, four for a video that is enlarged.
+  `FRC_PASS_CV_THREADS=N`: N threads for any video. The pictures and blobs are the same with any number.
+- **The alliance cameras' tags are looked for once** (`view_tags.Search`, 26 Dec 2026). The alliance views and the reader's end views fit their cameras to the
+  tags in the same 24 pictures of each view. Each looked for them itself, the normal picture twice over, all of it one after the other at the end of the
+  pass while the card waited. Now they share the pictures, a helper thread searches each one as it arrives (`FRC_DETECT_OFFLOAD` part `tags`), and at the end only the
+  fitting is left. On the Mac, one thread, that part of the pass fell from 12 to 13 seconds a match to 5 seconds beside the pass and 1 to 1.6 at its end. The cameras were equal to
+  the byte on the 24 pictures of five split-layout videos (three real, two simulated), each also made brighter and darker so that every way of `place` was used.
+- **The field picture's fuel only where it is read** (`FRC_KEEP_FIELD_SIGHTINGS=0`; the default keeps it, as before). In the split layout the search for fuel in flight goes over the
+  field picture as well as the alliance views. Only the passes read that part (`FRC_VIEW_PASSES`, off by default); it is kept
+  (`field_ball_sightings.npz`, about 17 MB a match) so that they can be counted later without the video. It was 2.8 of 6.4 ms a frame on the Mac. With the switch at 0 it is left out unless passes are on; every
+  other file is the same and no later stage reads the video for it. Counting passes afterwards then needs the video. Houston and California are not touched: there
+  the file of that name holds the fuel the counter uses.
+- **Short last batches filled up** (`FRC_DETECT_FILL=1`, off by default). A match ends with up to four batches of an odd size (field picture, alliance views, those at half size,
+  end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
+  answers for the repeats are dropped. It does not belong to the changes that keep every byte: a batch of another size may be computed by another kernel, the last digits
+  of the numbers differ, and where two boxes of one robot are as good as equal the other one, with its own key point, can be the one that stays. So it stays off.
+- **The frames' way to the detector in more threads** (experiment 106, 27 Dec 2026). With the compiled network the detector's thread waited 4.8 of 24.6 s a match for frames.
+  The thread that decodes also put each picture in place and stood still while the search for fuel was more than 8 frames behind. Now the decoder has a thread of its own
+  (`FRC_DETECT_OFFLOAD` part `place`; `video.PLACE_AHEAD`, 8 pictures ahead of the next step), the search for fuel may be 40 frames behind (`one_pass.Fuel.WAIT`; 8 when
+  less than 4 GB of memory is free as a match begins), and in the split layout its two searches, alliance views and field picture, have a helper each (part `finders`). Same
+  pictures in the same order, same files. At most 250 MB more memory a match. `seconds_split.helper_wait.fuel` is time of the thread that places the pictures, not of the detector's.
+- **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards, off by default; experiment 106, 26 Dec 2026). PyTorch sends the network to the
+  card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.84 to 1.57 ms a picture at 448 rows (1.38
+  with `--mode balanced`). On 128 real pictures all 541 boxes of confidence 0.3 and more were found again, half of them within 0.02 px and 99 % within 0.5 px; a few
+  move by more, where two cells give nearly the same confidence for one robot and the other one wins. The box decoding stays in PyTorch, FP32, and so do both guards
+  against wrong numbers of the card. A program holds for one weights file, picture size, card (with its features) and MIGraphX version (in full). Each is a folder of its own:
+  `program.mxr`, and `build.json` with what it was made from and the program's checksum. Both are compared before it is loaded, with the weights the detector has in memory, not
+  those that lie on the disk by then; after loading, its steps (no hipBLASLt, no rocBLAS), sizes and types are looked at before it gets any memory. A program that does not pass
+  is refused: one line in the log, `compiled_refused` in `status.json`, and PyTorch does that size. Programs made before 27 Dec 2026 (single `.mxr` files) are not looked at any
+  more and have to be made again. Two builders at once do not meet: each works in a folder of its own, which is renamed at the end. It is made beforehand, one to one and a
+  half minutes each on the home PC (`--mode balanced` tries many kernels on the card: 9 minutes):
+
+      pip install --no-deps --target <folder>/lib --index-url https://stable.repo.amd.com/rocm/migraphx/whl-next/ migraphx==2.17.0+rocm10.0.0 migraphx-libs==2.17.0+rocm10.0.0
+      pip install --no-deps --target <folder>/lib onnx onnxscript onnx-ir ml-dtypes protobuf
+      python -m frc_vision_scout.detect_compiled --folder <folder> --weights data/work/models/robot_pose.pt
+
+  The MIGraphX version must fit the ROCm that PyTorch brings. Whatever is missing takes the PyTorch network and is said once in the log; `status.json` lists the sizes
+  that ran compiled (`compiled_sizes`). `FRC_DETECT_HEAD_HALF=1` is the smaller step without MIGraphX: the pose head's convolutions in FP16 as well, 3.17 ms.
+  Neither switch keeps every byte (other last digits, and now and then the other one of two equal boxes or its key point): both stay off unless somebody asks for them.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are
@@ -1966,6 +2027,10 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **A video that gives out during the match fails the stage** (`detect.check_read`, 26 Dec 2026). To OpenCV a damaged or cut-off file, or a disk that went away, is just the
+  end of the video, and the rest of the match counted as empty. The stage now fails when more than 30 frames are missing up to the buzzer (without a score bar: up to the
+  end the file itself gives, 30 frames or 1 %). The length the file gives counts for nothing against the score bar (27 Dec 2026; a damaged file can say 0), and a pass without a
+  single picture always fails. A buzzer that was only reckoned, because the bar left the picture first, counts up to the bar's last reading. Frames missing after the buzzer are only said in the log. Of 390 finished matches none had a single frame missing.
 - **A card that miscalculates without an error is caught** (`detect.py`, 26 Dec 2026). In 2026miken_qm29 the card gave one robot no position in one
   picture; with that, no double box was removed in the whole batch of 16. Asked again it gave the right numbers, and the kernel log was empty. A batch
   with numbers that are none is now computed again (`batches_again` in status.json), and the stage fails when that does not help. Ten batches of every
@@ -2072,6 +2137,7 @@ that fell back to the reader is graded on bumper reads alone.
 |---|---|---|
 | `FRC_IDENTITY_CERTAINTY` | on | `0`, `off`, `false` or `no` turn it off: no joins file and no added export fields |
 | `FRC_IDENTITY_CERTAINTY_RULES` | `3` | `2` grades as before experiment 100 (22 Dec 2026; [identity.md](identity.md), "Rules 3"). `1` grades as before experiment 87 (21 Dec 2026): weaker bumper crops do not count, and unsupported vote-fill and carried names are probable |
+| `FRC_IDENTITY_LONE_READ` | off | `1`: one read of another team no longer makes a whole stretch unknown where the matcher's pictures show the named team before and after it ([identity.md](identity.md), "Lone reads of another team"); rules 3 only |
 | `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 

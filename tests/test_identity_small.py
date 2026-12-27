@@ -23,7 +23,7 @@ def _brute(lp, team):
 
 
 def test_a_number_scores_the_sum_over_all_its_spellings():
-    lp = _probs(2, 5)
+    lp = _probs(2, 4)          # not DIGITS places: that shape is the look-and-read network's
     teams = [7, 33, 610, 118]
     got = SM.number_scores(lp, teams)
     for i in range(2):
@@ -176,3 +176,60 @@ def test_lone_reads_are_left_out_with_the_small_reader(tmp_path, monkeypatch):
 
     assert lone(SMALL=str(f)) == "1"
     assert lone() is None and lone(SMALL="off") is None and lone(SMALL=str(f), LONE="0") is None
+
+
+def test_a_robot_of_the_other_alliance_is_no_read():
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    row = lambda al, s, margin, strip: {"alliance": al, **{f"s{t}": v for t, v in zip(range(1, 7), s)}, "margin": margin, "pred": 1, "strip": strip}
+    sc = pd.DataFrame([row("red", (0, -12, -20, -30, -9, -40), 12, .8),        # its own number fits best: a read
+                       row("red", (-9, -21, -30, 0, -40, -40), 12, .8),        # the other alliance's fits far better: none, whatever the colour
+                       row("red", (-4, -16, -30, 0, -40, -40), 12, .8),        # a little better on a clearly red bumper: stays
+                       row("red", (-4, -16, -30, 0, -40, -40), 12, .1),        # the same with hardly any red: none
+                       row("blue", (0, -40, -40, -4, -16, -30), 12, .1)])
+    got = I.mark_other_alliance(sc, teams)
+    assert got.other.tolist() == [0, 1, 0, 1, 1] and got.margin.tolist() == [12, 0, 12, 0, 0]
+    assert I.mark_other_alliance(sc.drop(columns="strip"), teams).other.tolist() == [0, 1, 0, 0, 0]      # end views: no colour measured
+    assert sc.margin.tolist() == [12] * 5
+
+
+def test_the_look_network_scores_digits_then_the_end():
+    lp = _probs(3, SM.DIGITS)
+    got = SM.number_scores(lp, [8, 610, 11102])
+    assert np.allclose(got[:, 0], lp[:, 0, 8] + lp[:, 1, SM.BLANK])
+    assert np.allclose(got[:, 1], lp[:, 0, 6] + lp[:, 1, 1] + lp[:, 2, 0] + lp[:, 3, SM.BLANK])
+    assert np.allclose(got[:, 2], sum(lp[:, i, k] for i, k in enumerate((1, 1, 1, 0, 2))))
+
+
+def test_both_kinds_of_weights_load_and_fold(tmp_path):
+    import torch
+
+    torch.manual_seed(0)
+    x = np.random.default_rng(0).integers(0, 256, (2, SM.H, SM.W, 3), dtype=np.uint8)
+    for kind, make, places in (("", SM._net, SM.W // 4), ("look", SM._look, SM.DIGITS)):
+        net = make(8, 48, 1).eval()
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_()
+                m.running_var.uniform_(.5, 2)
+        v = (torch.from_numpy(x).permute(0, 3, 1, 2).float() / 255 - .5) / .25
+        with torch.inference_mode():
+            want = net(v).numpy()
+        f = tmp_path / f"{kind or 'ctc'}.pt"
+        torch.save({"net": net.state_dict(), "arch": [8, 48, 1], "step": 1, "cut": 7.0, **({"kind": kind} if kind else {})}, f)
+        r = SM.SmallReader(str(f), "cpu")
+        got = r.digits(x)
+        assert got.shape == (2, places, 11) and np.abs(got - want).max() < 1e-4
+        assert np.abs(r.digits(x[:1]) - got[:1]).max() < 1e-4
+        assert (r.floor is None) == (kind == "")
+
+
+def test_an_unlikely_winner_is_no_read():
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    row = lambda al, s, margin: {"alliance": al, **{f"s{t}": v for t, v in zip(range(1, 7), s)}, "margin": margin}
+    sc = pd.DataFrame([row("red", (-12, -30, -30, 0, -40, -40), 18),       # best of its own under the floor, whatever the other alliance's
+                       row("red", (-13, -30, -30, -40, -40, -40), 17),
+                       row("blue", (-40, -40, -40, -1, -20, -20), 19)])
+    got = I.mark_unlikely(sc, teams, -9 * 10 / 7)
+    assert got.margin.tolist() == [18, 0, 19] and got.unlikely.tolist() == [0, 1, 0]
+    assert got.s1.tolist() == sc.s1.tolist() and sc.margin.tolist() == [18, 17, 19]
+    assert I.mark_unlikely(sc, teams, None) is sc

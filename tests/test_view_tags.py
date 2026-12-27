@@ -252,3 +252,80 @@ def test_no_camera_is_borrowed_where_the_cameras_are_turned(tmp_path, monkeypatc
     assert set(views.event_camera_pool("2026xx_qm1", "split")) == set(views.event_cameras("2026xx_qm1", "split")) == {"blue"}
     monkeypatch.setattr(VT, "view_places", lambda m: [[1, 8, 1]])
     assert not views.event_camera_pool("2026xx_qm1", "split") and not views.event_cameras("2026xx_qm1", "split")
+
+
+# ------------------------------------------------------------------ one search for everybody (Search)
+def _drawn(p, noise=0, seed=0):
+    """A view's picture with the tags the camera p shows."""
+    import cv2
+
+    dic = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    img = np.full((540, 956), 120, np.uint8)
+    for t, c in _quads(p).items():
+        m = cv2.copyMakeBorder(cv2.aruco.generateImageMarker(dic, t, 80), 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
+        H = cv2.getPerspectiveTransform(np.float32([[10, 10], [90, 10], [90, 90], [10, 90]]), np.float32(c + 0.0))
+        w, k = cv2.warpPerspective(m, H, (956, 540), flags=cv2.INTER_AREA), cv2.warpPerspective(np.full_like(m, 255), H, (956, 540)) > 127
+        img[k] = w[k]
+    img = np.clip(img + np.random.default_rng(seed).normal(0, noise, img.shape), 0, 255).astype(np.uint8)
+    return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+
+
+def _counted(monkeypatch):
+    real, n = VT.scan, []
+    monkeypatch.setattr(VT, "scan", lambda frames, **k: n.append(len(frames)) or real(frames, **k))
+    return n
+
+
+@pytest.mark.parametrize("offload", ["", "off"])
+def test_the_views_and_the_end_views_search_each_picture_once(monkeypatch, tmp_path, offload):
+    """Alliance views and end views of one pass: the cameras each of them finds alone, from half the pictures and one search of each."""
+    from frc_vision_scout import views as V
+    from frc_vision_scout.layout import STANDARD
+
+    monkeypatch.setenv("FRC_DETECT_OFFLOAD", offload)
+    monkeypatch.setenv("FRC_VIEWS_HALF", "0")
+    monkeypatch.setattr(IE, "geometry", lambda m: {"views": IE.VIEWS, "rows": (540, 1080), "pad": 4, "split": IE.SPLIT, "hidden": IE.OVERLAY, "side": False, "open": False})
+    p, frames = _camera(), {}
+    for i in range(0, 240, 10):
+        frames[i] = np.zeros((1080, 1920, 3), np.uint8)
+        frames[i][540:, 964:] = _drawn(p, 6, i)
+        frames[i][540:, :956] = _drawn(p, 9, i + 1)
+
+    class Det:
+        fast = False
+        detect_crops = staticmethod(lambda crops, y0: [[] for _ in crops])
+        _detect_batch_fast = staticmethod(lambda crops: [np.zeros((0, 8), np.float32) for _ in crops])
+
+    def run(shared):
+        od = tmp_path / MATCH
+        od.mkdir(exist_ok=True)
+        at = (0, 230)
+        n = _counted(monkeypatch)
+        search = VT.Search() if shared else None
+        vp = V.ViewPass(Det, V.layout_views(STANDARD), at, at, 16, search)
+        ev = IE.EndViews(MATCH, *at, Det, search)
+        for i, f in frames.items():
+            g = f.copy()
+            vp.add(i, g)
+            ev.add(i, g)
+            g[:] = 0                    # the frame is somebody else's afterwards
+        vp.finish(od)
+        pose = ev.finish()[2]
+        return (od / V.CAMERAS_FILE).read_bytes(), repr(pose), sum(n)
+
+    a, b = run(True), run(False)
+    assert a[:2] == b[:2] and b'"ok": true' in a[0] and (a[2], b[2]) == (2 * 24, 2 * 2 * 24)
+
+
+def test_one_scan_reads_what_detect_tags_reads(monkeypatch):
+    from frc_vision_scout.field_landmarks import detect_tags
+
+    monkeypatch.delenv(VT.ENV, raising=False)
+    fr = [_drawn(_camera(), 25, i) for i in range(5)]
+    seen = {}
+    VT.place(fr, MATCH, lambda t: seen.update(got=t) or {"ok": False, "why": "x"})
+    want = detect_tags(np.asarray(fr), scales=VT.SCALES)
+    assert want and repr(seen["got"]) == repr(want) and list(seen["got"]) == list(want)
+    whole = VT.scan(fr)
+    one = VT.joined([VT.scan([f]) for f in fr])
+    assert repr(whole) == repr(one) and whole["squares"]

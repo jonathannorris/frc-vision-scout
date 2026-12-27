@@ -13,6 +13,8 @@ import time
 import types
 from pathlib import Path
 
+import pytest
+
 from frc_vision_scout import season_page as SP
 from frc_vision_scout import season_queue as SQ
 
@@ -1006,6 +1008,49 @@ def test_beside_is_not_stopped_by_a_busy_or_warm_processor(tmp_path, monkeypatch
     monkeypatch.setattr(SQ, "card_temp_c", lambda: 106.0)
     q.beside_poll()
     assert ends == ["the card at 106 C"]
+
+
+def test_beside_starts_again_an_hour_after_four_stops(tmp_path, monkeypatch):
+    root, _ = beside(tmp_path, beside_min_mb=1800)
+    q, starts, t = SQ.Queue(root), [], [10 ** 9]
+    q.two_on = True
+    monkeypatch.setattr(SQ.time, "time", lambda: t[0])
+    monkeypatch.setattr(SQ, "mem_available_gb", lambda: 1.0)
+    monkeypatch.setattr(q, "beside_end", lambda why, quick=False: setattr(q, "two", None))
+    monkeypatch.setattr(q, "beside_start", lambda: starts.append(t[0]))
+    for _ in range(4):                       # stopped for memory every five minutes
+        q.two = {"p": types.SimpleNamespace(poll=lambda: None)}
+        q.beside_poll()
+        t[0] += 300
+    q.beside_poll()
+    assert q.two is None and not starts and len(q.two_short) == 4
+    t[0] = 10 ** 9 + 3599
+    q.beside_poll()
+    assert not starts
+    t[0] += 1                                # the first stop is an hour old
+    q.beside_poll()
+    assert starts == [10 ** 9 + 3600] and len(q.two_short) == 3
+
+
+@pytest.mark.parametrize("own", [{}, {"nice": 11, "beside_nice": 5}])
+def test_the_priority_of_both_streams_is_a_setting(tmp_path, monkeypatch, own):
+    root, more = beside(tmp_path, **own)
+    q, ran = SQ.Queue(root), []
+
+    class Ran(Exception):
+        pass
+
+    def popen(args, **kw):
+        ran.append(args[:3])
+        raise Ran
+
+    monkeypatch.setattr(SQ.subprocess, "Popen", popen)
+    monkeypatch.setattr(q, "beside_next", lambda: (q.cfg["events"][0], MS[:1], "detect"))
+    monkeypatch.setattr(q, "same_detector", lambda: None)
+    for f in (lambda: q.step("a step", ["true"], False, 10), q.beside_start):
+        with pytest.raises(Ran):
+            f()
+    assert ran == [["nice", "-n", str(own.get("nice", 10))], ["nice", "-n", str(own.get("beside_nice", 12))]]
 
 
 def test_beside_gives_way_with_everything_else(tmp_path):

@@ -102,7 +102,7 @@ def detect_tags(frames: np.ndarray, scales=(3, 4)) -> dict[int, dict]:
     p = cv2.aruco.DetectorParameters()
     p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
     det = cv2.aruco.ArucoDetector(d, p)
-    acc: dict[int, list] = {}
+    reads = []
     for k, fr in enumerate(frames):
         g0 = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
         for s in scales:
@@ -111,14 +111,21 @@ def detect_tags(frames: np.ndarray, scales=(3, 4)) -> dict[int, dict]:
             if ids is None:
                 continue
             for i, cc in zip(ids.ravel(), c):
-                acc.setdefault(int(i), []).append((k, (cc[0] + 0.5) / s - 0.5))
+                reads.append((k, int(i), (cc[0] + 0.5) / s - 0.5))
+    return tags_of(reads, len(frames))
+
+
+def tags_of(reads: list, n: int) -> dict[int, dict]:
+    """detect_tags' answer from the reads [(frame, tag, corners)] of n frames, in the order of frames and scales."""
+    acc: dict[int, list] = {}
+    for k, i, q in reads:
+        acc.setdefault(i, []).append((k, q))
     out = {}
     for i, v in acc.items():
         arr = np.array([x[1] for x in v])
         ks = np.array([x[0] for x in v])
         med = np.median(arr, axis=0)
         tl, tr, br, bl = named_corners(med)
-        n = len(frames)
         early, late = arr[ks < n // 4], arr[ks > 3 * n // 4]
         out[i] = dict(tl=tl.tolist(), tr=tr.tolist(), br=br.tolist(), bl=bl.tolist(), n_detections=len(v),
                       corner_std_px=float(arr.std(axis=0).max()),

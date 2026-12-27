@@ -764,6 +764,39 @@ Rules 2 with six changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The l
   alliance is right there or was lost within 2 m (6.6 ft) of it. Otherwise the detector only got the colour of a
   half-hidden robot wrong, as it often does, and the name stays.
 
+#### Lone reads of another team (26 Dec 2026, `FRC_IDENTITY_LONE_READ=1`, off by default)
+
+"One odd read" above still made a whole stretch unknown when the robot had no right read of its own near it. In `2026ontor_qm38` one read of 4039
+on a strip without a visible number took 62 s from 2634, although the matcher's pictures showed 2634 all along. With this setting a lone read is
+weighed against those pictures (`identity_certainty.lone_conflicts`):
+
+- **Lone**: the reads of another team between two right ones make one voice. Reads less than 1 s apart are one voice. Two voices for the same team
+  work as before.
+- **Pictures** (`picture_support`): the matcher's crops one by one, not its answers, because an answer holds for a whole track piece and cannot show
+  that the robot changed inside it. A picture counts when three in a row are more like the shown team than like either partner, by 0.1 or more.
+- Pictures of the shown team within 1.5 s **on both sides**: the read counts for nothing. Otherwise the time from the last such picture (or right read)
+  before it to the first one after it is `g`. After a real exchange the pictures show the other team, so nothing ends the doubt.
+- On such a stretch three pictures in a row that show another robot are `g` as well, up to the next sign of the shown team on either side.
+
+| 120 matches of 2026, share of robot time | confirmed | probable | unknown |
+|---|---|---|---|
+| small reader, off / on | 92.08 / 92.46 % | 5.65 / 5.67 % | 2.27 / 1.88 % |
+| look-and-read, off / on | 93.13 / 93.47 % | 4.87 / 4.88 % | 2.00 / 1.65 % |
+
+The gain is 0.37 points (95 % range by event 0.23 to 0.52) and 0.34 (0.16 to 0.55). The rule was chosen on eight of the 15 events; on the other seven
+it gains 0.40 and 0.25 (its last two details, which only take names away, were added after made exchanges on all 15). Of 59 random newly confirmed
+moments, read by Claude without seeing the name, 41 were right, none was wrong and 18 could not be read. The even sample of judged moments has the same two wrong confirmed names with and without it.
+
+**Does it still catch an exchange of two robots?** Real ones are rare: three were seen on these 120 matches, and nothing changed on any of them. So
+exchanges were made by hand: from a moment at which two partners stand within 2 m (6.6 ft) all evidence goes to the other name, and only one contrary
+read is left. On 781 robots of a draw that no choice was based on, the wrong name stayed confirmed for over 1 s longer than without the rule on one
+(2.6 s), even with the matcher's answers made to go on naming the old team. Two details of the rule come from such trials: with undecided pictures
+passed over, and without the last point above, a wrong name stayed for up to 15 s, among others where the matcher half takes 8 for its partner 841
+(`2026cancmp_qm24`).
+
+Tried and not taken: two right reads count as two witnesses only when they are 0.5 s (1 s) apart. It costs 0.2 (1.1 to 1.3) points of confirmed time,
+and none of the known wrong names went away.
+
 #### Doubted reads (experiment 87, 21 Dec 2026, on by default)
 
 Drive-team members at the near rail can carry their team number on a dark shirt, and the reader gives that number to
@@ -960,8 +993,58 @@ One photo in its library is wrong: 67 stands there as 9771 (`2026micmp1_qm4`). T
 Repeated runs gave identical files, also beside detection. No card error. The processor work now sets the pace of the naming stream: the search for fuel in the field picture (28 s a match on a worker) used to
 be done while the reader ran, and is now waited for in the later matches of a group.
 
+**The larger check (26 Dec 2026).** 120 matches of 15 events, drawn at random from matches the reader was not trained on, replayed with both readers. Claude agents, Fable, GPT and Gemini
+read the bumpers of 2,997 random moments without knowing any answer; a team counts as read when two readings name it and no fairly sure one names another.
+
+| | Big reader | Small reader |
+|---|---|---|
+| Confirmed / probable / unknown, share of robot time | 90.1 / 7.5 / 2.4 % | 92.1 / 5.7 / 2.3 % |
+| Confirmed under a wrong name, of the readable confirmed moments | 2 of 1,891 | 2 of 1,927 |
+| Probable under a wrong name | 1.9 % | 4.0 % |
+
+About a quarter of the moments are confirmed although nobody could read the bumper there; nothing is known about those. The owner looked at 64 of the hardest moments and named a team in 55.
+
+**Matches of 2024 and 2025.** The 31 matches of experiment 110 (Ontario provincials), none of them in training, same rules: 66.8 % of robot time confirmed with the big reader, 80.6 % with the small one
+(2024: 73.1 and 82.8; 2025: 60.6 and 78.4), more in every match. Read blind by two Claude agents, 310 random moments: 1 of 110 and 2 of 135 readable confirmed names were wrong.
+
+**Robots of the other alliance** (`FRC_IDENTITY_OTHER`, 26 Dec 2026; on by default with the small reader, `0` = off; `identity.mark_other_alliance`). The reader chooses among the three teams of the alliance
+the detector gave the robot. When a dark blue bumper was called red, its true number is not among them, and the least bad of the three could still win clearly: in `2026txcmp2_qm11` 5572, blue, was read as
+3310, red, in frames 3376, 3416 and 3436. Now a crop is no read (margin 0, column `other`) where the best number of the other alliance beats the best of its own by 7, or by 3 when less than 0.30 of the
+strip is in its own bumper colour. On 96,613 pictures of 74 matches in Michigan and Texas it takes away 45 of 43,226 reads, among them all 19 on robots whose number of the other alliance is plain to the
+reader (partly so by the way these were picked: by the same scores). On the 120 matches above nothing changes: 92.1 % confirmed, the same two wrong. How often it changes a final name at the events with dark bumpers was not measured.
+
+**Training pictures.** The numbers painted on strips (see Training) were flat drawings. The owner decided on 26 Dec 2026 that such pictures are no longer used, for training or tests: only real pictures and
+rendered ones. This reader is still from before. Every check in this section was made on real pictures.
+
 **Limits.** "Confirmed" is the pipeline's own grade, and more reads raise it by themselves. No number here was confirmed by a person. The replay keeps the photo matcher's answers of the season run,
 whose photos came from the big reader. The times were taken before the medians were left out, which does not change the work.
+
+### The look-and-read network (27 Dec 2026)
+
+A second small network for the same setting (`"kind": "look"` in the weights file; `identity_small._look`). It says for each digit in turn where it looks and what it reads there, and
+where the number ends; a digit is read only from the place it looks at, 45 of the strip's 192 pixels. So it can be shown where a read comes from, and it learns a robot's looks less easily. It has 2.0
+million parameters and takes no longer: the reading step takes 1.0 s a match on the home PC, against 1.3 s.
+
+**Training.** 454,744 strips of 706 matches, with the names the pipeline gave them, and 29,945 strips rendered in Blender with random numbers, slanted and joined digits among them. Nothing painted
+or pasted, by the owner's decision (see Training pictures above). The strips of robots whose number the picture contradicts are left out. Three- to five-digit numbers that no training strip shows are read right in 82, 67 and 83 %.
+
+**A read needs three things:** a lead of 7 over the alliance's other two numbers, a probability above e^-9 (`FLOOR`, so that the least bad of three does not win on an empty strip), and no better number in the
+other alliance (`FRC_IDENTITY_OTHER`, above).
+
+**Whole matches**, replayed; share of the time robots are seen. "Today" is the reader before it exactly as the season run used it: without the check of the other alliance and without the rule for lone reads. "New" has both.
+
+| | 120 matches, today | new | 48 fresh matches of 16 events, today | new |
+|---|---|---|---|---|
+| Confirmed | 92.2 % | 93.4 % | 91.5 % | 92.9 % |
+| Probable | 5.6 % | 4.9 % | 5.9 % | 4.7 % |
+| Unknown | 2.2 % | 1.7 % | 2.7 % | 2.4 % |
+| Confirmed under a wrong name, of the moments read by eye | 2 of 1,930 | 2 of 1,947 | not looked at | |
+| Robots more than a point better / worse | | 217 / 46 | | 91 / 12 |
+
+On the 48, the two readers never confirm two different names in the 1,093,166 boxes that both confirm. The gain is 1.2 points (95 % range 0.9 to 1.5) and 1.4 (0.9 to 2.2). About a third of it comes from the rule for lone reads.
+
+**Limits.** The names used as truth are the pipeline's own or were read by Claude agents, not by a person. The 48 matches were used to judge four versions of the network, so they no longer choose between versions fairly. A
+further training with 42,531 rendered strips brought nothing more. Weights: `look3.pt` (sha256 90999ea5) on the NAS, `FRC Match Tracker Data/exp106_small_reader_20261225/night_20261227/`; training scripts beside it.
 
 ## A team without a photo (24 Dec 2026)
 

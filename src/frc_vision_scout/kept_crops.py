@@ -52,7 +52,7 @@ class Crops:
 
     name = "crops"
 
-    def __init__(self, m: str, det):
+    def __init__(self, m: str, det, search=None):
         from . import detect, identity as I, identity_endview as EV
         from .layout import STANDARD, has_end_views, match_spec
         from .overlay import require_events
@@ -60,7 +60,7 @@ class Crops:
         path(m).unlink(missing_ok=True)
         ev, self.m, self.s = require_events(m), m, I.settings()
         self.a, self.b, self.ev, self.main = int(ev["match_start"]), int(ev["match_end"]), None, {}
-        self.key, self.spent = key(m, self.a, self.b, self.s), 0.0
+        self.key, self.busy = key(m, self.a, self.b, self.s), 0.0
         if self.s["endview"] and has_end_views(m):
             geo = EV.geometry(m)
             w = detect.weights_for(m) if geo["side"] else detect.DEFAULT_WEIGHTS
@@ -68,13 +68,13 @@ class Crops:
                 raise RuntimeError("the end views need another detector")
             if match_spec(m) != STANDARD and not (geo["side"] or geo["open"]):
                 raise RuntimeError("the end views are drawn otherwise in this pass")
-            self.ev = EV.EndViews(m, self.a, self.b, det)
+            self.ev = EV.EndViews(m, self.a, self.b, det, search)
 
     def add(self, i, fr):
         if self.ev is not None and i in self.ev.needed:
             t = time.time()
             self.ev.add(i, fr)
-            self.spent += time.time() - t
+            self.busy += time.time() - t
 
     def flushed(self, idx, frames, rows):
         t, at = time.time(), dict(zip(idx, frames))
@@ -87,7 +87,7 @@ class Crops:
             xa, ya = int(max(0, r["x0"] - .15 * w - MARGIN)), int(max(0, r["y0"] - .15 * h - MARGIN))
             xb, yb = int(r["x1"] + .15 * w + MARGIN) + 1, int(r["y1"] + .15 * h + MARGIN) + 1
             self.main.setdefault(int(i), []).append((xa, ya, fr[ya:yb, xa:xb].copy()))
-        self.spent += time.time() - t
+        self.busy += time.time() - t
 
     def finish(self):
         t = time.time()
@@ -101,9 +101,12 @@ class Crops:
             os.replace(tmp, p)
         finally:
             tmp.unlink(missing_ok=True)
-        self.spent += time.time() - t
+        self.busy += time.time() - t
         return f"ok: {sum(map(len, self.main.values()))} cut-outs, {len(doc['end'][1]) if doc['end'] else 0} end-view crops, " \
-               f"{p.stat().st_size / 1e6:.0f} MB, {self.spent:.1f} s"
+               f"{p.stat().st_size / 1e6:.0f} MB, {self.busy:.1f} s"
+
+    def spent(self) -> dict:
+        return {"network": {"end_views": self.ev.network_s} if self.ev is not None else {}}
 
     def drop(self):
         if self.ev is not None:
@@ -217,6 +220,9 @@ class Looks:
         finally:
             tmp.unlink(missing_ok=True)
         return f"ok: {len(doc['jpeg'])} pictures, {p.stat().st_size / 1e6:.0f} MB"
+
+    def spent(self) -> dict:
+        return {"waited": self.work.waited}
 
     def drop(self):
         self.work.drop()

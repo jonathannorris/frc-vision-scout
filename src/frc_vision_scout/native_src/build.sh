@@ -1,22 +1,22 @@
 #!/bin/sh
 # Builds the kernels of frc_vision_scout/native.py into native_src/lib (experiment 106).
-#   build.sh          for this machine; needs Blood 0.0.20 (blood-lang.org) on PATH, on Linux also Clang 16 or newer
+#   build.sh          for this machine; needs Blood 0.0.24 (blood-lang.org) on PATH, on Linux also Clang 16 or newer
 #   build.sh linux    the x86-64 Linux library, also from a Mac; needs besides Blood llvm-ar and ld.lld (LLVM_BIN: their
 #                     folder). It runs with glibc 2.34 or newer on processors since 2013 (AVX2), without Blood or Clang there.
 # Both libraries are in git, so that every copy of the code has them: after a change of the sources build both and commit them.
-# Everything it writes stays below this folder.
+# Blood keeps a cache of a few hundred MB in ~/.cache/blood; BLOOD_CACHE_DIR puts it elsewhere (Blood refuses a folder inside the checkout).
 set -eu
 cd "$(dirname "$0")"
 mkdir -p lib
 lib="$PWD/lib"
 cd blood
 # The language still changes from release to release: exactly this compiler, from an archive with one of these checksums (macOS
-# arm64, Linux x86-64, Linux arm64; github.com/anomalyco/blood/releases v0.0.20). Another one: change this, run tests/test_native.py.
-version='blood 0.0.20 (#9858feae,'
-archives='37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
-84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
-0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c'
-case "$(blood --version)" in "$version"*) ;; *) echo "build.sh wants $version ...), not $(blood --version)" >&2; exit 3 ;; esac
+# arm64, Linux x86-64, Linux arm64; github.com/anomalyco/blood/releases v0.0.24). Another one: change this, run tests/test_native.py.
+version='blood 0.0.24 ('
+archives='092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7
+e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94
+668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9'
+case "$(blood --version)" in "$version"*) ;; *) echo "build.sh wants $version...), not $(blood --version)" >&2; exit 3 ;; esac
 home=$(dirname "$(command -v blood)")
 from=$(cat "$home/.archive-sha256" "$home/../default/.archive-sha256" 2>/dev/null | head -n 1)
 [ -n "$from" ] && echo "$archives" | grep -qx "$from" || { echo "build.sh: this Blood is not from a known archive ($from)" >&2; exit 3; }

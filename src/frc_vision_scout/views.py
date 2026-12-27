@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -131,9 +132,11 @@ class ViewPass:
     """Fed every decoded canonical frame by detect.run; detects robots in the views every VIEW_STEP-th frame with the
     detector detect.run uses, and keeps the views' pictures on TAG_FRAMES frames for the camera fit."""
 
-    def __init__(self, det, lay: dict, frames: tuple[int, int], tag_frames: tuple[int, int], batch: int):
+    def __init__(self, det, lay: dict, frames: tuple[int, int], tag_frames: tuple[int, int], batch: int, search=None):
         """frames: analysis frames [f0, f1] to detect in; tag_frames: [a, b] over which the TAG_FRAMES pictures for the
-        camera fit are spread (the match period when known)."""
+        camera fit are spread (the match period when known). search: the pass's view_tags.Search, else one of its own."""
+        from .view_tags import Search
+
         self.det, self.lay, self.batch = det, lay, batch
         self.half = half_enabled(lay["name"])
         self.f0, self.f1 = frames
@@ -143,10 +146,15 @@ class ViewPass:
             from . import config as cfg, side_views as SV
 
             self.tag_at, self.tags = set(SV.tag_frames(self.f0, self.f1, cfg.FPS)), SV.TagReader(lay["place"])
-        self.tag_pics = {v: [] for v in lay["views"]}
+        self.tag_pics, self.search = {v: [] for v in lay["views"]}, search if search is not None else Search()
         self.rows: list = []
         self.buf_i, self.buf_f = [], []
         self.frames_read = 0
+        self.spent = {"views": 0.0, "views_half": 0.0}      # seconds in the network, for one_pass.Taps.spent
+
+    def drop(self) -> None:
+        if self.tags is not None:
+            self.tags.pool.shutdown(wait=True, cancel_futures=True)      # one_pass.Behind.drop
 
     def _band(self, fr: np.ndarray) -> np.ndarray:
         b0, b1 = self.lay["band"]
@@ -170,19 +178,23 @@ class ViewPass:
         if len(self.buf_f) == self.batch:
             self.flush()
 
-    def _keep(self, fr, i=0):
+    def _keep(self, fr, i):
         if self.tags is not None:
             self.tags.add(i, fr)
             return
-        for v, (x0, y0, x1, y1) in self.lay["views"].items():
-            self.tag_pics[v].append(fr[y0:y1, x0:x1].copy())
+        for v, rect in self.lay["views"].items():
+            self.tag_pics[v].append(self.search.add(i, rect, fr))
 
     def flush(self) -> None:
         if not self.buf_f:
             return
         b0 = self.lay["band"][0]
+        t0 = time.perf_counter()
         full = self.det.detect_crops(self.buf_f, b0)
+        t1 = time.perf_counter()
         half = detect_half(self.det, self.buf_f, b0) if self.half else [[]] * len(full)
+        self.spent["views"] += t1 - t0
+        self.spent["views_half"] += time.perf_counter() - t1
         for i, ds, hs in zip(self.buf_i, full, half):
             for d in ds + [{**h, "half": 1} for h in new_boxes(ds, hs)]:
                 if d["conf"] < STORE_CONF:
@@ -828,8 +840,6 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
     """The view pass alone, for a match whose detections.csv already exists (its own decode of the match period; with
     FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views.
     With a looker (headings.looker_or_none(), None with FRC_HEADINGS=0 or without the weights file) the robots are also looked at for their headings, in this decode."""
-    import time
-
     from .config import out_dir
     from .detect import YoloRobotDetector, weights_for
     from .overlay import require_events

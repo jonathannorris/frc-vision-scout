@@ -18,6 +18,7 @@ kept, half size, packed bits, one row per frame.
 from __future__ import annotations
 
 import math
+import os
 import zipfile
 import zlib
 from collections import deque
@@ -377,6 +378,15 @@ def halves(first: int, last: int) -> list[tuple[int, int]]:
 
 PACK = 4                          # zlib: half the time of its usual 6, files 5 % larger
 KEPT_FILE, KEPT_FIELD = "view_ball_sightings.npz", "field_ball_sightings.npz"      # the split layout's views; another area
+FIELD_ENV = "FRC_KEEP_FIELD_SIGHTINGS"
+
+
+def field_wanted() -> bool:
+    """In the split layout, search the field picture too and keep it (KEPT_FIELD) beside the alliance views' fuel? Only the passes read it (view_passes.py,
+    FRC_VIEW_PASSES, off by default); it is kept so that they can be counted later without the video. FRC_KEEP_FIELD_SIGHTINGS=0: not unless passes are counted."""
+    from . import view_passes
+
+    return os.environ.get(FIELD_ENV, "").strip().lower() not in ("0", "off", "false", "no") or view_passes.enabled()
 
 
 def _kept_signature(match_id: str, area: Area = SPLIT) -> dict:
@@ -425,7 +435,6 @@ def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT, workers
 
 def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> None:
     import json
-    import os
 
     from ...config import video_path, work_dir
 
@@ -447,7 +456,7 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
            field_too: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """_search(), all the counter ever needs from the video. With FRC_KEEP_SIGHTINGS=1 the result is kept with the match's work files (docs/vast-rematch.md)
     and used again while settings and video are the same; a match whose video is gone is read from there. In the split layout
-    the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it.
+    the field picture's yellow is then kept too (field_wanted), from the same pass over the video: passes are counted from it.
     field_too (area SPLIT, nothing kept): the field picture is searched in the same pass and held for the next call."""
     from ...config import video_path
     from .shots_detect import _video_gone, keep_enabled
@@ -464,7 +473,7 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
     if got is not None:
         print(f"  balls of the {'alliance views' if area == SPLIT else 'field camera'}: kept ones", flush=True)
     now = [area] if got is None and not (keep and area == FIELD) else []
-    field = keep and (area == FIELD and got is None or area == SPLIT and not _field_kept(match_id, first, last) and video_path(match_id).exists())
+    field = keep and (area == FIELD and got is None or area == SPLIT and field_wanted() and not _field_kept(match_id, first, last) and video_path(match_id).exists())
     if now or field:
         found, yellow, grey = _search(match_id, first, last, workers, now, raw, field)
         if keep:
@@ -524,18 +533,34 @@ class Sightings:
     frame twice, as broadcast and in its place (layout.normalise). finish() keeps what a search would have kept."""
 
     def __init__(self, match_id: str, first: int, last: int, area: Area = SPLIT, raw: bool = False):
-        self.m, self.first, self.last, self.area, self.raw, self.run = match_id, first, last, area, raw, None
+        self.m, self.first, self.last, self.area, self.raw = match_id, first, last, area, raw
+        self.field = area == SPLIT and field_wanted()
+        self.run = self.side = None            # the Pass of the area, and that of the field picture beside it
 
-    def add(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+    def _own(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
         if self.run is None:
-            self.run = Pass(self.first, self.last, [self.area], field=self.area == SPLIT, comb=self.raw and woven(self.m, self.first, self.last, self.area))
+            self.run = Pass(self.first, self.last, [self.area], comb=self.raw and woven(self.m, self.first, self.last, self.area))
         self.run.add(i, raw if self.raw else fr)
 
+    def _field(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+        if self.side is None:
+            self.side = Pass(self.first, self.last, [], field=True)
+        self.side.add(i, fr)
+
+    def feeds(self) -> list:
+        """What add() does, in parts that share nothing: each wants every frame in order and may have a thread of its own."""
+        return [self._own, self._field] if self.field else [self._own]
+
+    def add(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+        for f in self.feeds():
+            f(i, raw, fr)
+
     def finish(self) -> None:
-        if self.run is None or self.run.next <= self.last:
+        runs = [self.run, self.side] if self.field else [self.run]
+        if any(r is None or r.next <= self.last for r in runs):
             raise ValueError("the frames ended before the match")
-        field = self.area == SPLIT
-        _keep(self.m, self.first, self.last, [self.area], field, *_put_together([self.run.done()], [self.area], field, False))
+        got = [r.done() for r in runs]         # as one Pass over both: the finders in this order, the banner's grey from the field's
+        _keep(self.m, self.first, self.last, [self.area], self.field, *_put_together([([x for g in got for x in g[0]], *got[-1][1:])], [self.area], self.field, False))
 
 
 def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False,

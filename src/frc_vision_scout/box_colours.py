@@ -208,7 +208,7 @@ def looks(od: Path, frame: np.ndarray, al: np.ndarray, cam: np.ndarray, xy: np.n
 def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
     """auto_read_scores.csv and auto_reads.json with the crops on such boxes answered for the colour that counts; the other rows stay as they are."""
     from . import identity_weak
-    from .identity import DEFAULTS, READS_FILE, SCORES_FILE, reads_from_scores
+    from .identity import DEFAULTS, READS_FILE, SCORES_FILE, mark_other_alliance, mark_unlikely, reads_from_scores
 
     identity_weak.apply(match_id, "0", lone_top=0.0)      # what the weak reads did to the files goes back first; the track stage does it again
     sc, doc = pd.read_csv(od / SCORES_FILE), json.loads((od / READS_FILE).read_text())
@@ -231,6 +231,12 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
         turned.append(i)
     if turned:
         T = out.iloc[turned]
+        if doc.get("floor") is not None:      # the stored scores are from before the floor
+            T = mark_unlikely(T, teams, float(doc["floor"]))
+            out.loc[T.index, ["margin", "unlikely"]] = T[["margin", "unlikely"]]
+        if st.get("small") and st.get("other"):      # the same check as for every other crop, now against the alliance the box had before
+            T = mark_other_alliance(T, teams)
+            out.loc[T.index, ["margin", "other"]] = T[["margin", "other"]]
         gone = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)) for r in T.itertuples()}
         reads = [r for r in doc["reads"] if r.get("source") != "automatic" or "view" in r or (int(r["frame"]), *r["box"][:2]) not in gone]
         reads += reads_from_scores(T, bar)

@@ -38,14 +38,15 @@ def fork_map(fn, items, workers: int) -> list:
         cv2.setNumThreads(threads)
 
 
-OFFLOAD = ("card", "after", "headings", "finish", "fuel")
+OFFLOAD = ("card", "after", "headings", "finish", "fuel", "tags", "place", "finders")
 
 
 def offload(part: str) -> bool:
     """FRC_DETECT_OFFLOAD: which work the detector's own thread hands to helpers; all of it by default, "off" = none, else a comma list of OFFLOAD.
     Same results either way. card: filling the batch that goes to the graphics card; after: what the parts of one_pass do with a batch's
     frames; headings: cutting and packing the robots' pictures; finish: writing the parts' files side by side; fuel: the search for
-    fuel in flight (one_pass.Fuel)."""
+    fuel in flight (one_pass.Fuel); tags: the search for the camera tags of the alliance views (view_tags.Search); place: what the decoder's thread did
+    with a picture after decoding it (video.iter_frames_selected); finders: the split layout's two searches for fuel, a helper each (one_pass.Fuel)."""
     v = os.environ.get("FRC_DETECT_OFFLOAD", "").strip().lower()
     return v in ("", "1", "on", "all") or part in v.split(",")
 
@@ -90,3 +91,5 @@ def prefetch(it, depth=32):
             yield x
     finally:
         stop.set()
+        if not sys.is_finalizing():      # a program that is ending has stopped its daemon threads already
+            th.join()      # it ends within a frame; until then it may be in OpenCV, whose settings the caller changes next (one_pass.Taps.drop)
