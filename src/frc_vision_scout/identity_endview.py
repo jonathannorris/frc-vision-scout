@@ -245,7 +245,7 @@ class EndViews:
 
     def drop(self) -> None:
         if self.tags is not None:
-            self.tags.pool.shutdown(wait=False, cancel_futures=True)
+            self.tags.pool.shutdown(wait=True, cancel_futures=True)      # one_pass.Behind.drop
 
 
 def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None = None):

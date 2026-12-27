@@ -1,5 +1,6 @@
 """The detector's pass reads the video in one thread and puts the pictures in place in a second one (video.iter_frames_selected with seen, FRC_DETECT_OFFLOAD part
 "place"): same frames, same order, errors reach the caller, and no thread stays behind."""
+import hashlib
 import threading
 import time
 
@@ -16,10 +17,11 @@ WAYS = ("", "off")
 @pytest.fixture
 def made(monkeypatch):
     """Frames 0 to 199 from a stand-in for the decoder; `video.state` says how far it came and whether it was closed."""
-    state = {"read": -1, "closed": False, "bad": None, "names": set()}
+    state = {"read": -1, "closed": False, "bad": None, "names": set(), "ids": set()}
 
     def raw(m, step, start, stop, want=None, as_broadcast=False):
         state["names"].add(threading.current_thread().name)
+        state["ids"].add(threading.current_thread())
         try:
             for i in range(start, min(stop, 200)):
                 if i == state["bad"]:
@@ -36,6 +38,12 @@ def made(monkeypatch):
     return state
 
 
+def _two_threads(way, decoder: set, place: set) -> bool:
+    """The part "place" is what it says: on, the decoder and the placing have a thread each; off, they share one. Neither is the caller's."""
+    me = threading.current_thread()
+    return len(decoder) == len(place) == 1 and me not in decoder | place and (decoder != place) == (way == "")
+
+
 def _alone(before):
     end = time.time() + 10
     while set(threading.enumerate()) - before and time.time() < end:
@@ -46,19 +54,20 @@ def _alone(before):
 @pytest.mark.parametrize("way", WAYS)
 def test_every_frame_once_in_order_and_seen_before_it_is_given(made, monkeypatch, way):
     monkeypatch.setenv("FRC_DETECT_OFFLOAD", way)
-    before, seen, got = set(threading.enumerate()), [], []
+    before, seen, got, at = set(threading.enumerate()), [], [], set()
     want = [i for i in range(10, 190) if i % 7]
 
     def look(i, raw, fr):
         time.sleep(0.002 if i % 40 == 0 else 0)            # now this side is slower, now the other
         assert made["read"] - i <= video.PLACE_AHEAD + 4     # the decoder does not run away
+        at.add(threading.current_thread())
         seen.append((i, int(raw[0, 0, 0]), int(fr[0, 0, 0])))
 
     for i, fr in detect._prefetched(video.iter_frames_selected(M, want, 10, 190, side_views=True, seen=look)):
         assert seen[len(got)][0] == i
         got.append((i, int(fr[0, 0, 0])))
     assert got == [(i, i + 2) for i in want] and seen == [(i, i, i + 2) for i in want]
-    assert _alone(before) and made["closed"] and len(made["names"]) == 1
+    assert _two_threads(way, made["ids"], at) and _alone(before) and made["closed"]
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -116,15 +125,57 @@ def test_a_broken_video_ends_the_same_way_in_both(tmp_path, monkeypatch):
     monkeypatch.setattr(video, "video_frame_step", lambda m: 1)
     monkeypatch.setattr(video, "match_spec", lambda m: layout.COMPOSITES["cmp2026"])
     monkeypatch.setattr("frc_vision_scout.interlace.parts", lambda m: ())
+    from frc_vision_scout.layout import normalise
+
     got, before = {}, set(threading.enumerate())
+    whole = lambda a: (a.shape, hashlib.sha256(a.tobytes()).hexdigest())      # noqa: E731
+    cap, plain = cv2.VideoCapture(str(p)), []                                 # what OpenCV gives by itself, without any thread of ours
+    while (x := cap.read())[0]:
+        plain.append((whole(x[1]), whole(normalise(x[1], layout.COMPOSITES["cmp2026"], True))))
+    cap.release()
     for way in WAYS:
         monkeypatch.setenv("FRC_DETECT_OFFLOAD", way)
-        got[way], seen = [], []
-        for i, fr in detect._prefetched(video.iter_frames_selected(M, range(40), 0, 40, side_views=True, seen=lambda i, raw, fr: seen.append((i, raw.tobytes()[::997])))):
-            got[way].append((i, fr.tobytes()[::97]))
-        got[way].append(seen)
+        seen, given, at = [], [], set()
+        for i, fr in detect._prefetched(video.iter_frames_selected(M, range(40), 0, 40, side_views=True,
+                                                                   seen=lambda i, raw, fr: (at.add(threading.current_thread()), seen.append((i, whole(raw), whole(fr)))))):
+            given.append((i, whole(fr)))
+        assert [(i, f) for i, _, f in seen] == given and len(at) == 1
+        got[way] = seen
         assert _alone(before)
-    assert got[""] == got["off"] and 5 < len(got[""]) < 40
-    monkeypatch.setattr(detect, "match_events", lambda m: {})
+    assert got[""] == got["off"] == [(i, *two) for i, two in enumerate(plain)] and 5 < len(plain) < 40 and len({r for _, r, _ in got[""]}) == len(plain)
+    monkeypatch.setattr(detect, "bar_until", lambda m: None)
     with pytest.raises(RuntimeError, match="ends early"):
-        detect.check_read(M, len(got[""]) - 1, 400, 400)
+        detect.check_read(M, 0, len(got[""]), 400, 400)
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_failing_pass_ends_the_reading_before_it_goes_on(made, monkeypatch, way):
+    """The caller changes OpenCV's settings next: no thread may still be decoding or placing then, however long its call takes."""
+    monkeypatch.setenv("FRC_DETECT_OFFLOAD", way)
+    busy, before = [0], set(threading.enumerate())
+
+    def slow(f, spec, side):
+        busy[0] += 1
+        time.sleep(0.05)
+        busy[0] -= 1
+        return f
+
+    monkeypatch.setattr(video, "normalise", slow)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 200})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (0, 4))
+    monkeypatch.setattr(detect, "other_camera_frames", lambda m: set())
+    monkeypatch.setattr(detect, "frames_to_read", lambda m, n, b: (0, 200))
+    monkeypatch.setattr(detect, "drawn_twice", lambda *a: set())
+
+    class Taps:
+        seen = staticmethod(lambda *a: None)
+
+        def add(self, i, fr):
+            if i == 5:
+                raise OSError("a part of the pass")
+
+    try:
+        detect.run(M, det=type("D", (), {"fast": True, "default_batch": lambda s: 16})(), taps=Taps())
+        raise AssertionError("no error")
+    except OSError:                    # looked at here, while the error still holds the pass's variables
+        assert set(threading.enumerate()) == before and busy == [0] and made["closed"]

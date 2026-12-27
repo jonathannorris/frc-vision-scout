@@ -151,6 +151,10 @@ class ViewPass:
         self.frames_read = 0
         self.spent = {"views": 0.0, "views_half": 0.0}      # seconds in the network, for one_pass.Taps.spent
 
+    def drop(self) -> None:
+        if self.tags is not None:
+            self.tags.pool.shutdown(wait=True, cancel_futures=True)      # one_pass.Behind.drop
+
     def _band(self, fr: np.ndarray) -> np.ndarray:
         b0, b1 = self.lay["band"]
         rows, pad = fr[b0:b1], self.lay["pad"]

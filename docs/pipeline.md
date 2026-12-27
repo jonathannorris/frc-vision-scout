@@ -1890,6 +1890,9 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   cut-outs, not the frames, and at most 32 batches wait for it; after that the detector waits. Before, whole batches of 1080p frames (100 MB each) waited, without a limit.
   In a normal run nothing waits (at most 1 batch, two Tallahassee matches on the Mac), so memory and time stay the same; with a helper made 20 times slower the
   process stayed at 1.0 GB, where the old code was over 1.7 GB after 2.5 seconds and growing. Same features and pictures to the byte.
+  The first job that fails ends that helper's work (27 Dec 2026): the next one given gets the error, so the part is left to its own stage at once and not after the last frame, by when
+  every failed job had kept its frame. A search for tags that failed is not tried again quietly either. A pass that ends early waits until its helpers and the
+  threads that read the video have ended; only then are OpenCV's settings put back.
 - **What the detector's own thread no longer does** (experiment 106, 25 Dec 2026). On the PC that thread was 87 to 97 % busy while the processor as a whole
   was not, so it set the pace: 38 % of it was copying pictures, 21 % OpenCV, 15 % Python. `FRC_DETECT_OFFLOAD` (unset = all, `off` = none, or a comma list)
   names what goes to helper threads: `card` (the batch is filled into one pinned buffer by three threads, instead of into a new array that the driver

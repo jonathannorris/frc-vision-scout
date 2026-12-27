@@ -58,20 +58,39 @@ def cv_threads(m: str) -> int:
 
 class Behind:
     """One helper thread behind the detector. At most WAIT batches (or `wait`) wait for it; then give() waits, and the detector with it. What is given must own
-    its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory."""
+    its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory. After the first job that fails nothing more is worked on, and the next give(), else results(),
+    raises its error: an error keeps the pictures it happened with, so they must not add up over a match."""
 
     WAIT = 32
 
     def __init__(self, wait: int | None = None):
-        self.pool, self.jobs, self.room = ThreadPoolExecutor(1), [], threading.Semaphore(wait or self.WAIT)
+        self.pool, self.jobs, self.room = ThreadPoolExecutor(1, initializer=self._here), [], threading.Semaphore(wait or self.WAIT)
+        self.error, self.thread = None, None
         self.waited = 0.0             # seconds give() had to wait
 
+    def _here(self):
+        self.thread = threading.current_thread()
+
+    def _do(self, fn, *a):
+        if self.error is None:
+            try:
+                return fn(*a)
+            except BaseException as e:  # noqa: BLE001 - raised by give() or results()
+                self.error = e
+        return None
+
+    def _check(self):
+        if self.error is not None:
+            raise self.error
+
     def give(self, fn, *a):
+        self._check()
         t = time.perf_counter()
         self.room.acquire()
         self.waited += time.perf_counter() - t
         try:
-            j = self.pool.submit(fn, *a)
+            self._check()             # it failed while this one waited
+            j = self.pool.submit(self._do, fn, *a)
         except BaseException:
             self.room.release()
             raise
@@ -79,13 +98,13 @@ class Behind:
         self.jobs.append(j)
 
     def results(self) -> list:
-        try:
-            return [j.result() for j in self.jobs]
-        finally:
-            self.pool.shutdown()
+        self.pool.shutdown()          # waits for all of them
+        self._check()
+        return [j.result() for j in self.jobs]
 
     def drop(self):
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        """Nothing more is begun, and the job at work is waited for (not by itself): what it uses, OpenCV's settings too, may be changed after this."""
+        self.pool.shutdown(wait=threading.current_thread() is not self.thread, cancel_futures=True)
 
 
 class Inline:
@@ -166,6 +185,8 @@ class Views:
                 "finish": {"views_headings": self.headings_s}}
 
     def drop(self):
+        if self.vp is not None:
+            self.vp.drop()
         if self.tap is not None:
             self.tap.drop()
 
@@ -298,6 +319,7 @@ class Taps:
     WAIT = 2
     ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
     lock = threading.Lock()
+    owner = after = files = None      # the thread that made it; the helpers of flushed() and finish()
     search = None                     # view_tags.Search: the alliance cameras' tags, looked for once for all parts
     cv_was = None                     # OpenCV's threads before the pass, when it has changed them
     added = 0.0                       # seconds in add(), the views' network calls in it included
@@ -310,6 +332,7 @@ class Taps:
 
         cfg.use_match(m)
         self.m, self.parts, self.out, self.search = m, [], {}, Search()
+        self.owner = threading.current_thread()
         balls = SD.keep_enabled() and not SD.above_window_rows(m)
         if balls:                               # before any helper works: the setting holds for the whole process and must not change beside other calls
             self._try("OpenCV's threads", lambda: self._hold_cv(cv_threads(m)))
@@ -351,7 +374,8 @@ class Taps:
                     self.parts.remove(part)
                 getattr(part, "drop", lambda: None)()
             if gpu_share.full(e):
-                self.drop()
+                if threading.current_thread() is self.owner:      # a helper cannot wait for itself: its error reaches the owner, who drops the pass (batch.task_detect)
+                    self.drop()
                 raise
             self.out[name] = f"left to its own stage: {type(e).__name__}: {e}"[:300]
             print(f"{self.m}: one pass: {name} {self.out[name]}", flush=True)
@@ -388,7 +412,7 @@ class Taps:
         self.after.results()
         self.ends["waiting"] = time.perf_counter() - t0
         parts = list(self.parts)
-        files = helper("finish")                # the parts that only write, one after the other beside those that use the card
+        files = self.files = helper("finish")   # the parts that only write, one after the other beside those that use the card
         for p in parts:
             if p.name not in self.ON_CARD:
                 files.give(lambda p=p: (p, end(p)))
@@ -408,9 +432,10 @@ class Taps:
                 "finish": r({**self.ends, **{k: v for s in own.values() for k, v in s.get("finish", {}).items()}})}
 
     def drop(self):
-        self.after.drop()
-        if self.search is not None:
-            self.search.drop()
+        """Every helper has ended when OpenCV's threads are set back: the setting must not change beside a call. For the thread that made the pass."""
+        for h in (self.after, self.files, self.search):
+            if h is not None:
+                h.drop()
         for p in self.parts:
             getattr(p, "drop", lambda: None)()
         self.parts = []

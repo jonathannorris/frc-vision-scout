@@ -133,7 +133,7 @@ def scan_glare(frames, scales=SCALES) -> dict:
 
 
 class Picture:
-    """One view on one frame, searched for tags at most once, whoever asks first (Search)."""
+    """One view on one frame, searched for tags at most once, whoever asks first (Search). A search that failed is not tried again: everybody who asks gets its error."""
 
     def __init__(self, image: np.ndarray):
         self.image, self.lock, self.found = image, threading.Lock(), {}
@@ -141,8 +141,14 @@ class Picture:
     def _once(self, what: str, find) -> dict:
         with self.lock:
             if what not in self.found:
-                self.found[what] = find()
-            return self.found[what]
+                try:
+                    self.found[what] = find(), None
+                except Exception as e:  # noqa: BLE001 - raised below, each time
+                    self.found[what] = None, e
+            got, error = self.found[what]
+        if error is not None:
+            raise error
+        return got
 
     def look(self) -> dict:
         """scan() of this picture; without the darkened copy when only the normal picture counts"""
@@ -171,12 +177,13 @@ class Search:
             x0, y0, x1, y1 = rect
             self.pics[key] = Picture(frame[y0:y1, x0:x1].copy())
             if self.pool is not None:
-                self.pool.submit(self.pics[key].look)      # an error comes again when place looks
+                self.pool.submit(self.pics[key].look)      # its error is kept in the picture and raised when place looks
         return self.pics[key]
 
     def drop(self) -> None:
+        """The picture being searched is waited for (one_pass.Behind.drop)."""
         if self.pool is not None:
-            self.pool.shutdown(wait=False, cancel_futures=True)
+            self.pool.shutdown(wait=True, cancel_futures=True)
 
 
 def joined(found: list[dict]) -> dict:

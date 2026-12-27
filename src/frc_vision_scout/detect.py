@@ -59,6 +59,7 @@ import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 import cv2
@@ -579,17 +580,18 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         twice, again = drawn_twice(match_id, first, last, batch, getattr(det, "fast", False)), getattr(det, "computed_again", 0)
         frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None,
                                       seen=getattr(taps, "seen", None))
-        end = first
-        for i, fr in _timed(_prefetched(frames) if prefetch else frames, spent, "decoder_wait"):
-            n_read, end = n_read + 1, i + 1
-            if taps is not None:
-                taps.add(i, fr)
-            buf_i.append(i)
-            buf_f.append(fr)
-            if len(buf_f) == batch:
-                flush()
-            if i % 500 == 0:
-                print(f"frame {i}/{n_total}  {time.time() - t0:.0f}s", flush=True)
+        end, source = first, _prefetched(frames) if prefetch else frames
+        with closing(source) if hasattr(source, "close") else nullcontext():      # after an error too the threads that read the video have ended before the caller changes OpenCV's settings
+            for i, fr in _timed(source, spent, "decoder_wait"):
+                n_read, end = n_read + 1, i + 1
+                if taps is not None:
+                    taps.add(i, fr)
+                buf_i.append(i)
+                buf_f.append(fr)
+                if len(buf_f) == batch:
+                    flush()
+                if i % 500 == 0:
+                    print(f"frame {i}/{n_total}  {time.time() - t0:.0f}s", flush=True)
         check_read(match_id, first, end, last, n_total, stop)
         if buf_f:
             flush()

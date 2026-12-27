@@ -149,14 +149,27 @@ def test_a_part_that_fails_is_left_out_and_a_full_card_is_not(monkeypatch):
     assert good.n == 5 and bad.n == 3 and bad.dropped
     out = t.finish()
     assert out["views"] == "ok" and out["colours"].startswith("left to its own stage: ValueError")
+    import threading
+
     full = Part("views", RuntimeError("CUDA out of memory"))
-    t.parts, t.out = [good, full], {}
+    t.parts, t.out, t.owner = [good, full], {}, threading.current_thread()
     try:
         for i in range(5):
             t.add(i, None)
         raise AssertionError("a full card has to stop the pass")
     except RuntimeError as e:
         assert "out of memory" in str(e) and good.dropped and full.dropped and not t.parts
+    good.dropped, t.parts, t.out, t.after = False, [good, Part("colours", RuntimeError("CUDA out of memory"))], {}, one_pass.Behind()
+    t.parts[1].flushed = lambda *a: t.parts[1].add(2, None)      # in the helper: it cannot wait for itself, the owner gets the error and ends the pass
+    good.flushed = lambda *a: None
+    t.flushed([0], [None], [])
+    try:
+        t.finish()
+        raise AssertionError("a full card has to stop the pass")
+    except RuntimeError as e:
+        assert "out of memory" in str(e) and not good.dropped
+    t.drop()
+    assert good.dropped and not t.parts
 
 
 def test_one_pass_is_the_queues_switch(monkeypatch):
@@ -271,15 +284,139 @@ def test_the_helper_holds_cut_outs_and_no_more_than_its_bound(monkeypatch):
     go.set()
     t.join(10)
     assert w.results() == list(range(8))
+
+
+def test_the_first_error_of_a_helper_ends_its_work():
+    """Astra's case of 27 Dec 2026: every failed job kept its frame until the end of the match. Now the first error reaches the next give(), what waits is not begun, and one
+    frame at most is kept."""
+    import threading
+    import weakref
+
+    from frc_vision_scout import one_pass as OP
+
+    class Frame:
+        pass
+
+    w, go, done, alive, given = OP.Behind(8), threading.Event(), [], [], 0
+
+    def job(i, fr):
+        go.wait(10)
+        if i >= 3:
+            raise ValueError(f"frame {i}")
+        done.append(i)
+
+    try:
+        for i in range(120):
+            fr = Frame()
+            alive.append(weakref.ref(fr))
+            if i == 7:
+                go.set()
+            w.give(job, i, fr)
+            given += 1
+            del fr
+            if i > 7:
+                w.jobs[-1].result(10)          # the helper is faster than the video
+        raise AssertionError("no error")
+    except ValueError as e:
+        assert str(e) == "frame 3" and given <= 9
+    assert done == [0, 1, 2]
+    w.pool.shutdown()
+    assert sum(r() is not None for r in alive) <= 2      # the one it failed with, and the one that was refused (this function's own)
+    for again in (w.results, lambda: w.give(int)):
+        try:
+            again()
+            raise AssertionError("no error")
+        except ValueError as e:
+            assert str(e) == "frame 3"
+
+
+def test_an_error_after_the_last_frame_comes_out_at_the_end():
+    from frc_vision_scout import one_pass as OP
+
     w = OP.Behind()
-    w.give(lambda: 1 / 0)                   # an error gives its place back and comes out at the end
-    for _ in range(6):
-        w.give(int)
+    w.give(lambda: 1 / 0)
     try:
         w.results()
         raise AssertionError("no error")
     except ZeroDivisionError:
         pass
+
+
+def test_a_helper_that_drops_itself_does_not_wait_for_itself():
+    from frc_vision_scout import one_pass as OP
+
+    w = OP.Behind()
+    w.give(w.drop)
+    w.jobs[0].result(10)
+    w.drop()
+    assert w.error is None
+
+
+@pytest.mark.parametrize("who", ["after", "files", "tags", "side views", "end views", "colours", "fuel 0", "fuel 1"])
+def test_opencvs_settings_come_back_after_the_last_helper_has_ended(monkeypatch, who):
+    """A pass that ends early while one of its helpers is in the middle of a call; one at a time, so that no other wait hides a missing one."""
+    import threading
+    import time
+
+    import cv2
+
+    from frc_vision_scout import identity_endview as EV, kept_crops as KC, one_pass as OP, side_views as SV, view_tags as VT, views as V
+
+    monkeypatch.delenv("FRC_DETECT_OFFLOAD", raising=False)
+    now, at_work, seen = [6], threading.Event(), []
+    monkeypatch.setattr(cv2, "getNumThreads", lambda: now[0])      # a stand-in: on a Mac the real one does not follow the setting
+    monkeypatch.setattr(cv2, "setNumThreads", lambda n: now.__setitem__(0, n))
+
+    def slow(*a, **k):
+        at_work.set()
+        for _ in range(10):
+            time.sleep(.01)
+            seen.append(now[0])
+
+    monkeypatch.setattr(VT, "scan", slow)
+    monkeypatch.setattr(SV.TagReader, "_read", staticmethod(slow))
+    t = object.__new__(OP.Taps)
+    t.m, t.out, t.after, t.files, t.search = "m", {}, OP.Behind(), OP.Behind(), VT.Search()
+    views, crops, colours, fuel = (object.__new__(c) for c in (OP.Views, KC.Crops, OP.Colours, OP.Fuel))
+    views.vp, views.tap, crops.ev = object.__new__(V.ViewPass), None, object.__new__(EV.EndViews)
+    views.vp.tags, crops.ev.tags, colours.work, fuel.behind = SV.TagReader(), SV.TagReader(), OP.Behind(), [OP.Behind(), OP.Behind()]
+    t.parts = [views, crops, colours, fuel]
+    t._hold_cv(1)
+    picture = np.zeros((1080, 1920, 3), np.uint8)
+    {"after": lambda: t.after.give(slow), "files": lambda: t.files.give(slow), "tags": lambda: t.search.add(3, (0, 0, 4, 4), picture),
+     "side views": lambda: views.vp.tags.add(3, picture), "end views": lambda: crops.ev.tags.add(3, picture), "colours": lambda: colours.work.give(slow),
+     "fuel 0": lambda: fuel.behind[0].give(slow), "fuel 1": lambda: fuel.behind[1].give(slow)}[who]()
+    assert at_work.wait(10)
+    t.drop()
+    assert now == [6]
+    time.sleep(.15)
+    assert len(seen) >= 10 and set(seen) == {1}
+
+
+def test_a_search_for_tags_that_failed_once_is_not_quietly_done_again(monkeypatch):
+    from frc_vision_scout import view_tags as VT
+
+    for v in ("", "off"):
+        monkeypatch.setenv("FRC_DETECT_OFFLOAD", v)
+        calls = []
+
+        def scan(*a, **k):
+            calls.append(1)
+            if len(calls) == 1:
+                raise MemoryError("once")
+            return {"reads": [], "squares": []}
+
+        monkeypatch.setattr(VT, "scan", scan)
+        s = VT.Search()
+        pic = s.add(3, (0, 0, 4, 4), np.zeros((8, 8, 3), np.uint8))
+        for _ in range(2):                      # the tracker's cameras and the reader's
+            try:
+                pic.look()
+                raise AssertionError("no error")
+            except MemoryError as e:
+                assert str(e) == "once"
+        assert calls == [1] and s.add(4, (0, 0, 4, 4), np.zeros((8, 8, 3), np.uint8)).look() == {"reads": [], "squares": []}
+        s.drop()
 
 
 def test_the_parts_hand_on_no_view_of_a_frame(monkeypatch, tmp_path):
@@ -372,16 +509,20 @@ def test_finish_keeps_the_card_in_one_thread(monkeypatch):
 
 def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch):
     """seen() of a part that has it gets every frame as broadcast and in place; a search that fails is left to its own stage, the others go on."""
+    import threading
+    import time
+
     from frc_vision_scout.seasons.y2026 import view_launches as VL
 
     got = []
 
     class Found:
         def __init__(self, bad=None, raw=False):
-            self.bad, self.raw, self.lists = bad, raw, ([], [])
+            self.bad, self.raw, self.lists, self.at, self.asked = bad, raw, ([], []), ({}, {}), 0
 
         def add(self, i, raw, fr, to=0):
-            if i == self.bad:
+            self.at[to][threading.current_thread()] = self.asked = i
+            if self.bad is not None and i >= self.bad:
                 raise ValueError("no")
             self.lists[to].append((i, int((raw if self.raw else fr)[0, 0, 0])))
 
@@ -390,6 +531,11 @@ def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch)
 
         def finish(self):
             got.extend([*self.lists, "kept"])
+            me, (a, b) = threading.current_thread(), self.at
+            if offload:                         # neither helps itself
+                assert set(a) == {me} and not b
+            else:                               # each search has a thread of its own
+                assert len(a) == len(b) == 1 and set(a) != set(b) and me not in {*a, *b}
 
     monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: True)
     monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
@@ -409,10 +555,13 @@ def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch)
             want = [(i, i + (not raw)) for i in range(30)]
             assert t.finish()["fuel"] == "ok" and got == [want, [] if offload else want, "kept"]
         got.clear()
-        monkeypatch.setattr(VL, "sightings", lambda m: Found(bad=7))
+        found = Found(bad=7)
+        monkeypatch.setattr(VL, "sightings", lambda m: found)
         t = one_pass.Taps("m", None)
         for i, f in _frames(30):
             t.seen(i, f, f)
+            time.sleep(.002)
+        assert "fuel" in t.out and found.asked == 7      # the first failure ends it, long before the last frame
         assert "ValueError: no" in t.finish()["fuel"] and not got
         t.drop()
 

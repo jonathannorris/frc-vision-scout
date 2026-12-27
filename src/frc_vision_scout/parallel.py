@@ -91,3 +91,5 @@ def prefetch(it, depth=32):
             yield x
     finally:
         stop.set()
+        if not sys.is_finalizing():      # a program that is ending has stopped its daemon threads already
+            th.join()      # it ends within a frame; until then it may be in OpenCV, whose settings the caller changes next (one_pass.Taps.drop)
