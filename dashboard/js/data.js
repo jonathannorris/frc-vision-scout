@@ -52,7 +52,11 @@ export async function loadField() {
   return fieldCache;
 }
 export async function loadMeta(id) {
-  if (!metaCache.has(id)) metaCache.set(id, loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id)));
+  if (!metaCache.has(id)) {
+    const p = loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id));
+    metaCache.set(id, p);
+    p.catch(() => metaCache.delete(id)); // asked for again on the next visit
+  }
   return metaCache.get(id);
 }
 
@@ -111,15 +115,22 @@ export function framesFor(id) {
   return `/data/${encodeURIComponent(id)}/frames.json${v ? `?v=${encodeURIComponent(v)}` : ""}`;
 }
 
+// a decoded match is several MB: only the last few looked at are kept
+export const KEEP_MATCHES = 5;
 export async function loadMatch(id) {
-  if (matchCache.has(id)) return matchCache.get(id);
+  if (matchCache.has(id)) {
+    const p = matchCache.get(id);
+    matchCache.delete(id); matchCache.set(id, p); // the newest last
+    return p;
+  }
   const p = (async () => {
     const [meta, fr] = await Promise.all([loadMeta(id), loadJSON(`/data/${encodeURIComponent(id)}/frames.json`, matchVersion(id))]);
     lastFrames = { id, fr };
     return decode(meta, fr);
   })();
   matchCache.set(id, p);
-  p.catch(() => matchCache.delete(id));
+  if (matchCache.size > KEEP_MATCHES) matchCache.delete(matchCache.keys().next().value);
+  p.catch(() => { if (matchCache.get(id) === p) matchCache.delete(id); });
   return p;
 }
 
