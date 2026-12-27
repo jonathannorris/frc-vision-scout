@@ -4,10 +4,10 @@
 import { esc, toFt } from "./data.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { nickname } from "./tba.js";
-import { loadSeason, RankTable, fin, int } from "./home.js";
+import { loadSeason, loadFigures, RankTable, fin, int } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { fitCanvas } from "./draw.js";
-import { averageAt } from "./teampage.js";
+import { averageAt, matchNumbers } from "./teampage.js";
 import { eventInfo } from "./pages.js";
 import { niceMax, nth } from "./eventcharts.js";
 
@@ -36,10 +36,11 @@ export function places(season) {
 // attempts and time defended are offered once enough teams have them to compare
 export const measuresOf = (season) => MEASURES.filter((m) => (m.id !== "att" && m.id !== "defd_s") || Object.values(season.teams).filter((t) => fin(t.season[m.id])).length >= 10);
 // the teams with enough matches there, the highest first: [{team, v, auto (of the fuel), pos}]
-export function ranking(season, measure, eks) {
+// numbers: teampage.js matchNumbers, for the averages at some events only
+export function ranking(season, measure, eks, numbers = new Map()) {
   const min = season.min_matches || 3, k = MEASURES.find((m) => m.id === measure), c = k.conv || ((v) => v), out = [];
   for (const [team, t] of Object.entries(season.teams)) {
-    const s = averageAt(t, eks);
+    const s = averageAt(t, eks, numbers.get(team), min);
     if (!s || s.n < min || !fin(s[measure]) || ((measure === "def_s" || measure === "defd_s" || measure === "att") && !(({ att: s.att_n, def_s: s.def_n, defd_s: s.defd_n })[measure] >= min))) continue;
     out.push({ team, v: c(+s[measure]), auto: fin(s.auto) ? +s.auto : 0 });
   }
@@ -86,7 +87,7 @@ export class TeamListView {
     const set = (id, key, v) => { this[key] = v; for (const b of $(id).children) { b.classList.toggle("on", b.dataset.v === v); b.setAttribute("aria-pressed", String(b.dataset.v === v)); } };
     for (const [id, key] of [["tlMeasure", "measure"], ["tlPlace", "place"]]) {
       set(id, key, this[key]);
-      $(id).onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) { set(id, key, b.dataset.v); this.compute(spots); this.draw(); this.paintTop(); } };
+      $(id).onclick = async (e) => { const b = e.target.closest("[data-v]"); if (b) { set(id, key, b.dataset.v); await this.compute(spots); if (this.app.view === "teamlist") { this.draw(); this.paintTop(); } } };
     }
     const c = $("tlHill"), at = (e) => { const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = r.height - 1 - (e.clientY - r.top); let best = null, d = 26; for (const t of this.rows) { const q = Math.hypot(t.x - x, t.y - y); if (q < d) { d = q; best = t; } } return best; };
     c.addEventListener("pointermove", (e) => { if (e.pointerType !== "mouse") return; const t = at(e); c.style.cursor = t ? "pointer" : ""; if (t && t.team !== this.pick) { this.pick = t.team; this.draw(); } });
@@ -95,10 +96,17 @@ export class TeamListView {
     $("tlWall").onclick = (e) => { if (e.target.closest("[data-more]")) { this.wall = true; this.paintWall(); } };
     $("teamFilter").oninput = (e) => { this.q = e.target.value.trim(); this.search(); };
     $("tlTable").ontoggle = () => { if ($("tlTable").open) this.table(); };
-    this.compute(spots); this.search(); this.paintTop(); this.paintWall();
+    await this.compute(spots);
+    if (app.view !== "teamlist") return;
+    this.search(); this.paintTop(); this.paintWall();
   }
 
-  compute(spots) { this.spot = spots.find((p) => p.id === this.place) || spots[0]; this.rows = ranking(this.season, this.measure, this.spot.eks); }
+  // every event together is in season.json; for some of them the matches' own numbers are fetched, once
+  async compute(spots) {
+    if (this.place !== "all" && !this.numbers) this.numbers = matchNumbers(this.app.index, await loadFigures(this.app.index));
+    this.spot = spots.find((p) => p.id === this.place) || spots[0];
+    this.rows = ranking(this.season, this.measure, this.spot.eks, this.numbers);
+  }
 
   // digits match the start of the team number, words match the nickname
   hits() { const q = this.q.toLowerCase(); return !q ? [] : this.teams.filter((t) => t.startsWith(q) || (!/^\d+$/.test(q) && nickname(t).toLowerCase().includes(q))); }

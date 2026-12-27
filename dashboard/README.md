@@ -75,7 +75,7 @@ event files already loaded, no extra request), and a GitHub icon that opens `/da
 | `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
-| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
+| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
 | `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
@@ -364,7 +364,8 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 ## What it shows
 
 **Teams** (`/teams`, `js/teamlist.js`; rebuilt 22 Dec 2026): one measure (fuel, auto, defence, distance or top speed) at all
-events, one district's or Houston's (`places`, `ranking`: teams with fewer than three matches there are left out) drives
+events, one district's or Houston's (`places`, `ranking`: teams with fewer than three matches there are left out; at some events only, averages are made from the matches'
+own numbers by the rules of `season.json`, `averageAt` and `matchNumbers` in `js/teampage.js`, here and on the team page) drives
 two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
 fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
