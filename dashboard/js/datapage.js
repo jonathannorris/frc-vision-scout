@@ -25,16 +25,16 @@ export const trainingScript = `BASE=${TRAINING.base}
 curl -O $BASE/SHA256SUMS
 awk '{print $2}' SHA256SUMS | while read f; do curl -C - -O "$BASE/$f"; done
 `;
-// Seconds a match, [step, where, seconds]: means of the PC's own logs for Chesapeake and Indiana (211 matches, 24 and 25 Dec 2026), rounded, timed
-// while other steps ran beside them. The fuel in flight is from Chesapeake only and the score bar from Indiana only: the other's log has no time for it.
+// Seconds a match, [step, where, RX 9070 XT (home PC), Mac mini M4], 27 Dec 2026, rounded means of the pipeline's own timing files. PC: 85 matches of 2026vtbur worked through as
+// a whole event (43.4 minutes, so 31 s a match) while other steps ran beside them. Mac mini: 2026vtbur_qm1 to qm6, one match at a time (340 s a match). Which way
+// the robots face comes out of the first step's pass on the PC and is a pass of its own on the Mac (18 s): counted in the first step for both.
 export const STEPS = [
-  ["Find the robots in the video", "Graphics card", 75],
-  ["Read the clock, score and fuel off the score bar", "Processor", 60],
-  ["Look for fuel in the air", "Processor", 50],
-  ["Read the bumper numbers", "Graphics card", 40],
-  ["Compare each robot with photos of its team's robot", "Graphics card", 12],
-  ["Follow each robot across the field", "Processor", 20],
-  ["Work out fuel and totals, and write the files", "Processor", 30],
+  ["Find the robots and fuel in the video", "Graphics card", 27, 235],
+  ["Read the clock, score and fuel off the score bar", "Processor", 16, 33],
+  ["Read the bumper numbers", "Graphics card", 3, 3],
+  ["Compare each robot with photos of its team's robot", "Graphics card", 8, 75],
+  ["Follow each robot across the field", "Processor", 10, 9],
+  ["Work out fuel and totals, and write the files", "Processor", 14, 10],
 ];
 const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
 const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
@@ -243,11 +243,12 @@ export class DataView {
       <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are small cut-outs of event broadcasts. The rights to that footage stay with its owners.</li></ul>
 
       <h2 id="dtTime">How long a match takes</h2>
-      <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. The steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but several run at the same time.</p>
-      <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">Runs on</th><th scope="col">Time</th></tr></thead><tbody>${STEPS.map(([what, where, t]) => `<tr><th scope="row">${what}</th><td>${where}</td><td>${t} s</td></tr>`).join("")}</tbody></table>
+      <p>About 31 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. A Mac mini takes about 5.7 minutes, one match at a time.</p>
+      <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">RX 9070 XT</th><th scope="col">Mac mini M4</th></tr></thead><tbody>${STEPS.map(([what, where, pc, mac]) => `<tr><th scope="row">${what}<small>${where}</small></th><td>${pc} s</td><td>${mac} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>31 s</td><td>340 s</td></tr></tfoot></table>
       <ul class="dt-notes">
-        <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
-        <li>Times are averages over 211 matches from two events, processed in December 2026.</li>
+        <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory. Average of 85 matches.</li>
+        <li>The Mac mini: the base model with the M4 chip and 16 GB of memory. Average of 6 matches. Our software is tuned for the PC, not for the Mac.</li>
+        <li>Both ran matches of the NE District UVM Event on December 27, 2026.</li>
         <li>Events where we also use the two alliance cameras take longer.</li>
         <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>

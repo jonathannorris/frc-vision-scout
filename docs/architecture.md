@@ -237,11 +237,26 @@ why many checks in these docs are described as made by a Claude agent.
 
 ### Processing time
 
-The target is one match length, about 160 s a match. Whole events are well under it. One match alone was not when it was last measured, on 23 Dec 2026.
+The target is one match length, about 160 s a match. Whole events are well under it.
 
-- **Now, on the home PC:** in a test on a one-camera event (25 Dec 2026, 10 matches named while 10 others were detected, small number reader) the two streams
-  together got through 124 matches an hour. Score bars and camera fits come on top, and events with alliance views take longer. Finding
-  the robots sets the pace now; before the small reader it was reading the bumpers ([pipeline.md](pipeline.md#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026)).
+- **Now, on the home PC** (RX 9070 XT, Ryzen 7 9800X3D, 16 GB): the 85 matches of the NE District UVM Event took 43.4 minutes on 27 Dec 2026, 31 s a match, from the
+  video to the files of the site, with the small number reader and the compiled detector. It has one field camera; events with alliance views take longer. Finding the
+  robots in the next matches runs beside the naming of the last ones.
+- **On a Mac mini** (M4, 16 GB): 340 s a match on six matches of the same event, one at a time. PyTorch on Apple's graphics, the detector not compiled, the
+  matcher with 64 pictures at a time so that the memory holds. The pipeline is tuned for the PC, not for the Mac.
+
+| Seconds a match | RX 9070 XT, whole event | Mac mini M4, one at a time |
+|---|---|---|
+| Finding robots and fuel (with the headings pass) | 27 | 235 |
+| Checking the video and reading the score bar | 16 | 33 |
+| Number reader | 3 | 3 |
+| Photo matcher | 8 | 75 |
+| Tracker, both passes | 10 | 9 |
+| Scoring attempts, fuel, figures, export | 14 | 10 |
+| **Time a match** (the steps overlap) | **31** | **340** |
+
+Not in these times: the camera fits, made once an event, and the second look at the names.
+
 - **On a rented card** (23 Dec 2026, large number reader, everything read afresh, before the loops were rewritten in Blood):
 
 | | Time a match |
