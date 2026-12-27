@@ -107,6 +107,7 @@ DEPENDS = {"precheck": (), "overlay": (), "calibration": (), "detect": ("calibra
            # matcher first (track and identify are decided by its rule there, batch_matcher.py)
            "track_noreads": ("overlay", "calibration", "detect"), "match": ("track_noreads",),
            "match_decide": ("match", "track_noreads"), "track_matched": ("match_decide",)}
+OUTDATED = "outdated"   # finished, but a stage it was made from was done again later: runs again, like one that never ran
 DONE = ("ok", "adopted", "skipped")   # skipped: matcher first's identify / track_matched when not needed (terminal)
 LEVEL_ORDER = {"qm": 0, "ef": 1, "qf": 2, "sf": 3, "f": 4}
 SHORT_RE = re.compile(r"^(qm|ef|qf|sf|f)(\d+)(?:m(\d+))?$")
@@ -119,6 +120,17 @@ def identity_enabled() -> bool:
     """Automatic team identification for this batch (identity.enabled(): FRC_IDENTITY_AUTO=1; `run --identity`
     sets it). Off: no identify stage and every output as without it."""
     return os.environ.get("FRC_IDENTITY_AUTO", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def after(stage: str) -> set:
+    """Every stage made from this one's results, directly or through others."""
+    out, look = set(), [stage]
+    while look:
+        d = look.pop()
+        new = {s for s, needs in DEPENDS.items() if d in needs and s not in out} | ({"track"} if d in MATCHER_STAGES else set()) - out      # its rule names the robots of the final track
+        out |= new
+        look += new
+    return out
 
 
 def stages_of(st: dict) -> tuple:
@@ -1506,6 +1518,28 @@ class Runner(MatcherFirstMixin):
                 todo.append(s)
         return todo
 
+    def did(self, m: str, stage: str) -> None:
+        """The stage was done in this run. What was made from its earlier results no longer counts, also for a later run: this one may end before it gets there (--until,
+        a stop, a power cut)."""
+        self.ran[m].add(stage)
+        S = self.st[m]["stages"]
+        for k in after(stage) - self.ran[m]:
+            if (S.get(k) or {}).get("status") in ("ok", "adopted"):
+                S[k] = {"status": OUTDATED, "at": now(), "note": f"{stage} was done again after it"}
+
+    def window_moved(self, m: str) -> None:
+        """The score bar was read again: a detection that looked at the frames around another match time is done again when it lacks some of the match."""
+        old = ((self.st[m]["info"].get("overlay") or {}).get("events") or {})
+        new = (read_json(OUT_DIR / m / "overlay_summary.json", {}) or {}).get("events") or {}
+        a, b, c, d = (x.get(k) for x in (old, new) for k in ("match_start", "match_end"))
+        rec = self.st[m]["stages"].get("detect") or {}
+        if None in (a, b, c, d) or rec.get("status") not in ("ok", "adopted"):
+            return
+        from .detect import AROUND
+
+        if c < a - AROUND or d > b + AROUND:
+            self.st[m]["stages"]["detect"] = {"status": OUTDATED, "at": now(), "note": f"looked at the frames around {a} to {b}, the match is {c} to {d}"}
+
     def update(self, m: str, result: dict) -> None:
         st = self.st[m]
         for k, rec in (result.get("stages") or {}).items():
@@ -1513,8 +1547,12 @@ class Runner(MatcherFirstMixin):
                 st["info"]["calibration_measure"] = rec
                 continue
             st["stages"][k] = rec
-            if rec.get("status") == "ok":
-                self.ran[m].add(k)
+        done = [k for k, rec in (result.get("stages") or {}).items() if rec.get("status") == "ok" and k != "calibration_measure"]
+        if "overlay" in done:
+            self.window_moved(m)
+        self.ran[m].update(done)      # all of them first: what the same task did after a stage was made from its new results
+        for k in done:
+            self.did(m, k)
         for k, v in (result.get("info") or {}).items():
             st["info"][k] = v
         self.refresh(m)
@@ -1752,7 +1790,7 @@ class Runner(MatcherFirstMixin):
                         "source": "reused", "root": chosen["from_match"], "check": summarise_check(chosen),
                         "candidates": summ})
                     st["stages"]["calibration"]["timing"]["waited_s"] = self.waited("await_cal", m)
-                    self.ran[m].add("calibration")
+                    self.did(m, "calibration")
                     self.log(f"{m}: calibration reused from {chosen['from_match']} "
                              f"(worst tag {summarise_check(chosen)['worst_tag_px']} px, shift "
                              f"{summarise_check(chosen)['shift_px']} px)")
@@ -1843,7 +1881,7 @@ class Runner(MatcherFirstMixin):
                 cal["fit_rule"]["root"] = root
                 if rec.get("decision") == "accept_refit" and root == m:
                     cal.update(status="ok", at=now(), error=None)
-                    self.ran[m].add("calibration")
+                    self.did(m, "calibration")
                     try:
                         set_calibration_from(m, None)
                     except Exception as e:  # noqa: BLE001
@@ -1930,7 +1968,7 @@ class Runner(MatcherFirstMixin):
         elif kind == "autocal":
             self.autocal_pending[event_of(m)].discard(m)
             if (self.st[m]["stages"].get("calibration") or {}).get("status") == "ok":
-                self.ran[m].add("calibration")
+                self.did(m, "calibration")
                 try:   # own fit now: a calibration_from naming another match would mislead
                     set_calibration_from(m, None)
                 except Exception as e:  # noqa: BLE001 - a match.json note must not stop the batch

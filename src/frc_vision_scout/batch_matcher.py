@@ -230,7 +230,7 @@ class MatcherFirstMixin:
                     S["track_matched"] = {"status": "skipped", "at": _now(),
                                           "note": "a reason to call the reader was known before this pass: "
                                                   + ", ".join(decision["pre_rule"]["reasons"])}
-                    self.ran[m].add("track_matched")
+                    self.did(m, "track_matched")
             elif not self.wanted("track_matched"):
                 return self.mf_stop(m, "done")
             elif (rec.get("status") == "skipped" and "track_matched" not in self.ran[m]) \
@@ -332,7 +332,7 @@ class MatcherFirstMixin:
             S["track"] = {"status": "ok", "seconds": 0.0, "at": _now(),
                           "result": {**stats, "from": "track_matched", "identity_source": "matcher"},
                           "note": "the tracker pass with the matcher's names (track_matched) is the final track"}
-            self.ran[m].add("track")
+            self.did(m, "track")
             if restored:
                 self.log(f"{m}: the track_matched pass's files put back into data/out")
         self.mf_library(m, reader_ran=False)
@@ -497,7 +497,7 @@ class MatcherFirstMixin:
                                  "result": {k: doc.get(k) for k in ("matcher_reads", "robot_seconds",
                                                                     "confident_seconds", "seed_index", "pre_rule")},
                                  "timing": {**clock.doc(), "waited_s": waited}}
-            self.ran[m].add("match_decide")
+            self.did(m, "match_decide")
             info = self.mf_info(m)
             info.update(seed_index=doc.get("seed_index"), library=doc.get("library"), pre_rule=doc.get("pre_rule"))
             if doc.get("seed_index") is not None and doc["seed_index"] <= IM.settings().seed:

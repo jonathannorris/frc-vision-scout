@@ -1,0 +1,59 @@
+"""What a batch run may take for finished: results older than what they were made from, measurements of an earlier try, half an export, and whose failure a dead worker is."""
+import json
+import types
+
+import pytest
+
+from frc_vision_scout import batch
+
+A = "2026xxtst_qm1"
+
+
+@pytest.fixture
+def out(tmp_path, monkeypatch):
+    for k in ("OUT_DIR", "WORK_DIR"):
+        monkeypatch.setattr(batch, k, tmp_path / k)
+        monkeypatch.setattr(batch.cfg, k, tmp_path / k)
+    monkeypatch.setenv("FRC_IDENTITY_AUTO", "0")
+    monkeypatch.setattr(batch, "stage_outputs", lambda m, s: [])
+    monkeypatch.setattr(batch, "calibration_meta", lambda m: {"root": m, "reused_from": None, "auto": False, "approved": False, "trusted": True, "approved_by": None})
+    (tmp_path / "OUT_DIR" / A).mkdir(parents=True)
+    return tmp_path / "OUT_DIR" / A
+
+
+def runner(**kw):
+    return batch.Runner([A], types.SimpleNamespace(**{**dict(until=None, force=False, from_stage=None, no_export=False, trim="light", redo_calibration=False, workers=1), **kw}))
+
+
+def finished(out, **info):
+    (out / "status.json").write_text(json.dumps({"match": A, "stages": {s: {"status": "ok"} for s in batch.STAGES}, "info": info}))
+
+
+def ok(*stages):
+    return {"stages": {s: {"status": "ok"} for s in stages}}
+
+
+def test_what_was_made_from_a_stage_done_again_runs_again_in_a_later_run(out):
+    finished(out)
+    assert runner().post_todo(A) == []
+    r = runner(from_stage="detect", until="detect")
+    r.update(A, ok("detect"))
+    after = runner()
+    assert after.post_todo(A) == list(batch.POST_STAGES) and not after.needs(A, "detect") and not after.needs(A, "overlay")
+    assert json.loads((out / "status.json").read_text())["stages"]["track"]["status"] == "outdated"
+    after.update(A, ok(*batch.POST_STAGES))                          # one task: none of them makes another outdated
+    assert runner().post_todo(A) == [] and runner().st[A]["verdict"].startswith("ok")
+
+
+def test_the_names_of_the_final_track_come_from_the_matcher_too():
+    assert "track" in batch.after("match_decide") and "export" in batch.after("track_noreads")
+    assert batch.after("figures") == set() and batch.after("trim") == set()
+
+
+@pytest.mark.parametrize("start,again", [(300, True), (700, False)])
+def test_a_match_time_outside_the_frames_looked_at_asks_for_a_new_detection(out, start, again):
+    finished(out, overlay={"events": {"match_start": 900, "match_end": 5700}})
+    r = runner()
+    (out / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": start, "match_end": start + 4800}}))
+    r.update(A, ok("overlay"))
+    assert r.needs(A, "detect") is again
