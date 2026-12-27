@@ -129,10 +129,12 @@ class Store:
         return P, e
 
     def write(self, m: str, P: pd.DataFrame, e: np.ndarray, rec: dict) -> dict:
-        """Replace m's photos (atomic per file; the .json record last, so a record always has its photos)."""
+        """Replace m's photos (atomic per file; the .json record goes first and comes last, so a record always has its photos: stopped in
+        between, the match has none and gets them again, never the new teams with the old embeddings)."""
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / f".{m}.tmp-{os.getpid()}"
         P.to_csv(f"{tmp}.csv.gz", index=False, compression={"method": "gzip", "mtime": 0})
+        (self.dir / f"{m}.json").unlink(missing_ok=True)
         os.replace(f"{tmp}.csv.gz", self.dir / f"{m}.csv.gz")
         with open(f"{tmp}.npy", "wb") as fh:
             np.save(fh, e)

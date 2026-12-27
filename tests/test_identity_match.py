@@ -627,3 +627,79 @@ def test_until_identify_stops_before_the_final_track(tmp_path, monkeypatch):
     r.phase[m] = "identify"
     r.mf_after_identify(m)
     assert r.phase[m] == "done" and not r.cpu_q and r.mf_settled(m)
+
+
+def _decidable(tmp_path, monkeypatch, m):
+    """A match ready for its decision: R1 is one stretch, a join beside R2 cuts it after the first of its three crops (frame 330). That crop looks like 11,
+    the two behind it like 12."""
+    _dirs(tmp_path, monkeypatch)
+    _match_inputs(m)
+    md, near = IM.match_dir(m), IM.match_dir(m, "track_noreads")
+    T = pd.read_csv(near / "tracks.csv")
+    T.loc[T.slot == "R2", "x_m"] = 1.0
+    T.to_csv(near / "tracks.csv", index=False)
+    (near / IM.JOINS_FILE).write_text(json.dumps({"slots": {"R1": [[360, 1]], **{s: [] for s in SLOTS[1:]}}}))
+    C = pd.DataFrame({"slot": "R1", "frame": [330, 390, 450], "stretch": 0, "gate_pass": True, "crowded": False, "x0": 0.0, "y0": 0.0, "x1": 9.0, "y1": 9.0})
+    C.to_csv(md / "crops.csv.gz", index=False)
+    np.savez(md / "emb.npz", e=np.eye(6, dtype=np.float16)[[0, 1, 1]])
+    fr = np.arange(M0, M1 + 1)
+    pd.concat([pd.DataFrame({"slot": s, "frame": fr, "stretch": 0}) for s in SLOTS]).to_csv(md / "stretch_frames.csv.gz", index=False)
+    (md / "timing.json").write_text(json.dumps({"model_id": "mX"}))
+    (cfg.out_dir(m) / "detections.csv").write_text("frame,x0,y0,x1,y1,alliance,conf,bx,by\n")
+    vec = {t: np.eye(6, dtype=np.float32)[k] for k, t in enumerate(TEAMS["red"] + TEAMS["blue"])}
+    return types.SimpleNamespace(model_id="mX", proto=lambda t, al: (vec[t], 1, 0), version=lambda: {})
+
+
+def _answers(m):
+    D = pd.read_csv(IM.match_dir(m) / "decide.csv.gz")
+    return D[(D.slot == "R1") & D.team.notna()].team.astype(int).tolist()
+
+
+def test_a_decision_without_the_cuts_does_not_use_those_of_the_one_before(tmp_path, monkeypatch):
+    m = f"{EV}_qm19"
+    lib = _decidable(tmp_path, monkeypatch, m)
+    crops = IM.match_dir(m) / "crops.csv.gz"
+    monkeypatch.setenv(IM.RISKY_CUT_ENV, "0")
+    IM.decide(m, lib, None)
+    plain, first = _answers(m), pd.read_csv(crops)
+    assert set(plain) == {12}                                          # two of three crops
+    monkeypatch.setenv(IM.RISKY_CUT_ENV, "1")
+    IM.decide(m, lib, None)
+    cut, table = _answers(m), pd.read_csv(crops)
+    assert set(cut) == {11, 12} and "score0" in table
+    IM.decide(m, lib, None)
+    assert _answers(m) == cut and pd.read_csv(crops).equals(table)     # again with cuts: the same
+    monkeypatch.setenv(IM.RISKY_CUT_ENV, "0")
+    IM.decide(m, lib, None)
+    assert _answers(m) == plain and pd.read_csv(crops).equals(first)
+
+
+def test_a_stopped_replacement_leaves_no_photos_of_the_wrong_team(tmp_path, monkeypatch):
+    _dirs(tmp_path, monkeypatch)
+    store, m = IL.Store(EV, "mX"), f"{EV}_qm1"
+    photos = lambda *t: pd.DataFrame({"team": t, "source": "read", "frame": range(len(t))})      # noqa: E731
+    store.write(m, photos(11, 12), np.array([[1, 0], [0, 1]], np.float16), {})
+    monkeypatch.setattr(IL.np, "save", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
+    try:
+        store.write(m, photos(12, 11), np.array([[0, 1], [1, 0]], np.float16), {})
+        raise AssertionError("not stopped")
+    except KeyboardInterrupt:
+        pass
+    assert store.record(m) is None and store.before(f"{EV}_qm2") == []      # none, and the batch makes them again
+    monkeypatch.undo()
+
+
+def test_a_restored_pass_brings_its_own_joins(tmp_path, monkeypatch):
+    _dirs(tmp_path, monkeypatch)
+    m = f"{EV}_qm8"
+    od = cfg.out_dir(m)
+    for joins in ("of this pass", None):
+        for f in ("tracks.csv", "identities.json"):
+            (od / f).write_text("the matcher's")
+        (od / "track_report.json").write_text("{}")
+        (od / IM.JOINS_FILE).write_text(joins) if joins else (od / IM.JOINS_FILE).unlink()
+        IM.save_track_pass(m, "track_matched")
+        (od / "tracks.csv").write_text("the reader's")
+        (od / IM.JOINS_FILE).write_text("the reader's")
+        assert IM.restore_track_pass(m, "track_matched")
+        assert ((od / IM.JOINS_FILE).read_text() if (od / IM.JOINS_FILE).exists() else None) == joins

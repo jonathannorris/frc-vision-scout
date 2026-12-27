@@ -9,6 +9,7 @@ import os
 import cv2
 import numpy as np
 import pandas as pd
+import pytest
 
 import types
 
@@ -286,6 +287,22 @@ def test_one_match_reader_error_is_raised_and_writes_nothing(tmp_path, monkeypat
         raised = True
     assert raised
     assert not (od / "crops.csv.gz").exists() and not (od / "emb.npz").exists()
+
+
+def test_one_match_does_not_take_a_video_that_gives_out_for_whole(tmp_path, monkeypatch):
+    """OpenCV ends a damaged video like a finished one; the pictures that did not come must not just be missing."""
+    from frc_vision_scout import identity_match_model as MM
+
+    M = _tiny_models(MM)
+    tr, tp, dp, ev = _one_match_inputs(tmp_path, n_frames=400)
+    monkeypatch.setattr(V, "iter_frames_selected",
+                        lambda m, frames, start=None, stop=None: ((i, _frame(i)) for i in range(start, 200) if i in frames))
+    od = tmp_path / "od"
+    with pytest.raises(RuntimeError, match="the video gave out"):
+        MM.one_match(M, "mX", tp, dp, ev, str(od))
+    assert not (od / "crops.csv.gz").exists()
+    with pytest.raises(RuntimeError, match="the video gave out"):
+        MM.cut_match("mX", tp, dp, ev)
 
 
 def test_one_match_gpu_error_stops_the_reader(tmp_path, monkeypatch):
