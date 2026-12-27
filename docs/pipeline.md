@@ -1414,6 +1414,31 @@ growing cap does:
 `detection_stats.blob_area_max` also records it. The attribution of the low camera (`FRC_SHOTS_ATTRIB=auto`) still starts at 335 px. The
 kept blobs are found again only for the cap they were searched with, so a match whose cap changed needs its video once more.
 
+### The launch finder's fuel lies 2 px off (`FRC_SHOTS_BLOB_CENTRE`, off by default)
+
+The launch finder opens its yellow masks twice with a 2x2 kernel. OpenCV anchors an even kernel at (1, 1) for the erosion and for the dilation alike, so each opening
+moves the picture one pixel right and one down: every blob in `launches.csv` lies 2 px too far right and 2 px too low (26 Dec 2026, experiment 106). On five real matches the
+median distance to the other finder's yellow (3x3 kernel, no shift) is 2.0 px across and 1.85 to 1.96 px down. The card's code (`shots_gpu.py`) copies the shift on purpose. The
+alliance views, and the counter in Houston's and California's field camera (`view_balls.py`, `balls.blood`), open 3x3 and are not shifted.
+
+`FRC_SHOTS_BLOB_CENTRE=1` takes the 2 px off where the blobs are handed to the linker and the fits, so Python and Blood get the same positions. Kept sightings stay as
+found and serve both settings without the video. Number, order and size of the blobs stay; one cut by the picture's edge ends 1 px too far the other way.
+
+It makes no measurable difference to the fuel. 190 matches of 20 events in seven groups, fitted again from kept sightings, both ways (95 % range by event):
+
+| | Today | Corrected | Difference |
+|---|---|---|---|
+| Flights a match | 714.5 | 719.7 | +5.2 (+4.3 to +6.5) |
+| Of them at the own hub | 62.0 % | 61.7 % | -0.3 (-0.4 to -0.2) |
+| Attempts times one rate against the official fuel, mean error per alliance and match | 43.6 | 43.5 | -0.08 (-0.26 to +0.03) |
+| The same per alliance and shift | 10.15 | 10.16 | +0.00 (-0.03 to +0.03) |
+| The fuel stage against the official fuel, mean error per alliance and shift | 3.32 | 3.31 | -0.01 (-0.03 to +0.00) |
+| Fit error of the same flights, px | 1.465 | 1.465 | 0.000 |
+
+98.4 % of the flights are found both ways; their launch place moves by 2 cm (0.9 in) and their speed hardly at all. A robot's fuel moves by 0.7 on average. Moving the fuel 2 px
+the other way, to 4 px off, does not make the errors measurably larger either: 2 px are small beside the fits' own limits (3 px, 0.4 m for the launch point), which were
+chosen with the shift in place. It stays off, so that events made before and after can be compared.
+
 ### Mac and PC do not give quite the same launches
 
 The Mac and the home PC find slightly different yellow blobs in the same video: 0.24% more on the Mac in `2026utwv_qm1` (whether the decoder or the
