@@ -576,3 +576,54 @@ def test_chain_moves_on_after_each_step(tmp_path, monkeypatch):
     r.ran[m].add("match")
     r.mf_advance(m)
     assert r.phase[m] == "await_decide" and r.det_q == []
+
+
+def _finished(tmp_path, monkeypatch, m, until=None, **stages):
+    """A combined-naming match that was finished before; `stages`: what this run finds instead."""
+    from frc_vision_scout import identity_combine
+
+    _dirs(tmp_path, monkeypatch)
+    monkeypatch.setenv("FRC_IDENTITY_AUTO", "1")
+    monkeypatch.setenv("FRC_IDENTITY_MODE", "combined")
+    monkeypatch.setattr(batch, "stage_done", lambda st_, s: (st_["stages"].get(s) or {}).get("status") in batch.DONE)
+    monkeypatch.setattr(batch, "balls_early", lambda m_, w: False)
+    monkeypatch.setattr(identity_combine, "step_failure_marker", lambda m_, failed: None)
+    r = batch.Runner([m], _args(**({"until": until} if until else {})))
+    assert r.cb
+    r.det_q = []
+    monkeypatch.setattr(r, "refresh", lambda m_: None)
+    monkeypatch.setattr(r, "mf_library", lambda m_, reader_ran: r.mf_settle(m_))
+    S = r.st[m]["stages"]
+    S.update({s: {"status": "ok", "result": {}} for s in batch.STAGES_MF})
+    S["track"]["result"] = {"identity_source": "combined"}
+    S.update(stages)
+    return r
+
+
+def _final_track_queued(r, m):
+    return ("post", ["track"]) in [(q[2], list(q[3][1])) for q in r.cpu_q if q[2] == "post"]
+
+
+def test_the_final_track_runs_again_after_the_matchers_steps(tmp_path, monkeypatch):
+    """The pass without names writes into the match's folder: without a new final track the match would keep it, or the names of
+    the reader alone that an earlier failure of the matcher had left."""
+    m = f"{EV}_qm17"
+    r = _finished(tmp_path, monkeypatch, m)
+    r.mf_advance(m)
+    assert not _final_track_queued(r, m)                              # nothing ran: nothing to do again
+    r = _finished(tmp_path, monkeypatch, m, match={"status": "failed", "error": "no card"})
+    r.mf_advance(m)
+    assert r.det_q == [("match", m)]                                  # the failed step is tried again
+    r.update(m, {"stages": {"match": {"status": "ok"}}})
+    r.st[m]["stages"]["match_decide"] = {"status": "ok"}
+    r.ran[m].add("match_decide")
+    r.mf_advance(m)
+    assert r.phase[m] == "final_track" and _final_track_queued(r, m)
+
+
+def test_until_identify_stops_before_the_final_track(tmp_path, monkeypatch):
+    m = f"{EV}_qm18"
+    r = _finished(tmp_path, monkeypatch, m, until="identify", track={"status": "failed"})
+    r.phase[m] = "identify"
+    r.mf_after_identify(m)
+    assert r.phase[m] == "done" and not r.cpu_q and r.mf_settled(m)
