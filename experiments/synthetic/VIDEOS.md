@@ -41,11 +41,12 @@ people, robot lights and the broadcast's own clock.
 | 26 Dec | 2025 Ontario provincials, final 2 | 1920 x 1080 | [sim_2025oncmp_f1m2_dec26b_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_dec26b_broadcast_1080p.mp4) | 76.9 |
 | 26 Dec | 2025 Houston, Einstein, final 1 | 1920 x 1080 | [sim_2025cmptx_f1m1_dec26_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec26_broadcast_1080p.mp4) | 64.5 |
 | 26 Dec | 2024 Ontario provincials, final 1 | 1920 x 1080 | [sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4) | 114.8 |
-| 26 Dec | 2024 Ontario provincials, final 2 | 1920 x 1080 | [sim_2024oncmp_f1m2_dec26_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_dec26_broadcast_1080p.mp4) | 103.2 |
+| 26 Dec | 2024 Ontario provincials, final 2 | 1920 x 1080 | [sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4) | 115.6 |
 | 25 Dec | 2024 Houston, Einstein, final 1 | 1920 x 1080 | [sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | 96.1 |
 
 Earlier versions of three of them stay up, replaced by the ones above: `sim_2024oncmp_f1m1_dec25_broadcast_1080p.mp4` and `sim_2025oncmp_f1m2_dec26_broadcast_1080p.mp4` (some robots
-faced the wrong way) and `sim_2025oncmp_f1m1_dec25_broadcast_1080p.mp4` (older hall and light). Also replaced: `sim_2024oncmp_f1m1_dec26_broadcast_1080p.mp4` (black flashes on the speaker).
+faced the wrong way) and `sim_2025oncmp_f1m1_dec25_broadcast_1080p.mp4` (older hall and light). Also replaced: `sim_2024oncmp_f1m1_dec26_broadcast_1080p.mp4` and
+`sim_2024oncmp_f1m2_dec26_broadcast_1080p.mp4` (black flashes on the speaker).
 
 ## The fifteen matches in the new look (22 December)
 
