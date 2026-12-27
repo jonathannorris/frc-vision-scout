@@ -111,7 +111,10 @@ def test_houstons_field_camera_never_expects_homeward_throws(monkeypatch):
 
     def count(pics, src, *a):
         seen.append(src.expected is VL.toward_hub)
+        assert VL.fps() == 25.0                                                        # the match's own rate, whatever ran before
         raise Stop
+    monkeypatch.setattr(VL.cfg, "FPS", 30.0)
+    monkeypatch.setitem(VL.cfg._FPS_CACHE, "2026test_qm1", 25)
     monkeypatch.setattr(VL, "count", count)
     monkeypatch.setattr(PS, "possible", lambda m: False)
     for field, version in ((True, "3"), (True, "2"), (False, "3"), (False, "2")):
@@ -126,6 +129,8 @@ def test_passes_can_be_added_afterwards_and_leave_the_shots_alone(tmp_path, monk
     from frc_vision_scout import config
 
     monkeypatch.setattr(config, "out_dir", lambda m, *a: tmp_path)
+    monkeypatch.setattr(config, "FPS", 30.0)
+    monkeypatch.setitem(config._FPS_CACHE, "2026test_qm1", 25)
     ev = pd.DataFrame(dict(launch_frame=[5, 9, 40], t=[0.167, 0.3, 1.333], slot=["R1", "R1", ""], team=["1", "1", ""], alliance="red",
                            target=["own_hub", "pass", "human_player"], evidence=[0.9, 0.99, 1.0], seen_by="arc", points=20, maybe_two=[1, 0, 0]))
     ev.to_csv(tmp_path / VL.EVENTS_FILE, index=False)
@@ -145,7 +150,7 @@ def test_passes_can_be_added_afterwards_and_leave_the_shots_alone(tmp_path, monk
         rep = PS.run("2026test_qm1")
         after = (tmp_path / VL.EVENTS_FILE).read_text().splitlines()
         assert [x for x in after if ",pass," not in x] == [x for x in before if ",pass," not in x]
-        assert [x.split(",")[:3] for x in after if ",pass," in x] == [["30", "1.0", "R2"]]
+        assert [x.split(",")[:3] for x in after if ",pass," in x] == [["30", "1.2", "R2"]]             # 30 frames at 25 a second
         assert rep["source"] == "alliance_view" and rep["passes"]["robots"]["R2"] == 1 and rep["passes"]["robots"]["R1"] == 0
     assert (pd.read_csv(tmp_path / VL.ROBOTS_FILE).passes_open == 0.5).all()
 

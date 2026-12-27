@@ -1126,6 +1126,10 @@ cores of the batch PC.
    often this robot's flights are that large, give the chance that it stands for one ball more. Per robot as many flights
    count twice (`maybe_two`) as these chances add up to.
 
+Frames become seconds at the match's own analysis rate (`view_launches.fps`, also for the Blood kernels). Until 27 Dec 2026 it was 30 for
+every match, which bends flights wrongly in videos of 25 to 29 frames a second. Rates within 1.5% of 30 (29.55 to 30.45) still count as 30:
+the limits were measured that way, and the matches counted before keep their counts.
+
 | File | Content |
 |---|---|
 | `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |

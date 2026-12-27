@@ -106,6 +106,44 @@ def test_exact_pixels_give_back_the_launch():
     assert np.linalg.norm(L["V"][k] - V) < 0.5
 
 
+@pytest.mark.parametrize("native_", ["off", "blood"])
+@pytest.mark.parametrize("rate", [25.0, 27.0, 29.0, 30.0])
+def test_flights_are_fitted_at_the_matchs_own_rate(monkeypatch, native_, rate):
+    """One after the other in the same process, as in a batch: nothing may be left of the rate before."""
+    from frc_vision_scout import native
+
+    monkeypatch.setenv(native.ENV, native_)
+    cam = _camera()
+    for fps in (30.0, rate):
+        monkeypatch.setattr(VL.cfg, "FPS", fps)
+        A, V, f0 = _shot(40, (3.0, 2.6))
+        t = np.arange(43.0, 40 + 0.85 * fps)
+        s = (t - f0)[:, None] / fps                         # (not VL.path: it is under test too)
+        X = A + s * V + [0, 0, -9.81 / 2] * s * s
+        assert np.allclose(VL.path(A, V, f0, t), X)
+        arc = np.c_[t, cam.project(X), cam.radius(X) * VL.found_size(cam.radius(X))]
+        L = VL.fit(arc[np.isfinite(arc).all(1)], cam, VL.Sources(_still(), 0))
+        assert L["chi"].argmin() == 3 and abs(L["f0"][3] - f0) <= 1 and L["rms"][3] < 0.1
+        assert np.linalg.norm(L["V"][3] - V) < 0.5
+    assert VL.link(np.c_[t, arc[:, 1:]])[0].tolist() == list(range(len(t)))
+
+
+def test_the_rate_near_30_counts_as_30(monkeypatch):
+    for fps, want in ((30.0, 30.0), (30000 / 1001, 30.0), (29.75, 30.0), (29.556, 30.0), (29.0, 29.0), (25.0, 25.0), (31.0, 31.0)):
+        monkeypatch.setattr(VL.cfg, "FPS", fps)
+        assert VL.fps() == want
+
+
+def test_a_picture_that_stood_still_is_found_at_any_rate(monkeypatch):
+    for fps in (25.0, 26.853, 29.0, 30.0):
+        monkeypatch.setattr(VL.cfg, "FPS", fps)
+        first, end = 100, 100 + int(160 * fps)
+        f = np.repeat(np.arange(first, end), 5)
+        a, b = first + 100 * fps, first + 130 * fps         # nothing moves from second 100 to 130
+        got = VL.still(f[(f < a) | (f >= b)], first, end)
+        assert len(got) == 1 and abs(got[0][0] - a) <= 1.1 * fps and abs(got[0][1] - b) <= 1.1 * fps
+
+
 @pytest.mark.parametrize("gap", [15, 4, 3])     # 2, 7.5 and 10 balls a second
 def test_a_stream_is_counted_ball_by_ball(gap):
     at = np.arange(30, 150, gap)
@@ -442,6 +480,7 @@ def test_a_layout_without_a_picture_to_count_in_is_left_alone(tmp_path, monkeypa
     from frc_vision_scout import views as VW
 
     monkeypatch.setattr(config, "out_dir", lambda m: tmp_path)
+    monkeypatch.setattr(config, "use_match", lambda m: 30.0)
     (tmp_path / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 0, "match_end": 100}}))
     monkeypatch.setattr(LY, "match_spec", lambda m: LY.COMPOSITES["large_full_top"])
     monkeypatch.setattr(VW, "load_cameras", lambda m: None)

@@ -63,6 +63,7 @@ import pandas as pd
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
+from ... import config as cfg
 from ... import field_geometry as GEO
 from ... import native
 from ... import timing as TM
@@ -76,7 +77,8 @@ THROWS_FILE = "view_human_throws.csv"             # human players' throws at the
 METHOD = {2: "view_launches_v2 (experiment 94, part 3)", 3: "view_launches_v3 (experiment 94, part 4)"}      # by shots_version
 METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
 SOURCE, SOURCE_FIELD = "alliance_view", "field_camera_v3"     # which picture the count comes from (tables.robot_launches)
-FPS, G, BALL_R = 30.0, -9.81, 0.075
+G, BALL_R = -9.81, 0.075
+USUAL_FPS, USUAL_WITHIN = 30.0, 0.015           # videos of 29.55 to 30.45 frames a second are worked out as 30 (fps())
 EZ, I3 = np.array([0.0, 0.0, 1.0]), np.eye(3)
 HUBS = np.array([GEO.HUB_RED, GEO.HUB_BLUE], float)
 HUB_Z = 1.83                                      # m, the opening
@@ -149,6 +151,12 @@ def enabled() -> bool:
 def workers() -> int:
     """FRC_VIEW_LAUNCHES_WORKERS: processes this stage may use (default 2; 1 = all in this process)."""
     return max(1, int(os.environ.get("FRC_VIEW_LAUNCHES_WORKERS", "").strip() or 2))
+
+
+def fps() -> float:
+    """Frames a second for the flights: the match's own analysis rate (cfg.FPS, set by cfg.use_match), read at call time. Within USUAL_WITHIN of 30 it is
+    30: every limit here was measured that way, gravity is then at most 3 % off, and the matches counted so far keep their counts."""
+    return USUAL_FPS if abs(cfg.FPS - USUAL_FPS) <= USUAL_WITHIN * USUAL_FPS else cfg.FPS
 
 
 # ------------------------------------------------------------------------------------------------ camera
@@ -354,7 +362,7 @@ def smallest(cam, uv) -> np.ndarray:
 
 
 def path(A, V, f0, t) -> np.ndarray:
-    s = (np.asarray(t, float) - f0) / FPS
+    s = (np.asarray(t, float) - f0) / fps()
     X = s[:, None] * V
     X += A
     X[:, 2] += 0.5 * G * s * s
@@ -482,6 +490,7 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
         return []
     order = np.argsort(d[:, 0].astype(int), kind="stable")
     f = d[order, 0].astype(int)
+    p = p | {"gravity": p["gravity"] * (USUAL_FPS / fps()) ** 2}          # px a frame twice
     X, r = d[order, 1:3].astype(float), d[order, 3].astype(float)
     if (done := native.use("follow_arcs", f, X, r, p)) is None:
         done = _follow_arcs(f, X, r, p)
@@ -682,7 +691,7 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
     if (got := native.use("fit_arc", arc, cam, src, prior, leads, only, planes)) is not None:
         return got
     prior = prior or src.expected
-    t = (arc[:, 0] - arc[0, 0]) / FPS
+    t = (arc[:, 0] - arc[0, 0]) / fps()
     r = arc[:, 3]
     Q = ray_planes(cam, arc[:, 1:3]) if planes is None else planes
     noise = 1.2 + 0.06 * r + 0.12 * np.maximum(r - 13, 0)
@@ -715,21 +724,21 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
         which, back = np.full(len(leads), only), np.asarray(leads, float)
     start = arc[0, 0]
     S, b, c = sums(np.full(len(t), min(max(cam.f * BALL_R / _median(r), 1.0), 16.0)))
-    chi, th = _solve(S, b, c, src, prior, which, start - back, -back / FPS)
+    chi, th = _solve(S, b, c, src, prior, which, start - back, -back / fps())
     q = th[np.argmin(chi)]
     X = q[:3] + t[:, None] * q[3:]
     X[:, 2] += 0.5 * G * t * t
     X -= cam.C
     S, b, c = sums(np.maximum(np.sqrt((X * X).sum(1)), 0.8))
     if only is None and leads is None:            # near each source's best launch frame, every frame
-        chi = weigh(chi, th, which, -back / FPS).reshape(len(cand), -1)
+        chi = weigh(chi, th, which, -back / fps()).reshape(len(cand), -1)
         k = chi.argmin(1)
         low = chi[np.arange(len(cand)), k]
         keep = low < low.min() + 90
         off = np.arange(-2.0, 3.0)
         which = np.repeat(cand[keep], len(off))
         back = np.clip((coarse[k[keep]][:, None] + off).ravel(), every[0], every[-1])
-    lead = -back / FPS
+    lead = -back / fps()
     chi, th = _solve(S, b, c, src, prior, which, start - back, lead)
     chi = weigh(chi, th, which, lead)
     out = dict(chi=np.full(10, gone), f0=np.full(10, start), A=np.zeros((10, 3)), V=np.zeros((10, 3)), rms=np.full(10, 99.0))
@@ -843,7 +852,7 @@ class Picture:
         """(frames the ball should be in the picture, index of the ball found there or -1)"""
         root = V[2] ** 2 + 2 * G * (HUB_Z - A[2])
         dur = (V[2] + np.sqrt(root)) / -G if root > 0 else 2 * max(V[2], 0) / -G
-        t = np.arange(np.ceil(f0) + 1, min(np.floor(f0 + min(dur, FLIGHT_MAX) * FPS), self.last) + 1)
+        t = np.arange(np.ceil(f0) + 1, min(np.floor(f0 + min(dur, FLIGHT_MAX) * fps()), self.last) + 1)
         if not len(t) or self.tree is None:
             return t[:0], np.zeros(0, int)
         return self.found_at(A, V, f0, t)
@@ -1047,7 +1056,7 @@ def rolls(cam, a: np.ndarray, rms: float = 0.0) -> bool:
         s = (BALL_R - cam.C[2]) / ray[:, 2]
     if not (np.isfinite(s) & (s > 0)).all():
         return False
-    P, t = cam.C[None, :2] + s[:, None] * ray[:, :2], (a[:, 0] - a[:, 0].mean()) / FPS
+    P, t = cam.C[None, :2] + s[:, None] * ray[:, :2], (a[:, 0] - a[:, 0].mean()) / fps()
     v = (t[:, None] * (P - P.mean(0))).sum(0) / max((t * t).sum(), 1e-9)
     if np.hypot(*v) > ROLL[0]:
         return False
@@ -1225,7 +1234,7 @@ class Counter:
         A = (A[None] + np.array(OUTLETS)[:, None, None] * side[None]).reshape(-1, 3)
         V, F = np.tile(V, (m, 1)), np.tile(F, m)
         dt = np.arange(1.0, 9.0)
-        X = A[:, None] + (dt / FPS)[None, :, None] * V[:, None] + (0.5 * G * (dt / FPS) ** 2)[None, :, None] * EZ
+        X = A[:, None] + (dt / fps())[None, :, None] * V[:, None] + (0.5 * G * (dt / fps()) ** 2)[None, :, None] * EZ
         uv = pic.cam.project(X.reshape(-1, 3))
         size = np.maximum(np.nan_to_num(pic.cam.radius(X.reshape(-1, 3)), nan=2.0), 2.0)
         w = pic.pane
@@ -1397,7 +1406,7 @@ def throw_shown(cam, pane: Pane, al: int) -> float:
     for up in THROW_UP:
         s = (up + np.sqrt(up * up - 2 * G * (A[2] - HUB_Z))) / -G
         V = np.array([*(HUBS[al] - A[:2]) / s, up])
-        uv, q = cam.both(path(A, V, 0.0, np.arange(s * FPS)))
+        uv, q = cam.both(path(A, V, 0.0, np.arange(s * fps())))
         best = run = 0
         for ok in pane.shows(uv, np.nan_to_num(q)):
             run = run + 1 if ok else 0
@@ -1499,7 +1508,7 @@ def tables(c: Counter, start: int, end: int, teams: dict, stalls=None) -> tuple[
         if x["target"] == "pass" and x["evidence"] < PASS_EVIDENCE:
             continue
         s = SLOTS[x["i"]] if x["i"] >= 0 else ""
-        rows.append(dict(launch_frame=f, t=round(f / FPS, 3), slot=s, team=teams.get(s, ""),
+        rows.append(dict(launch_frame=f, t=round(f / fps(), 3), slot=s, team=teams.get(s, ""),
                          alliance=("red", "blue")[x["al"]], target=x["target"], evidence=round(x["evidence"], 3),
                          seen_by=x["how"], points=x["n"], maybe_two=two.get(n, 0)))
     ev = pd.DataFrame(rows, columns=["launch_frame", "t", "slot", "team", "alliance", "target", "evidence", "seen_by",
@@ -1695,7 +1704,9 @@ def still(frames: np.ndarray, first: int, end: int) -> list[list[int]]:
     """Stretches [a, b) of video frames in which an alliance camera's picture stood still while the match ran: over seconds no ball moves in it, except where
     the picture is renewed now and then (2026chcmp_qm5: the first 43 s). frames: those of its sightings. The pause after
     autonomous, about 3 s without anything moving, is none; nor is a picture that stands still nearly all the match (STILL_MOST: qm1 to qm4)."""
-    sec = np.bincount((np.asarray(frames, int) - first) // int(FPS), minlength=int(np.ceil((end - first) / FPS)))[:int(np.ceil((end - first) / FPS))] / FPS < STILL_BALLS
+    rate = fps()
+    n = int(np.ceil((end - first) / rate))
+    sec = np.bincount(((np.asarray(frames, int) - first) / rate).astype(int), minlength=n)[:n] / rate < STILL_BALLS
     if len(sec) < STILL_WINDOW:
         return []
     many = np.convolve(sec, np.ones(STILL_WINDOW), "valid") >= STILL_SHARE * STILL_WINDOW
@@ -1706,7 +1717,7 @@ def still(frames: np.ndarray, first: int, end: int) -> list[list[int]]:
     if out.mean() > STILL_MOST:
         return []
     e = np.flatnonzero(np.diff(np.r_[False, out, False].astype(int)))
-    return [[int(first + a * FPS), int(min(first + b * FPS, end))] for a, b in zip(e[::2], e[1::2])]
+    return [[int(first + a * rate), int(min(first + b * rate, end))] for a, b in zip(e[::2], e[1::2])]
 
 
 def field_throws(pic: Picture) -> dict:
@@ -1740,6 +1751,7 @@ def run(match_id: str) -> dict | None:
     from ...config import out_dir
 
     od, t0 = out_dir(match_id), time.time()
+    cfg.use_match(match_id)
     passes = PS.enabled() and PS.possible(match_id)
     m = scene(match_id, passes)
     if m is None:
