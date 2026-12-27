@@ -778,7 +778,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   page detects that and uses YouTube). The CSP header is copied from `server.py` at deploy time. `meta.json`
   `video` holds the local file's relative path, size and URL (harmless, but unused when hosted).
 - Data URLs: `js/data.js` asks for match and event files as `...json?v=<export time>` (from `index.json`), so the
-  hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query.
+  hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query. The bucket keeps only the newest export, so a page opened before an
+  update could get the two files of a match from two exports: `matchFiles` compares them (`sameExport`: paths and fuel totals) and asks again.
   `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
   for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
   the file's content (not a time), so an unchanged aggregate keeps its URL. Without that entry the page has no season

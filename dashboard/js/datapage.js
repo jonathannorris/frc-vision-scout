@@ -2,7 +2,7 @@
 // browser, from season.json and season_matches.json, so they are never older than the site), a whole event or one match in full
 // (the two JSON files behind each match's pages, and a match's positions as a spreadsheet), and a short script. The files are in metres; the
 // spreadsheets are in feet, like the pages. A whole event is one ZIP, made with every export (dashboard/event_zips.py). Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
-import { esc, loadJSON, toFt, SLOTS } from "./data.js";
+import { esc, loadJSON, matchFiles, toFt, SLOTS } from "./data.js";
 import { TBA, nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
 import { eventLine, groupLines } from "./eventnames.js";
@@ -289,7 +289,7 @@ export class DataView {
     const b = $("dtPos");
     b.onclick = async () => {
       b.disabled = true; b.textContent = "Loading…"; $("dtErr").textContent = "";
-      try { const [meta, fr] = await Promise.all([loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, m.exported_at), loadJSON(`/data/${encodeURIComponent(id)}/frames.json`, m.exported_at)]); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
+      try { const [meta, fr] = await matchFiles(id); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
       catch (e) { console.error(e); if ($("dtErr")) $("dtErr").textContent = "The match did not load. Check your connection and try again."; }
       b.disabled = false; b.innerHTML = get("CSV");
     };
