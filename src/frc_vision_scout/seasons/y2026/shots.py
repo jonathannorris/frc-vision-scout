@@ -767,9 +767,13 @@ def own_zone_rule(L: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
 
 
 # ============================================================================ per-frame shooting
+def _spread(a: np.ndarray, k: np.ndarray) -> np.ndarray:
+    """np.convolve(a, k, "same"), as long as a also where a is shorter than k (numpy gives k's length then)."""
+    return np.convolve(np.pad(a, (0, max(0, len(k) - len(a)))), k, mode="same")[:len(a)]
+
+
 def box_rate(counts: np.ndarray, win: int = RATE_WIN) -> np.ndarray:
-    k = np.ones(win) / (win / cfg.FPS)
-    return np.convolve(counts, k, mode="same")
+    return _spread(counts, np.ones(win) / (win / cfg.FPS))
 
 
 def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable, fm=None) -> pd.DataFrame:
@@ -877,7 +881,7 @@ def _mean_conf(L: pd.DataFrame, n: int, f0: int, at=None) -> np.ndarray:
             s[i] += r.conf
             c[i] += 1
     k = np.ones(2 * RATE_WIN + 1)
-    S, C = np.convolve(s, k, "same"), np.convolve(c, k, "same")
+    S, C = _spread(s, k), _spread(c, k)
     return np.where(C > 0, S / np.maximum(C, 1e-9), 0.0)
 
 

@@ -44,6 +44,28 @@ def test_stacked_fits(monkeypatch, hub):
 
 
 @built
+@pytest.mark.parametrize("how", ["off", "blood"])
+def test_a_perfect_fit_has_an_error_of_0_not_nan(monkeypatch, how):
+    """Points exactly on a flight: the sum of squares comes out as 0 or, by rounding, just below it."""
+    from frc_vision_scout import config as cfg
+    from frc_vision_scout.seasons.y2026.shots_fit import G
+
+    monkeypatch.setenv(native.ENV, how)
+    C, n, bad = np.array([8.0, -6.0, 5.0]), 8, []
+    for seed in range(60):
+        g = np.random.default_rng(seed)
+        fr = 100.0 + np.arange(n)
+        t = (fr - 100.0) / cfg.FPS
+        x0, z0, V = g.uniform((4, 1), (12, 7)), 0.65, g.uniform((-3, -3, 4), (3, 3, 7))
+        X = np.c_[x0 + V[:2] * t[:, None], z0 + V[2] * t + G * t * t / 2]
+        d = X - C
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        th, A, _, res, rms = F._solve_batch(d[None], fr[None], C, 1100.0, np.full((1, 1), 100.0), x0[None, None], np.full((1, 1, 3), (0.4, z0, 0.3)))
+        bad.append(np.isnan(rms).any() or rms.max() > 0.01)
+    assert not any(bad), sum(bad)
+
+
+@built
 def test_arcs(monkeypatch):
     g, rows = np.random.default_rng(5), []
     for k in range(12):                                        # balls on parabolas among specks

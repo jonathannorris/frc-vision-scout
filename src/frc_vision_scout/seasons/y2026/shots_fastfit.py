@@ -145,7 +145,7 @@ def _solve_batch(d, frames, C, f, fl, xy, priors, hub=None, th_h=None):
         th, res, rms = got
         A = th[..., :3].copy()
         A[..., :2] += xy
-        return th, A, None, res, rms
+        return th, A, None, res, np.where(np.isnan(rms) & np.isfinite(res), 0.0, rms)      # rounding puts a perfect fit's squares just below 0
     from .shots_fit import G, SIG_HUB, SIG_PX
     T, n, _ = d.shape
     R = fl.shape[1]
@@ -219,7 +219,7 @@ def _solve_batch(d, frames, C, f, fl, xy, priors, hub=None, th_h=None):
     if hub is not None:
         e = (th[..., :3] + th[..., 3:] * th_h[..., None] - Hb) / SIG_HUB
         res = res + (e * e).sum(2)
-    rms = np.sqrt((W * (SIG_PX * SIG_PX) * q2).mean(2))
+    rms = np.sqrt(np.maximum((W * (SIG_PX * SIG_PX) * q2).mean(2), 0.0))      # rounding puts a perfect fit's squares just below 0
     return th, A, X, res, rms
 
 
@@ -304,7 +304,7 @@ def _solve_batch_torch(d, frames, C, f, fl, xy, priors, device, hub=None, th_h=N
     if hub is not None:
         e = (th[..., :3] + th[..., 3:] * th_h[..., None] - Hb) / SIG_HUB
         res = res + (e * e).sum(2)
-    rms = torch.sqrt((W * (SIG_PX * SIG_PX) * q2).mean(2))
+    rms = torch.sqrt(torch.clamp((W * (SIG_PX * SIG_PX) * q2).mean(2), min=0.0))
     return th.cpu().numpy(), A.cpu().numpy(), res.cpu().numpy(), rms.cpu().numpy()
 
 
