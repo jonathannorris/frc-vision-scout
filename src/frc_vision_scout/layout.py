@@ -230,10 +230,11 @@ def match_spec(match_id: str) -> Spec:
     """The match's layout from match.json "broadcast" (read every call: the batch precheck may write it)."""
     from .config import load_match_info
 
+    given = load_match_info(match_id).get("broadcast")
     try:
-        return spec_from(load_match_info(match_id).get("broadcast"))
-    except (OSError, ValueError, AttributeError):
-        return STANDARD
+        return spec_from(given)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:      # a slip in a layout written by hand: never the standard rows instead
+        raise ValueError(f"{match_id}: match.json \"broadcast\" cannot be read: {type(e).__name__}: {e}") from e
 
 
 END_VIEW_ROWS = (540, 1080)     # the rows of the split layout that hold its two alliance views

@@ -208,6 +208,11 @@ def test_match_spec_reads_match_json(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "OUT_DIR", tmp_path)
     assert L.match_spec("m1").field_y0 == 250 and not L.has_end_views("m1")
     assert L.match_spec("m2") is L.STANDARD
+    # a slip in a layout written by hand: said with the match's name, never read as the standard rows
+    for bad in ({"field_y0": "abc"}, {"bar": "no_such_bar"}, {"field_y0": 160, "later": {"field_dy": 3}}, {"field_y0": 160, "side_place": {"rows": [752, 1080]}}):
+        (d / "match.json").write_text(json.dumps({"broadcast": bad}))
+        with pytest.raises(ValueError, match="m1"):
+            L.match_spec("m1")
 
 
 def test_export_drops_frames_before_the_video_start():
