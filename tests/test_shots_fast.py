@@ -163,6 +163,7 @@ def test_pipe_and_prefetch_equal_original(monkeypatch):
                 yield i, fr
 
     monkeypatch.setattr(SD, "iter_frames", fake_iter_frames)
+    monkeypatch.setattr(SD, "_video_gone", lambda m: False)
     import cv2
     n_cv = cv2.getNumThreads()
     res = {}
@@ -194,6 +195,7 @@ def test_early_stop_cleans_up(monkeypatch):
                 yield i, fr
 
     monkeypatch.setattr(SD, "iter_frames", fake_iter_frames)
+    monkeypatch.setattr(SD, "_video_gone", lambda m: False)
     monkeypatch.setattr(FAST, "MASK_THREADS", 3)
     monkeypatch.setenv("FRC_SHOTS_FAST", "prefetch,pipe,mpool")
     n_cv, n_th = cv2.getNumThreads(), threading.active_count()
