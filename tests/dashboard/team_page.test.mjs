@@ -1,6 +1,7 @@
 // The team page (dashboard/js/teampage.js).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { tabOf, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
 import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
@@ -64,4 +65,11 @@ test("human player's throws no camera shows: counted for the team's own alliance
   assert.match(throwsWords([g("a", "R1"), g("b", "B2"), g("c", "R1")], by), /^In 2 of 3 matches no camera shows its human player's throws/);
   assert.match(throwsWords([g("a", "R1"), g("b", "B2")], by), /^In these matches /); assert.match(throwsWords([g("a", "R1")], by), /^In this match /);
   assert.deepEqual([throwsWords([g("a", "B1"), g("c", "R1"), g("z", "R1")], by), throwsWords([], by)], ["", ""]);
+});
+
+test("what the event page has under the same id is looked up inside the team page: the event page comes first in the document", () => {
+  const src = (f) => readFileSync(new URL(`../../dashboard/js/${f}.js`, import.meta.url), "utf8"), ids = (t) => new Set([...t.matchAll(/ id="([A-Za-z][\w-]*)"/g)].map((m) => m[1]));
+  const team = src("teampage"), both = [...ids(team)].filter((id) => ids(src("pages")).has(id));
+  assert.ok(both.includes("ecMetric"));
+  assert.deepEqual(both.filter((id) => team.includes(`$("${id}")`)), []);
 });

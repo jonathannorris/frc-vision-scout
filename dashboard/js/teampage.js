@@ -244,14 +244,16 @@ export class TeamView {
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
       </div>
       <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
+    // looked up in this page: the event page, hidden before it in the document, has buttons of the same names
+    const seg = el.querySelector("#ecMetric"), note = el.querySelector("#ecNote");
     const draw = (id) => {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;
-      for (const b of $("ecMetric").children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
-      $("tpBars").innerHTML = B.html; $("ecNote").textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
+      for (const b of seg.children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
+      $("tpBars").innerHTML = B.html; note.textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
       bindBars($("tpBars"), B, k);
     };
-    $("ecMetric").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
+    seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
     this.maps($("tpMaps"), team, evs);
     // the summary's links: to the numbers behind the words, with the measure they are about
