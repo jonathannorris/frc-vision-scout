@@ -3151,7 +3151,8 @@ Known limits:
 **Black flashes.** In 2024 provincials final 1 black slabs came and went on the speaker 105 times, in final 2 nine times. FIRST's drawings have clear sheets lying exactly on metal. A ray that passes the sheet
 first starts again at that same depth and misses the metal, and which of the two it meets first changes as the renderer rebuilds its search structure. `past_seasons/clear_gap.py` moves the
 faces of the clear sheets in by half a millimetre (104 shapes in the 2024 field file, 84 in 2025's); give the job that file. `past_seasons/flicker.py` finds such faults in a finished video;
-run it on every whole match. The 22 videos then on the list were checked with it: only those two have the fault. Not yet proven in a drawn picture: the two matches still have to be drawn again with the new file.
+run it on every whole match. The 22 videos then on the list were checked with it: only those two have the fault. Proven in a whole drawn match on 26 December: final 1 of 2024 went from 206 sudden
+patches to 2, and both are real movement (a ring flying past, a robot behind a chair).
 
 ### Tried: Bloodshot instead of Cycles (25 December)
 
@@ -3191,5 +3192,6 @@ box, heading, and for each side what is on it, how far it faces the camera and t
   one match: 179 s before, 100 s now (18 s of that the scene build; a mask 0.16 s instead of 1.94), at the same settings. The same 20 moments drawn both ways: 97 crops each, the same robots, numbers and boxes.
 - **Two matches at a time.** One loads while the other draws: 11 matches of 20 pictures (about 1,100 crops) in 11 min 25 s, 3.1 s a picture and 0.6 s a crop with all loading, against 8.4 s a picture at first. The card is about
   76% busy; memory (3.3 GB free of 16 at the least) leaves no room for a third. The second worker gives its match back when less than 1.5 GB is free. Send the parts ahead packed: unpacked they filled the disk.
+- **Finished 26 December, 20:00:** 12,303 crops of 11 matches (946 to 1,203 each), 2,939 different numbers, 478 crops with no number showing, 1 to 5 digits 15, 15, 20, 40 and 10%. No card error over eleven parts.
 - Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.
