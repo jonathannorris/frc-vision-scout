@@ -13,5 +13,9 @@ for i in "$@"; do p=$((i+3)); U=$(plan $i); W=$S/work_$p; OUT=$S/part$(printf %0
       ssh $H "rm -rf $T/$u/render_r/*.png $T/$u/part.json.gz" 2>/dev/null; [ -e $S/KEEP_RENDERS ] || rm -rf $W/$u/render; new=1; n=$((n+1)); done
     [ $n -ge $(echo $U | wc -w) ] && break; [ $new = 0 ] && { echo "$done_" | grep -qx ENDED && { echo "drawing ended, part $p has $n pieces"; break; }; sleep 10; }; done
   [ $n = 0 ] && { rm -rf $W; continue; }
-  mkdir -p $OUT $S/sheets; for u in $U; do [ -f $W/$u/crops/labels.jsonl ] && cp $W/$u/crops/*.png $OUT/ && cat $W/$u/crops/labels.jsonl >> $OUT/labels.jsonl && cp $W/$u/crops/sheet.jpg $S/sheets/${p}_$u.jpg; done
+  [ ! -e $OUT ] || { echo "$OUT is there already, the pieces stay in $W"; exit 1; }
+  rm -rf $OUT.new; mkdir -p $OUT.new $S/sheets; for u in $U; do [ -f $W/$u/crops/labels.jsonl ] || continue
+    cp $W/$u/crops/*.png $OUT.new/ && cat $W/$u/crops/labels.jsonl >> $OUT.new/labels.jsonl && cp $W/$u/crops/sheet.jpg $S/sheets/${p}_$u.jpg || { echo "COPY FAILED $p $u, the pieces stay in $W"; exit 1; }; done
+  # the renders are gone by now: the pieces go only when every picture and label has arrived
+  a=$(cat $W/*/crops/labels.jsonl | wc -l); [ $a -gt 0 ] && [ $a = $(wc -l < $OUT.new/labels.jsonl) ] && [ $a = $(ls $OUT.new | grep -c 'png$') ] && mv $OUT.new $OUT || { echo "PART $p IS NOT WHOLE, the pieces stay in $W"; exit 1; }
   echo "part $p: $n pieces, $(wc -l < $OUT/labels.jsonl) labels, $(ls $OUT | grep -c png) pictures $(date +%T)"; rm -rf $W; done; echo FEED END

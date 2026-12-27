@@ -49,9 +49,10 @@ def take(ev: str) -> None:
         if not ok(d): left += 1; continue
         if ((json.loads((a / "status.json").read_text())["stages"].get("detect") or {}).get("status") if (a / "status.json").exists() else None) in DONE: kept += 1; continue
         for k in ("work", "out"):                 # out last: its status.json is what makes the match count
-            dst = A / "data" / k / m
+            src, dst = B / "data" / k / m, A / "data" / k / m
+            if not src.exists() and dst.exists(): continue      # handed over already by a "take" that was cut off here
             if dst.exists(): shutil.rmtree(dst)   # the first lane's copy of the same starting files
-            os.rename(B / "data" / k / m, dst)
+            os.rename(src, dst)
         n += 1
     os.sync(); print(f"{ev}: {n} matches taken over, {kept} the first lane had itself, {left} not finished here")
 

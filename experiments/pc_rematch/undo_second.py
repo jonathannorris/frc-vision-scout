@@ -1,13 +1,13 @@
 """undo_second.py <run> [match ...]: takes a second pass (first_matches.py) back. That pass keeps only the first version's export (first/before), so data/out and data/work are worked out again
 with the queue's normal rule (photos of earlier matches only) and put in place ONLY when the new export equals the saved one; the saved export goes back byte for byte.
 The second pass's export stays in first/second/<run>/<match>. On the PC, in ~/frc-rematch/tools."""
-import json, os, shutil, subprocess, sys
+import json, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 R = Path.home() / "frc-rematch"; sys.path.insert(0, str(R / "code_first/experiments/vast_rematch")); sys.path.insert(0, str(R / "code_first/src"))
 import first_matches as F
 run = sys.argv[1]; q = json.loads((R / "queue.json").read_text()); q["env"]["PYTHONPATH"] = str(R / "code_first/src"); entry = next(e for e in q["events"] if (e.get("run") or e["event"]) == run); ev = entry["event"]; data = R / "data"
-ms = sys.argv[2:] or sorted(p.name for p in (R / "first/before" / run).iterdir())
+ms = [F.match_key(m) for m in sys.argv[2:]] or sorted(p.name for p in (R / "first/before" / run).iterdir())
 
 
 def strip(o):
@@ -31,8 +31,7 @@ def one(m):
     a, b = ([strip(json.loads((d / f).read_text())) for f in ("frames.json", "meta.json")] for d in (old, new))
     if a != b: return m, "NOT CHANGED: differs in " + ", ".join(["frames"] * (a[0] != b[0]) + [f"meta.{k}" for k in a[1] if a[1][k] != b[1].get(k)]) + f"; grades {F.grades(old / 'frames.json')} / {F.grades(new / 'frames.json')}"
     if not sec.exists(): shutil.copytree(R / "staged" / run / m, sec)
-    for s, d in ((t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (old, R / "staged" / run / m)):
-        tmp = d.with_name(f".{m}.new"); shutil.rmtree(tmp, ignore_errors=True); shutil.copytree(s, tmp, symlinks=True); shutil.rmtree(d); os.replace(tmp, d)
+    F.replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (old, R / "staged" / run / m)])
     shutil.rmtree(t); return m, f"first version back, the same as saved ({paths} folder names in the two reports)"
 
 

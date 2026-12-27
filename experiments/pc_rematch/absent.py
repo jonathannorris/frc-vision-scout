@@ -27,7 +27,7 @@ def room():
 
 DOC = "Teams that did not play in this match (docs/pipeline.md, 'Checking a possible no-show on stills'). Checked by Claude agents; NOT confirmed by the owner or any person."
 for m, x in E.items():
-    ev = m.split("_")[0]; entry = next(e for e in q["events"] if e["event"] == ev); run = entry.get("run") or ev; data, t, old = root / "data", root / "absent/work" / m, root / "staged" / run / m
+    F.match_key(m); ev = m.split("_")[0]; entry = next(e for e in q["events"] if e["event"] == ev); run = entry.get("run") or ev; data, t, old = root / "data", root / "absent/work" / m, root / "staged" / run / m
     shutil.rmtree(t, ignore_errors=True); (t / "tmp").mkdir(parents=True)
     for d in ("out", "work"): shutil.copytree(data / d / m, t / d / m, symlinks=True)
     (t / "work/models").symlink_to((data / "work/models").resolve()); shutil.copytree(data / "work/library_match" / ev, t / "library" / ev)
@@ -41,8 +41,7 @@ for m, x in E.items():
     if TRY: b = t / "none"      # works the result out in absent/work and replaces nothing
     if not TRY and not b.exists():
         for n, s in (("out", data / "out" / m), ("work", data / "work" / m), ("staged", old)): shutil.copytree(s, b / n, symlinks=True)
-    for s, d in () if TRY else ((t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)):
-        tmp = d.with_name(f".{m}.new"); shutil.rmtree(tmp, ignore_errors=True); shutil.copytree(s, tmp, symlinks=True); shutil.rmtree(d); os.replace(tmp, d)
+    if not TRY: F.replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)])
     if TRY: print(m, "tried", F.grades(old / "frames.json"), ">", F.grades(new / "frames.json")); continue
     print(m, "ok", {k: v for k, v in F.grades(b / "staged/frames.json").items()}, ">", F.grades(old / "frames.json"))
     for w, z in (("before", b / "out"), ("after", data / "out" / m)): print("  ", w, [(s["slot"], s["team"], s.get("detected_frac"), "absent" if s.get("absent") in ("1", "True", "true") else "") for s in csv.DictReader(open(z / "robot_summary.csv"))]); print("     fuel", [list(s.values())[:7] for s in csv.DictReader(open(z / "robot_fuel.csv"))])
