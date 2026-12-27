@@ -21,7 +21,7 @@ You need [uv](https://docs.astral.sh/uv/), Git, and Node for the website's tests
 |---|---|---|
 | The website on your computer | yes | the three commands below |
 | The website's tests | yes, a second | `node --test tests/dashboard/*.mjs tests/hosting/*.mjs` |
-| The pipeline's tests | yes, about 12 minutes on a laptop | `uv sync`, then `uv run python -m pytest tests` |
+| The pipeline's tests | yes, about 12 minutes on a Mac mini (M4) | `uv sync`, then `uv run python -m pytest tests` |
 | Your own analysis of the data | yes | [frcscout.app/data](https://frcscout.app/data) |
 | Finding robots in a video, and every step after it | **no** | needs the robot detector, which is not public at the moment |
 | Naming robots by their looks | **no** | needs the trained matcher and a photo library, neither public |
