@@ -85,9 +85,13 @@ test("the finals of earlier seasons: no score, and the real match is on The Blue
 });
 
 test("the training pictures: every file has an address on the public bucket, and the script takes them all", async () => {
-  const { TRAINING, trainingScript } = await import("../../dashboard/js/datapage.js"), all = [...TRAINING.tars, ...TRAINING.tables];
+  const { TRAINING, MORE_TRAINING, trainingScript } = await import("../../dashboard/js/datapage.js"), all = [...TRAINING.tars, ...TRAINING.tables];
   assert.match(TRAINING.base, /^https:\/\/pub-[0-9a-f]+\.r2\.dev\/training\/[\w-]+$/);
   assert.equal(new Set(all).size, 17);
   assert.ok(all.every((f) => /^[\w]+\.(tar|csv\.gz|jsonl\.gz)$/.test(f)));
-  assert.ok(trainingScript.startsWith(`BASE=${TRAINING.base}\n`) && trainingScript.includes("SHA256SUMS"));
+  for (const x of MORE_TRAINING) {
+    assert.match(x.base, new RegExp(`^https://pub-[0-9a-f]+\\.r2\\.dev/training/${x.name}$`)); assert.ok([...x.tars, ...x.tables].every((f) => /^\w+\.(tar|csv\.gz)$/.test(f)) && new Set(x.tars).size === x.tars.length && x.mb > 1000);
+    assert.ok(trainingScript.includes(x.name));
+  }
+  assert.ok(trainingScript.startsWith("SET=bumper-numbers-2026 ") && trainingScript.includes("SHA256SUMS") && `${trainingScript.match(/BASE=(\S+)\/\$SET/)[1]}/bumper-numbers-2026` === TRAINING.base);
 });

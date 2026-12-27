@@ -9,7 +9,7 @@
 | [seasons.md](seasons.md) | What belongs to one year's game, how to add the next, and how to teach the robot detector a new game |
 | [season-queue.md](season-queue.md) | Whole events as a background job on the batch PC: status, pause, adding an event or a new venue |
 | [vast-rematch.md](vast-rematch.md) | Whole events on rented machines: the recipe, how equal the results are, time and cost, the quality check |
-| [training-data.md](training-data.md) | The public training pictures of the bumper-number reader: what is in them, how to download them |
+| [training-data.md](training-data.md) | The public training pictures of our models: what is in them, how to download them |
 | [keeping-docs-current.md](keeping-docs-current.md) | Which fact lives where, what to update when something changes, and the script that writes the site's counts into the docs |
 | [architecture/index.html](architecture/index.html) | Source of the public [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW), the living version with the run-by-run history |
 
