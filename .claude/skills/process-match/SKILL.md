@@ -81,10 +81,10 @@ otherwise. All switches are in `docs/pipeline.md`.
 |---|---|
 | `FRC_IDENTITY_AUTO=1` | Automatic team reads (same as `run --identity` / `--auto-identity`) |
 | `FRC_IDENTITY_MODE` | Unset: `combined`, the reader and the matcher together. `reader` is the reader alone. A match the matcher cannot serve is named by the reader alone with the reason recorded (see below) |
-| `FRC_IDENTITY_SMALL` | Unset: the small bumper reader when `data/work/models/small_bumper_reader.pt` is there, else the large text model. `off` = the large model; `<file>` = other weights, also those of the look-and-read network (being tested, not the default). The log of each match says which one read it |
+| `FRC_IDENTITY_SMALL` | Unset: the small bumper reader when `data/work/models/small_bumper_reader.pt` is there, else the large text model. `off` = the large model; `<file>` = other weights, the file is the look-and-read network since 27 Dec 2026. The log of each match says which one read it |
 | `FRC_IDENTITY_OTHER` | On, small reader only: a number that fits a robot of the other alliance better is no read |
 | `FRC_IDENTITY_LONE` | On with the small reader: a team's only read on a piece does not count when the piece's other crops speak for another team |
-| `FRC_IDENTITY_LONE_READ` | **Off**, being tested. `1`: one contrary read no longer makes a whole stretch unknown |
+| `FRC_IDENTITY_LONE_READ` | On; `0` = off. One contrary read no longer makes a whole stretch unknown |
 | `FRC_IDENTITY_WEAK` | On: several weak reads that agree name a robot no crop reads clearly |
 | `FRC_PHOTO_NUMBER_GUARD` | On: no photo from a crop on which another team's number was read |
 | `FRC_IDENTITY_ENDVIEW=1` | Also read the two end-camera views (the site's setting; off when unset) |
@@ -105,7 +105,7 @@ otherwise. All switches are in `docs/pipeline.md`.
 | `FRC_DEINTERLACE` | On: pictures woven from two moments are taken apart |
 | `FRC_DETECT_LAYOUT_WEIGHTS` | Unset: weights per broadcast layout, with a printed note if the file is missing. `require` makes that an error |
 | `FRC_DETECT_TWICE` | Batches a match that go through the network twice, to catch a card that miscalculates: 10 on the fast path |
-| `FRC_DETECT_COMPILED=<folder>` | **Off**, being tested: the detector as a compiled program (AMD cards) |
+| `FRC_DETECT_COMPILED=<folder>` | Off unless a folder is named, as the season queue does: the detector as a compiled program (AMD cards) |
 | `FRC_STALL_CUT` | On: broadcast freezes and replays are cut out of match time |
 | `FRC_VIEWS_TRACKER` | On: robots are placed from the two alliance views as well. Without `FRC_ONE_PASS` the batch does not make the view pass itself; the tracker then says so and uses the field camera alone. Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
 | `FRC_TRACK_RELAX`, `FRC_VIEWS_JOINT`, `FRC_VIEWS_HALF` | On: all cameras as equal witnesses; the last two act only with `FRC_VIEWS_TRACKER` on, in the Ontario layout |

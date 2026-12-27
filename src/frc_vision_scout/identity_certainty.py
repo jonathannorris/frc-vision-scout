@@ -64,7 +64,7 @@ Boxes of the other alliance's colour (other_colour) put the name in doubt (g) wh
 read twice or more on another robot (read_elsewhere). Where no camera saw the robot for over a second the place is a
 guess, so the name there is e (long_gaps).
 
-LONE READS (26 Dec 2026, FRC_IDENTITY_LONE_READ=1; off by default). Where the robot had no read of T of its own near a wrong number, one such number still
+LONE READS (26 Dec 2026, FRC_IDENTITY_LONE_READ; on by default since 27 Dec 2026, 0 = off). Where the robot had no read of T of its own near a wrong number, one such number still
 made the whole stretch unknown, although the matcher's pictures showed T all along (2026ontor_qm38: 62 s for one read on a strip without a number). With
 the setting on, a lone read of another team is weighed against those pictures (lone_conflicts): between two that show T within 1.5 s on either side it
 counts for nothing, else only the time between them is g. Reads in two voices or more (LONE_SEP_F apart) work as before. On a stretch with a contrary read,
@@ -105,14 +105,14 @@ def rules() -> int:
 
 
 def lone_reads() -> bool:
-    """FRC_IDENTITY_LONE_READ: 1, true, yes or on = one read of another team is weighed against the matcher's pictures (picture_support); unset, empty,
-    0, off, false or no = as before."""
+    """FRC_IDENTITY_LONE_READ: 1, true, yes or on = one read of another team is weighed against the matcher's pictures (picture_support); so it is
+    when unset or empty (the default since 27 Dec 2026). 0, off, false or no = it makes the whole stretch unknown, as before."""
     v = os.environ.get("FRC_IDENTITY_LONE_READ", "").strip().lower()
-    if v in ("", "0", "off", "false", "no"):
+    if v in ("0", "off", "false", "no"):
         return False
-    if v in ("1", "true", "yes", "on"):
+    if v in ("", "1", "true", "yes", "on"):
         return True
-    raise ValueError(f"FRC_IDENTITY_LONE_READ={v!r}: must be on (1, true, yes, on) or off (0, off, false, no; the default)")
+    raise ValueError(f"FRC_IDENTITY_LONE_READ={v!r}: must be on (1, true, yes, on; the default) or off (0, off, false, no)")
 
 
 def enabled() -> bool:
@@ -739,7 +739,7 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     pics = None
     if rules() == 3 and lone_reads():
         cp = md / "crops.csv.gz"
-        pics = attach_pictures(T, D, pd.read_csv(cp) if C is not None else None, cfg.load_match_info(match_id)["teams"])
+        pics = attach_pictures(T, D, pd.read_csv(cp) if C is not None else None, cfg.load_match_info(match_id).get("teams"))
     return {"T": T, "reads": reads, "pics": pics, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V,
             "doubt": other_colour(T, _detections(od)) if rules() == 3 else None}
 
