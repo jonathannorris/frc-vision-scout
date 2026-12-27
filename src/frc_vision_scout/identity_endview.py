@@ -474,7 +474,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
 def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     A = A[(A.margin >= margin) & (A["assign"] == "ok")]
     if "left_out" in A:
-        A = A[A.left_out == ""]
+        A = A[A.left_out.isna() | (A.left_out == "")]      # read back from the file, an empty mark is NaN
     tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
     out = []
     for r in A.itertuples():

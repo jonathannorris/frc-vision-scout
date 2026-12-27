@@ -169,7 +169,7 @@ def _crops(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, clear: float
     A = None
     if E is not None and len(E) and pose.exists():
         A = EV.assign(E.drop(columns=["slot", "slot_team", "d1", "d2", "assign"], errors="ignore"), json.loads(pose.read_text()), T)
-        ok = (A["assign"] == "ok").to_numpy() & ((E.left_out.fillna("") == "").to_numpy() if "left_out" in E else True)
+        ok = (A["assign"] == "ok").to_numpy() & ((E.left_out.isna() | (E.left_out == "")).to_numpy() if "left_out" in E else True)
         M = pd.concat([M, pd.DataFrame({"slot": np.where(ok, A.slot, None), "cam": E["view"].astype(str), "frame": E.frame.to_numpy(int),
                                         "pred": E.pred.to_numpy(int), "margin": E.margin.to_numpy(float) + clear - end_clear,
                                         "u": E.bx, "v": E.by, "doubt": E.doubt.to_numpy() if "doubt" in E else 0, "k": E.index})],
@@ -195,7 +195,7 @@ def lone(M: pd.DataFrame, clear: float, top: float) -> pd.DataFrame:
 
 
 def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str, clear: float, end_clear: float, C=None):
-    """The rule on a match's scored crops (auto_read_scores.csv, end_scored.csv.gz or None): (rows of the crops that become reads, new reads, what was
+    """The rule on a match's scored crops (auto_read_scores.csv, end_scored.csv.gz or None): (rows of the crops that became reads, new reads, what was
     done). C: _crops(), when it is there already."""
     from . import config as cfg, identity_endview as EV
     from .identity import reads_from_scores
@@ -219,14 +219,16 @@ def together(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, weak: str,
     clean = {k: bool((g.team == named[k]).all()) for k, g in V.groupby(["slot", "seg"]) if k in named} if len(V) else {}
     V = V[[named.get((k, g)) == tm for k, g, tm in zip(V.slot, V.seg, V.team)]] if len(V) else V
     rows = M.loc[V.row.to_numpy(int)] if len(V) else M.iloc[:0]
-    new = []
+    new, gave = [], []
     for end, D, bar in ((False, sc, clear), (True, A, end_clear)):
         for r in rows[rows.end == end].itertuples():
             x = D.loc[[r.k]].assign(margin=bar)
-            for y in EV.end_reads(x, T, bar) if end else reads_from_scores(x, bar):
+            got = EV.end_reads(x, T, bar) if end else reads_from_scores(x, bar)
+            gave += [r.Index] if got else []
+            for y in got:
                 new.append({**y, "source": SOURCE, "was": round(float(D.margin[r.k]), 2), "piece": list(span[r.slot, r.seg]),
                             **({"clean": 1} if clean[r.slot, r.seg] else {})})
-    return rows, new, {"rule": weak, "pieces": [[k, int(g), *span[k, g], int(tm), int(clean[k, g])] for (k, g), tm in sorted(named.items())]}
+    return rows.loc[gave], new, {"rule": weak, "pieces": [[k, int(g), *span[k, g], int(tm), int(clean[k, g])] for (k, g), tm in sorted(named.items())]}
 
 
 def apply(match_id: str, weak: str | None = None, dry: bool = False, lone_top: float | None = None) -> dict:
