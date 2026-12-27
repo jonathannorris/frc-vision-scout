@@ -174,6 +174,8 @@ def test_observation_cut_rules(tmp_path, monkeypatch):
         (3, 600, 850, 700, 905, 650, 890),    # bottom on the score graphic's top: dropped
         (4, 100, 1000, 200, 1080, 150, 1060),  # bottom on the view's bottom: dropped
     ]
+    lay["masks"].append((20, 960, 240, 1022))
+    rows.append((5, 60, 900, 260, 1050, 160, 1040))      # reaches from above a graphic to below it: its bottom is seen, kept
     pd.DataFrame([dict(frame=f, view="red", x0=a, y0=b, x1=c, y1=d, alliance="red", conf=0.9, bx=e, by=g)
                   for f, a, b, c, d, e, g in rows]).to_csv(tmp_path / "m1" / V.DETECTIONS_FILE, index=False)
     monkeypatch.setattr(V, "to_field", lambda po, uv, z: np.c_[np.asarray(uv, float)[:, 0] / 100 + 2,
@@ -181,13 +183,13 @@ def test_observation_cut_rules(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "camera_xy", lambda po: np.array([0.0, 0.0]))
     log = {}
     o = V.observations("m1", 0, 10, 0.0, log, cut_sd=0.6)
-    assert sorted(o.frame.tolist()) == [1, 2] and o.set_index("frame").cut.to_dict() == {1: False, 2: True}
+    assert sorted(o.frame.tolist()) == [1, 2, 5] and o.set_index("frame").cut.to_dict() == {1: False, 2: True, 5: False}
     assert log["bottom_cut_dropped"] == 2
     o0 = V.observations("m1", 0, 10, 0.0, {})
-    assert sorted(o0.frame.tolist()) == [1, 3]
+    assert sorted(o0.frame.tolist()) == [1, 3, 5]
     # bearing mode: bottom-cut boxes kept at the middle of [BOTTOM_RMIN_M, projected range] on the ray, spread along it
     ob = V.observations("m1", 0, 10, 0.0, {}, cut_sd=0.6, bottom_ray=True).set_index("frame")
-    assert sorted(ob.index.tolist()) == [1, 2, 3, 4] and ob.cut_bottom.to_dict() == {1: False, 2: False, 3: True, 4: True}
+    assert sorted(ob.index.tolist()) == [1, 2, 3, 4, 5] and ob.cut_bottom.to_dict() == {1: False, 2: False, 3: True, 4: True, 5: False}
     p3 = np.array([650 / 100 + 2, 350 / 100 - 1])              # frame 3's projected bumper point (camera at 0, 0)
     r3 = np.hypot(*p3)
     mid = (V.BOTTOM_RMIN_M + r3) / 2
