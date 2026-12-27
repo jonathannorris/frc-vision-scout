@@ -21,9 +21,17 @@ export const PAGES_ABOUT = [
 ];
 // the big simulated downloads are listed on the simulated matches' own page (and in experiments/synthetic/DATA.md)
 const SIM_MORE = "https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM";
-// the pictures our bumper-number reader learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site
+// the pictures our models learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site. TRAINING is the
+// bumper-number reader's set; MORE_TRAINING the robot finder's and the matcher's
 export const TRAINING = { base: "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/bumper-numbers-2026", mb: 2882, real: 454744, rendered: 29945, tars: ["real_strips_00.tar", "real_strips_01.tar", "real_strips_02.tar", "real_strips_03.tar", "real_strips_04.tar", "real_strips_05.tar", "real_strips_06.tar", "real_strips_07.tar", "real_strips_08.tar", "real_strips_09.tar", "real_strips_10.tar", "rendered_strips_00.tar", "rendered_pictures_00.tar", "rendered_pictures_01.tar"], tables: ["real_strips.csv.gz", "rendered_strips.csv.gz", "rendered_pictures.jsonl.gz"] };
-export const trainingScript = `BASE=${TRAINING.base}
+const parts = (name, n) => Array.from({ length: n }, (_, i) => `${name}_${String(i).padStart(2, "0")}.tar`), TRAINING_AT = TRAINING.base.replace(/\/[^/]+$/, "");
+export const MORE_TRAINING = [
+  { name: "robot-finder-2026", base: `${TRAINING_AT}/robot-finder-2026`, mb: 1721, pictures: 19227, tars: [...parts("field_real", 3), ...parts("hard_real", 1), ...parts("simulated", 3), ...parts("houston_real", 2)], tables: ["tiles.csv.gz"] },
+  { name: "robot-matcher-2026", base: `${TRAINING_AT}/robot-matcher-2026`, mb: 2001, pictures: 83031, tars: [...parts("plain", 5), ...parts("masked", 4)], tables: ["pictures.csv.gz"] },
+];
+export const trainingScript = `SET=bumper-numbers-2026   # or ${MORE_TRAINING.map((x) => x.name).join(", ")}
+BASE=${TRAINING_AT}/$SET
+mkdir -p $SET && cd $SET
 curl -O $BASE/SHA256SUMS
 awk '{print $2}' SHA256SUMS | while read f; do curl -C - -O "$BASE/$f"; done
 `;
@@ -248,13 +256,13 @@ export class DataView {
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
 
       <h2 id="dtTrain">Train your own model</h2>
-      <p>These are the pictures our bumper-number reader learned from, free to use for your own training: ${int(TRAINING.real)} real ones cut from match videos of 2026, and ${int(TRAINING.rendered)} drawn in Blender.</p>
-      <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve of the pictures: robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
-      <ul class="dt-list">${item("Read this first", "What is in each file, what the labels mean and who owns the pictures.", `<a class="dt-get main" href="${TRAINING.base}/README.md" target="_blank" rel="noopener">Read me</a>`)}${item("Labels of the real pictures", "Team number, alliance, match, and how clear the number is. 1.5 MB.", `<a class="dt-get" href="${TRAINING.base}/real_strips.csv.gz" aria-label="Download the labels of the real pictures, CSV">${get("CSV")}</a>`)}</ul>
-      <p>To download everything (${(TRAINING.mb / 1000).toFixed(1)} GB), run this in a terminal on a Mac or Linux:</p>
+      <p>These are the pictures our models learned from, free to use for your own training. Most are cut from match videos of 2026, the rest are drawn in Blender.</p>
+      <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve pictures of robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
+      <ul class="dt-list">${[[TRAINING, "Read bumper numbers", `${int(TRAINING.real)} real pictures of bumpers and ${int(TRAINING.rendered)} drawn ones, with team numbers.`], [MORE_TRAINING[0], "Find robots", `${int(MORE_TRAINING[0].pictures)} pictures of the field with a box around every robot, 8,023 of them drawn. For YOLO.`], [MORE_TRAINING[1], "Tell robots apart", `${int(MORE_TRAINING[1].pictures)} pictures of 497 teams' robots, each also with its number painted over.`]].map(([x, name, what]) => item(name, `${what} ${(x.mb / 1000).toFixed(1)} GB.`, `<a class="dt-get main" href="${x.base}/README.md" target="_blank" rel="noopener" aria-label="Read me: ${name}">Read me</a>`)).join("")}</ul>
+      <p>To download a set, run this in a terminal on a Mac or Linux:</p>
       <div class="dt-code dt-plain"><pre tabindex="0"><code>${esc(trainingScript)}</code></pre></div>
-      <details class="dt-cols"><summary>All files, one by one</summary><ul class="dt-notes">${[...TRAINING.tables, ...TRAINING.tars, "SHA256SUMS"].map((f) => `<li><a href="${TRAINING.base}/${f}">${f}</a></li>`).join("")}</ul></details>
-      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are small cut-outs of event broadcasts. The rights to that footage stay with its owners.</li></ul>
+      <details class="dt-cols"><summary>All files, one by one</summary>${[[TRAINING, "Read bumper numbers"], [MORE_TRAINING[0], "Find robots"], [MORE_TRAINING[1], "Tell robots apart"]].map(([x, name]) => `<p>${name}</p><ul class="dt-notes">${[...x.tables, ...x.tars, "SHA256SUMS"].map((f) => `<li><a href="${x.base}/${f}">${f}</a></li>`).join("")}</ul>`).join("")}</details>
+      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are cut-outs of event broadcasts. The rights to that footage stay with its owners.</li><li>People at the events can be seen in some pictures. Please do not use them to identify anybody.</li></ul>
 
       <h2 id="dtTime">How long a match takes</h2>
       <p>About 31 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. A Mac mini takes about 5.7 minutes, one match at a time.</p>

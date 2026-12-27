@@ -12,7 +12,7 @@ import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
-import { PAGES_ABOUT, REPO, TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
+import { PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
 export const MD_PREFIX = "/_md";
 const EVENT = /^\d{4}[a-z0-9]{2,12}$/, MATCH = /^(\d{4}[a-z0-9]{2,12})_[a-z0-9]+$/, TEAM = /^[1-9]\d{0,4}$/;
@@ -250,7 +250,9 @@ async function data(x) {
     list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${x.site}/data/2026onnob_sf7m1/meta.json`,
       `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${x.site}/data/2026onnob_sf7m1/frames.json`,
       `\`field.json\`: the field's size, zones and structures: ${x.site}/data/field.json`, `The list of these ZIPs: ${x.site}/data/downloads/index.json`, "Units in the files: metres and metres per second."]),
-    "## Training pictures", `The pictures our bumper-number reader learned from, free to use for training: ${int(TRAINING.real)} real ones cut from match videos and ${int(TRAINING.rendered)} drawn in Blender. Software made the labels of the real ones, so some are wrong. The rights to the broadcast footage stay with its owners. What each file holds: ${TRAINING.base}/README.md`,
+    "## Training pictures", "The pictures our models learned from, free to use for training. Software made the labels of the real ones, so some are wrong. The rights to the broadcast footage stay with its owners.",
+    list([`Bumper numbers: ${int(TRAINING.real)} real pictures and ${int(TRAINING.rendered)} drawn in Blender. What each file holds: ${TRAINING.base}/README.md`, `Robots with boxes: ${int(MORE_TRAINING[0].pictures)} pictures, some of them drawn in Blender. What each file holds: ${MORE_TRAINING[0].base}/README.md`,
+      `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`]),
     "## Season files", list([`Averages of every team, by event and over the season: ${x.site}/data/season.json`, `Every robot in every match: ${x.site}/data/season_matches.json`, `The list of matches: ${x.site}/data/index.json`]),
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),

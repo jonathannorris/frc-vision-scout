@@ -409,7 +409,7 @@ Below them the finals of 2025 and 2024 (`img/landing/sim_past.json`, from `pytho
 match's, and "Real match" goes to The Blue Alliance. The bigger downloads (training packages, bumper pictures) are one link to the simulated matches' public page; the full list is
 [experiments/synthetic/DATA.md](../experiments/synthetic/DATA.md).
 
-**Train your own model** (after the script): the public training pictures of the bumper-number reader, `TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
+**Train your own model** (after the script): the public training pictures of our models, `TRAINING` and `MORE_TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
 the public clip bucket ([docs/training-data.md](../docs/training-data.md)), not on the site.
 
 **How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. One column

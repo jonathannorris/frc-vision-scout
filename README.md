@@ -84,7 +84,7 @@ EPA ratings, worked out from the official results with Statbotics' method.
   Events, match tables, team pages, rankings, and a match page that plays the broadcast's YouTube video beside a 3D or
   2D field view of the tracked robots.
 - **The data:** [frcscout.app/data](https://frcscout.app/data): spreadsheets, a ZIP of every event's match files, and a short script that fetches them.
-- **Training pictures:** the 480,000 bumper pictures our number reader learned from, free for training your own model: [docs/training-data.md](docs/training-data.md).
+- **Training pictures:** the pictures our models learned from (bumper numbers, robots with boxes, robots by team), free for training your own: [docs/training-data.md](docs/training-data.md).
 - **[Architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW):** how each stage works, the run-by-run
   history and lessons learned. Its source is [`docs/architecture/index.html`](docs/architecture/index.html).
 - **[3D replay explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w):** what the 3D view measures, infers and
@@ -456,7 +456,7 @@ existing TBA cache, but schedules and results cannot be fetched.
 - [docs/headings.md](docs/headings.md): which way each robot points.
 - [docs/models.md](docs/models.md): the trained models, where to download them, and their licences.
 - [docs/season-queue.md](docs/season-queue.md): whole events as a background job.
-- [docs/training-data.md](docs/training-data.md): the public training pictures of the bumper-number reader.
+- [docs/training-data.md](docs/training-data.md): the public training pictures of our models.
 - [docs/vast-rematch.md](docs/vast-rematch.md): whole events on rented machines.
 - [docs/seasons.md](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
