@@ -737,7 +737,7 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     T = {k_: (round(v, 3) if isinstance(v, float) else v) for k_, v in T.items()}
     T.update(match=m, rate=rate, n_q=len(C), match_s=round((m1 - m0) / FPS, 1), ckpt=M.ckpt, model=M.tag,
              model_id=M.model_id, gpu=torch.cuda.get_device_name(0) if M.dev == "cuda" else M.dev,
-             torch=torch.__version__, hip=getattr(torch.version, "hip", None),
+             torch=str(torch.__version__), hip=getattr(torch.version, "hip", None),
              cudnn_in_matcher=not bool(getattr(torch.version, "hip", None)))
     json.dump(T, open(f"{od}/timing.json", "w"), indent=1)
     return T
