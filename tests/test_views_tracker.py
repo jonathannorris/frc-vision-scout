@@ -197,6 +197,25 @@ def test_observation_cut_rules(tmp_path, monkeypatch):
     assert np.isclose(u @ Cb @ u, (r3 - V.BOTTOM_RMIN_M) ** 2 / 12 + V.FLOOR_SD ** 2)
 
 
+def test_a_robot_cut_off_where_chesapeakes_views_end(tmp_path, monkeypatch):
+    """the broadcast shows the views' upper 335 rows: below row 875 is black, and 36 % of the boxes of 2026chcmp_qm20 end there"""
+    import json
+
+    from frc_vision_scout import config as cfg, layout as L, views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    (tmp_path / "m1").mkdir()
+    (tmp_path / "m1" / "match.json").write_text(json.dumps({"broadcast": L.COMPOSITES["large_low_views"].as_dict()}))
+    cam = {"ok": True, "K": [[670, 0, 478], [0, 670, 270], [0, 0, 1]], "dist": [0, 0, 0, 0, 0], "rvec": [0, 0, 0], "tvec": [0, 0, 0]}
+    (tmp_path / "m1" / V.CAMERAS_FILE).write_text(json.dumps({"cameras": {"red": cam}}))
+    pd.DataFrame([dict(frame=f, view="red", x0=300, y0=700, x1=400, y1=y1, alliance="red", conf=0.9, bx=350, by=y1 - 10) for f, y1 in ((1, 860), (2, 874.6))]
+                 ).to_csv(tmp_path / "m1" / V.DETECTIONS_FILE, index=False)
+    monkeypatch.setattr(V, "to_field", lambda po, uv, z: np.asarray(uv, float) / 100 + 2)
+    monkeypatch.setattr(V, "camera_xy", lambda po: np.array([0.0, 0.0]))
+    o = V.observations("m1", 0, 10, 0.0, {}, cut_sd=0.6, bottom_ray=True).set_index("frame")
+    assert o.cut_bottom.to_dict() == {1: False, 2: True}
+
+
 def test_event_cameras_borrow(tmp_path, monkeypatch):
     import json
     from frc_vision_scout import views as V
