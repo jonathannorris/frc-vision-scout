@@ -23,3 +23,9 @@ test("no path, no times, or a place outside the walls", () => {
   const h = teleopHeat(field, [{ meta: { fps, events: {}, robots: { R1: {} } }, slot: "R1" }, { meta: meta("red", [null, 17, -1], [null, 9, -1], "ddd"), slot: "R1" }]);
   near(sum(h), 0.2); assert.equal(h.matches, 1);
 });
+test("a frozen picture or a replay in the broadcast is not time on the field, nor part of a gap", () => {
+  const n = 40, one = (status, cuts) => sum(teleopHeat(field, [{ meta: { ...meta("red", Array(n).fill(1), Array(n).fill(1), status), broadcast_stalls: { cuts } }, slot: "R1" }]));
+  near(one("d".repeat(n), []), 4); near(one("d".repeat(n), [[31, 91]]), 2);                      // two of the four seconds are cut, from inside a position on
+  const gap = `d${"c".repeat(n - 2)}d`;                                                          // 3.8 s out of sight, of which 2 s are cut
+  near(one(gap, []), 0.2); near(one(gap, [[30, 90]]), 2);
+});

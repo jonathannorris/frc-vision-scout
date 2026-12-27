@@ -70,13 +70,38 @@ export function groupsOf(season, team) {
 // the matches behind a number; the older name is in season files from before 23 Dec 2026
 const COUNTED = { att: ["att_n"], pass_own: ["pass_n", "extras_n"], dead_s: ["dead_n", "extras_n"], def_s: ["def_n"], defd_s: ["defd_n"] };
 const countOf = (e, k) => { for (const c of COUNTED[k] || []) if (fin(e[c])) return e[c]; return e.n; };
-// a team's averages over some events; its season's own numbers when those are all it played
-export function averageAt(t, eks) {
+// every team's tracked matches with their numbers (season_matches.json), from which averages over some events are made: team -> [{ek, fuel, ...}].
+// The matches season.json counts too: not one the team did not play, or may not have
+export function matchNumbers(index, figs) {
+  const out = new Map();
+  if (!figs) return out;
+  for (const m of index.matches) {
+    const x = figs.matches[m.id];
+    for (const [slot, team] of Object.entries((x && m.teams) || {})) {
+      const f = team && ![...(x.dnp || []), ...(x.doubt || [])].includes(slot) ? figs.get(m.id, slot) : null;
+      if (!f) continue;
+      if (!out.has(String(team))) out.set(String(team), []);
+      out.get(String(team)).push({ ek: m.event_key || "", ...f });
+    }
+  }
+  return out;
+}
+const median = (a) => { const s = [...a].sort((x, y) => x - y), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
+// a team's averages over some events; its season's own numbers when those are all it played. With its matches (rows, matchNumbers) they are made
+// as season.json's are (dashboard_season.py team_stats): the mean of the matches in which a number is known, the median for the speed, attempts from
+// min matches on. Without them, or for a number the file does not have, from the events' own averages, which is close
+export function averageAt(t, eks, rows = null, min = 3) {
   const all = Object.keys(t.events), at = eks ? all.filter((k) => eks.includes(k)) : all;
   if (at.length === all.length) return t.season;
   if (!at.length) return null;
-  const out = { n: at.reduce((a, k) => a + t.events[k].n, 0) };
+  const out = { n: at.reduce((a, k) => a + t.events[k].n, 0) }, there = (rows || []).filter((r) => at.includes(r.ek));
   for (const [k] of STAND) { // passes, stopped time and defence are weighed by the matches they were counted in
+    if (there.length && k in there[0]) {
+      const l = there.filter((r) => fin(r[k]) && !(k === "att" && r.att_few)).map((r) => +r[k]);
+      out[k] = !l.length || (k === "att" && l.length < min) ? null : k === "spd_p95" ? median(l) : mean(l);
+      if (COUNTED[k]) out[COUNTED[k][0]] = l.length;
+      continue;
+    }
     let w = 0, v = 0;
     for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = countOf(e, k); w += n; v += n * e[k]; }
     out[k] = w ? v / w : null;
@@ -99,10 +124,10 @@ export const STAND_ABOUT = {
 // where the team stands among the teams with enough tracked matches at those events (eks null: all):
 // [{label, value, unit, rank, of, all (sorted values)}]
 const STAND = [["auto", "Auto fuel scored"], ["fuel", "Fuel scored"], ["att", "Fuel attempted"], ["pass_own", "Passes"], ["def_s", "Defence", "s"], ["defd_s", "Defended", "s"], ["dist_m", "Distance", "ft", toFt], ["spd_p95", "Top speed", "ft/s", toFt], ["dead_s", "Stopped", "s", null, true]];
-export function standing(season, team, eks = null) {
-  const min = season.min_matches || 3, out = [];
+export function standing(season, team, eks = null, numbers = new Map()) {
+  const min = season.min_matches || 3, out = [], avg = ([n, t]) => averageAt(t, eks, numbers.get(n), min);
   if (!season.teams[team]) return out;
-  const me = averageAt(season.teams[team], eks), others = Object.values(season.teams).map((t) => averageAt(t, eks)).filter((s) => s && s.n >= min);
+  const me = avg([String(team), season.teams[team]]), others = Object.entries(season.teams).map(avg).filter((s) => s && s.n >= min);
   if (!me || me.n < min) return out;
   for (const [k, label, unit = "", conv, less] of STAND) {
     if (k === "pass_own") continue; // no ranking by passes for now (data.js PASS_NOTE)
@@ -224,13 +249,13 @@ export class TeamView {
     if (!evs.length) { el.innerHTML = `<p class="dim">No matches for team ${esc(team)} on this site. ${tbaTeamLink(team, null, { text: "The Blue Alliance" })}</p>`; return; }
     if (tab === "matches") this.matches(el, team, evs, season, figs);
     else if (tab === "auto") await this.autos(el, team, evs);
-    else this.scouting(el, team, evs, season);
+    else this.scouting(el, team, evs, season, matchNumbers(index, figs));
   }
 
-  scouting(el, team, evs, season) {
+  scouting(el, team, evs, season, numbers) {
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
     if (!games.length || !st) { el.innerHTML = `<p class="dim">No numbers from video for this team yet. Its results are under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>`; return; }
-    const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
+    const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} it may not have played or was out of sight` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout">From our video tracking, ${int(games.length)} matches. Numbers for one robot are estimates.</p>
       <div class="tp-sum"><p>${seasonWords(team, s, standing(season, team), this.defence(evs), typicalDefence(season), this.wasDefended(evs), typicalDefended(season))}</p><p id="tpSumEv"></p></div>
@@ -244,14 +269,16 @@ export class TeamView {
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
       </div>
       <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
+    // looked up in this page: the event page, hidden before it in the document, has buttons of the same names
+    const seg = el.querySelector("#ecMetric"), note = el.querySelector("#ecNote");
     const draw = (id) => {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;
-      for (const b of $("ecMetric").children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
-      $("tpBars").innerHTML = B.html; $("ecNote").textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
+      for (const b of seg.children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
+      $("tpBars").innerHTML = B.html; note.textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
       bindBars($("tpBars"), B, k);
     };
-    $("ecMetric").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
+    seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
     this.maps($("tpMaps"), team, evs);
     // the summary's links: to the numbers behind the words, with the measure they are about
@@ -264,7 +291,7 @@ export class TeamView {
       to.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     };
     const compare = (id) => {
-      const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks), few = new Set(list.map((m) => m.of)).size > 1;
+      const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks, numbers), few = new Set(list.map((m) => m.of)).size > 1;
       if ($("tpGroup")) for (const b of $("tpGroup").children) { b.classList.toggle("on", b.dataset.g === g.id); b.setAttribute("aria-pressed", String(b.dataset.g === g.id)); }
       $("tpStand").innerHTML = `${standingHtml(list)}<p class="note small">Average per match ${esc(g.where)}, for robots with at least ${season.min_matches || 3} matches${g.eks ? " there" : ""}. Each line is a team, the yellow one is ${esc(team)}.${list.some((m) => m.k === "att") ? " Fuel attempted is all it sent at the hub, in or not." : ""}${list.some((m) => m.less) ? " For time stopped, less is better." : ""}${few ? " Some numbers are not counted at every event yet, so they compare fewer teams." : ""}</p>`;
     };

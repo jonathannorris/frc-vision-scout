@@ -94,7 +94,8 @@ season.json; season.json itself is unchanged by it). The event and team pages of
 each robot's tracked numbers without loading any meta.json:
   generated_at, version (hash of the content), slots (R1..B3, the order of each "s" list), fields (the order of each
   slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade, def_s, att, att_lo,
-  att_hi, att_few, defd_s; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted)
+  att_hi, att_few, defd_s, spd_p95; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted.
+            spd_p95: files made since 27 Dec 2026; the page takes a median over some events from it)
   matches   {match_id: {"bar": [red, blue] fuel read from the video (counted_fuel), "s": [[...fields] per slot]}}
             plus "off": [red, blue], the official fuel count (The Blue Alliance's, meta.json tba), only when there is one; and
             "video_of_replayed_play": true where "off" is another play's than the video's (right_play.py)
@@ -130,7 +131,7 @@ from .defence import PLAYED_S, DefenceCache
 SEASON_FILE = "season.json"
 MATCHES_FILE = "season_matches.json"   # per-match figures for the event / team pages (see the module docstring)
 MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s",
-                "att", "att_lo", "att_hi", "att_few", "defd_s")
+                "att", "att_lo", "att_hi", "att_few", "defd_s", "spd_p95")
 MIN_MATCHES = 3          # the page marks per-match averages from fewer matches and ranks them after the rest
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 NEEDS_ALL = ("fuel", "fuel_lo", "fuel_hi", "hub", "pass", "shoot_s", "att", "att_lo", "att_hi", "att_few", "dist_m", "dist_gap", "spd_p95", "z_own", "z_opp", "z_mid", "z_bump",
@@ -449,7 +450,7 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
     bar = [counted_fuel(meta, a) for a in ("red", "blue")]
     by = {r["slot"]: r for r in rows}
     nd = {"fuel": 0, "fuel_lo": 0, "fuel_hi": 0, "auto": 0, "pass_own": 0, "pass_own_land": 0, "dead_s": 1, "dist_m": 1, "def_s": 1,
-          "att": 0, "att_lo": 0, "att_hi": 0, "att_few": 0, "defd_s": 1}
+          "att": 0, "att_lo": 0, "att_hi": 0, "att_few": 0, "defd_s": 1, "spd_p95": 2}
     out = []
     for s in SLOTS:
         r = by.get(s) or {}
@@ -640,7 +641,7 @@ def main(argv=None) -> int:
     mf = r["matches_file"]
     print(f"per-match figures: {mf['bytes'] / 1e3:.1f} kB, version {mf['version']} -> {default_dash_dir() / MATCHES_FILE}")
     print("note: index.json names the version the page asks for; it is updated by the exporter's write_index(). "
-          "Without that the page asks for season.json without a version.")
+          "Without that the page keeps asking for the version before.")
     return 0
 
 

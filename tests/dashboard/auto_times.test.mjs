@@ -1,6 +1,6 @@
 // Auto times where the broadcast did not show the start of the match (dashboard/js/autoview.js).
 import test from "node:test"; import assert from "node:assert/strict";
-import { autoLead, autoWords, autoPoints, autoBursts, matchNotShown } from "../../dashboard/js/autoview.js";
+import { officialAuto, autoLead, autoWords, autoPoints, autoBursts, matchNotShown } from "../../dashboard/js/autoview.js";
 
 const robot = (no) => ({ has_track: true, alliance: "red", detected_frac: 1, longest_gap_s: 0, start: no ? { lane: null, not_shown_s: no } : { lane: "depot_bump" }, bursts: [{ t0: 0.9, t1: 2.1 }, { t0: 10, t1: 12.4 }], path: { f0: 0, step: 30, x: [1, null, 2], y: [1, null, 2], status: "d-d" } });
 const meta = (ms, no, a0 = Math.max(0, ms)) => ({ events: { match_start: ms }, auto: { a0, a1: a0 + 475, fps: 30, robots: { R1: { has_track: false }, R2: robot(no) } } });
@@ -24,4 +24,12 @@ test("nothing changes where the data does not say that the start is missing", ()
     assert.equal(words(m), "Starts at the depot bump. Scoring at 1 to 2 s and 10 to 12 s.");
   }
   assert.deepEqual([autoLead({ events: {} }), matchNotShown({})], [0, 0]);
+});
+
+test("the official fuel in auto is not shown beside the auto of a play that was played again", () => {
+  const tba = { periods: [{ period: "auto", red: { official: 49 }, blue: { official: 87 } }] };
+  assert.match(officialAuto({ tba }), /red <b>49<\/b>, blue <b>87<\/b>/);
+  assert.equal(officialAuto({ tba: null }), "");
+  const again = officialAuto({ tba, video_of_replayed_play: true });
+  assert.match(again, /played twice/); assert.doesNotMatch(again, /49|87/);
 });

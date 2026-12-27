@@ -6,7 +6,8 @@ import { darkField, ownXY } from "./autoview.js";
 const CELL = 0.25; // metres, as in meta.json
 export const GAP_S = 2; // out of the camera's sight up to this long, the estimated way between is good enough to count
 // Where a robot was in teleop, added up over matches [{meta, slot}], in seconds per cell; its own wall is always at the red end.
-// A longer gap is left out: an estimate that long can stand still where the robot was not.
+// A longer gap is left out: an estimate that long can stand still where the robot was not. So is footage that is not match time (a frozen
+// picture or a replay in the broadcast, meta.broadcast_stalls.cuts), through which every track stands still.
 export function teleopHeat(field, list) {
   const nx = Math.ceil(field.length / CELL), ny = Math.ceil(field.width / CELL), frames = new Float32Array(nx * ny);
   let n = 0;
@@ -14,17 +15,23 @@ export function teleopHeat(field, list) {
     const r = meta.robots[slot], p = r && r.path, e = meta.events || {};
     if (!p || !Number.isFinite(e.teleop_start) || !Number.isFinite(e.match_end)) continue;
     const dt = p.step / meta.fps, most = GAP_S / dt, i0 = Math.max(0, Math.ceil((e.teleop_start - p.f0) / p.step)), i1 = Math.min(p.x.length - 1, Math.floor((e.match_end - p.f0) / p.step));
+    const cuts = ((meta.broadcast_stalls || {}).cuts || (meta.match_window || {}).cuts || []).filter((c) => Array.isArray(c));
+    const live = (i) => { const f = p.f0 + i * p.step; return Math.max(0, 1 - cuts.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, f + p.step) - Math.max(a, f)), 0) / p.step); }; // the share of position i's time that is match time
     let any = false;
     for (let i = i0; i <= i1; i++) {
       if (p.status[i] !== "d") { // the whole gap at once, also where it began before teleop
         let a = i, b = i;
         while (a > 0 && p.status[a - 1] !== "d") a--;
         while (b < p.x.length - 1 && p.status[b + 1] !== "d") b++;
-        if (b - a + 1 > most) { i = b; continue; }
+        let gap = b - a + 1;
+        if (cuts.length) { gap = 0; for (let k = a; k <= b; k++) gap += live(k); }
+        if (gap > most) { i = b; continue; }
       }
       if (p.x[i] === null || p.y[i] === null) continue;
+      const s = cuts.length ? live(i) : 1;
+      if (!s) continue;
       const [x, y] = ownXY(field, p.x[i], p.y[i], r.alliance), cx = Math.min(nx - 1, Math.max(0, Math.floor(x / CELL))), cy = Math.min(ny - 1, Math.max(0, Math.floor(y / CELL)));
-      frames[cy * nx + cx] += dt; any = true;
+      frames[cy * nx + cx] += dt * s; any = true;
     }
     if (any) n++;
   }

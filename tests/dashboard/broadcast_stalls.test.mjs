@@ -4,7 +4,7 @@
 // Run: node --test tests/dashboard      (Node 22 or later; nothing to install)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cutMask, coastDepth, coastRunLength, notSeenFrames, seenShare, SLOTS } from "../../dashboard/js/data.js";
+import { cutMask, coastDepth, coastRunLength, notSeenAt, notSeenFrames, seenShare, SLOTS } from "../../dashboard/js/data.js";
 
 function match(statusBySlot, cuts) {
   const meta = { id: "t_qm1", fps: 3, zones: ["neutral_zone"], events: { match_start: 10, match_end: 20 },
@@ -41,4 +41,11 @@ test("the seen share leaves the cut frames out", () => {
   assert.equal(seenShare(m2, "R1"), 0.5);
   const m3 = match({ R1: "ddddcccccc" });
   assert.equal(seenShare(m3, "R1"), 0.4);   // no cuts: as before
+});
+
+test("the last seen place of a gap with a cut inside it is where it was seen last, not a frame of the cut", () => {
+  const m = match({ R1: "ddcccccccc" }, [[14, 16]]), t = m.tracks.R1;   // seen to frame 11; a gap from 12 on, frames 14 and 15 cut
+  Object.assign(t, { x: [...Array(10).keys()], y: Array(10).fill(0), u: Array(10).fill(0), v: Array(10).fill(0) });
+  const late = notSeenAt(m, "R1", 19);
+  assert.deepEqual([late.lastFrame, late.last && late.last.x, late.secs], [11, 1, 2]);   // 6 match frames at 3 a second
 });

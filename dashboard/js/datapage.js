@@ -2,11 +2,12 @@
 // browser, from season.json and season_matches.json, so they are never older than the site), a whole event or one match in full
 // (the two JSON files behind each match's pages, and a match's positions as a spreadsheet), and a short script. The files are in metres; the
 // spreadsheets are in feet, like the pages. A whole event is one ZIP, made with every export (dashboard/event_zips.py). Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
-import { esc, loadJSON, toFt, SLOTS } from "./data.js";
+import { esc, loadJSON, matchFiles, toFt, SLOTS } from "./data.js";
 import { TBA, nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
 import { eventLine, groupLines } from "./eventnames.js";
 import { eventInfo, eventRows } from "./pages.js";
+import { isReplayed } from "./fuelcount.js";
 
 const $ = (id) => document.getElementById(id);
 export const REPO = "https://github.com/jonathannorris/frc-vision-scout";
@@ -51,8 +52,8 @@ export const ROBOT_COLUMNS = [
   ["defence_s", "Seconds of close defence", (r) => n(r.f.def_s, 1)],
   ["defended_s", "Seconds it was defended itself", (r) => n(r.f.defd_s, 1)],
   ["alliance_fuel", "Its alliance's fuel, read from the video", (r) => n(r.bar)],
-  ["alliance_score", "Its alliance's official score", (r) => n(r.score)],
-  ["opponent_score", "The other alliance's official score", (r) => n(r.against)],
+  ["alliance_score", "Its alliance's official score. Empty where the match was played twice: the video is of the first play, the score of the second", (r) => n(r.score)],
+  ["opponent_score", "The other alliance's official score, or empty in the same way", (r) => n(r.against)],
   ["match_key", "Match, by its Blue Alliance key; this site's files have the same name", (r) => r.id],
   ["slot", "The robot's place in the match files: R1 to R3, B1 to B3 (not the driver station)", (r) => r.slot],
 ];
@@ -86,24 +87,29 @@ export const POSITION_COLUMNS = [
   ["x_ft", "Feet from the blue wall, toward the red wall (0 to 54.3)"],
   ["y_ft", "Feet across the field, from right to left as the blue drivers see it (0 to 26.5)"],
   ["speed_ft_s", "Speed, in feet per second"],
-  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 to the blue drivers' left. Empty where unknown, and in older matches"],
+  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 to the blue drivers' left. Empty where unknown, and in older matches. Read it with heading_sure"],
   ["seen", "yes: a camera saw it in this frame; no: the position is estimated"],
+  ["heading_sure", "yes: the heading is sure; angle: only the angle is, the front may be a quarter, half or three-quarter turn away (most of them); guess: both are guesses"],
 ];
+const SURE = { f: "yes", a: "angle", u: "guess" }; // docs/headings.md
 export const sizeOf = (bytes) => (bytes >= 1e6 - 5e4 ? `${+(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+// a name that begins like a formula is text, also for a spreadsheet program (names come from The Blue Alliance; numbers are not strings here)
+const plainText = (v) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? ""));
-export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map((v) => cell(plainText(v))).join(",")).join("\r\n")}\r\n`;
 const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
 
-// a row per robot per match, in the order of the match list; robots that did not play are left out. ek: one event, or "" for all
+// a row per robot per match, in the order of the match list; robots that did not play or may not have (no numbers) are left out, as in the team averages. ek: one event, or "" for all
 export function robotRows(index, figs, ek = "", events = TBA.events) {
   const official = new Map(Object.values(events).flatMap((e) => ((e && e.matches) || []).map((o) => [o.key, o]))), out = [];
   for (const m of index.matches) {
     if (ek && m.event_key !== ek) continue;
-    const x = figs.matches[m.id], o = official.get(m.tba_match_key);
+    const x = figs.matches[m.id];
     if (!x) continue;
+    const o = isReplayed(x) ? null : official.get(m.tba_match_key);
     for (const slot of SLOTS) {
       const f = figs.get(m.id, slot), a = allianceOf(slot), b = a === "red" ? "blue" : "red";
-      if (!f || (x.dnp || []).includes(slot)) continue;
+      if (!f || (x.dnp || []).includes(slot) || (x.doubt || []).includes(slot)) continue;
       out.push({ ek: m.event_key || "", label: m.tba_label || m.id, id: m.id, slot, team: (m.teams || {})[slot] || "", f, bar: (x.bar || [])[a === "red" ? 0 : 1], score: o ? o[a].score : null, against: o ? o[b].score : null });
     }
   }
@@ -117,14 +123,14 @@ export function positionRows(meta, fr) {
   const start = (meta.events || {}).match_start ?? fr.tracks_f0, fps = meta.fps, h = fr.headings, out = [], phase = (fr.overlay || {}).phase || [];
   const team = (s) => ((meta.robots || {})[s] || {}).team || "";
   let p = -1;
-  for (let f = fr.tracks_f0; f < fr.tracks_f1; f++) {
+  for (let f = fr.tracks_f0; f <= fr.tracks_f1; f++) { // tracks_f1 is the last frame with a position
     while (p + 1 < phase.length && phase[p + 1][0] <= f) p++;
     const i = f - fr.tracks_f0;
     for (const s of SLOTS) {
       const t = fr.tracks[s], st = t && ((t.pos_state || t.status || "")[i]);
       if (!t || !fin(t.x[i]) || !fin(t.y[i])) continue;
-      const deg = h && h.robots && h.robots[s] && f >= h.f0 ? h.robots[s].deg[Math.floor((f - h.f0) / h.step)] : null;
-      out.push([f, n((f - start) / fps, 3), (p >= 0 && phase[p][1]) || "", team(s), allianceOf(s), s, ft(t.x[i], 2), ft(t.y[i], 2), ft(t.sp[i], 1), deg ?? "", st === "d" || st === "v" ? "yes" : "no"]);
+      const H = h && h.robots && f >= h.f0 ? h.robots[s] : null, k = H ? Math.floor((f - h.f0) / h.step) : 0, deg = H ? H.deg[k] : null;
+      out.push([f, n((f - start) / fps, 3), (p >= 0 && phase[p][1]) || "", team(s), allianceOf(s), s, ft(t.x[i], 2), ft(t.y[i], 2), ft(t.sp[i], 1), deg ?? "", st === "d" || st === "v" ? "yes" : "no", fin(deg) ? SURE[(H.sure || "")[k]] || "" : ""]);
     }
   }
   return out;
@@ -283,7 +289,7 @@ export class DataView {
     const b = $("dtPos");
     b.onclick = async () => {
       b.disabled = true; b.textContent = "Loading…"; $("dtErr").textContent = "";
-      try { const [meta, fr] = await Promise.all([loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, m.exported_at), loadJSON(`/data/${encodeURIComponent(id)}/frames.json`, m.exported_at)]); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
+      try { const [meta, fr] = await matchFiles(id); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
       catch (e) { console.error(e); if ($("dtErr")) $("dtErr").textContent = "The match did not load. Check your connection and try again."; }
       b.disabled = false; b.innerHTML = get("CSV");
     };

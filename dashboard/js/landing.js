@@ -184,7 +184,7 @@ async function startClip() {
     asked3d = true;
     try {
       const [{ openSim }, index] = await Promise.all([import("./homesim.js"), indexed]), m = (index.matches || []).find((q) => q.id === clip.match), t = index.team_types;
-      const s = await openSim($("sim"), { match: clip.match, version: m && m.version, teamTypes: t && t.file ? `/data/${t.file}${t.version ? `?v=${encodeURIComponent(t.version)}` : ""}` : null,
+      const s = await openSim($("sim"), { match: clip.match, version: m && m.exported_at, teamTypes: t && t.file ? `/data/${t.file}${t.version ? `?v=${encodeURIComponent(t.version)}` : ""}` : null,
         first: clip.start_frame, last: clip.start_frame + N - 1, follow: FOLLOW });
       s.at(0, view);
       await s.ready;
@@ -391,7 +391,7 @@ afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNa
 // season.json is about 100 kB on the wire: asked for when the section is a screen or so away
 const seasonWrap = $("seasonWrap");
 function season() {
-  indexed.then((index) => { const f = index.season || {}; return getJson(`data/${f.file || "season.json"}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
+  indexed.then((index) => { const f = index.season; return getJson(`data/${f.file}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
     .then((d) => seasonPictures($("season"), d.season)).catch(() => { seasonWrap.hidden = true; });
 }
 if ("IntersectionObserver" in window) {

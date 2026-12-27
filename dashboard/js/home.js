@@ -14,25 +14,26 @@ export const pct = (v) => (fin(v) ? `${Math.round(+v * 100)}%` : "–");
 export const plural = (n, w, ws = `${w}s`) => `${int(n)} ${n === 1 ? w : ws}`;
 
 let seasonCache = null;
-// season.json?v=<content hash from index.json>, so the hosted cache never serves an old aggregate; without an index
-// entry (aggregate not built by the exporter yet) the file is asked for without a version (re-checked every load)
+// season.json?v=<content hash from index.json>, so the hosted cache never serves an old aggregate. An index without
+// the entry has no season numbers: the build failed, or they were held back (hosting/sync.py --hold-unchecked). What the bucket still has
+// under that name is then of an earlier build and is not asked for
 export async function loadSeason(index) {
   if (!seasonCache) {
-    const s = index.season || {};
-    seasonCache = loadJSON(`/data/${s.file || "season.json"}`, s.version);
+    if (!index.season) throw new Error("not in this version of the site's data");
+    seasonCache = loadJSON(`/data/${index.season.file}`, index.season.version);
     seasonCache.catch(() => { seasonCache = null; });
   }
   return seasonCache;
 }
 
 // season_matches.json: per match, the score-bar fuel per alliance and each slot's tracked numbers (fuel estimate,
-// passes, dead time, distance...); asked for with the version index.json names (else re-checked on every load).
-// Resolves to null when the file is missing, so the pages show dashes instead of failing.
+// passes, dead time, distance...); asked for with the version index.json names.
+// Resolves to null when index.json has no entry for it or the file is missing, so the pages show dashes instead of failing.
 let figCache = null;
 export async function loadFigures(index) {
+  if (!index.season_matches) return null;
   if (!figCache) {
-    const s = index.season_matches || {};
-    figCache = loadJSON(`/data/${s.file || "season_matches.json"}`, s.version).then((d) => {
+    figCache = loadJSON(`/data/${index.season_matches.file}`, index.season_matches.version).then((d) => {
       const F = d.fields || [], S = d.slots || [];
       // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null
       d.get = (id, slot) => {

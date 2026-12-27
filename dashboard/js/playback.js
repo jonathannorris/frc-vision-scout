@@ -468,9 +468,9 @@ export class Playback {
     ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = "700 12.5px system-ui, sans-serif";
     for (const s of SLOTS) {
       if (isAbsent(this.m.meta, s) || isDoubtful(this.m.meta, s)) continue;
-      const [y, hh] = L.rows[s], fu = fuelAt(this.m, s, Math.min(this.frame, matchLastFrame(this.m.meta) ?? this.frame)); // after the match: its last number
+      const [y, hh] = L.rows[s], fu = fuelSoFar(this.m, s, this.frame);
       ctx.globalAlpha = (this.selected && this.selected !== s) || !this.visible(s) ? 0.45 : 1;
-      ctx.fillStyle = "#e8e8ea"; ctx.fillText(fu ? String(fu.est) : this.frame < ((this.m.meta.events || {}).match_start || 0) ? "0" : "–", w - 12, y + hh / 2 + 0.5);
+      ctx.fillStyle = "#e8e8ea"; ctx.fillText(fu ? String(fu.est) : "–", w - 12, y + hh / 2 + 0.5);
     }
     ctx.globalAlpha = 1;
     const x = L.x(this.frame);
@@ -689,6 +689,10 @@ export function matchLastFrame(meta) {
   if (!w || w.applied === false) return null;
   const c = w.closing && w.closing.frame;
   return Number.isFinite(c) ? c : Number.isFinite(w.last_frame) ? w.last_frame : null;
+}
+// a robot's fuel at frame f as the page says it: 0 before the match, its last number after it, null where it is not known
+export function fuelSoFar(m, s, f) {
+  return f < ((m.meta.events || {}).match_start || 0) ? { est: 0 } : fuelAt(m, s, Math.min(f, matchLastFrame(m.meta) ?? f));
 }
 const BAR_BLIND_S = 1.5; // match_window.py noteworthy(bar): blind_s over BAR_LIVE_GAP_S - 1, the bar not seen live
 

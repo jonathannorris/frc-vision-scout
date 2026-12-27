@@ -52,7 +52,11 @@ export async function loadField() {
   return fieldCache;
 }
 export async function loadMeta(id) {
-  if (!metaCache.has(id)) metaCache.set(id, loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id)));
+  if (!metaCache.has(id)) {
+    const p = loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id));
+    metaCache.set(id, p);
+    p.catch(() => metaCache.delete(id)); // asked for again on the next visit
+  }
   return metaCache.get(id);
 }
 
@@ -111,15 +115,47 @@ export function framesFor(id) {
   return `/data/${encodeURIComponent(id)}/frames.json${v ? `?v=${encodeURIComponent(v)}` : ""}`;
 }
 
+// do a match's two files come from one export? meta.json has the paths and the fuel totals that frames.json has in full (all 3,981 matches
+// of 27 Dec 2026 agree)
+export function sameExport(meta, fr) {
+  const eq = (a, b) => a === undefined || a === null || b === undefined || b === null || a === b;
+  if (!eq(meta.id, fr.id) || !eq(meta.fps, fr.fps) || !eq(meta.frames, fr.frames)) return false;
+  const row = (s) => (((meta.tables || {}).scouting_summary) || []).find((r) => r.slot === s) || {};
+  return SLOTS.every((s) => {
+    const t = fr.tracks[s], p = ((meta.robots || {})[s] || {}).path, last = ((fr.fuel || {})[s] || []).filter((x) => x[1]).pop();
+    if (last && !eq(row(s).total_fuel_est, last[1][0])) return false;
+    return !p || !t || p.x.every((x, i) => { const v = t.x[p.f0 + i * p.step - fr.tracks_f0]; return x === null || v === null ? x === v : Math.abs(x - v) < 0.02; });
+  });
+}
+// A match's two files. The address with a version is of one export, but the bucket has only the newest: while the site's data is being updated, or
+// in a page opened before that, one of them can come from a cache and the other from the new export, with other names or other tracks. Then both are
+// asked for again as they are now
+export async function matchFiles(id) {
+  const url = (f) => `/data/${encodeURIComponent(id)}/${f}`;
+  let [meta, fr] = await Promise.all([loadMeta(id), loadJSON(url("frames.json"), matchVersion(id))]);
+  if (!sameExport(meta, fr)) {
+    [meta, fr] = await Promise.all([loadJSON(url("meta.json")), loadJSON(url("frames.json"))]);
+    if (!sameExport(meta, fr)) throw new Error("this match is being updated, try again in a few minutes");
+    metaCache.set(id, Promise.resolve(meta));
+  }
+  return [meta, fr];
+}
+// a decoded match is several MB: only the last few looked at are kept
+export const KEEP_MATCHES = 5;
 export async function loadMatch(id) {
-  if (matchCache.has(id)) return matchCache.get(id);
+  if (matchCache.has(id)) {
+    const p = matchCache.get(id);
+    matchCache.delete(id); matchCache.set(id, p); // the newest last
+    return p;
+  }
   const p = (async () => {
-    const [meta, fr] = await Promise.all([loadMeta(id), loadJSON(`/data/${encodeURIComponent(id)}/frames.json`, matchVersion(id))]);
+    const [meta, fr] = await matchFiles(id);
     lastFrames = { id, fr };
     return decode(meta, fr);
   })();
   matchCache.set(id, p);
-  p.catch(() => matchCache.delete(id));
+  if (matchCache.size > KEEP_MATCHES) matchCache.delete(matchCache.keys().next().value);
+  p.catch(() => { if (matchCache.get(id) === p) matchCache.delete(id); });
   return p;
 }
 
@@ -333,8 +369,8 @@ export function notSeenAt(m, s, f) {
   const t = m.tracks[s], i = f - m.f0;
   if (!t || !t.cRun || i < 0 || i >= t.cRun.length) return null;
   if (!(t.cRun[i] > m.notSeenN)) return null;
-  const k = t.cDepth[i];
-  const j = i - k, src = t.seenSrc || t.status;   // the last "d" (or "v") frame before the gap
+  const k = t.cDepth[i], src = t.seenSrc || t.status;
+  let j = i; while (j >= 0 && src[j] === "c") j--;   // the last "d" (or "v") frame before the gap; not i - k: a stall's cut inside the gap is not in k
   const last = j >= 0 && (src[j] === "d" || src[j] === "v") ? { x: t.x[j], y: t.y[j], u: t.u[j], v: t.v[j] } : null;
   return { secs: k / m.fps, lastFrame: j + m.f0, last };
 }

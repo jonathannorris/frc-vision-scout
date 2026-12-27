@@ -17,6 +17,7 @@ button, select { font: inherit; color: inherit; }
 button, select, input, label, summary, a, .transport, .tgroup, #robotPick, #liveStrip { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .hidden { display: none !important; }
+#autoMatch.no-auto > *:not(#autoNote) { display: none !important; } /* a match without auto numbers: only the line that says so */
 .dim { color: var(--text-2); }
 .small { font-size: 12px; }
 .spacer { flex: 1; }

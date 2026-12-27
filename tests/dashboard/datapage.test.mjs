@@ -16,9 +16,15 @@ test("a row per robot per match: the right alliance's scores, feet, and blanks f
   const rows = robotRows(index, figs, "2026a", events).map((r) => row(ROBOT_COLUMNS, r));
   assert.equal(rows.length, 5);                                          // B3 did not play
   assert.equal(robotRows(index, figs, "", events).length, 11);
+  const maybe = { ...figs, matches: { m1: { ...figs.matches.m1, doubt: ["R2"] } } };
+  assert.deepEqual(robotRows(index, maybe, "2026a", events).map((r) => r.slot), ["R1", "R3", "B1", "B2"]);   // R2 may not have played
   assert.deepEqual([rows[0].team, rows[0].alliance_fuel, rows[0].alliance_score, rows[0].opponent_score, rows[0].distance_ft], ["610", 300, 310, 215, 328]);
   assert.deepEqual([rows[3].team, rows[3].alliance, rows[3].alliance_fuel, rows[3].alliance_score, rows[3].opponent_score], ["1114", "blue", 200, 215, 310]);
   assert.deepEqual([rows[0].attempts, rows[1].attempts, rows[2].attempts, rows[2].fuel], [120, "", "", ""]);   // too few seen; not counted
+});
+test("a match played twice: the video is of the first play, so the second play's official score is not beside its robots", () => {
+  const twice = { ...figs, matches: { m1: { ...figs.matches.m1, video_of_replayed_play: true } } }, r = row(ROBOT_COLUMNS, robotRows(index, twice, "2026a", events)[0]);
+  assert.deepEqual([r.fuel, r.alliance_fuel, r.alliance_score, r.opponent_score], [100, 300, "", ""]);
 });
 test("team averages of an event, in team order", () => {
   const s = { n: 9, fuel: 50.25, dist_m: 10, spd_p95: 3, z_own: 0.5, z_mid: 0.3, z_bump: 0.06, z_opp: 0.14, det: 0.8 };
@@ -28,14 +34,18 @@ test("team averages of an event, in team order", () => {
   assert.deepEqual(teamRows({ teams: { 1114: { season: s, events: {} }, 610: { season: s, events: { "2026a": { ...s, n: 4 } } } } }, "2026a", () => "").map((r) => [r.team, r.s.n]), [["610", 4]]);
 });
 test("positions: time from the match start, feet, heading by its step, seen or estimated", () => {
-  const t = { x: [1, 1, null], y: [2, 2, 2], sp: [0, 1, 1], status: "dcd" };
-  const fr = { tracks_f0: 10, tracks_f1: 13, tracks: { R1: t }, overlay: { phase: [[0, null], [11, "auto"]] }, headings: { f0: 10, step: 2, robots: { R1: { deg: [90, null] } } } };
+  const t = { x: [1, null, 1], y: [2, 2, 2], sp: [0, 1, 1], status: "dcd" };
+  const fr = { tracks_f0: 10, tracks_f1: 12, tracks: { R1: t }, overlay: { phase: [[0, null], [11, "auto"]] }, headings: { f0: 10, step: 2, robots: { R1: { deg: [90, null], sure: "a-" } } } };
   const rows = positionRows({ fps: 10, events: { match_start: 10 }, robots: { R1: { team: "610" } } }, fr);
   assert.equal(rows[0].length, POSITION_COLUMNS.length);
-  assert.deepEqual(rows, [[10, 0, "", "610", "red", "R1", 3.28, 6.56, 0, 90, "yes"], [11, 0.1, "auto", "610", "red", "R1", 3.28, 6.56, 3.3, 90, "no"]]);
+  assert.deepEqual(rows, [[10, 0, "", "610", "red", "R1", 3.28, 6.56, 0, 90, "yes", "angle"], [12, 0.2, "auto", "610", "red", "R1", 3.28, 6.56, 3.3, "", "yes", ""]]);   // 11: no position; 12: the last frame
+  assert.equal(positionRows({ fps: 10, events: { match_start: 10 }, robots: {} }, { ...fr, tracks: { R1: { ...t, x: [1, 1, 1] } } }).length, 3);
 });
 test("a comma, a quote or a line break in a name stays in its cell", () => {
   assert.equal(toCsv(["a", "b"], [['x, "y"', 1], ["", "p\nq"]]), 'a,b\r\n"x, ""y""",1\r\n,"p\nq"\r\n');
+});
+test("a team name that begins like a formula stays text in a spreadsheet; numbers are left alone", () => {
+  assert.equal(toCsv(["name", "x"], [["=1+1", -3.5], ['@SUM(A1,"b")', 2], ["A-Team", 0]]), "name,x\r\n'=1+1,-3.5\r\n\"'@SUM(A1,\"\"b\"\")\",2\r\nA-Team,0\r\n");
 });
 test("file sizes", () => assert.deepEqual([990685, 1616401, 62891, 200].map(sizeOf), ["1 MB", "1.6 MB", "63 KB", "1 KB"]));
 test("the script is for the event asked for", () => assert.match(script("2026onnob"), /^EVENTS = \["2026onnob"\]$/m));

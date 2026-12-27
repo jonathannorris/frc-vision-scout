@@ -75,7 +75,7 @@ event files already loaded, no extra request), and a GitHub icon that opens `/da
 | `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
-| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
+| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
 | `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
@@ -364,7 +364,8 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 ## What it shows
 
 **Teams** (`/teams`, `js/teamlist.js`; rebuilt 22 Dec 2026): one measure (fuel, auto, defence, distance or top speed) at all
-events, one district's or Houston's (`places`, `ranking`: teams with fewer than three matches there are left out) drives
+events, one district's or Houston's (`places`, `ranking`: teams with fewer than three matches there are left out; at some events only, averages are made from the matches'
+own numbers by the rules of `season.json`, `averageAt` and `matchNumbers` in `js/teampage.js`, here and on the team page) drives
 two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
 fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
@@ -372,7 +373,8 @@ fold is opened. Team icons (here and on the team page) are the teams' own FIRST 
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
 **Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
-season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV;
+season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV
+(its `heading_sure` says which headings can be trusted: `sure` in `docs/headings.md`; the front is settled for about 7% of them, 27 Dec 2026);
 and a short Python script that takes the ZIPs. The spreadsheets are made in the browser from the files the pages already use.
 Files are in metres, spreadsheets in feet. Passes are left out of the spreadsheets (`PASS_NOTE` in `js/data.js`). `/data` is the page
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
@@ -776,10 +778,12 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   page detects that and uses YouTube). The CSP header is copied from `server.py` at deploy time. `meta.json`
   `video` holds the local file's relative path, size and URL (harmless, but unused when hosted).
 - Data URLs: `js/data.js` asks for match and event files as `...json?v=<export time>` (from `index.json`), so the
-  hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query.
+  hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query. The bucket keeps only the newest export, so a page opened before an
+  update could get the two files of a match from two exports: `matchFiles` compares them (`sameExport`: paths and fuel totals) and asks again.
   `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
   for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
-  the file's content (not a time), so an unchanged aggregate keeps its URL; without that entry, without a version.
+  the file's content (not a time), so an unchanged aggregate keeps its URL. Without that entry the page has no season
+  numbers and says so: a file of an earlier build may still be there under that name.
 - Season aggregate: `src/frc_vision_scout/dashboard_season.py` (standard library only) reads every
   `data/dashboard/<match>/meta.json` (the folders `write_index()` lists) and writes `data/dashboard/season.json`
   (temporary file + rename; 729 kB for 1,967 matches / 745 teams). `write_index()` calls it just before writing

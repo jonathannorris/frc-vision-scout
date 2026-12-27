@@ -15,6 +15,7 @@ def _meta(mid, new, *, shots=100, few=False, passes=None, none=(), robot=None):
          "events": {"match_start": 0, "auto_end": 90, "teleop_start": 150, "match_end": N},
          "robots": {s: {"team": str(n + 1), "alliance": "red" if s[0] == "R" else "blue"} for n, s in enumerate(S.SLOTS)},
          "tables": {"scouting_summary": [{"slot": s, "hub_launches_detected": 7, "total_fuel_est": 50} for s in S.SLOTS],
+                    "robot_summary": [{"slot": s, "p95_speed_mps": 3.21} for s in S.SLOTS],
                     "shots_summary": [{"slot": s, "period": p, "launches_pass": 2} for s in S.SLOTS for p in ("auto", "shift1")]}}
     r["robots"]["R1"].update(robot or {})
     if new:
@@ -59,7 +60,8 @@ def test_an_older_match_keeps_its_numbers_and_has_no_attempts(build):
     r = fig("2026x_qm1", "R1")
     assert (r["pass_own"], r["pass_own_land"], r["dead_s"]) == (3, 1, 99.0)
     assert [r[k] for k in ("att", "att_lo", "att_hi", "att_few")] == [None] * 4
-    assert f["fields"][-6:] == ["def_s", "att", "att_lo", "att_hi", "att_few", "defd_s"]            # added at the end
+    assert f["fields"][-7:] == ["def_s", "att", "att_lo", "att_hi", "att_few", "defd_s", "spd_p95"]  # added at the end
+    assert r["spd_p95"] == s["teams"]["1"]["season"]["spd_p95"] == 3.21                             # one match: its own speed is the median
     t = s["teams"]["1"]["season"]
     assert (t["hub"], t["pass"], t["extras_n"], t["dead_n"], t["pass_n"], t["att"], t["att_n"]) == (7, 4, 1, 1, 1, None, 0)
     assert "attempts" not in s["season"] and s["season"]["extras"]["dead_s"] == 594

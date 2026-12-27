@@ -1,7 +1,8 @@
 // The team page (dashboard/js/teampage.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tabOf, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
+import { readFileSync } from "node:fs";
+import { tabOf, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
 import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
@@ -64,4 +65,24 @@ test("human player's throws no camera shows: counted for the team's own alliance
   assert.match(throwsWords([g("a", "R1"), g("b", "B2"), g("c", "R1")], by), /^In 2 of 3 matches no camera shows its human player's throws/);
   assert.match(throwsWords([g("a", "R1"), g("b", "B2")], by), /^In these matches /); assert.match(throwsWords([g("a", "R1")], by), /^In this match /);
   assert.deepEqual([throwsWords([g("a", "B1"), g("c", "R1"), g("z", "R1")], by), throwsWords([], by)], ["", ""]);
+});
+
+test("what the event page has under the same id is looked up inside the team page: the event page comes first in the document", () => {
+  const src = (f) => readFileSync(new URL(`../../dashboard/js/${f}.js`, import.meta.url), "utf8"), ids = (t) => new Set([...t.matchAll(/ id="([A-Za-z][\w-]*)"/g)].map((m) => m[1]));
+  const team = src("teampage"), both = [...ids(team)].filter((id) => ids(src("pages")).has(id));
+  assert.ok(both.includes("ecMetric"));
+  assert.deepEqual(both.filter((id) => team.includes(`$("${id}")`)), []);
+});
+
+test("averages at some events are made from the matches, as the season file makes them", () => {
+  const F = ["fuel", "att", "att_few", "spd_p95"], S = ["R1", "R2"], m = (...v) => ({ s: [v, [999, 999, 0, 9]] });
+  const matches = { a1: m(90, 100, 0, 1), a2: m(null, 130, 0, 2), a3: m(null, 10, 1, 2), b1: m(30, 160, 0, 3), b2: m(30, null, 0, 6), b3: m(30, null, 0, 6), c1: m(1000, 1, 0, 1), a4: { ...m(500, 500, 0, 50), doubt: ["R1"] }, b4: { ...m(500, 500, 0, 50), dnp: ["R1"] } };
+  const figs = { matches, get: (id, slot) => Object.fromEntries(F.map((k, i) => [k, matches[id].s[S.indexOf(slot)][i]])) };
+  const index = { matches: Object.keys(matches).map((id) => ({ id, event_key: id[0], teams: { R1: "610", R2: "9" } })) };
+  const t = { season: { n: 7 }, events: { a: { n: 3, fuel: 90, att: null, att_n: 2, spd_p95: 2 }, b: { n: 3, fuel: 30, att: null, att_n: 1, spd_p95: 6 }, c: { n: 1 } } };
+  const x = averageAt(t, ["a", "b"], matchNumbers(index, figs).get("610"));
+  assert.deepEqual([x.n, x.fuel, x.att, x.att_n, x.spd_p95], [6, 45, 130, 3, 2.5]);   // fuel known in 4 of 6; attempts counted in 3; a median, not a mean of medians
+  assert.equal(averageAt(t, ["b"], matchNumbers(index, figs).get("610")).att, null);     // counted in one match only
+  const season = { min_matches: 3, teams: { 610: t, 9: { season: { n: 7 }, events: t.events } } };
+  assert.equal(standing(season, "610", ["a", "b"], matchNumbers(index, figs)).find((k) => k.k === "fuel").v, 45);
 });
