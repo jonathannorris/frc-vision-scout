@@ -39,6 +39,7 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
                                     never meets a new size (fast path; default off: the last digit of a confidence may differ)
+    FRC_DETECT_HEAD_HALF on: the pose head's convolutions in FP16 too, only its decoding in FP32 (fast path with FP16; default off: other last digits)
     FRC_DETECT_COMPILED  a folder with compiled programs of the network for AMD cards (detect_compiled.py; fast path with FP16). Default: none, the network runs in
                                     PyTorch; also for every picture size the folder has no program for
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
@@ -223,6 +224,19 @@ def _fill(a: np.ndarray, crops: list, k: int) -> None:
         np.copyto(a[i], crops[i])
 
 
+def _half_head(head) -> None:
+    """The pose head's convolutions in FP16 like the rest of the network; what they give goes on in FP32: the softmax over the box bins, boxes, scores, key points (FP16
+    there would round positions beyond 1024 px to whole pixels)."""
+    head.half()
+    head.dfl.float()
+    plain = head.forward_head
+
+    def forward_head(x, **heads):
+        return {k: [t.float() for t in v] if isinstance(v, list) else v.float() for k, v in plain(x, **heads).items()}
+
+    head.forward_head = forward_head
+
+
 class YoloRobotDetector:
     def __init__(self, weights: Path = DEFAULT_WEIGHTS, conf: float = 0.01, imgsz: int = 1920,
                  device: str | None = None, iou: float = 0.5, band: tuple[int, int] | None = None,
@@ -266,8 +280,12 @@ class YoloRobotDetector:
                 # FP16 backbone/neck, FP32 pose head: the head decodes boxes to pixels, and FP16 there rounds x > 1024
                 # px to whole pixels (measured: median box difference vs FP32 0.3 px with an FP16 head, 0.0 with FP32).
                 m = m.half()
-                m.model[-1].float()
-                m.model[-1].register_forward_pre_hook(lambda _m, args: ([t.float() for t in args[0]],))
+                self.head_half = bool(_env_flag("FRC_DETECT_HEAD_HALF"))
+                if self.head_half:
+                    _half_head(m.model[-1])
+                else:
+                    m.model[-1].float()
+                    m.model[-1].register_forward_pre_hook(lambda _m, args: ([t.float() for t in args[0]],))
             self.net, self.weights = m, Path(weights)
             from . import detect_compiled
 
@@ -280,6 +298,8 @@ class YoloRobotDetector:
                              torch_threads=torch.get_num_threads(),
                              gpu_name=torch.cuda.get_device_name(0) if gpu else None, weights=str(weights),
                              conf=conf, imgsz=imgsz, iou=iou, default_batch=self.default_batch())
+        if getattr(self, "head_half", False):
+            self.settings["head_half"] = True
         if getattr(self, "compiled", None) is not None:
             self.settings["compiled"] = self.compiled.why or f"{self.compiled.where}, MIGraphX {self.compiled.version}"
 

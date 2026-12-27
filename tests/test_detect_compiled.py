@@ -128,3 +128,19 @@ def test_the_name_changes_with_the_weights(tmp_path):
     assert n.startswith("robot_pose-") and "16x448x1920_gfx1201_migraphx2.17.0" in n
     a.write_bytes(b"two")
     assert C.program_name(a, 448, 1920, "2.17.0+rocm10.0.0", "gfx1201") != n
+
+
+def test_head_in_fp16_decodes_in_fp32():
+    import copy
+
+    from ultralytics.nn.tasks import PoseModel
+
+    torch.manual_seed(0)
+    a = PoseModel("yolo11n-pose.yaml", nc=2, data_kpt_shape=(1, 3), verbose=False).fuse().eval()
+    b = copy.deepcopy(a).half()
+    detect._half_head(b.model[-1])
+    x = torch.rand(2, 3, H, W)
+    with torch.inference_mode():
+        p, q = a(x)[0], b(x.half())[0]
+    assert q.dtype == torch.float32 and b.model[-1].cv2[0][0].conv.weight.dtype == torch.float16
+    assert torch.allclose(p[:, 4:6], q[:, 4:6], atol=2e-2) and torch.allclose(p[:, :4], q[:, :4], atol=1.0)
