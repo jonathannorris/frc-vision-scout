@@ -1,40 +1,43 @@
 # Hosting
 
-The dashboard is live at **https://frcscout.app**, in the owner's Cloudflare account. It was first deployed
-2026-12-04 at https://frc.jonathannorris.ca, which since 2026-12-22 redirects to frcscout.app. Public: anyone with
-an address can open it. It asks search engines not to index it.
+The dashboard is live at **https://frcscout.app**, in the owner's Cloudflare account. It was first deployed on 2026-12-04
+at another address, which since 2026-12-22 redirects to frcscout.app. Public: anyone with an address can open it. It asks
+search engines not to index it.
+
+Two names are left open in this file. `<old address>` is the first address, the second `pattern` under `routes` in `wrangler.jsonc`.
+`<bucket>` is the bucket of the match data, `bucket_name` in the same file.
 
 Both addresses are custom domains of the same Worker. Since 2026-12-22 `frcscout.app` is the main address (the
-owner's choice), and every request for `frc.jonathannorris.ca` gets a redirect to the same path and query on
+owner's choice), and every request for the old address gets a redirect to the same path and query on
 `frcscout.app`. The part after `#` is kept by the browser, so old links such as `/#/team/610` land on the right page.
-The redirect is a Redirect Rule on the `jonathannorris.ca` zone (Rules, Redirect Rules, rule `frc_to_frcscout`,
-expression `http.host eq "frc.jonathannorris.ca"`, status 308, query kept); it touches no other host in that zone
+The redirect is a Redirect Rule on the old address's zone (Rules, Redirect Rules, rule `frc_to_frcscout`,
+expression `http.host eq "<old address>"`, status 308, query kept); it touches no other host in that zone
 and runs before the Worker, so static pages are covered too. Things a browser keeps per address (robot-photo marks
 on `#/training`, view choices) made on the old address are not reachable while the redirect is on; they were not
 deleted. Cloudflare's managed `robots.txt` still answers 200 on the old address. `frcscout.app` is the bare name only
 (no `www`). In `wrangler.jsonc` the first address in `routes` must stay `frcscout.app`: `sync.py --verify` reads the
 first one as the site's address. Nothing in the Worker or the site names a host: the Worker compares a request's Origin
 and Referer with the request's own address, and the security policy allows `'self'` only. Each address has its own
-cached copies of the data files. The owner's account also holds the zone `frcvisionscout.com`; it is not attached.
+cached copies of the data files.
 
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
-| Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
+| Match data (`/data/*`) | One R2 bucket (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
 | The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 28 files, 1.1 GB, the largest 70 MB (24 Dec 2026). |
 | Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
-The bucket also holds the user's video downloader's files, one folder per season (`frc-2024/`, `frc-2025/`, `frc-2026/`, ...). They are not the site's: the Worker serves only the
+The bucket also holds the files of the owner's video downloader, one folder per season (`frc-2024/`, `frc-2025/`, `frc-2026/`, ...). They are not the site's: the Worker serves only the
 site's own kinds of files (`KEY_RE`, `PHOTO_RE`, `ZIP_RE` in `src/worker.js`, the same in `sync.py`), and `sync.py` never writes,
 deletes or counts anything under `frc-<four digits>/`. Never touch them by hand either.
 
 There is no `*.workers.dev` address and no preview address; the two custom domains are the only way in.
 
-The Worker was called `frc-match-tracker` until 2026-12-12. It was renamed by deploying the same site under the new
+The Worker had another name until 2026-12-12. It was renamed by deploying the same site under the new
 name, which moved the custom domain to it. The old Worker was deleted the same day with the owner's approval. The
-bucket keeps its name, `frc-match-tracker-data`. Version history (`wrangler versions list`, `wrangler rollback`)
+bucket kept its name. Version history (`wrangler versions list`, `wrangler rollback`)
 starts again from the rename; the versions from before it went with the old Worker.
 
 ## What "private bucket" does and does not do
@@ -122,7 +125,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 ```
 
 - **The data lives on the external disk.** Since 2026-12-18 `data/dashboard` (and `data/tba`) is a link to
-  `/Volumes/2TB/frc-match-tracker-data/`. Before any sync, check the disk is mounted (`mount | grep /Volumes/2TB`).
+  a folder on that disk (`ls -l data/dashboard` shows where). Before any sync, check the disk is mounted (`mount`).
   With it unplugged the folder looks missing, not empty, and `sync.py` stops with "index.json missing"; never re-run
   the exporter or `add_event.py` to "fix" that.
 - Only `data/dashboard/**/*.json`, the robot photos `data/dashboard/library/<event>/<team>/*.jpg` and the ZIPs
@@ -229,8 +232,8 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - **Site code:** `cd hosting && wrangler rollback` (previous version), or `wrangler versions list` and
   `wrangler rollback <version-id>`.
 - **Match list:** each sync keeps the index it replaces as `_history/index.<time>.json` in the bucket. To put one
-  back: `wrangler r2 object get frc-match-tracker-data/_history/index.<time>.json --file old.json --remote`, then
-  `wrangler r2 object put frc-match-tracker-data/index.json --file old.json --content-type application/json --remote`.
+  back: `wrangler r2 object get <bucket>/_history/index.<time>.json --file old.json --remote`, then
+  `wrangler r2 object put <bucket>/index.json --file old.json --content-type application/json --remote`.
 - **Match files** are replaced in place (the exporter does not write hash-named files yet), so the bucket holds no
   older copy. Roll back by re-exporting from `data/out` and running `sync.py`.
 - **Take the site offline:** `cd hosting && wrangler delete` removes the Worker and its address; the bucket and its
