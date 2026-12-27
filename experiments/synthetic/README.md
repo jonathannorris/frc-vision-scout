@@ -3202,6 +3202,9 @@ box, heading, and for each side what is on it, how far it faces the camera and t
   Parts 0 and 1 (1,858 pictures) were drawn on the home PC; parts 3 to 14 (11,650 pictures) on a rented RTX 4090 in two hours, about
   $1, four pieces at a time (16 pictures a piece, about 3 minutes; `vast/bumper_draw.sh` there, `vast/bumper_feed.sh` on the Mac). There is no part 2. In all 13,508 pictures, 5,732 numbers, 11,419 marked clear; none of the
   reader's test numbers. Claude compared samples of every part with the labels by eye: right wherever readable.
+- **Reserved matches.** 3,061 of the 25,811 pictures of both sets take the robots' places and turns from three of the twelve matches reserved for the final test (`2026oncmp1_sf1m1` 962,
+  `2026onham_qm59` 1,096, `2026onwel_sf11m1` 1,003; `match_poses` in the labels). Numbers, lettering and machines are random there too, and nothing of the real pictures is in them, so the reader's
+  trainer keeps them. Since 27 December `bumper_set.py job` refuses a reserved match.
   Baku counts card slots over all sessions on a machine: with fewer slots than sessions the second pass of a job fails ("GPU residency slots are held"), so give every session its slot.
 - Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.

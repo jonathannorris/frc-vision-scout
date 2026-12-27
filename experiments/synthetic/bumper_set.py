@@ -32,6 +32,8 @@ import synth_camera as SC
 
 HERE = Path(__file__).resolve().parent
 FACES = ("front", "left", "back", "right")
+RESERVED = set("""2026oncmp1_sf1m1 2026onwel_sf11m1 2026onham_qm59 2026oncmp2_qm13 2026oncmp2_qm8 2026oncmp2_qm71 2026onosh_qm20 2026onwel_qm1
+2026onwel_sf1m1 2026oncmp1_qm49 2026oncmp1_qm67 2026onwat_sf1m1""".split())     # kept back for the final test: not even their robots' places are used
 SHARE = {1: .12, 2: .13, 3: .15, 4: .35, 5: .25}                     # how many digits
 MIN_W, MAX_W = 48, 200                                               # robot box in the 1080p picture, pixels
 SUP = "/System/Library/Fonts/Supplemental/"
@@ -418,6 +420,8 @@ def make_job(a):
     rng = np.random.default_rng(a.seed)
     look = Path(a.look)
     job, truth = json.loads((look/"job.json").read_bytes()), json.loads((look/"truth3d.json").read_bytes())
+    if truth["match"] in RESERVED:
+        raise SystemExit(f"error: {truth['match']} is a reserved test match: take the robots' places from another match")
     extra = refine.load(HERE/"refine_2026.json", job["event_look"]["event"])
     models = [(t, s) for f in sorted(HERE.glob("robot_profiles*.json")) for t, s in json.loads(f.read_text()).items()
               if isinstance(s, dict) and "number" in s and "launcher" in s]
