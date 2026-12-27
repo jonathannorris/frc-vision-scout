@@ -138,6 +138,9 @@ from the same pass over the video: passes are counted from it (experiment 94, pa
 18 s of waiting with two processes, two matches on a crowded PC); cutting the yellow into balls, 2.5 to 3 minutes of processor time, waits until the passes are counted.
 `FRC_KEEP_FIELD_SIGHTINGS=0` leaves this file out where passes are off; they can then only be added with the video.
 
+Kept sightings count only with the settings, the layout and the frames they were made with. If they do not fit and the video is gone, the stage stops with an error
+that names the file (since 27 Dec 2026; before, it went on without a single picture and counted no scoring attempts).
+
 **About 20 MB a match without the sightings and 15 to 36 MB of sightings** (split layout 25, California and Houston 30 to 36, Cabarrus 3), measured on 32 matches: 35 to 55 MB a match on the disk at home.
 
 - **Tracker, shots, fuel and export then run without the video:** `batch run --identity --from track` in a folder with the kept files, no graphics card

@@ -56,6 +56,7 @@ def test_shared_blobs_equal_seeked_stock(tmp_path, monkeypatch):
         pass
     assert col.close(True) is not None
     monkeypatch.setenv("FRC_SHARE_BLOBS", "1")
+    monkeypatch.setattr(shots_detect, "_video_gone", lambda m: False)      # (the frames are made up: no file)
     got = list(shots_detect.detect_blobs("mX", f0, f1))
     assert got == stock
     # a different video signature -> not used

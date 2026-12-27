@@ -53,6 +53,51 @@ def test_without_the_video(match, monkeypatch):
     assert list(SD.detect_blobs(M, 10, 40)) == BLOBS and len(calls) == 1
 
 
+def test_no_video_and_sightings_that_do_not_fit_is_an_error(match, monkeypatch):
+    """It used to go on with no frame at all, and wrote a match without a single scoring attempt over the good tables."""
+    root, calls = match
+    list(SD.detect_blobs(M, 10, 40))
+    (root / "videos" / f"{M}.mp4").unlink()
+    for keep in ("", "1"):
+        monkeypatch.setenv("FRC_KEEP_SIGHTINGS", keep)
+        assert list(SD.detect_blobs(M, 10, 40)) == BLOBS
+        with pytest.raises(RuntimeError, match="do not fit"):      # more frames than were kept
+            list(SD.detect_blobs(M, 5, 40))
+        monkeypatch.setenv("FRC_SHOTS_AREA_MAX", "900")            # another setting
+        with pytest.raises(RuntimeError, match="do not fit"):
+            list(SD.detect_blobs(M, 10, 40))
+        monkeypatch.setenv("FRC_SHOTS_AREA_MAX", "0")
+    (root / "work" / M / "shots" / SD.KEPT_FILE).unlink()
+    with pytest.raises(RuntimeError, match="no kept sightings"):
+        list(SD.detect_blobs(M, 10, 40))
+    assert len(calls) == 1
+
+
+def test_the_counter_does_not_count_a_missing_picture(drawn, monkeypatch):
+    from frc_vision_scout import view_balls as VB
+
+    root, reads = drawn
+    VB.search(M, 100, 300)
+    (root / "videos" / f"{M}.mp4").unlink()
+    for area in (VB.SPLIT, VB.FIELD):
+        assert len(VB.search(M, 100, 300, area=area)[0])
+        with pytest.raises(RuntimeError, match="do not fit"):
+            VB.search(M, 50, 300, area=area)
+    assert len(reads) == 1
+
+
+def test_two_runs_do_not_share_a_temporary_file(match, monkeypatch):
+    import os
+
+    import numpy as np
+
+    seen, real = [], np.savez
+    monkeypatch.setattr(np, "savez", lambda p, **k: (seen.append(p.name), real(p, **k)))
+    col = SD.BlobCollector(M, threads=0)
+    assert col.close(True).endswith(SD.SHARED_FILE) and str(os.getpid()) in seen[0]
+    assert [f.name for f in (match[0] / "work" / M / "shots").iterdir()] == [SD.SHARED_FILE]
+
+
 def test_pictures_need_no_video_but_the_review_video_does(match, monkeypatch):
     """The batch only draws pictures; its check asked for the video, and the export behind it never ran."""
     from frc_vision_scout import cli
