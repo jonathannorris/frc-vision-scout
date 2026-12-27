@@ -726,7 +726,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     out = df[COLUMNS + raw_cols + extra]
     part = "" if step == 1 else f"_step{step}"      # a sampled read goes to files of its own: every later stage takes overlay.csv for one row per frame
     tmp = od / f".overlay{part}.csv.tmp"
-    out.to_csv(tmp, index=False, float_format="%.4g")
+    out.assign(t=out["t"].map("{:.4f}".format)).to_csv(tmp, index=False, float_format="%.4g")      # t in full: later stages take the frame rate from it
     tmp.replace(od / f"overlay{part}.csv")
 
     summary = build_summary(df, ev, team_reads, step, elapsed)
