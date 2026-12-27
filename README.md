@@ -9,7 +9,7 @@
 
 Scouting data from FIRST Robotics Competition broadcast video. The software watches the "Full Field" match videos of
 the 2026 game, REBUILT, and works out where each of the six robots went, which team each robot is, when it tried to
-score or passed, and roughly how much fuel each robot scored. It publishes the results to a static website with a match
+score, and roughly how much fuel each robot scored. It publishes the results to a static website with a match
 player, a field view synced to the video, a 3D replay and season-wide team rankings.
 
 **What you can do with this repository:** read how it works, run the tests, and reuse the code. To run it on
@@ -68,7 +68,7 @@ Per match:
   shown as "not seen";
 - a team number for each track, graded confirmed, probable or unknown moment by moment,
   with a flag where the match needs a check;
-- the fuel it saw robots send: scoring attempts at the own hub, in or not, and passes, each with the robot, start and
+- the fuel it saw robots send: scoring attempts at the own hub, in or not, each with the robot, start and
   landing point;
 - per-robot fuel scored, as an estimate with a low-high range; alliance totals match the results screen, or the score bar where there is none;
 - distance, speed in ft/s, zone time, dead time, close defence and time defended. Robot passes are not counted at present.
