@@ -81,7 +81,8 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
     """The labels of the field pieces by weight of evidence, for track_milp.Relax: (read_team, source, weight,
     sure = the pieces whose number moves along with them, which no other robot may have).
     A doubted read weighs DOUBT_W; a piece read as two teams (no label before) takes the team with LABEL_SHARE of the
-    weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1).
+    weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1), and what gave way to a hand
+    read (track.merge_auto_reads: the same piece, or the same team at the same time) does not come back.
     more, free: spread_reads' evidence from the alliance views (a frame and team already read on a piece counts once)."""
     from .track import attach_reads
 
@@ -122,12 +123,17 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
             q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
     out, src, w = dict(read_team), dict(source), {}
     new = 0
+    span = lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1])      # noqa: E731
+    hand = [(tm, *span(t)) for t, tm in read_team.items() if src.get(t) == "hand" and t < len(tracks)]
+    barred = set((log.get("auto_reads") or {}).get("dropped_hand_read_on_same_tracklet", []))
     for t in out:
         w[t] = 3.0 if src.get(t) == "hand" else 1.0
     for t, q in W.items():
-        if src.get(t) == "hand":
+        if src.get(t) == "hand" or t in barred:
             continue
         tm = max(q, key=q.get)
+        if t < len(tracks) and any(tm == h and a <= span(t)[1] and span(t)[0] <= b for h, a, b in hand):
+            continue
         if q[tm] >= LABEL_SHARE * sum(q.values()):
             new += t not in out
             out[t], src[t], w[t] = tm, "auto", q[tm]

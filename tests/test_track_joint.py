@@ -173,3 +173,22 @@ def test_a_long_gap_is_not_confirmed():
     T.loc[120:180, ["status", "pos_state"]] = ["coasted", "v"]     # an alliance view saw it
     T.loc[190:195, ["status", "pos_state"]] = ["coasted", "c"]     # a short gap
     assert IC.long_gaps(T) == {("R1", f) for f in range(50, 100)}
+
+
+def test_a_read_that_gave_way_to_a_hand_read_stays_away():
+    """merge_auto_reads leaves it out; weighing the reads again must not bring it back."""
+    from frc_vision_scout.track import merge_auto_reads
+
+    # piece 0 is read by hand as 1; piece 1 (at the same time) and piece 2 (later) automatically as 1; piece 3 by hand as 1 and as 2
+    d, tr = pieces([(0, 99, 4, 6, 3, 1.0), (50, 150, 9, 11, 5, 1.0), (200, 299, 4, 6, 3, 1.0), (200, 299, 12, 13, 6, 1.0)])
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    at = lambda t, k, tm: {"frame": tr[t]["frames"][k], "u": d.bx[tr[t]["dets"][k]], "v": d.by[tr[t]["dets"][k]], "team": tm}      # noqa: E731
+    auto = [at(t, k, 1) for t in (1, 2, 3) for k in (10, 30, 50)]
+    hand_log = {"tracklets_with_conflicting_reads": {3: {1: 1, 2: 1}}}
+    read, src, alog = merge_auto_reads(auto, {0: 1}, hand_log, tr, d, teams)
+    assert read == {0: 1, 2: 1}
+    out, src, w, sure = J.weigh_reads(auto, tr, d, teams, read, src, {"auto_reads": alog})
+    assert out == {0: 1, 2: 1} and src == {0: "hand", 2: "auto"} and not sure & {1, 3}
+    # a free piece of an alliance view shows the same robot at the same time: its label stays
+    out, *_ = J.weigh_reads(auto, tr, d, teams, read, src, {"auto_reads": alog}, None, {4: [(60, 1, False)] * 3})
+    assert out[4] == 1
