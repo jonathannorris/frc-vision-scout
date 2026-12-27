@@ -37,8 +37,11 @@ def compare(first: np.ndarray, last: np.ndarray, lower: int | None) -> dict:
         warn.append(f"the field picture sits {dy:+.0f} rows and {dx:+.0f} columns off at the end")
     if lower is not None:
         small = [cv2.GaussianBlur(cv2.resize(x[lower:lower + 330], (96, 33), interpolation=cv2.INTER_AREA), (3, 3), 0).ravel() for x in (first, last)]
-        out["lower_same"] = round(float(np.corrcoef(*small)[0, 1]), 2)
-        if out["lower_same"] < SAME:
+        flat = [x.std() < 1.0 for x in small]            # one grey: no picture there, and nothing to correlate
+        out["lower_same"] = None if any(flat) else round(float(np.corrcoef(*small)[0, 1]), 2)
+        if flat[0] != flat[1]:
+            warn.append(f"the lower half shows no picture {'in the first minutes' if flat[0] else 'at the end'}")
+        elif out["lower_same"] is not None and out["lower_same"] < SAME:
             warn.append("the lower half shows other cameras at the end")
     out["warning"] = "; ".join(warn) or None
     return out
@@ -59,6 +62,8 @@ def look(match_id: str) -> dict:
         got = []
         for f in p:                      # one short read each: the frames lie far apart
             got += [cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) for _, im in iter_frames_selected(match_id, {int(f)})]
+        if not got:                      # the video ends before the match's last seconds
+            return {"warning": None, "note": "not looked at: the video lacks the last seconds of the match" if med else "not looked at: no frame could be read"}
         med.append(np.median(got, 0).astype(np.uint8))
     return compare(med[0], med[1], 540 if has_end_views(match_id) and match_spec(match_id).later is None else None)      # "later" entered: put back and masked already
 
