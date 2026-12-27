@@ -97,6 +97,36 @@ def test_no_throw_takes_the_fuel_of_a_gap():
     assert fuel._thrown(inp, S, throws, K, rows, inc, np.arange(400) == 200)[1][3, 200] == 0
 
 
+def test_no_throw_and_no_lost_robots_attempt_reaches_across_a_gap():
+    import pandas as pd
+
+    from frc_vision_scout.seasons.y2026 import fuel_lost as FL
+
+    n, K = 400, np.zeros(120)
+    K[30:101] = 1 / 71
+    skip = CG.jumped(np.zeros(n), 0, [{"frame": 200}], F)
+    # a person throws just before the gap; fuel long enough after it that the jump's own frames do not cover it
+    rows, inc = [(230, "unattributed", 160, 1.0, 1.0)], np.zeros((5, n), int)
+    inc[4, 230] = 1
+    throws = np.zeros(n)
+    throws[190] = 1
+    inp, S = SimpleNamespace(frames=np.arange(n)), ["R1", "R2", "R3", "HP"]
+    assert fuel._thrown(inp, S, throws, K, rows, inc)[1][3, 230] == 1
+    assert fuel._thrown(inp, S, throws, K, rows, inc, skip)[1][3, 230] == 0
+    # R1 fires while lost before the gap, and in sight after it: the fuel at 270 is from the second
+    xy = {s: np.full((n, 2), 12.0) for s in ("R1", "R2", "R3")}
+    xy["R1"][:200, 0] = 8.0
+    ev = pd.DataFrame(dict(launch_frame=[190, 210], slot="R1", target="own_hub", maybe_two=0))
+    E = np.zeros((1, n))
+    E[0, [190, 210]] = 1
+    for over, want in ((None, True), ({"red": skip}, False)):
+        inp = SimpleNamespace(n=n, f0=0, extra={"views": {"alliances": ["red"], "events": ev}, "xy": xy, **({"over": over} if over else {})})
+        W, cum = np.zeros((5, n)), np.zeros((5, n), int)
+        W[:1] = CG.explained(fuel.conv_k, E, K, CG.over(inp, "red"))
+        cum[0, 270:] = 1
+        assert bool(FL.balls(inp, SimpleNamespace(W={"red": W}, cum={"red": cum}, K=K), {})) is want
+
+
 def test_the_pages_sentence():
     g = {"frame": 1304, "clock": [129.0, 90.0], "missing_s": 39.0, "fuel": {"red": 45, "blue": 50}}
     assert CG.note(g) == ("39 seconds are missing from the recording (clock 2:09 to 1:30). The 45 red and 50 blue fuel scored in that time is not given "

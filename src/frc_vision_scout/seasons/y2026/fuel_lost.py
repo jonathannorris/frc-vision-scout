@@ -49,6 +49,7 @@ def rows(inp):
 def balls(inp, est, rb: dict) -> dict:
     """{alliance: (down, up)}, each (3, n) by counter frame: balls of a robot's estimate that rest on attempts while it was lost, and
     those of its partners that may be its own. Alliances without any are left out."""
+    from . import clock_gap as CG
     from .fuel import AL_SLOTS, conv_k
 
     ev, out = rows(inp), {}
@@ -70,7 +71,7 @@ def balls(inp, est, rb: dict) -> dict:
             def part(keep):
                 E = np.zeros((1, inp.n))
                 np.add.at(E[0], f[m][keep] - inp.f0, w[m][keep])
-                return got[j] * np.clip(np.divide(conv_k(E, est.K)[0], W[j], out=np.zeros(inp.n), where=W[j] > 1e-12), 0, 1)
+                return got[j] * np.clip(np.divide(CG.explained(conv_k, E, est.K, CG.over(inp, al))[0], W[j], out=np.zeros(inp.n), where=W[j] > 1e-12), 0, 1)
             down[j] += part(np.ones(int(m.sum()), bool))
             for k, p in enumerate(AL_SLOTS[al]):
                 if k != j:

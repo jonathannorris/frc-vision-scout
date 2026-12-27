@@ -855,9 +855,8 @@ def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarra
 def _thrown(inp: Inputs, names: list, throws: np.ndarray, K: np.ndarray, rows: list, inc: np.ndarray, over: np.ndarray | None = None) -> tuple[list, np.ndarray]:
     """Fuel that no attempt explains (unattributed) goes to the human player where the counter saw one of its throws in the time that fits (fuel_views.throws_seen).
     All other fuel stays where it is, so no robot gains or loses any."""
-    near, out, inc = np.convolve(throws, K > 0)[:len(throws)] > 0.5, [], inc.copy()
-    if over is not None:
-        near = near & ~over
+    near = CG.explained(lambda t, k: np.convolve(t, k)[:len(t)], np.asarray(throws, float), (K > 0).astype(float), over) > 0.5
+    out, inc = [], inc.copy()
     for r in rows:
         i = r[0] - int(inp.frames[0])
         if r[1] == "unattributed" and near[i]:

@@ -433,7 +433,7 @@ In some recordings a piece of the match is gone: from one frame to the next the 
 the gap: in 2026cascmp_qm103 all 95, so nothing looked wrong.
 
 `clock_gap.py` finds a gap of 2.5 s or more by the clock alone, after the cuts for frozen and replayed video. The fuel stage then gives the jump's fuel to nobody
-(it is "without a source"), lets no attempt from before the gap explain fuel after it, and leaves the jump out of the fitted delay and of the robots' ranges: they are the
+(it is "without a source"), lets no attempt and no throw from before the gap explain fuel after it, and leaves the jump out of the fitted delay and of the robots' ranges: they are the
 ranges of the fuel that was seen. Nothing is made up for the missing time, so such a robot's numbers are short. `fuel_report.json` and `meta.json` name the gaps in
 `clock_gaps` (first frame after it, clock before and after, seconds, fuel per alliance), in `meta.json` with a sentence for the page in `note`. A match without a gap stays
 byte for byte the same. `check_event.py` reports a gap in the middle of a match as a fault when it is over 10 s: decide whether the match can stay. At the buzzer it is
