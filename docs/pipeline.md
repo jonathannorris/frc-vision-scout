@@ -331,7 +331,8 @@ replayed boxes match at the clock's own delay and clearly worse a few frames bes
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
-match frames. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
+match frames. Robots' names do not come from the cut frames either: no weak read, no matcher picture and no picture
+for the event's photo store is taken there. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.

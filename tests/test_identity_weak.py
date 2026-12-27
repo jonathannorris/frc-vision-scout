@@ -273,3 +273,14 @@ def test_the_lone_rule_holds_for_a_read_of_an_alliance_view(match, monkeypatch):
     assert IW.apply("m", "0") == {"lone": 1} and json.loads(rp.read_text())["reads"] == []
     IW.apply("m", "0", lone_top=0.0)
     assert json.loads(rp.read_text())["reads"] == doc["reads"]
+
+
+def test_a_frozen_picture_does_not_speak_again(match, monkeypatch):
+    """The tracks repeat the last box through a broadcast stall (2 s of it here), so the crops cut there tie to the robot like any other."""
+    from frc_vision_scout import stalls
+
+    assert IW.apply("m", "1", dry=True)["reads"] == 3
+    monkeypatch.setattr(stalls, "frame_map", lambda m, od=None: stalls.FrameMap([(50, 150)]))
+    assert IW.apply("m", "1", dry=True)["reads"] == 0
+    monkeypatch.setattr(stalls, "frame_map", lambda m, od=None: stalls.FrameMap([(150, 190)]))
+    assert IW.apply("m", "1", dry=True)["reads"] == 3

@@ -148,6 +148,7 @@ def _crops(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, clear: float
     frame, pred, margin (one scale), u, v, doubt, k (its row in the file), end; A: the end views' crops with their robot."""
     from . import config as cfg, identity_endview as EV
     from .identity_match import pass_tracks_path
+    from .stalls import frame_map
 
     tp = pass_tracks_path(match_id, "track_noreads")
     jp = tp.parent / "identity_joins.json"
@@ -177,6 +178,7 @@ def _crops(match_id: str, sc: pd.DataFrame, E: pd.DataFrame | None, clear: float
     M["end"] = np.arange(len(M)) >= len(sc)
     where = [at.get((f, k), (-1, True)) if k is not None else (-1, True) for f, k in zip(M.frame, M.slot)]
     M["seg"], M["near"] = [a for a, _ in where], [b for _, b in where]
+    M.loc[frame_map(match_id).dropped(M.frame), "seg"] = -1      # a broadcast stall: the tracks repeat the last box, so one moment would speak many times
     return T, M, A, span, at
 
 
