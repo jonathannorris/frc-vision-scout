@@ -258,12 +258,12 @@ export class DataView {
 
       <h2 id="dtTime">How long a match takes</h2>
       <p>About 31 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. A Mac mini takes about 5.7 minutes, one match at a time.</p>
+      <p>The event we timed has only the field camera in its broadcast. Most events also show two alliance cameras. We use those too, so a match takes longer there. We have not timed one with the current software yet.</p>
       <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">RX 9070 XT</th><th scope="col">Mac mini M4</th></tr></thead><tbody>${STEPS.map(([what, where, pc, mac]) => `<tr><th scope="row">${what}<small>${where}</small></th><td>${pc} s</td><td>${mac} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>31 s</td><td>340 s</td></tr></tfoot></table>
       <ul class="dt-notes">
         <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory. Average of 85 matches.</li>
         <li>The Mac mini: the base model with the M4 chip and 16 GB of memory. Average of 6 matches. Our software is tuned for the PC, not for the Mac.</li>
         <li>Both ran matches of the NE District UVM Event on December 27, 2026.</li>
-        <li>Events where we also use the two alliance cameras take longer.</li>
         <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>
 

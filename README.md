@@ -328,7 +328,8 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
   on rented machines, for about 22 US dollars ([docs/vast-rematch.md](docs/vast-rematch.md)).
 - **Time:** the target is one match length, about 160 s a match, and whole events are well under it. On 27 Dec 2026 the home PC (RX 9070 XT) took
   43 minutes for the 85 matches of the NE District UVM Event, 31 s a match. A Mac mini M4 with 16 GB took 5.7 minutes a match on six of them, one at a
-  time ([docs/architecture.md](docs/architecture.md#processing-time)). Events with alliance cameras take longer.
+  time ([docs/architecture.md](docs/architecture.md#processing-time)). That event's broadcast has only the field camera. Most
+  events (33 of the 43 on the site) also show two alliance cameras; those are used too and take longer, not yet timed with the present code.
 
 What the re-match changed, in numbers, and what each part measured in its own test:
 [docs/architecture.md](docs/architecture.md#what-the-re-match-brought).
