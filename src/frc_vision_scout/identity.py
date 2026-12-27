@@ -896,6 +896,20 @@ def mark_other_alliance(sc: pd.DataFrame, teams: dict) -> pd.DataFrame:
     return sc
 
 
+def mark_unlikely(sc: pd.DataFrame, teams: dict, floor: float | None) -> pd.DataFrame:
+    """No read (margin 0, unlikely = 1) where even the best of the alliance's three numbers is less likely than floor (SmallReader.floor, the scale of
+    the scores). The scores stay as they are."""
+    if floor is None:
+        return sc
+    red = (sc.alliance == "red").to_numpy()
+    r, b = (sc[[f"s{t}" for t in teams[a]]].max(axis=1).to_numpy() for a in ("red", "blue"))
+    low = np.where(red, r, b) < floor
+    sc = sc.copy()
+    sc["unlikely"] = low.astype(int)
+    sc.loc[low, "margin"] = 0.0
+    return sc
+
+
 def reads_from_scores(sc: pd.DataFrame, read_margin: float) -> list[dict]:
     s = sc[sc.margin >= read_margin]
     return [{"frame": int(r.frame), "u": round(float(r.bx), 1), "v": round(float(r.by), 1), "team": int(r.pred),
@@ -916,7 +930,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
-    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "by_splits") if c in sc] \
+    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "unlikely", "by_splits") if c in sc] \
         + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
     sc[cols].to_csv(od / SCORES_FILE, index=False)
     per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
@@ -1016,6 +1030,8 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
                         alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
     sc = read_scores(d, S, items, teams, float(s["read_margin"]), s["short"]) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
+    if len(items):
+        sc = mark_unlikely(sc, teams, getattr(reader, "floor", None))
     if s["doubt"] and len(items):
         sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])), s["short"])
     if s["small"] and s["other"] and len(items):
@@ -1057,7 +1073,7 @@ def _finish(match_id, reader, sc, teams, s, sel, casc, timing, t_crop, load_s, n
                          "model_load_s": load_s, **timing,
                          **({"end_view_s": end_meta.get("timing_s", {}).get("total")} if end_meta else {}),
                          **({"pretrack_s": pre.get("seconds")} if pre else {})},
-            "peak_vram_gib": vram}
+            "peak_vram_gib": vram, **({"floor": reader.floor} if getattr(reader, "floor", None) is not None else {})}
     doc = write_outputs(match_id, sc, teams, s, meta, end_reads=end_reads)
     nread = f" ({casc['pass1_crops'] + casc['pass2_crops']} read, cascade)" if casc else ""
     if end_meta is not None:

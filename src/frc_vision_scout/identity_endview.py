@@ -599,6 +599,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     n_ok = 0
     if items:
         sc = I.read_scores(d, S, items, teams, float(s["end_margin"]), s.get("short", ""))
+        sc = I.mark_unlikely(sc, teams, getattr(reader, "floor", None))
         if s.get("small") and s.get("other", 1):
             sc = I.mark_other_alliance(sc, teams)
         sc = I.mark_contradicted(sc)
