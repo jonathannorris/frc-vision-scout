@@ -591,6 +591,13 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         i19 = _late_auto_start(t, fr, i219_any)
         if i19 is not None:
             ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
+    elif i19 is not None and fr[i19] < cfg.FPS:
+        # the video starts within the first two seconds of auto: 0:20 was read up to 0:19, or the next change says when the match began
+        if not (t[:i19] == game.AUTO_S).any():
+            later = _late_auto_start(t, fr, len(t) if i219_any is None else i219_any)
+            i19 = i19 if later is None else later
+        if t[i19] < game.AUTO_S - 1 or (t[:i19] == game.AUTO_S).any():
+            ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
     if i19 is not None and "match_start_note" in ev:
         v = int(t[i19])
         ev["match_start"] = int(fr[i19] - (game.AUTO_S - v) * cfg.FPS)   # may be < 0 (before the first video frame)
