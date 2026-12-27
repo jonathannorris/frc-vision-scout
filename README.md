@@ -326,10 +326,9 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
   on rented machines, for about 22 US dollars ([docs/vast-rematch.md](docs/vast-rematch.md)).
-- **Time:** the target is one match length, about 160 s a match, and whole events are well under it. In a test on a one-camera event the home PC
-  detected and named 124 matches an hour (25 Dec 2026; score bars and camera fits come on top). On a rented graphics card a match took
-  107 s, for about one US cent, with four side by side and the older, larger number reader. One match alone takes longer
-  ([docs/architecture.md](docs/architecture.md#processing-time)).
+- **Time:** the target is one match length, about 160 s a match, and whole events are well under it. On 27 Dec 2026 the home PC (RX 9070 XT) took
+  43 minutes for the 85 matches of the NE District UVM Event, 31 s a match. A Mac mini M4 with 16 GB took 5.7 minutes a match on six of them, one at a
+  time ([docs/architecture.md](docs/architecture.md#processing-time)). Events with alliance cameras take longer.
 
 What the re-match changed, in numbers, and what each part measured in its own test:
 [docs/architecture.md](docs/architecture.md#what-the-re-match-brought).
