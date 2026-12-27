@@ -107,10 +107,6 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
             q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
             if not dbt:
                 clear.add((t, tm))
-    for t, q in W.items():
-        for tm in q:
-            if (t, tm) not in clear:
-                q[tm] = min(q[tm], DOUBT_MAX)
     for t, q in tied.items():   # a tie can be wrong (a partner hidden behind the robot in the field picture): one read
         for tm, n in q.items():  # through a tie is a hint, two are little, more are as good as half their number
             if tm in W.get(t, {}):
@@ -121,6 +117,12 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
         for _, tm, dbt in rs:
             q = W.setdefault(t, {})
             q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
+            if not dbt:
+                clear.add((t, tm))
+    for t, q in W.items():      # after all the evidence: doubted reads alone stay weak whichever camera has them
+        for tm in q:
+            if (t, tm) not in clear:
+                q[tm] = min(q[tm], DOUBT_MAX)
     out, src, w = dict(read_team), dict(source), {}
     new = 0
     span = lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1])      # noqa: E731
