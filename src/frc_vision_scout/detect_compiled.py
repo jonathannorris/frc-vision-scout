@@ -28,7 +28,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 ENV = "FRC_DETECT_COMPILED"
-HEIGHTS = range(320, 513, 32)                       # field bands detect.band_rows can give
+HEIGHTS = range(288, 513, 32)                       # field bands of the events so far (detect.band_rows); 288: Ontario's Technology Division, 2026oncmp2
 SIZES = {"robot_pose": [*((h, 1920) for h in HEIGHTS), (544, 1920), (288, 960)],    # ... the views below the field picture: whole, and at half size (Ontario)
          "robot_pose_cmp2026": [(h, 1920) for h in HEIGHTS]}                        # ... Houston's and California's views are 384 high as well
 BATCH = 16          # pictures a program takes; a shorter batch is filled up on the card
