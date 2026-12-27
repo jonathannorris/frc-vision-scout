@@ -19,7 +19,7 @@ was entered by hand. The program is the [season queue](../../docs/season-queue.m
 **Which event next:** the best picture first (rule since 23 Dec 2026). Each new event gets one line when it arrives: picture size and frames a second, share of the floor in the picture and the camera's height (`fit_check.py`),
 people or things in front, side views. An event with much of the floor missing runs ten matches first; names, unseen share and robots cut off are looked at before the rest.
 
-**A new camera:** `fit_check.py` on the event's first fit before it is approved ([why](../../docs/pipeline.md)).
+**A new camera:** `fit_check.py` on the event's first fit before it is approved ([why](../../docs/pipeline.md)). An event with side views: `side_centre.py <event> <left box> <right box> 760 1120 <ten matches>` on the PC first; the best row goes into `broadcast.side_place`; it differs from event to event ([how](../../docs/pipeline.md)).
 
 **Start:** `ssh steammachine '~/frc-rematch/ctl go 2026onosh 2026onham'` (events in this order; or `go plan.json`, a list of queue entries).
 It runs the check first and starts nothing when a point fails.

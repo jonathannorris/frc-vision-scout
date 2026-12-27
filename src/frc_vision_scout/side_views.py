@@ -20,6 +20,7 @@ FRC_SIDE_VIEWS: on (default) | off (the views of this layout are not read, as be
 from __future__ import annotations
 
 import os
+from typing import NamedTuple
 
 import numpy as np
 
@@ -37,6 +38,33 @@ MAX_RMS_PX, MAX_WORST_PX = 1.5, 3.5
 ROBOT_W_M = 0.87                     # as track_views.SEEN2_W_M
 SIZE_MIN, SIZE_MAX = 0.55, 1.75      # box width / the width of a robot at that distance
 WALL_M = 0.35                        # a bumper point may lie this far outside the walls (fit and key point error)
+
+
+class Place(NamedTuple):
+    """The views' places in the canonical frame (layout.normalise with side_views)."""
+    rects: dict                # {"blue" / "red": x0, y0, x1, y1}
+    half: dict                 # {...: centre column of its half of the frame}
+    centre: dict               # {...: centre row of its picture}
+    band: tuple                # rows given to the detector
+    name_box: bool             # the event's name lies over the views
+    left: str                  # whose view is the left one
+
+
+USUAL = Place(RECTS, HALF, dict.fromkeys(RECTS, CENTRE_ROW), (704, 1080), True, "blue")
+
+
+def place_of(spec) -> Place | None:
+    """Where a layout (layout.Spec) draws its side views; None when it has none that can be read. Another layout's views have the usual lens, columns and size,
+    at rows of their own (layout.SidePlace)."""
+    from .layout import USUAL_SIDE_PLACE, side_band, side_place, side_shift
+
+    pl = side_place(spec)
+    if pl is None or pl == USUAL_SIDE_PLACE and not spec.field_rows:
+        return None if pl is None else USUAL
+    dy, (a, b) = side_shift(pl), side_band(spec, pl)
+    names = ("red", "blue") if pl.swap else ("blue", "red")
+    boxes = {n: (RECTS[k][0], pl.top + dy, RECTS[k][2], pl.bottom + dy) for n, k in zip(names, ("blue", "red"))}
+    return Place({v: boxes[v] for v in RECTS}, {n: HALF[k] for n, k in zip(names, ("blue", "red"))}, {"blue": float(pl.blue + dy), "red": float(pl.red + dy)}, (a + dy, b + dy), pl.name_box, names[0])
 
 
 def enabled() -> bool:
@@ -141,11 +169,11 @@ def _project(p: np.ndarray, X: np.ndarray) -> np.ndarray:
     return cv2.projectPoints(X, p[5:8], p[8:11], K, np.array([p[3], p[4], 0, 0, 0.0]))[0].reshape(-1, 2)
 
 
-def rect(name: str) -> tuple[int, int, int, int]:
-    return RECTS[base(name)]
+def rect(name: str, at: Place = USUAL) -> tuple[int, int, int, int]:
+    return at.rects[base(name)]
 
 
-def solve(quads: dict[int, np.ndarray], view: str) -> dict:
+def solve(quads: dict[int, np.ndarray], view: str, at: Place = USUAL) -> dict:
     """Camera of one stretch from its tags (view pixels), the lens held near the known one: a dict shaped like
     views.fit_view's, "ok" False with the reason when it cannot be trusted."""
     import cv2
@@ -155,11 +183,11 @@ def solve(quads: dict[int, np.ndarray], view: str) -> dict:
     from .view_tags import object_points
     from .views import distortion_ok, sanity
 
-    x0, y0, x1, y1 = RECTS[view]
+    x0, y0, x1, y1 = at.rects[view]
     quads = {int(t): np.asarray(q, float) for t, q in quads.items() if int(t) in G.TAGS}
     if len(quads) < 2:
         return {"ok": False, "why": f"{len(quads)} tags", "tags": sorted(quads)}
-    prior = np.array([FOCAL, HALF[view] - x0, CENTRE_ROW - y0, K1, K2])
+    prior = np.array([FOCAL, at.half[view] - x0, at.centre[view] - y0, K1, K2])
     sigma = np.array([SIGMA_F, SIGMA_C, SIGMA_C, SIGMA_K, SIGMA_K])
 
     def fit(q):
@@ -217,9 +245,10 @@ def solve(quads: dict[int, np.ndarray], view: str) -> dict:
 class TagReader:
     """Reads the tags of both views on the frames given to it, two pictures at a time in threads."""
 
-    def __init__(self):
+    def __init__(self, at: Place = USUAL):
         from concurrent.futures import ThreadPoolExecutor
 
+        self.at = at
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.strips: list = []
         self.jobs: dict = {v: [] for v in RECTS}
@@ -229,7 +258,7 @@ class TagReader:
 
         if not len(self.jobs["blue"]) % 6:
             self.strips.append(frame[BANNER_ROWS[0]:BANNER_ROWS[1]].copy())
-        for v, (x0, y0, x1, y1) in RECTS.items():
+        for v, (x0, y0, x1, y1) in self.at.rects.items():
             self.jobs[v].append((int(i), self.pool.submit(self._read, frame[y0:y1, x0:x1].copy())))
 
     @staticmethod
@@ -238,9 +267,12 @@ class TagReader:
         tags = read_tags(pic)
         return tags, (read_tags_tolerant(pic) if len(tags) < 2 else None)
 
-    def banner(self) -> tuple[int, int, int, int]:
+    def banner(self) -> tuple[int, int, int, int] | None:
+        """The box with the event's name; None in a layout that draws none over the views."""
         from .layout import SIDE_VIEW_BANNER, side_views_banner
 
+        if not self.at.name_box:
+            return None
         return side_views_banner(self.strips) or SIDE_VIEW_BANNER
 
     def reads(self) -> dict:
@@ -251,23 +283,23 @@ class TagReader:
         return {v: [(i, t) for i, t, _ in g] for v, g in got.items()}
 
     def cameras(self) -> dict[str, dict]:
-        return place(self.reads(), self.tolerant)
+        return place(self.reads(), self.tolerant, self.at)
 
 
 def tag_frames(lo: int, hi: int, fps: float) -> list[int]:
     return list(range(int(lo), int(hi) + 1, max(1, int(round(TAG_STEP_S * fps)))))
 
 
-def place(reads: dict[str, list], tolerant: dict[str, list] | None = None) -> dict[str, dict]:
+def place(reads: dict[str, list], tolerant: dict[str, list] | None = None, at: Place = USUAL) -> dict[str, dict]:
     """Cameras of a match: {name: camera with "f0", "f1" and "rect"}, one per steady stretch that could be placed. A
     view with none is tried again with its tolerant readings (method "tolerant"); one that still has none keeps one entry
     with "ok" False and the reason."""
     out: dict = {}
-    for v in RECTS:
+    for v in at.rects:
         n, bad = 0, None
         for r in (reads, tolerant or {}):
             for s in stretches(r.get(v, [])):
-                c = {**solve(s["quads"], v), "f0": s["f0"], "f1": s["f1"], "tag_frames": s["n"], "rect": list(RECTS[v])}
+                c = {**solve(s["quads"], v, at), "f0": s["f0"], "f1": s["f1"], "tag_frames": s["n"], "rect": list(at.rects[v])}
                 if r is not reads:
                     c["method"] = "tolerant"
                 if c["ok"]:
@@ -278,7 +310,7 @@ def place(reads: dict[str, list], tolerant: dict[str, list] | None = None) -> di
             if n:
                 break
         if not n:
-            out[v] = bad or {"ok": False, "why": "no steady stretch with readable tags", "tags": [], "rect": list(RECTS[v])}
+            out[v] = bad or {"ok": False, "why": "no steady stretch with readable tags", "tags": [], "rect": list(at.rects[v])}
     return out
 
 

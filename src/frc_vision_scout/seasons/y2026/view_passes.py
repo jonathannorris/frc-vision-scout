@@ -63,9 +63,9 @@ def enabled() -> bool:
 def possible(match_id: str) -> bool:
     """The split layout with a field calibration."""
     from ...config import out_dir
-    from ...layout import COMPOSITES, match_spec
+    from ...layout import is_cmp2026, match_spec
 
-    return match_spec(match_id) != COMPOSITES["cmp2026"] and (out_dir(match_id) / "calibration.json").exists()
+    return not is_cmp2026(match_spec(match_id)) and (out_dir(match_id) / "calibration.json").exists()
 
 
 # ------------------------------------------------------------------------------------------------ the field picture
