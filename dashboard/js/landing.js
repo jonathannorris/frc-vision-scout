@@ -184,7 +184,7 @@ async function startClip() {
     asked3d = true;
     try {
       const [{ openSim }, index] = await Promise.all([import("./homesim.js"), indexed]), m = (index.matches || []).find((q) => q.id === clip.match), t = index.team_types;
-      const s = await openSim($("sim"), { match: clip.match, version: m && m.version, teamTypes: t && t.file ? `/data/${t.file}${t.version ? `?v=${encodeURIComponent(t.version)}` : ""}` : null,
+      const s = await openSim($("sim"), { match: clip.match, version: m && m.exported_at, teamTypes: t && t.file ? `/data/${t.file}${t.version ? `?v=${encodeURIComponent(t.version)}` : ""}` : null,
         first: clip.start_frame, last: clip.start_frame + N - 1, follow: FOLLOW });
       s.at(0, view);
       await s.ready;

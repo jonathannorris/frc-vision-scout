@@ -33,3 +33,9 @@ test("the latest events, each once, and a way to all of them", () => {
   assert.equal(new Set(keys).size, keys.length);
   assert.match(html, /<a href="\/events" data-all>/);
 });
+
+test("the clip's match files are asked for by the export time that index.json gives", () => {
+  const py = readFileSync(new URL("../../src/frc_vision_scout/dashboard_export.py", import.meta.url), "utf8");
+  const field = /version: m && m\.(\w+)/.exec(js)[1];
+  assert.match(py, new RegExp(`"${field}": m\\.get\\("exported_at"\\)`));
+});
