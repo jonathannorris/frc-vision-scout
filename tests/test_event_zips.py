@@ -61,6 +61,15 @@ class EventZips(unittest.TestCase):
         (self.data / "2026b_qm1" / "frames.json").write_text("{}")
         self.assertEqual(self.run_it("--check"), 1)
 
+    def test_another_field_json_makes_every_zip_again(self):
+        self.run_it()
+        (self.data / "field.json").write_text('{"width": 8}')
+        self.assertEqual(self.run_it("--check"), 1)
+        self.run_it()
+        self.assertEqual(self.run_it("--check"), 0)
+        with zipfile.ZipFile(self.data / "downloads" / "2026b.zip") as z:
+            self.assertEqual(z.read("2026b/field.json"), b'{"width": 8}')
+
     def test_an_index_out_of_step_with_the_folders_stops_it(self):
         (self.data / "2026a_qm1" / "meta.json").write_text(json.dumps({"exported_at": "2027-01-01"}))
         with self.assertRaises(SystemExit):

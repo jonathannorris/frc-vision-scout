@@ -9,6 +9,7 @@ Do not run it where data/dashboard/ holds your own export: it stops there, becau
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import sys
@@ -29,22 +30,37 @@ def get(path: str) -> bytes:
         return answer.read()
 
 
+def own_export() -> bool:
+    """Is there a list of matches that did not come from the site (or was built anew since)?"""
+    if not (OUT / "index.json").exists():
+        return False
+    if not MARK.exists():
+        return True
+    said = [x.split()[-1] for x in MARK.read_text().splitlines() if x.startswith("index.json ")]
+    return bool(said) and said[0] != hashlib.sha256((OUT / "index.json").read_bytes()).hexdigest()
+
+
 def save(path: str) -> bytes:
-    body, to = get(path), OUT / path
+    to = OUT / path      # the names come from the lists of the site
+    if not to.resolve().is_relative_to(OUT.resolve()):
+        sys.exit(f"not a file of the site: {path}")
+    body = get(path)
     to.parent.mkdir(parents=True, exist_ok=True)
     to.write_bytes(body)
     return body
 
 
 def main(event: str = "2026cmptx") -> None:
-    if (OUT / "index.json").exists() and not MARK.exists():
+    if own_export():
         sys.exit(f"{OUT} holds an export already; nothing fetched")
     zips = json.loads(get("downloads/index.json"))["events"]
     if event not in zips:
         sys.exit(f"no event {event!r} on the site; there are: {', '.join(sorted(zips))}")
     OUT.mkdir(parents=True, exist_ok=True)
-    MARK.write_text("Files here come from frcscout.app (dashboard/get_data.py).\n")
-    index = json.loads(save("index.json"))
+    body = get("index.json")
+    MARK.write_text(f"Files here come from frcscout.app (dashboard/get_data.py).\nindex.json {hashlib.sha256(body).hexdigest()}\n")
+    (OUT / "index.json").write_bytes(body)
+    index = json.loads(body)
     lists = ["field.json", "downloads/index.json", "replay3d/team_types.json"]
     lists += [index[k]["file"] for k in ("season", "season_matches") if index.get(k)]
     lists += [e["file"] for e in index["events"].values() if e.get("file")]
