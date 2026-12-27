@@ -220,7 +220,7 @@ def into_tables(ev: pd.DataFrame, robots: pd.DataFrame, passes: pd.DataFrame, op
                             alliance=[("red", "blue")[a] for a in passes.al], target="pass", evidence=passes.p.round(3),
                             seen_by=passes.seen_by, points=passes.n, maybe_two=0))
     keep = ev[ev.target != "pass"]
-    ev = pd.concat([x for x in (keep, new) if len(x)] or [ev], ignore_index=True).sort_values(["launch_frame", "slot"], ignore_index=True)
+    ev = pd.concat([x for x in (keep, new) if len(x)] or [keep], ignore_index=True).sort_values(["launch_frame", "slot"], ignore_index=True)
     n = [int((new.slot == s).sum()) for s in robots.slot]
     r = [span(k, open_[SLOTS.index(s)]) for k, s in zip(n, robots.slot)]
     other = np.median(open_[np.isfinite(open_)]) if np.isfinite(open_).any() else np.nan      # a robot without a pass: the match's
@@ -235,6 +235,8 @@ def add(match_id: str, m: "VL.Scene", ev: pd.DataFrame, robots: pd.DataFrame, vi
     if views is None:
         views = VL.count([p.again() for p in m.pics], src, m.seen_before, m.n)
     passes, open_ = count(match_id, views, src, m.seen_before, m.start, m.end, m.n)
+    if m.stalls is not None and len(passes):      # a stretch the broadcast showed twice is no match time (as for the attempts, view_launches.finish)
+        passes = passes[~m.stalls.dropped(passes.f.round().to_numpy(int))].reset_index(drop=True)
     out = into_tables(ev, robots, without_scoring(passes, ev, src), open_, m.teams)
     VB._HELD.clear()
     return out
