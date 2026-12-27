@@ -779,7 +779,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query.
   `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
   for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
-  the file's content (not a time), so an unchanged aggregate keeps its URL; without that entry, without a version.
+  the file's content (not a time), so an unchanged aggregate keeps its URL. Without that entry the page has no season
+  numbers and says so: a file of an earlier build may still be there under that name.
 - Season aggregate: `src/frc_vision_scout/dashboard_season.py` (standard library only) reads every
   `data/dashboard/<match>/meta.json` (the folders `write_index()` lists) and writes `data/dashboard/season.json`
   (temporary file + rename; 729 kB for 1,967 matches / 745 teams). `write_index()` calls it just before writing

@@ -640,7 +640,7 @@ def main(argv=None) -> int:
     mf = r["matches_file"]
     print(f"per-match figures: {mf['bytes'] / 1e3:.1f} kB, version {mf['version']} -> {default_dash_dir() / MATCHES_FILE}")
     print("note: index.json names the version the page asks for; it is updated by the exporter's write_index(). "
-          "Without that the page asks for season.json without a version.")
+          "Without that the page keeps asking for the version before.")
     return 0
 
 

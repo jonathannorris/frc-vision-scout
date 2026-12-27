@@ -391,7 +391,7 @@ afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNa
 // season.json is about 100 kB on the wire: asked for when the section is a screen or so away
 const seasonWrap = $("seasonWrap");
 function season() {
-  indexed.then((index) => { const f = index.season || {}; return getJson(`data/${f.file || "season.json"}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
+  indexed.then((index) => { const f = index.season; return getJson(`data/${f.file}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
     .then((d) => seasonPictures($("season"), d.season)).catch(() => { seasonWrap.hidden = true; });
 }
 if ("IntersectionObserver" in window) {
