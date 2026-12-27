@@ -8,9 +8,14 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 
 ## Two pages: the front door and the app
 
-- **`robots.txt`** (served at `/robots.txt`) lets every crawler read the site. The hosted pages still say `noindex`
-  (`hosting/build.py`), and a search engine can only see that on a page it may fetch, so do not add a `Disallow` to keep
-  pages out of search. Do not list the unlisted `/review/` page in it: the file is public. There is no sitemap.
+- **`robots.txt`** (served at `/robots.txt`) lets every crawler read the site; search engines may list the public pages
+  (the owner's decision, 27 Dec 2026). Its last line names the sitemap. The unlisted `/review/` page is kept out of search
+  by its own `noindex` header (`hosting/build.py`), not by `robots.txt`. Never name it there: the file is public and would
+  give the address away, and a crawler that is told not to fetch a page never sees its `noindex`.
+- **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Data, and each event, team and
+  match in `data/index.json`, one address each (no tabs, not `/training`, never `/review/`). `landing_bake.py` writes it on
+  every run, so commit it together with `index.html` and `teams.json`; an event or match that is taken out leaves the list the same
+  way. `python3 dashboard/sitemap.py` writes only this file. A test compares its counts with the ones on the homepage.
 - **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
   broadcast with the tracking drawn on it, two search fields (team, event), the ten latest events as small charts of
   their matches with a link to all of them, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
@@ -842,6 +847,7 @@ dashboard/app.html, style.css        the app: page and styles (dark theme)
 dashboard/index.html, landing.css    the landing page (the front door); js/landing.js (clip, search fields, counts),
                                       js/front-door.js (old "/#/..." links -> the app), img/landing/, landing_clip.py
                                       (makes the clip and clip.json), landing_bake.py (writes the data into index.html)
+dashboard/sitemap.py                  writes sitemap.xml, the list of public pages (landing_bake.py runs it); robots.txt names it
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots view
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page

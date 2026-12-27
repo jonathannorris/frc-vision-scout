@@ -32,7 +32,8 @@ CHUNK = 256 * 1024
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".json": "application/json", ".webm": "video/webm",
          ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".mov": "video/quicktime", ".svg": "image/svg+xml",
-         ".png": "image/png", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8", ".zip": "application/zip"}
+         ".png": "image/png", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8", ".zip": "application/zip",
+         ".xml": "application/xml; charset=utf-8"}
 # YouTube's embedded player: its API script (www.youtube.com/iframe_api, which loads
 # www.youtube.com/s/player/<version>/www-widgetapi...js) and its iframe on the privacy-enhanced host. Nothing else
 # outside this origin; the page itself still talks only to this server.

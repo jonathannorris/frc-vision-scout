@@ -1,0 +1,69 @@
+"""Write dashboard/sitemap.xml, the list of the site's public pages (https://www.sitemaps.org/protocol.html).
+
+    python3 dashboard/sitemap.py [--data path/or/url/of/the/data/folder]
+
+landing_bake.py writes it too, so it is made anew with the homepage after every event. It lists the homepage, the Events, Teams and
+Data pages, and every event, team and match of the published index.json: one address for each page, not its tabs. An event or match
+taken out of index.json leaves the list on the next run. The addresses are the ones js/route.js uses.
+
+Not in it: the robot photos page (a page for checking training data) and pages that are not linked from the site; this file is
+public, so nothing in it may name those. There is no <lastmod>: exported_at in index.json is when a match's files were made, and
+later steps can change them without touching it. The same index.json always gives the same bytes. Standard library only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import urllib.request
+from pathlib import Path
+from urllib.parse import quote
+from xml.sax.saxutils import escape
+
+OUT = Path(__file__).resolve().parent / "sitemap.xml"
+SITE = "https://frcscout.app"
+FIXED = ["/", "/events", "/teams", "/data"]
+MAX_URLS, MAX_BYTES = 50_000, 50_000_000  # the protocol's limits for one file
+
+
+def natural(s: str) -> list:
+    """Sort key with numbers in number order: qm2 before qm10, team 610 before 1114."""
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.findall(r"\d+|\D+", s)]
+
+
+def paths(index: dict) -> list[str]:
+    """Every public page's address, without the host."""
+    groups = (("event", index["events"]), ("team", index["teams"]), ("match", [m["id"] for m in index["matches"]]))
+    return FIXED + [f"/{page}/{quote(key, safe='')}" for page, keys in groups for key in sorted(set(keys), key=natural)]
+
+
+def sitemap(index: dict) -> str:
+    urls = paths(index)
+    text = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "".join(f"<url><loc>{escape(SITE + p)}</loc></url>\n" for p in urls) + "</urlset>\n")
+    if len(urls) > MAX_URLS or len(text.encode()) > MAX_BYTES:
+        raise SystemExit(f"{len(urls)} pages are too many for one sitemap: split it and list the parts in a sitemap index")
+    return text
+
+
+def write(index: dict) -> int:
+    """Write the file; how many pages it lists."""
+    text = sitemap(index)
+    OUT.write_text(text, encoding="utf-8")
+    return text.count("<loc>")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default=str(OUT.parent.parent / "data/dashboard"))
+    src = f"{ap.parse_args().data}/index.json"
+    if src.startswith("http"):
+        with urllib.request.urlopen(src) as r:  # noqa: S310 (the local preview server)
+            index = json.load(r)
+    else:
+        index = json.loads(Path(src).read_text(encoding="utf-8"))
+    print("wrote", write(index), "pages into", OUT.name)
+
+
+if __name__ == "__main__":
+    main()
