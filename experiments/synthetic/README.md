@@ -3193,5 +3193,10 @@ box, heading, and for each side what is on it, how far it faces the camera and t
 - **Two matches at a time.** One loads while the other draws: 11 matches of 20 pictures (about 1,100 crops) in 11 min 25 s, 3.1 s a picture and 0.6 s a crop with all loading, against 8.4 s a picture at first. The card is about
   76% busy; memory (3.3 GB free of 16 at the least) leaves no room for a third. The second worker gives its match back when less than 1.5 GB is free. Send the parts ahead packed: unpacked they filled the disk.
 - **Finished 26 December, 20:00:** 12,303 crops of 11 matches (946 to 1,203 each), 2,939 different numbers, 478 crops with no number showing, 1 to 5 digits 15, 15, 20, 40 and 10%. No card error over eleven parts.
+- **Second set** (asked for by the reader's trainer, 26 December, night): the reader knew set 1 by heart (93% on it, 78% on new pictures), so this one varies more. New in `bumper_set.py`, all as vinyl in the scene:
+  slab letters that touch, thin square figures, slanted, stencil, tight and wide spacing, shadows, double outlines, dull and grey vinyl, worn cloth, and "racing" lettering (wide, slanted, touching, one joined white backing:
+  the way 10980 is set, which the reader took for 2590). Every cover has a new number (`--uses 1`), `--avoid` keeps out the reader's test numbers, `--fresh` keeps away from the moments of the earlier set, fast and crowded
+  moments come up more often. The first try was too hard: half the numbers could not be read by eye. `cut` now measures the digits and the smear on the best side, leaves most unreadable ones out and marks the rest
+  `clear: false` (`digit_px`, `smear_px` in the labels). Set 1 was made with the version of commit 756596b.
 - Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.

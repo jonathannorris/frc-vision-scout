@@ -32,51 +32,96 @@ import synth_camera as SC
 
 HERE = Path(__file__).resolve().parent
 FACES = ("front", "left", "back", "right")
-SHARE = {1: .15, 2: .15, 3: .20, 4: .40, 5: .10}                     # how many digits
-MIN_W, MAX_W = 60, 200                                               # robot box in the 1080p picture, pixels
+SHARE = {1: .12, 2: .13, 3: .15, 4: .35, 5: .25}                     # how many digits
+MIN_W, MAX_W = 48, 200                                               # robot box in the 1080p picture, pixels
 SUP = "/System/Library/Fonts/Supplemental/"
-FONTS = {                                                            # family -> (font or the kit's own cut, digit width / height)
-    "block": [(SUP+"Arial Black.ttf", (.66, .86)), (SUP+"Arial Bold.ttf", (.56, .74)), (SUP+"Verdana Bold.ttf", (.62, .8)),
-              (SUP+"Tahoma Bold.ttf", (.58, .74)), (SUP+"Arial Rounded Bold.ttf", (.56, .72)), ("athletic", (.6, .82)), ("sport", (.6, .8)),
-              ("round", (.6, .8)), ("wide", (.7, .92))],
-    "narrow": [(SUP+"Impact.ttf", (.40, .54)), (SUP+"DIN Condensed Bold.ttf", (.36, .48)), (SUP+"Arial Narrow Bold.ttf", (.40, .52)), ("tall", (.40, .54))],
-    "thin": [(SUP+"Arial.ttf", (.52, .66)), (SUP+"Tahoma.ttf", (.50, .62)), (SUP+"DIN Alternate Bold.ttf", (.48, .6)), (SUP+"Trebuchet MS.ttf", (.5, .62))],
+SYS = "/System/Library/Fonts/"
+FONTS = {                                                            # family -> share, (font or the kit's own cut, digit width / height)
+    "block": (.24, [(SUP+"Arial Black.ttf", (.66, .86)), (SUP+"Arial Bold.ttf", (.56, .74)), (SUP+"Verdana Bold.ttf", (.62, .8)),
+                    (SUP+"Tahoma Bold.ttf", (.58, .74)), (SUP+"Arial Rounded Bold.ttf", (.56, .72)), (SYS+"Avenir Next.ttc#8", (.56, .74)),
+                    (SUP+"Futura.ttc#2", (.56, .72)), (SUP+"GillSans.ttc#1", (.5, .7)), ("round", (.6, .8)), ("wide", (.7, .92))]),
+    "slab": (.18, [("athletic", (.62, .98)), ("athletic", (.62, .98)), ("sport", (.6, .95)), (SUP+"Rockwell.ttc#2", (.58, .8)),
+                   (SUP+"SuperClarendon.ttc#7", (.6, .85)), (SUP+"AmericanTypewriter.ttc#2", (.55, .75)), (SUP+"Courier New Bold.ttf", (.55, .75))]),
+    "square": (.18, [("square", (.5, .98))]),
+    "narrow": (.13, [(SUP+"Impact.ttf", (.40, .54)), (SUP+"DIN Condensed Bold.ttf", (.36, .48)), (SUP+"Arial Narrow Bold.ttf", (.40, .52)), ("tall", (.40, .54)),
+                     (SYS+"Avenir Next Condensed.ttc#8", (.4, .55))]),
+    "thin": (.14, [(SUP+"Arial.ttf", (.52, .66)), (SUP+"Tahoma.ttf", (.50, .62)), (SUP+"DIN Alternate Bold.ttf", (.48, .6)), (SUP+"Trebuchet MS.ttf", (.5, .62)),
+                   (SYS+"HelveticaNeue.ttc#0", (.5, .64)), (SUP+"Futura.ttc#0", (.5, .64))]),
+    "odd": (.13, [(SYS+"MarkerFelt.ttc#1", (.5, .7)), (SUP+"Comic Sans MS Bold.ttf", (.55, .72)), (SUP+"ChalkboardSE.ttc#2", (.5, .7)), (SUP+"Krungthep.ttf", (.6, .8)),
+                  (SUP+"Silom.ttf", (.55, .75)), (SUP+"Phosphate.ttc#1", (.5, .75)), (SYS+"SFNSRounded.ttf", (.52, .7))]),
 }
 CLOTH = {                                                            # linear colours, share
     "red": [("red", (.86, .036, .045), .55), ("bright red", (.95, .07, .05), .15), ("dark red", (.36, .012, .02), .22), ("maroon", (.17, .010, .018), .08)],
     "blue": [("blue", (.011, .064, .31), .27), ("royal", (.02, .11, .55), .22), ("navy", (.008, .022, .10), .22), ("near black", (.006, .010, .030), .08),
              ("light blue", (.05, .22, .62), .21)],
 }
+RACING = {1: .22, 2: .22, 3: .28, 4: .4, 5: .6}                      # share of sports lettering by number of digits
 ROWS = 44                                                            # strips a figure is cut into, bottom to top
 
 
-def text_raster(text, font, squeeze, grow=0., thick=1.):
-    """The number as a black and white picture 400 pixels tall per figure height: figures `squeeze` wide for 1 high."""
-    H, gap = 400, 34
+def square(ch, w, H, t, slab):
+    """A figure of straight strokes on a grid, as cut by many teams: `t` is the stroke, all in pixels."""
+    if ch == "1":
+        w = int(w*.86) if slab else t+int(.09*H)                     # a short flag, or it reads as a 7
+        out = np.zeros((H, w), np.uint8)
+        x = (w-t)//2 if slab else w-t
+        out[:, x:x+t] = 255
+        out[:t, :w if slab else x+t] = 255                           # a flag, or a bar on top and at the foot
+        if slab:
+            out[-t:] = 255
+        return out
+    out = np.zeros((H, w), np.uint8)
+    m = (H-t)//2
+    for k, r in dict(a=(0, t, 0, w), g=(m, m+t, 0, w), d=(H-t, H, 0, w), f=(0, m+t, 0, t), b=(0, m+t, w-t, w), e=(m, H, 0, t), c=(m, H, w-t, w)).items():
+        if k in {"0": "abcdef", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}[ch]:
+            out[r[0]:r[1], r[2]:r[3]] = 255
+    return out
+
+
+def text_raster(text, style, squeeze, grow=0.):
+    """The number as a black and white picture 400 pixels tall per figure height: figures `squeeze` wide for 1 high, no margin at the sides."""
+    H, font = 400, style["font"]
     tiles = []
     for ch in text:
-        w = int(round(H*squeeze*(.62 if ch == "1" and "/" in font else 1)))
-        if "/" in font:
-            f = ImageFont.truetype(font, 500)
+        w = int(round(H*squeeze*(.62 if ch == "1" and "/" in font and style["family"] != "slab" else .5 if ch == "1" and style["family"] == "racing" and font != "square" else 1)))
+        if font == "square" or ch == "1" and style["slab"]:
+            tile = square(ch, w, H, int(H*style["stroke"]), style["slab"])
+        elif "/" in font:
+            path, _, n = font.partition("#")
+            f = ImageFont.truetype(path, 500, index=int(n or 0))
             x0, y0, x1, y1 = f.getbbox(ch)
             im = Image.new("L", (x1-x0, y1-y0))
             ImageDraw.Draw(im).text((-x0, -y0), ch, font=f, fill=255)
             tile = cv2.resize(np.array(im), (w, H), interpolation=cv2.INTER_AREA)
         else:
-            loops = [np.round(np.array([[x*w, (1-y)*H] for x, y in ring])).astype(np.int32) for ring in sleeve.outlines(ch, font, .24*thick)]
+            loops = [np.round(np.array([[x*w, (1-y)*H] for x, y in ring])).astype(np.int32) for ring in sleeve.outlines(ch, font, .24*style["thick"])]
             tile = np.zeros((H, w), np.uint8)
             cv2.fillPoly(tile, loops, 255)
+        if style["stencil"] and ch not in "17":                      # bridges, as a cut stencil needs them
+            c = int(H*style["stencil"]/2)
+            if ch == "4":
+                tile[int(.3*H)-c:int(.3*H)+c] = 0
+            else:
+                tile[:, tile.shape[1]//2-c:tile.shape[1]//2+c] = 0
         tiles.append(tile)
-    pad = 60
-    out = np.zeros((H+2*pad, sum(t.shape[1] for t in tiles)+gap*(len(tiles)-1)+2*pad), np.uint8)
-    x = pad
+    gap = int(round(H*style["gap"]))
+    pad = 80
+    side = pad+int(abs(style["slant"])*H)
+    out = np.zeros((H+2*pad, sum(t.shape[1] for t in tiles)+gap*(len(tiles)-1)+2*side), np.uint8)
+    x = side
     for t in tiles:
-        out[pad:pad+H, x:x+t.shape[1]] = t
+        out[pad:pad+H, x:x+t.shape[1]] = np.maximum(out[pad:pad+H, x:x+t.shape[1]], t)
         x += t.shape[1]+gap
-    if grow:
-        r = int(round(grow*H))
-        out = cv2.dilate(out, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*r+1, 2*r+1)))
-    return out > 127, pad, H
+    ell = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*r+1, 2*r+1))
+    if style["round"]:
+        out = cv2.morphologyEx(out, cv2.MORPH_OPEN, ell(int(H*style["round"])))
+    r = int(round((grow+style["weight"])*H))
+    if r:
+        out = (cv2.dilate if r > 0 else cv2.erode)(out, ell(abs(r)))
+    if style["slant"]:
+        out = cv2.warpAffine(out, np.array([[1, -style["slant"], style["slant"]*out.shape[0]/2], [0, 1, 0]], float), out.shape[::-1])
+    on = np.flatnonzero((out > 127).any(0))
+    return out[:, on[0]:on[-1]+1] > 127, pad, H
 
 
 def strips(mask, pad, H):
@@ -92,26 +137,50 @@ def strips(mask, pad, H):
 
 def draw_style(rng, digits):
     """How a team might have cut its number. Nothing here looks at the robot model."""
-    family = str(rng.choice(["block", "narrow", "thin"], p=[.55, .27, .18]))
-    fonts = FONTS[family]
+    family = str(rng.choice(list(FONTS), p=[share for share, _ in FONTS.values()]))
+    fonts = FONTS[family][1]
     font, (a, b) = fonts[rng.integers(len(fonts))]
-    size = str(rng.choice(["large", "medium", "small"], p=[.42, .38, .20]))
-    height = rng.uniform(*dict(large=(.112, .124), medium=(.099, .112), small=(.080, .097))[size])
-    trim = str(rng.choice(["plain", "dark edge", "white edge"], p=[.76, .12, .12]))       # white edge: coloured or hollow figures outlined in white
-    where = str(rng.choice(["middle", "end", "loose"], p=[.3, .5, .2] if digits < 3 else [.5, .28, .22]))
+    size = str(rng.choice(["large", "medium", "small"], p=[.36, .36, .28]))
+    height = rng.uniform(*dict(large=(.112, .124), medium=(.097, .112), small=(.072, .095))[size])
+    trim = str(rng.choice(["plain", "dark edge", "white edge", "double", "shadow"], p=[.55, .13, .20, .06, .06]))      # white edge: coloured or hollow figures outlined in white
+    where = str(rng.choice(["middle", "end", "loose"], p=[.3, .5, .2] if digits < 3 else [.46, .32, .22]))
+    stencil = float(rng.uniform(.045, .085)) if family in ("block", "slab", "narrow") and rng.random() < .17 else 0.
+    spacing = str(rng.choice(["tight", "usual", "wide"], p=[.6, .35, .05] if family in ("slab", "square") else [.3, .58, .12]))
+    slab = bool(family == "slab" and ("/" not in font) or font == "square" and rng.random() < .3)
+    gap = rng.uniform(*dict(tight=(0., .03) if slab else (.025, .05), usual=(.05, .12), wide=(.14, .28))[spacing])
+    weight = {"thin": rng.uniform(-.012, .003), "block": rng.uniform(-.005, .024), "square": 0.}.get(family, rng.uniform(-.006, .012))
+    if trim != "plain":
+        gap += .02
     return dict(family=family, font=font, squeeze=float(rng.uniform(a, b)), height=float(height), size=size, trim=trim, where=where,
-                edge=float(rng.uniform(.045, .075) if trim == "dark edge" else rng.uniform(.07, .11)), fill=str(rng.choice(["cloth", "cloth", "black", "black", "gold"])), thick=float(rng.uniform(.8, 1.25)))
+                edge=float(rng.uniform(.045, .075) if trim in ("dark edge", "shadow") else rng.uniform(.06, .11)), fill=str(rng.choice(["cloth", "cloth", "black", "black", "gold"])),
+                thick=float(rng.uniform(.75, 1.3)), stroke=float(rng.uniform(.12, .235)), slab=slab, gap=float(gap), spacing=spacing, stencil=stencil, weight=float(weight),
+                slant=float(rng.uniform(.10, .34)*(1 if rng.random() < .88 else -.6)) if rng.random() < (.4 if family == "square" else .2) else 0.,
+                round=float(rng.uniform(.02, .055)) if font == "square" and rng.random() < .4 else 0.,
+                ink=str(rng.choice(["white", "dull", "grey"], p=[.62, .25, .13])))
 
 
-def digits_deck(rng):
+def racing_style(rng):
+    """Sports lettering: wide, heavy, slanted figures that touch, a narrow 1, often on one joined white backing with a thin line round each figure."""
+    font, (a, b) = [("square", (.72, 1.05)), ("square", (.72, 1.05)), ("wide", (.72, 1.0)), ("sport", (.7, .98)), (SUP+"Arial Black.ttf", (.78, 1.0)), (SYS+"Avenir Next.ttc#8", (.72, .95))][rng.integers(6)]
+    trim = str(rng.choice(["backing", "dark edge", "plain"], p=[.6, .22, .18]))
+    line = float(rng.uniform(.016, .034)) if trim != "plain" else 0.
+    return dict(family="racing", font=font, squeeze=float(rng.uniform(a, b)), height=float(rng.uniform(.082, .122)), size="medium", trim=trim, where=str(rng.choice(["middle", "end", "loose"], p=[.4, .4, .2])),
+                edge=float(rng.uniform(.055, .085)) if trim == "backing" else line, line=line, fill=str(rng.choice(["black", "black", "cloth"])), thick=float(rng.uniform(.95, 1.3)),
+                stroke=float(rng.uniform(.19, .27)), slab=False, gap=float(2*line+rng.uniform(-.004, .02)+(.02 if trim == "plain" else 0.)), spacing="tight", stencil=0., weight=0.,
+                slant=float(rng.uniform(.17, .47)), round=float(rng.uniform(.02, .06)) if font == "square" and rng.random() < .75 else 0., ink=str(rng.choice(["white", "dull"], p=[.75, .25])))
+
+
+def digits_deck(rng, avoid=()):
     """Endless numbers with the wanted share of each length, dealt from a shuffled deck so that small sets keep the shares too."""
     while True:
         deck = [n for n, share in SHARE.items() for _ in range(round(share*100))]
         for n in rng.permutation(deck):
-            yield str(int(rng.integers(10000, 12000) if n == 5 else rng.integers(10**(n-1), 10**n)))      # no team has a number above 11999
+            while (v := int(rng.integers(10000, 12000) if n == 5 else rng.integers(10**(n-1), 10**n))) in avoid:      # no team has a number above 11999
+                pass
+            yield str(v)
 
 
-def numerals(k, style, text, outer, gap, opening, rng, cloth_mat):
+def numerals(k, style, text, outer, gap, opening, rng, cloth_mat, ink):
     """Put the number on the four pads. Returns what is on each: text, place along the pad and the figures' corners."""
     corner, h = .019, outer/2
     flat = h-corner-.006
@@ -136,26 +205,32 @@ def numerals(k, style, text, outer, gap, opening, rng, cloth_mat):
                 if not word:
                     continue
                 size = style["height"]
-                grow = style["edge"] if style["trim"] != "plain" else 0.
-                wide = lambda s: (sum(style["squeeze"]*(.62 if c == "1" and "/" in style["font"] else 1) for c in word)+.085*(len(word)-1)+2*grow)*s
+                grow = style["edge"] if style["trim"] not in ("plain", "shadow") else 0.
                 squeeze = style["squeeze"]
-                if wide(size) > b-a:
-                    if wide(size) > 1.6*(b-a):
-                        rows = None                                  # no room beside a wide intake: this side stays blank, as on real robots
-                        break
-                    squeeze *= (b-a)/wide(size)*.97
-                fits = min(wide(size), b-a)
+                broad = lambda: text_raster(word, style, squeeze, grow)[0].shape[1]/400*size
+                if broad() > 1.6*(b-a):
+                    rows = None                                      # no room beside a wide intake: this side stays blank, as on real robots
+                    break
+                for _ in range(3):
+                    if (wide := broad()) > b-a:
+                        squeeze *= (b-a)/wide*.96
+                if wide > b-a:
+                    rows = None
+                    break
+                fits = wide
                 room = (b-a-fits)/2
                 place = style["where"] if len(chunks) == 1 else "middle"
                 u = (a+b)/2+(0 if place == "middle" else room*rng.choice([-1, 1])*(rng.uniform(.93, 1) if place == "end" else rng.uniform(.2, .8)))
                 z0 = sleeve.HEIGHT/2+rng.uniform(-1, 1)*max(0, (.133-size*(1+2*grow))/2)
-                layers = [("vinyl", 0., .0040)]
-                if style["trim"] == "dark edge":
-                    layers = [("vinyledge_black", grow, .0034), ("vinyl", 0., .0046)]
-                elif style["trim"] == "white edge":
-                    layers = [("vinyl", grow, .0034), (cloth_mat if style["fill"] == "cloth" else "vinyledge_"+style["fill"], 0., .0046)]
-                for mat, g, lift in layers:
-                    for x0, x1, y0, y1 in strips(*text_raster(word, style["font"], squeeze, g, style["thick"])):
+                fill = cloth_mat if style["fill"] == "cloth" else "vinyledge_"+style["fill"]
+                layers = {"plain": [(ink, 0., .0040, 0.)], "dark edge": [("vinyledge_black", grow, .0034, 0.), (ink, 0., .0046, 0.)],
+                          "white edge": [(ink, grow, .0034, 0.), (fill, 0., .0046, 0.)],
+                          "double": [(ink, grow, .0030, 0.), ("vinyledge_black", grow*.5, .0040, 0.), (ink, 0., .0050, 0.)],
+                          "backing": [(ink, grow, .0030, 0.), (fill, style.get("line", 0.), .0040, 0.), (ink, 0., .0050, 0.)],
+                          "shadow": [("vinyledge_black", 0., .0034, style["edge"]), (ink, 0., .0046, 0.)]}[style["trim"]]
+                for mat, g, lift, drop in layers:
+                    for x0, x1, y0, y1 in strips(*text_raster(word, style, squeeze, g)):
+                        x0, x1, y0, y1 = x0+drop, x1+drop, y0-drop*.8, y1-drop*.8
                         q = []
                         for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
                             z = z0+y*size
@@ -226,14 +301,16 @@ def solid(parts):
 
 def cover(b, rng, tag, text):
     """A bumper cover with a number for one body. Returns its parts, surfaces and record."""
-    style = draw_style(rng, len(text))
+    style = racing_style(rng) if rng.random() < RACING[len(text)] else draw_style(rng, len(text))
     names, _, shares = zip(*CLOTH[b["alliance"]])
     c = CLOTH[b["alliance"]][rng.choice(len(names), p=np.array(shares)/sum(shares))]
     k, sp, materials = CK.Assembly(), b["dress"]["spec"], dict(b["base"])
     gap, opening = sp["intake"].get("bumper_gap") or 0, sp["intake"].get("gap_face", 0)
     bare = {**sp, "number": {**sp["number"], "positions": [None]*4, "by_alliance": {}}}
     sleeve.sew(k, bare, b["outer"], tag, b["alliance"], rng, materials, b["dress"]["cover"])
-    color = np.array(c[1])*rng.uniform(.85, 1.15)
+    color = np.array(c[1])*rng.uniform(.75, 1.25)
+    if rng.random() < .25:                                           # sun and wear take the colour out of the cloth
+        color = color+(max(color.mean(), .08)-color)*rng.uniform(.15, .45)
     for end, f in (("", 1.), ("_edge", .8), ("_fade", 1.05)):
         m = materials[f"sleeve_{tag}{end}"]
         m["color"] = [round(float(min(.98, v*f)), 4) for v in color]
@@ -241,7 +318,11 @@ def cover(b, rng, tag, text):
     mats = {f"sleeve_{tag}{e}": materials[f"sleeve_{tag}{e}"] for e in ("", "_edge", "_fade")}
     mats["vinyledge_black"] = dict(color=[.012, .012, .014], rough=.6)
     mats["vinyledge_gold"] = dict(color=[.80, .50, .05], rough=.6)
-    faces = numerals(k, style, text, b["outer"], gap, opening, rng, f"sleeve_{tag}")
+    white = CK.MATERIALS["vinyl"] if hasattr(CK, "MATERIALS") else b["base"]["vinyl"]
+    ink = f"sleeve_{tag}_ink"                                        # the white of the figures: fresh, dull or grey vinyl
+    tone = dict(white=rng.uniform(.9, 1.), dull=rng.uniform(.6, .85), grey=rng.uniform(.3, .55))[style["ink"]]
+    mats[ink] = {**white, "color": [round(v*tone, 4) for v in white["color"]], "emission": round(white.get("emission", 0)*float(tone*rng.uniform(.35, 1.)), 3)}
+    faces = numerals(k, style, text, b["outer"], gap, opening, rng, f"sleeve_{tag}", ink)
     return dict(parts=k.parts(), mats=mats, faces=faces,
                 rec=dict(number=text, model=b["model"], outer=b["outer"], cloth=c[0], gap=float(gap), style={k: v for k, v in style.items() if k != "font"} | {"font": Path(style["font"]).stem}))
 
@@ -342,8 +423,21 @@ def make_job(a):
               if isinstance(s, dict) and "number" in s and "launcher" in s]
     cam, frames, bf = truth["camera"], truth["frames"], job["blender_frames"]
     eye = np.array(job["camera"]["matrix_world"])[:3, 3]
-    chosen = []
-    for i in map(int, rng.permutation(np.arange(40, len(frames)-40))):
+    chosen, avoid = [], set(map(int, json.loads(Path(a.avoid).read_text()))) if a.avoid else set()
+    used = json.loads((Path(a.fresh)/"set.json").read_text())["frames"] if a.fresh else []
+    # hard moments come up more often: fast robots, and robots that cover each other
+    weight = []
+    for i, f in enumerate(frames):
+        old = {q["slot"]: q for q in frames[max(0, i-1)]["robots"]}
+        fast = np.mean([min(1., math.dist((q["x"], q["y"]), (old[q["slot"]]["x"], old[q["slot"]]["y"]))*job["fps"]/3.) if q["slot"] in old else 0. for q in f["robots"]])
+        B = np.array([q["box_amodal"] for q in f["robots"]], float)
+        over = np.mean([any(j != k and min(p[2], q[2])-max(p[0], q[0]) > .15*(p[2]-p[0]) and min(p[3], q[3])-max(p[1], q[1]) > .15*(p[3]-p[1]) for k, q in enumerate(B)) for j, p in enumerate(B)])
+        weight.append(.4+fast+.8*over)
+    span = np.arange(40, len(frames)-40)
+    order = span[np.argsort(-np.log(rng.random(len(span)))/np.array(weight)[span])]
+    for i in map(int, order):
+        if any(abs(i-j) < 4 for j in used):
+            continue
         if len(chosen) == a.pictures:
             break
         good = sum(MIN_W <= q["box_amodal"][2]-q["box_amodal"][0] <= MAX_W and q["box_amodal"][0] > 4 and q["box_amodal"][2] < 1916 and q["box_amodal"][1] > 4 and q["box_amodal"][3] < 536
@@ -357,7 +451,7 @@ def make_job(a):
     old = {r["name"] for r in job["robots"]}
     keys = {n: k for n, k in job["keys"].items() if n not in old and not any(n.startswith(o+"_") for o in old)}
     far = [0, 0, -300., 0, 0, 0]
-    bodies, covers, numbers = {}, {}, digits_deck(rng)
+    bodies, covers, numbers = {}, {}, digits_deck(rng, avoid)
     for n, (slot, alliance, outer) in enumerate(slots):
         bodies[n] = []
         while len(bodies[n]) < a.bodies:
@@ -391,8 +485,11 @@ def make_job(a):
             c["used"] += 1
             turn = float(rng.integers(4))*math.pi/2
             near = []
-            for f in (i-1, i, i+1):
-                w = next(w for w in frames[f]["robots"] if w["slot"] == slot)
+            three = [next(w for w in frames[f]["robots"] if w["slot"] == slot) for f in (i-1, i, i+1)]
+            v = math.dist((three[0]["x"], three[0]["y"]), (three[2]["x"], three[2]["y"]))/2*job["fps"]
+            quick = min(float(rng.uniform(1.2, 2.2)), max(1., 5./v)) if v > .3 and rng.random() < .25 else 1.      # some go faster than they did, up to 5 m/s: longer streaks
+            for f, w in zip((i-1, i, i+1), three):
+                w = {**w, "x": q["x"]+(w["x"]-q["x"])*quick, "y": q["y"]+(w["y"]-q["y"])*quick}
                 R = RS.rotation(w["yaw"], w["pitch"], w["roll"])@RS.rotation(turn, 0, 0)
                 near.append([bf[f], w["x"], w["y"], w["z"], math.atan2(R[1, 0], R[0, 0]), math.asin(max(-1, min(1, -R[2, 0]))), math.atan2(R[2, 1], R[2, 2])])
             stand(b["name"], n, b["parts"], b["mats"], i, near)
@@ -491,6 +588,18 @@ def broadcast_look(pictures, crf, folder):
     return out
 
 
+def streak(meta, r, cam):
+    """How far the robot smears in the picture while the shutter is open, in pixels (half a video frame)."""
+    slot = meta["slots"][r["n"]]
+    p = np.array([[next(q[c] for q in f["robots"] if q["slot"] == slot) for c in "xy"]+[.1] for f in meta["near"][str(r["index"])]])
+    went = math.dist(p[0][:2], p[2][:2])/2
+    if went < 1e-4:
+        return 0.
+    uv = SC.project(cam, p[[0, 2]])
+    drawn = r["speed_fps"]*.3048/meta["job"]["fps"]                    # some were drawn faster than they went
+    return float(np.linalg.norm(uv[1]-uv[0]))/2*drawn/went*.5
+
+
 def cut(a):
     jd, rd, out = Path(a.job), Path(a.render), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -506,7 +615,15 @@ def cut(a):
             return {}
         field = {**base["field"], "soft": float(rng.uniform(.0, .45)), "sharp": float(rng.uniform(.35, 1.1)), "sharp_radius": float(rng.uniform(.9, 1.3)),
                  "grain": float(rng.uniform(1., 2.8)), "quality": 0, "line_mix": float(rng.uniform(.4, .87))}
-        return {"common": {**base.get("common", {}), "glow": base.get("common", {}).get("glow", 0)*float(rng.uniform(.2, 1.))}, "field": field}
+        common = {**base.get("common", {}), "glow": base.get("common", {}).get("glow", 0)*float(rng.uniform(.2, 1.))}
+        if rng.random() < .15:
+            field["soft"] = float(rng.uniform(.45, .8))
+        if rng.random() < .2:                                        # washed out: less contrast, blacks lifted
+            style = {**common, **field}
+            k, lift = float(rng.uniform(.7, .92)), float(rng.uniform(8, 36))
+            field["gain"] = [v*k for v in style.get("gain", [1., 1., 1.])]
+            field["offset"] = [v*k+lift for v in style.get("offset", [0., 0., 0.])]
+        return {"common": common, "field": field}
     cols = [np.array(v[::-1])*255 for v in meta["id_colors"]]
     raw, ids = [], []
     drawn = [i for i in meta["frames"] if (rd/f"beauty_{i:05d}.png").exists() and (rd/f"id_{i:05d}.png").exists()]
@@ -521,9 +638,9 @@ def cut(a):
         look = looks()
         raw.append(FC.finish_view(img, look, "field", meta["source"][str(i)], lab, c, moving) if look else img)
         ids.append(lab)
-    crf = rng.integers(20, 28, len(raw)).tolist()
+    crf = rng.integers(20, 31, len(raw)).tolist()
     seen = dict(zip(meta["frames"], zip(broadcast_look(raw, crf, out), ids, crf)))
-    labels, tiles, blind = [], [], []
+    labels, tiles, blind, dim = [], [], [], []
     for r in sorted(meta["robots"], key=lambda r: (r["index"], r["n"])):
         img, lab, q = seen[r["index"]]
         d = np.abs(lab.astype(int)-cols[r["n"]]).sum(2) < 120
@@ -554,13 +671,21 @@ def cut(a):
         x0, y0, x1, y1 = max(0, int(box[0]-mx)), max(0, int(box[1]-my)), min(1920, int(box[2]+mx+1)), min(540, int(box[3]+my+1))
         name = f"{meta['event']}_{a.seed}_{r['index']:05d}_{r['n']}.png"
         crop = img[y0:y1, x0:x1]
-        best = max((s["visible"] for s in sides if s["facing"] > .3), default=0)
+        best = max((s["visible"] for s in sides if s["facing"] > .2), default=0)
         shows = max((s["visible"] for s in sides if s["facing"] > 0), default=0)
         if best < a.min_visible and shows > .02:                     # half hidden: neither a fair example nor an empty one
             continue
-        (labels if best >= a.min_visible else blind).append((best, crop, dict(file=name, simulated=True, match_poses=meta["match"], readable=bool(best >= a.min_visible), number=r["number"], alliance=r["alliance"], cloth=r["cloth"], box=box, box_whole=r["box_whole"], crop=[x0, y0, x1, y1],
+        # the best side's digits: width and height in pixels, and how much of a digit the movement smears over
+        size = [(s["px"][0]/max(1, sum(map(len, s["number"]))), s["px"][1]) for s in sides if s["px"] and s["visible"] == best and s["facing"] > .2]
+        dw, dh = max(size, default=(0., 0.))
+        smear = streak(meta, r, cam)
+        clear = bool(best >= a.min_visible and dw >= 3.8 and dh >= 6.5 and smear < .85*dw)
+        (blind if best < a.min_visible else labels if clear else dim).append((best, crop, dict(file=name, simulated=True, match_poses=meta["match"], readable=bool(best >= a.min_visible), clear=clear, digit_px=[round(dw, 1), round(dh, 1)], smear_px=round(smear, 1), number=r["number"], alliance=r["alliance"], cloth=r["cloth"], box=box, box_whole=r["box_whole"], crop=[x0, y0, x1, y1],
                            heading_deg=r["heading_deg"], bumper_uv=r["bumper_uv"], field_xy_m=[round(r["x"], 3), round(r["y"], 3)], speed_fps=r["speed_fps"],
                            visible=best, sides=sides, style=r["style"], intake_gap_m=r["gap"], model=r["model"], crf=q)))
+    keep = min(len(dim), round(len(labels)*a.dim/(1-a.dim)))         # most pictures nobody could read are left out
+    print(len(labels), "clear,", len(dim), "too small or smeared, of these kept", keep)
+    labels += [dim[i] for i in rng.permutation(len(dim))[:keep]]
     few = min(len(blind), round(len(labels)*a.hidden/(1-a.hidden)))
     labels += [blind[i] for i in rng.permutation(len(blind))[:few]]
     for best, crop, row in labels:
@@ -601,18 +726,21 @@ def main():
     j.add_argument("--at-least", type=int, default=5, help="robots of the wanted size a moment must have")
     j.add_argument("--apart", type=int, default=12, help="pictures between two moments")
     j.add_argument("--bodies", type=int, default=8, help="different machines for each of the six places")
-    j.add_argument("--uses", type=int, default=3, help="pictures one number is used in")
+    j.add_argument("--uses", type=int, default=1, help="pictures one number is used in")
     j.add_argument("--seed", type=int, default=1)
     j.add_argument("--percentage", type=int, default=100, help="size it will be drawn at: 100 is 1.3 times the broadcast's own scale")
     j.add_argument("--parts", type=int, default=4, help="write the job in this many smaller parts")
+    j.add_argument("--avoid", help="json list of numbers never to use (a reader's test numbers)")
+    j.add_argument("--fresh", help="folder of an earlier set of the same match: none of its moments again")
     j.add_argument("--cad", help="path of the field mesh as the drawing machine sees it")
     c = sub.add_parser("cut")
     c.add_argument("--job", required=True)
     c.add_argument("--render", required=True)
     c.add_argument("--out", required=True)
     c.add_argument("--seed", type=int, default=1)
-    c.add_argument("--min-visible", type=float, default=.4, help="leave out robots whose number shows less than this on its best side")
-    c.add_argument("--hidden", type=float, default=.08, help="share of crops with no part of the number showing, marked readable: false")
+    c.add_argument("--min-visible", type=float, default=.35, help="leave out robots whose number shows less than this on its best side")
+    c.add_argument("--hidden", type=float, default=.10, help="share of crops with no part of the number showing, marked readable: false")
+    c.add_argument("--dim", type=float, default=.12, help="share of crops whose digits are too small or too smeared to read, marked clear: false")
     c.add_argument("--sheet", type=int, default=48)
     a = ap.parse_args()
     (make_job if a.do == "job" else cut)(a)
