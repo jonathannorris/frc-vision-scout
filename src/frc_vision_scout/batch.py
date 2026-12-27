@@ -364,11 +364,15 @@ def save_status(st: dict) -> None:
     write_json_atomic(status_path(st["match"]), st)
 
 
-@contextlib.contextmanager
 def status_lock(m: str):
     """Held while a match's status.json is read, changed and written: two processes may note something about the same match (the season queue's
-    score bars beside its detections). The lock is on the match's folder, so no file is added to it."""
-    d = status_path(m).parent
+    score bars beside its detections)."""
+    return folder_lock(status_path(m).parent)
+
+
+@contextlib.contextmanager
+def folder_lock(d: Path):
+    """A lock on the folder itself, so that no file is added to it."""
     d.mkdir(parents=True, exist_ok=True)
     fd = os.open(d, os.O_RDONLY)
     try:
@@ -429,7 +433,7 @@ def stage_outputs(m: str, stage: str) -> list[Path]:
     if stage == "export":
         from .dashboard_export import DASH_DIR
 
-        return [DASH_DIR / m / "meta.json"]
+        return [DASH_DIR / m / "meta.json", DASH_DIR / m / "frames.json"]
     if stage in MATCHER_STAGES:
         from .identity_match import matcher_path
 

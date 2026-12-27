@@ -71,3 +71,29 @@ def test_what_the_process_beside_has_finished_by_the_end_of_a_step_is_safe(q):
     q.save(open_beside={"boot": SQ.boot_id(), "done": {m: [], n: []}}, open_step={"name": "names", "boot": SQ.boot_id(), "done": {}, "log_at": 0})
     q.close_step()
     assert q.state["open_beside"]["done"] == {m: ["detect"], n: []} and q.state["open_step"] is None
+
+
+def test_half_an_export_is_made_again_and_does_not_keep_the_queue_going_for_ever(q):
+    m = MS[0]
+    put(q, m, **{s: OK for s in SQ.FINAL_STAGES})
+    (q.dash / m).mkdir(parents=True)
+    (q.dash / m / "meta.json").write_text("{}")
+    for i in range(q.cfg["max_tries"]):
+        q.stage([m])
+        assert stages(q, m)["export"]["status"] == "interrupted" and q.left_out(m) == (i + 1 == q.cfg["max_tries"])
+        put(q, m, **{s: OK for s in SQ.FINAL_STAGES})      # exported again, and again without frames.json
+
+
+def test_half_a_staged_folder_makes_room(q, monkeypatch):
+    m = MS[0]
+    put(q, m, **{s: OK for s in SQ.FINAL_STAGES})
+    for d in (q.dash / m, q.staged_dir(m)):
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text('"old"' if d == q.staged_dir(m) else '"new"')
+    (q.dash / m / "frames.json").write_text("{}")
+    monkeypatch.setattr(q, "say_times", lambda m: None)
+    monkeypatch.setattr(q, "long_gaps", lambda d: None)
+    q.stage([m])
+    assert q.staged(m) and (q.staged_dir(m) / "meta.json").read_text() == '"new"' and not (q.dash / m).exists()
+    (aside,) = q.staged_dir(m).parent.glob(f".{m}.incomplete-*")
+    assert (aside / "meta.json").read_text() == '"old"'

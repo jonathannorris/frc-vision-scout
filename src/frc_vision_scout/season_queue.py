@@ -1258,10 +1258,15 @@ class Queue:
         """Complete matches into staged/: the folder appears whole or not at all."""
         for m in ms:
             src, dst = self.dash / m, self.staged_dir(m)
-            if dst.exists() or not self.ok(m, *FINAL_STAGES):
+            if self.staged(m) or not self.ok(m, *FINAL_STAGES):
                 continue
             if not all((src / f).exists() for f in ("meta.json", "frames.json")):
+                self.export_again(m)
                 continue
+            if dst.exists():                          # half a folder: it would be in the way for ever
+                aside = dst.with_name(f".{m}.incomplete-{int(time.time())}")
+                os.replace(dst, aside)
+                self.log(f"{m}: its folder in staged/ was not whole, put aside as {aside.name}")
             tmp = dst.with_name(f".{m}.tmp")
             shutil.rmtree(tmp, ignore_errors=True)
             tmp.mkdir(parents=True)
@@ -1277,6 +1282,17 @@ class Queue:
                 self.state["looks"] = {k: v for k, v in self.state["looks"].items() if k != m} | ({m: gaps} if gaps else {})
                 self.save()
             self.log(f"{m}: done" + (f", LOOK: {gaps}" if gaps else ""))
+
+    def export_again(self, m: str) -> None:
+        """Every stage is recorded as finished and a file of the export is not there: made again, and counted as a failed try, so that the queue cannot go round for ever."""
+        from .batch import folder_lock
+
+        p = self.out / m / "status.json"
+        with folder_lock(p.parent):
+            st = read_json(p) or {"stages": {}}
+            st["stages"]["export"] = {"status": "interrupted", "at": now(), "note": "a file of the export was missing"}
+            write_json(p, st)
+        self.failed(m, "export", "recorded as finished, but meta.json or frames.json is not there")
 
     def say_times(self, m: str) -> None:
         """One line on where the match's time went."""
