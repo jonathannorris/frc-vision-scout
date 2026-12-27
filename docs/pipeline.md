@@ -1931,6 +1931,11 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **Short last batches filled up** (`FRC_DETECT_FILL=1`, off by default). A match ends with up to four batches of an odd size (field picture, alliance views, those at half size,
   end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
   answers for the repeats are dropped. Off, because a batch of another size may be computed by another kernel: the last digit of a confidence can differ.
+- **The frames' way to the detector in more threads** (experiment 106, 27 Dec 2026). With the compiled network the detector's thread waited 4.8 of 24.6 s a match for frames.
+  The thread that decodes also put each picture in place and stood still while the search for fuel was more than 8 frames behind. Now the decoder has a thread of its own
+  (`FRC_DETECT_OFFLOAD` part `place`; `video.PLACE_AHEAD`, 8 pictures ahead of the next step), the search for fuel may be 40 frames behind (`one_pass.Fuel.WAIT`; 8 when
+  less than 4 GB of memory is free as a match begins), and in the split layout its two searches, alliance views and field picture, have a helper each (part `finders`). Same
+  pictures in the same order, same files. At most 250 MB more memory a match. `seconds_split.helper_wait.fuel` is time of the thread that places the pictures, not of the detector's.
 - **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards, off by default; experiment 106, 26 Dec 2026). PyTorch sends the network to the
   card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.84 to 1.57 ms a picture at 448 rows (1.38
   with `--mode balanced`). On 128 real pictures all 541 boxes of confidence 0.3 and more were found again, half of them within 0.02 px and 99 % within 0.5 px; a few

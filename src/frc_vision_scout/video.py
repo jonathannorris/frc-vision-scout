@@ -15,6 +15,7 @@ layout during the match ("later" in "broadcast"), the later frames are put back 
 from __future__ import annotations
 
 import os
+from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
@@ -24,9 +25,12 @@ import numpy as np
 
 from .config import DEFAULT_MATCH_ID, video_frame_step, video_path
 from .layout import as_before, match_spec, normalise
+from .parallel import offload, prefetch
 
 
 DECODE_THREADS = 4      # FRC_DECODE_THREADS=N; 0 = the decoder's own choice, a thread per processor thread, as before 23 Dec 2026
+
+PLACE_AHEAD = 8         # decoded frames (6 MB each) that wait for normalise() in the detector's pass
 
 
 FULL = (1920, 1080)     # the picture size every stage works in
@@ -143,7 +147,8 @@ def iter_frames_selected(
 
     Calls cap.grab() on every file frame (no per-frame seeking, so decoded pixels are bit-for-bit identical to
     iter_frames), and only calls cap.retrieve() and layout.normalise() on frames in `frames` (side_views: as there).
-    seen(frame_index, frame as broadcast, canonical frame): called for each before it is yielded; it must not change them.
+    seen(frame_index, frame as broadcast, canonical frame): called for each before it is yielded; it must not change them. With it the decoder works
+    in a thread of its own, at most PLACE_AHEAD frames ahead of normalise() and seen() (parallel.offload "place"): same frames, same order.
     """
     want = frozenset(int(f) for f in frames)
     if not want:
@@ -151,11 +156,15 @@ def iter_frames_selected(
     lo = min(want) if start is None else int(start)
     hi = (max(want) + 1) if stop is None else int(stop)
     spec = match_spec(match_id)
-    for idx, frame in _iter_raw(match_id, 1, lo, hi, want=want):
-        fr = frame if spec.standard else normalise(frame, spec, side_views)
-        if seen is not None:
-            seen(idx, frame, fr)
-        yield idx, fr
+    raw = _iter_raw(match_id, 1, lo, hi, want=want)
+    if seen is not None and offload("place"):
+        raw = prefetch(raw, PLACE_AHEAD)
+    with closing(raw):                    # the reader stops early: the decoder's thread ends now, not when somebody tidies up
+        for idx, frame in raw:
+            fr = frame if spec.standard else normalise(frame, spec, side_views)
+            if seen is not None:
+                seen(idx, frame, fr)
+            yield idx, fr
 
 
 def key_frames(match_id: str) -> dict[int, int]:

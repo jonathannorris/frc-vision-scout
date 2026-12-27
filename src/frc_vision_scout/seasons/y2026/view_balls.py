@@ -533,18 +533,34 @@ class Sightings:
     frame twice, as broadcast and in its place (layout.normalise). finish() keeps what a search would have kept."""
 
     def __init__(self, match_id: str, first: int, last: int, area: Area = SPLIT, raw: bool = False):
-        self.m, self.first, self.last, self.area, self.raw, self.run = match_id, first, last, area, raw, None
+        self.m, self.first, self.last, self.area, self.raw = match_id, first, last, area, raw
         self.field = area == SPLIT and field_wanted()
+        self.run = self.side = None            # the Pass of the area, and that of the field picture beside it
 
-    def add(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+    def _own(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
         if self.run is None:
-            self.run = Pass(self.first, self.last, [self.area], field=self.field, comb=self.raw and woven(self.m, self.first, self.last, self.area))
+            self.run = Pass(self.first, self.last, [self.area], comb=self.raw and woven(self.m, self.first, self.last, self.area))
         self.run.add(i, raw if self.raw else fr)
 
+    def _field(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+        if self.side is None:
+            self.side = Pass(self.first, self.last, [], field=True)
+        self.side.add(i, fr)
+
+    def feeds(self) -> list:
+        """What add() does, in parts that share nothing: each wants every frame in order and may have a thread of its own."""
+        return [self._own, self._field] if self.field else [self._own]
+
+    def add(self, i: int, raw: np.ndarray, fr: np.ndarray) -> None:
+        for f in self.feeds():
+            f(i, raw, fr)
+
     def finish(self) -> None:
-        if self.run is None or self.run.next <= self.last:
+        runs = [self.run, self.side] if self.field else [self.run]
+        if any(r is None or r.next <= self.last for r in runs):
             raise ValueError("the frames ended before the match")
-        _keep(self.m, self.first, self.last, [self.area], self.field, *_put_together([self.run.done()], [self.area], self.field, False))
+        got = [r.done() for r in runs]         # as one Pass over both: the finders in this order, the banner's grey from the field's
+        _keep(self.m, self.first, self.last, [self.area], self.field, *_put_together([([x for g in got for x in g[0]], *got[-1][1:])], [self.area], self.field, False))
 
 
 def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False,

@@ -1,6 +1,7 @@
 """Kept results (FRC_KEEP_SIGHTINGS, docs/vast-rematch.md): the shots stage's ball sightings are stored whole and read back the same, also without the video;
 the frame rate of a match whose video is gone comes from its status.json."""
 import json
+import threading
 from fractions import Fraction
 
 import pytest
@@ -238,6 +239,33 @@ def test_frames_that_another_reads_give_the_same_files(drawn, monkeypatch, raw):
         s.add(i, f if raw else None, None if raw else f)
     s.finish()
     assert {f.name: _content(f) for f in shots.glob("*_sightings.npz")} == want
+    for f in shots.glob("*_sightings.npz"):
+        f.unlink()
+    s = VB.Sightings(M, 200, 500, area, raw)                      # each part in a thread of its own, one well ahead of the other
+    feeds = s.feeds()
+    assert len(feeds) == (1 if raw else 2)
+
+    def feed(k):
+        for i in range(16, 690):
+            f = _frame(i)
+            feeds[k](i, f if raw else None, None if raw else f)
+        done.append(k)
+
+    done: list = []
+    threads = [threading.Thread(target=feed, args=(k,)) for k in range(len(feeds))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    assert len(done) == len(feeds)
+    s.finish()
+    assert {f.name: _content(f) for f in shots.glob("*_sightings.npz")} == want
+    if not raw:                                                    # one of the two did not get to the end of the match
+        s = VB.Sightings(M, 200, 500, area, raw)
+        for i in range(16, 690):
+            s.feeds()[0](i, None, _frame(i))
+        with pytest.raises(ValueError):
+            s.finish()
     s = VB.Sightings(M, 200, 500, area, raw)                      # not all of the match, or not from its beginning
     for i in range(16, 480):
         s.add(i, _frame(i), _frame(i))

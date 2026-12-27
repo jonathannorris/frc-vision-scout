@@ -22,6 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config as cfg
+from .parallel import offload
 
 ENV = "FRC_ONE_PASS"
 
@@ -105,9 +106,16 @@ class Inline:
         pass
 
 
-def helper(part: str, wait: int | None = None):
-    from .parallel import offload
+def memory_free() -> float | None:
+    """GB of memory the computer could still give (Linux; None: not known)."""
+    try:
+        with open("/proc/meminfo") as f:
+            return next(int(x.split()[1]) for x in f if x.startswith("MemAvailable:")) / 2**20
+    except (OSError, StopIteration, ValueError):
+        return None
 
+
+def helper(part: str, wait: int | None = None):
     return Behind(wait) if offload(part) else Inline()
 
 
@@ -243,19 +251,25 @@ class Balls:
 
 class Fuel:
     """The scoring counter's search for fuel in flight (view_launches.find_balls), which would read the video again. It wants every frame as it is decoded,
-    also as broadcast, so it is fed from the decoder's thread (seen()) and works in a helper of its own, at most WAIT frames behind; then the decoder waits,
-    and after the 40 frames decoded ahead the detector with it."""
+    also as broadcast, so it is fed as they come (seen()) and works in a helper of its own, in the split layout one for each of its two pictures, at most
+    WAIT frames behind; then the frames wait, and after the 40 kept ahead the detector with it."""
 
     name = "fuel"
-    WAIT = 8
+    WAIT, WAIT_LITTLE = 40, 8      # frames, 6 MB each: 250 MB at most, 200 more than before
+    ROOM = 4.0                     # GB of memory free at the start of a match, less: WAIT_LITTLE
 
     def __init__(self, m: str):
         from .seasons.y2026 import view_launches as VL
 
-        self.found, self.behind = VL.sightings(m), helper("fuel", self.WAIT)
+        self.found = VL.sightings(m)
+        self.feeds = self.found.feeds() if offload("finders") else [self.found.add]
+        free = memory_free()
+        self.behind = [helper("fuel", self.WAIT if free is None or free >= self.ROOM else self.WAIT_LITTLE) for _ in self.feeds]
 
     def seen(self, i, raw, fr):
-        self.behind.give(self.found.add, i, raw, fr)
+        one = raw if self.found.raw else fr      # only the picture it looks at waits: the other one would double the memory
+        for b, f in zip(self.behind, self.feeds):
+            b.give(f, i, one, one)
 
     def add(self, i, fr):
         pass
@@ -264,19 +278,21 @@ class Fuel:
         pass
 
     def finish(self):
-        self.behind.results()
+        for b in self.behind:
+            b.results()
         self.found.finish()
         return "ok"
 
     def spent(self) -> dict:
-        return {"waited": self.behind.waited}
+        return {"waited": sum(b.waited for b in self.behind)}
 
     def drop(self):
-        self.behind.drop()
+        for b in self.behind:
+            b.drop()
 
 
 class Taps:
-    """What detect.run feeds: every part, each on its own feet. seen() runs in the decoder's thread, add() in the detector's; flushed() in one helper thread behind it, at most
+    """What detect.run feeds: every part, each on its own feet. seen() runs in the thread that reads the video, add() in the detector's; flushed() in one helper thread behind it, at most
     WAIT batches of frames (100 MB each) late, so a part must not share what its two methods change."""
 
     WAIT = 2

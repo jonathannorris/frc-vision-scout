@@ -377,16 +377,19 @@ def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch)
     got = []
 
     class Found:
-        def __init__(self, bad=None):
-            self.bad = bad
+        def __init__(self, bad=None, raw=False):
+            self.bad, self.raw, self.lists = bad, raw, ([], [])
 
-        def add(self, i, raw, fr):
+        def add(self, i, raw, fr, to=0):
             if i == self.bad:
                 raise ValueError("no")
-            got.append((i, int(raw[0, 0, 0]), int(fr[0, 0, 0])))
+            self.lists[to].append((i, int((raw if self.raw else fr)[0, 0, 0])))
+
+        def feeds(self):
+            return [self.add, lambda *a: self.add(*a, to=1)]
 
         def finish(self):
-            got.append("kept")
+            got.extend([*self.lists, "kept"])
 
     monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: True)
     monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
@@ -397,17 +400,34 @@ def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch)
     for offload in ("", "off"):
         monkeypatch.setenv("FRC_DETECT_OFFLOAD", offload)
         got.clear()
-        monkeypatch.setattr(VL, "sightings", lambda m: Found())
-        t = one_pass.Taps("m", None)
-        for i, f in _frames(30):
-            t.seen(i, f, f + 1)
-        assert t.finish()["fuel"] == "ok" and got == [(i, i, i + 1) for i in range(30)] + ["kept"]
+        for raw in (True, False):              # the picture as broadcast, or in place; in the split layout two searches get it, each in order
+            got.clear()
+            monkeypatch.setattr(VL, "sightings", lambda m, raw=raw: Found(raw=raw))
+            t = one_pass.Taps("m", None)
+            for i, f in _frames(30):
+                t.seen(i, f, f + 1)
+            want = [(i, i + (not raw)) for i in range(30)]
+            assert t.finish()["fuel"] == "ok" and got == [want, [] if offload else want, "kept"]
+        got.clear()
         monkeypatch.setattr(VL, "sightings", lambda m: Found(bad=7))
         t = one_pass.Taps("m", None)
         for i, f in _frames(30):
             t.seen(i, f, f)
-        assert "ValueError: no" in t.finish()["fuel"] and got[-1] != "kept"
+        assert "ValueError: no" in t.finish()["fuel"] and not got
         t.drop()
+
+
+def test_little_memory_keeps_the_short_queue(monkeypatch):
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    found = types.SimpleNamespace(raw=False, feeds=lambda: [lambda *a: None], add=None)
+    monkeypatch.setattr(VL, "sightings", lambda m: found)
+    monkeypatch.delenv("FRC_DETECT_OFFLOAD", raising=False)
+    for free, want in ((None, 40), (12.0, 40), (3.5, 8)):
+        monkeypatch.setattr(one_pass, "memory_free", lambda free=free: free)
+        f = one_pass.Fuel("m")
+        assert f.behind[0].room._value == want
+        f.drop()
 
 
 def test_the_search_rides_along_only_with_the_kernels(monkeypatch):
