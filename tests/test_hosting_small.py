@@ -73,7 +73,8 @@ def test_the_local_server_answers_a_request_without_a_path():
     assert S.Handler.target(type("H", (), {"path": "*"})()) is None
 
 
-def test_names_on_the_landing_page_are_text_not_markup():
+def test_names_on_the_landing_page_are_text_not_markup(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "dashboard"))      # it imports sitemap.py beside it, as when it is run
     L = load("landing_bake", "dashboard/landing_bake.py")
     card = L.event_card("2026cmptx", "Science & <Technology>", {"matches": []}, {"matches": []})
     assert "Science &amp; &lt;Technology&gt;" in card and L.RAW == ROOT / "data" / "tba"
