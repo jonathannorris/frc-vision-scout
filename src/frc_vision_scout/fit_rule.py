@@ -292,6 +292,8 @@ def refit_at_centre(m: str, centre, source: str, p: dict = PARAMS) -> dict:
 def _detect_done(m: str) -> bool:
     from .config import OUT_DIR
 
+    if (OUT_DIR / m / "detections.csv").exists():      # also a detection run by hand, which no status.json tells of
+        return True
     st = _rj(OUT_DIR / m / "status.json", {}) or {}
     return ((st.get("stages") or {}).get("detect") or {}).get("status") in ("ok", "adopted")
 

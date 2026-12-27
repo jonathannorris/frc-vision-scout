@@ -207,6 +207,18 @@ def test_apply_does_not_refit_after_detection(monkeypatch, tmp_path):
     assert "detection already ran" in out["2026arc_qm7"]["reasons"][-1]
 
 
+def test_apply_does_not_refit_under_detections_no_status_tells_of(monkeypatch, tmp_path):
+    """detect run by hand: detections.csv is there, status.json is not"""
+    _setup(monkeypatch, tmp_path)
+    for i in range(6):
+        _write_fit(tmp_path, f"2026arc_qm{i + 1}", (8.3, -4.8, 3.5))
+    _write_fit(tmp_path, "2026arc_qm7", (8.3, -5.6, 4.1))
+    (tmp_path / "2026arc_qm7" / "detections.csv").write_text("frame\n")
+    monkeypatch.setattr(FR, "refit_at_centre", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no re-fit")))
+    out = FR.apply("2026arc", ["2026arc_qm7"], log=lambda s: None)
+    assert out["2026arc_qm7"]["decision"] == "review" and "detection already ran" in out["2026arc_qm7"]["reasons"][-1]
+
+
 def test_apply_never_judges_other_layouts(monkeypatch, tmp_path):
     _setup(monkeypatch, tmp_path)
     monkeypatch.setattr(L, "match_spec", lambda m: L.STANDARD)
