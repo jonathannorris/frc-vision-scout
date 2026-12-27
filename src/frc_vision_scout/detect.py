@@ -37,6 +37,8 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_BATCH     --batch    frames per network call (default 16 on the fast path, 8 otherwise)
     FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
+    FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
+                                    never meets a new size (fast path; default off: the last digit of a confidence may differ)
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
 
 Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
@@ -301,13 +303,22 @@ class YoloRobotDetector:
         """_batch_once, and the same batch again when the network's answer holds a number that is none (NaN, infinite). On 26 Dec 2026 the card gave
         one robot of 2026miken_qm29 no position in one picture, without any error and not when asked again; as one box without a position keeps
         batched_nms from removing any double, all 16 pictures of the batch had about 70 boxes instead of 7."""
+        n, crops = len(crops), self._filled(crops)
         for _ in range(3):
             out, fine = self._batch_once(crops)
             if fine:
-                return out
+                return out if n == len(crops) else out[:n]
             self.computed_again = getattr(self, "computed_again", 0) + 1
             print("detector: a number that is none in a batch, computed again", flush=True)
         raise ArithmeticError("the detector's network gives numbers that are none, three times for the same pictures")
+
+    def _filled(self, crops: list) -> list:
+        """FRC_DETECT_FILL: the last picture again and again up to whole batches. A match ends with up to four odd sizes (field picture, alliance views, the
+        same at half size, end views), and ROCm prepares its kernels anew for every size it has not met. Every picture is judged alone, but a batch of
+        another size may take another kernel, which rounds otherwise."""
+        if not _env_flag("FRC_DETECT_FILL"):
+            return crops
+        return crops + crops[-1:] * (-len(crops) % self.default_batch())
 
     def _batch_once(self, crops: list[np.ndarray]) -> tuple[list[np.ndarray], bool]:
         """Per frame an (n, 8) float32 array x0, y0, x1, y1, conf, cls, kx, ky (band coordinates). Same selection as

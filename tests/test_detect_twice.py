@@ -70,3 +70,26 @@ def test_the_second_answer_is_compared_and_not_written(video, monkeypatch):
     with pytest.raises(ArithmeticError, match=f"m, frames {f} to {f + 15}"):
         detect.run("m", det=_Det(wrong=[f]), prefetch=False)
     assert not p.exists()
+
+
+def test_a_short_batch_is_filled_up_only_on_request(monkeypatch):
+    seen = []
+
+    def bare():
+        d = detect.YoloRobotDetector.__new__(detect.YoloRobotDetector)
+        d.fast = True
+        d._batch_once = lambda crops: (seen.append(list(crops)), ([np.full((1, 8), c, np.float32) for c in crops], True))[1]
+        return d
+
+    monkeypatch.delenv("FRC_DETECT_FILL", raising=False)
+    monkeypatch.delenv("FRC_DETECT_BATCH", raising=False)
+    want = bare()._detect_batch_fast([1, 2, 3])
+    assert seen.pop() == [1, 2, 3]
+    monkeypatch.setenv("FRC_DETECT_FILL", "1")
+    crops = [1, 2, 3]
+    got = bare()._detect_batch_fast(crops)
+    assert seen.pop() == [1, 2] + [3] * 14 and crops == [1, 2, 3]
+    assert len(got) == 3 and all(np.array_equal(a, b) for a, b in zip(got, want))
+    assert len(bare()._detect_batch_fast(list(range(16)))) == 16 and len(seen.pop()) == 16
+    monkeypatch.setenv("FRC_DETECT_BATCH", "8")            # the end views always collect 16
+    assert len(bare()._detect_batch_fast(list(range(9)))) == 9 and len(seen.pop()) == 16

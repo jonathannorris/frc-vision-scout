@@ -1909,6 +1909,9 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   pass while the card waited. Now they share the pictures, a helper thread searches each one as it arrives (`FRC_DETECT_OFFLOAD` part `tags`), and at the end only the
   fitting is left. On the Mac, one thread, that part of the pass fell from 12 to 13 seconds a match to 5 seconds beside the pass and 1 to 1.6 at its end. The cameras were equal to
   the byte on the 24 pictures of five split-layout videos (three real, two simulated), each also made brighter and darker so that every way of `place` was used.
+- **Short last batches filled up** (`FRC_DETECT_FILL=1`, off by default). A match ends with up to four batches of an odd size (field picture, alliance views, those at half size,
+  end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
+  answers for the repeats are dropped. Off, because a batch of another size may be computed by another kernel: the last digit of a confidence can differ.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are
