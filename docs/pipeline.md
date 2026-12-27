@@ -2166,6 +2166,9 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   40 % more processor time for the same pictures.
 - **The shot counter's balls are looked for early**, on a processor worker while the card reads the match (`batch.task_balls`). Needs
   `FRC_KEEP_SIGHTINGS=1` and two workers; `FRC_BALLS_EARLY=0` switches it off.
+- **What a finder needs of the machine's memory** (27 Dec 2026, home PC, a broadcast with two alliance cameras): its worker process 3.4 to 3.6 GB of its own at the
+  peak. About 1 GB of that comes with the first convolution in PyTorch (MIOpen), and 0.5 GB are whole frames on their way. `FRC_DETECT_AHEAD=N` says how many frames the
+  decoder may keep ready (40; the boxes do not depend on it). The batch's main process no longer loads torch, which was another 0.4 GB for each finder.
 - **The bumper reader** scores a number and all its token splits side by side, on the same keys and values, and looks at the vocabulary in slices:
   5 % less card time, 1.8 instead of 3.6 GB of the card.
 - **NVIDIA cards** (`gpu_share.prepare`): the processor sleeps while it waits for the card (`FRC_GPU_WAIT=spin`: as before), and PyTorch's memory
