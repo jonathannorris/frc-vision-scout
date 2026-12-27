@@ -927,13 +927,16 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
                   end_reads: list | None = None) -> dict:
     """end_reads (FRC_IDENTITY_ENDVIEW): end-camera reads, appended after the field reads; the settings then give
     read_margin = the lower of the two margins (load_auto filters by it) plus field_read_margin / end_read_margin."""
+    from .identity_weak import replace
+
     od = out_dir(match_id)
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
     cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "unlikely", "by_splits") if c in sc] \
         + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
-    sc[cols].to_csv(od / SCORES_FILE, index=False)
+    (od / READS_FILE).unlink(missing_ok=True)      # written last: both files there = both of this reading
+    replace(od / SCORES_FILE, lambda p: sc[cols].to_csv(p, index=False))
     per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
     st = {k: s[k] for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin", "fill_margin")}
     if s.get("splits", "own") != "own":
@@ -951,7 +954,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
                     f"scored crop is in {SCORES_FILE}."),
            "automatic": True, "model": s["model"], "teams": teams, "settings": st,
            **meta, "n_reads": len(reads), "reads_per_team": per_team, "reads": reads}
-    (od / READS_FILE).write_text(json.dumps(doc, indent=1))
+    replace(od / READS_FILE, lambda p: p.write_text(json.dumps(doc, indent=1)))
     return doc
 
 
@@ -1220,7 +1223,10 @@ def load_auto(match_id: str, read_margin: float | None = None) -> dict | None:
 
     scores = effective(pd.read_csv(od / SCORES_FILE)) if (od / SCORES_FILE).exists() else None
     if read_margin < float(st.get("read_margin", read_margin)) and scores is not None:
-        reads = reads_from_scores(scores, read_margin)
+        # the scores file holds the field view alone: the end views' reads are only in the list
+        seen = {(r["frame"], r["team"], r["u"], r["v"]) for r in doc["reads"]}
+        reads = [r for r in doc["reads"] if r["margin"] >= read_margin] \
+            + [r for r in reads_from_scores(scores, read_margin) if (r["frame"], r["team"], r["u"], r["v"]) not in seen]
     else:
         reads = [r for r in doc["reads"] if r["margin"] >= read_margin]
     st["read_margin_used"] = read_margin

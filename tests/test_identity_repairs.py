@@ -85,3 +85,43 @@ def test_the_side_that_leads_by_metres_a_second(dirs, fps, drives):
     pd.DataFrame({"frame": fr, "slot": "R1", "x_m": 2 + speed * fr / (30 if fps > 26 else fps), "y_m": 4.0}).to_csv(cfg.out_dir("m") / "tracks.csv", index=False)
     D = pd.DataFrame({"frame": [60, 90], "slot": "R1", "angle": 0.0, "sure": 1, "quarter": 0, "front_p": 0.9})
     assert H.evidence("m", D, {}, fps)["R1"]["drive"] == [2 * drives, 0, 0, 0]
+
+
+# ------------------------------------------------------------------------------------------ files of one reading that belong together
+def field_scores(margins):
+    d = detections(len(margins))
+    return d.assign(n_windows=1, pred=1, second=2, margin=margins, cand1_score=0.0, cand2_score=0.0, cand3_score=0.0)
+
+
+def write(margins, end_reads=None, **s):
+    return I.write_outputs("m", field_scores(margins), TEAMS, {**I.DEFAULTS, "read_margin": 10.0, "end_margin": 10.0, "endview": end_reads is not None, **s}, {}, end_reads)
+
+
+def test_a_reading_that_stops_between_its_files_is_not_taken_for_whole(dirs, monkeypatch):
+    write([12.0, 3.0])
+    monkeypatch.setattr(I, "reads_from_scores", lambda *a: [])
+    monkeypatch.setattr(I.json, "dumps", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        write([2.0, 2.0])
+    od = cfg.out_dir("m")
+    assert pd.read_csv(od / I.SCORES_FILE).margin.tolist() == [2.0, 2.0]
+    assert not (od / I.READS_FILE).exists()                                # run() without force reads the match again
+    assert [p.name for p in od.iterdir()] == [I.SCORES_FILE]
+
+
+def test_marks_left_by_a_weak_step_that_was_stopped_are_taken_back(dirs):
+    from frc_vision_scout import identity_weak as IW
+
+    write([12.0, 6.0])
+    p = cfg.out_dir("m") / I.SCORES_FILE
+    pd.read_csv(p).assign(counts_as=[np.nan, 10.0]).to_csv(p, index=False)       # the scores were written, the list of reads was not
+    assert I.load_auto("m")["scores"].margin.tolist() == [12.0, 10.0]
+    IW.apply("m", "0", lone_top=0.0)
+    assert I.load_auto("m")["scores"].margin.tolist() == [12.0, 6.0]
+
+
+def test_a_lower_margin_keeps_the_end_views_reads(dirs):
+    end = {"frame": 0, "u": 700.0, "v": 90.0, "team": 5, "margin": 15.0, "alliance": "blue", "det_conf": 0.9, "box": [1, 1, 2, 2], "source": "automatic"}
+    write([12.0, 8.5, 3.0], [end, {**end, "team": 6, "margin": 11.0}])
+    got = lambda m: [(r["frame"], r["team"]) for r in I.load_auto("m", m)["reads"]]      # noqa: E731
+    assert got(10.0) == [(0, 1), (0, 5), (0, 6)] and got(8.0) == [(0, 1), (0, 5), (0, 6), (20, 1)] and got(12.0) == [(0, 1), (0, 5)]
