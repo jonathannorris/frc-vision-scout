@@ -1,6 +1,16 @@
 # Simulated match video with exact truth: findings
 
 **Videos:** every finished simulated video is on the public share bucket; the running list with links is [VIDEOS.md](VIDEOS.md).
+**Downloads for others:** exact data, training packages with masks, bumper pictures and the modelled people are listed in [DATA.md](DATA.md).
+
+**Settings** (environment variables, the same names as in the rest of the repository):
+
+| Variable | Names | Default |
+|---|---|---|
+| `FRC_SHARE_DIR` | the folder that holds `FRC Match Tracker Data` (FIRST's files under `field_assets_2026`, archives) and `FRC <year> Match Videos` | `~/nas/Backup` |
+| `FVS_PC` | the Linux PC with the graphics card, as in the ssh settings, for `render_on_pc.sh` and `render_clip_on_pc.sh` | `frc-pc` |
+
+Without FIRST's files `build_job.py` prints "plain stand-ins" and draws the signs without the logos.
 
 
 Status as of 12 Dec 2026: **two rounds complete** (the second, the field rebuilt to the official drawings and the
@@ -1662,7 +1672,7 @@ Durham, Daly and Einstein. No person has reviewed them.
 frame-to-frame noise on robots standing still, and the fix now in the scripts: `"field_aa":{"samples":16}` on the
 sequence field colour pass and `finish.py --steady-robots`. The ten Ontario matches were rendered again that way
 (field colour only, IDs and truth kept; packages `<match>_synthetic_s16.zip` under
-`/Volumes/2TB/frc-synth-work/s16/delivery/`, videos with `_s16` in the name). The raw alliance-camera colour
+`frc-synth-work/s16/delivery/` on the work disk, videos with `_s16` in the name). The raw alliance-camera colour
 pictures had been deleted after the first finish, so each new `broadcast.mp4` reuses those windows from the first
 video (a second encode, 43.4 to 46.6 dB by the agent's measure) through `finish.py --reuse-broadcast`. Keep the
 raw end-view colour if a match may need its field redone. Daly and Einstein use the screen layout, which the
@@ -2822,7 +2832,7 @@ against their lists (7,887 files, none differing). The Mac has 7.4 GB free.
 That includes every job folder (`job.json`, tags, test stills), the phone-sized overlay copies and the Python
 environment used once to convert the field's CAD (`synth_tools/cadenv`, 931 MB). To work on an old job again, bring
 its folder back first:
-`tar -xf "/Volumes/Backup/FRC Match Tracker Data/synthetic_20261212/mac_work_20261216/synth_20261212__<job>.tar" -C data/work/synth_20261212`.
+`tar -xf "<NAS share>/FRC Match Tracker Data/synthetic_20261212/mac_work_20261216/synth_20261212__<job>.tar" -C data/work/synth_20261212`.
 A pointer file, `MOVED_TO_NAS_20261216.txt`, is in each of the two folders.
 
 ### Speed experiment of 14 December: where a frame's time goes

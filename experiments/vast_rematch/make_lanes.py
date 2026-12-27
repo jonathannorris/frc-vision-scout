@@ -12,12 +12,14 @@ with the photos of the matches before them. The events are dealt out largest fir
 """
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+PC = os.environ.get("FVS_PC") or "frc-pc"      # the PC's name in the ssh settings
 SEED = ("match.json overlay.csv overlay_summary.json calibration.json status.json calibration_batch.json calibration_reuse_check.json landmarks.json "
         "landmark_picks.json no_show_checks.json bumper_reads.json other_camera.json").split()      # season_queue.SEED_FILES and the small SEED_OPTIONAL
 DROP = {"pack", "seed_from", "note", "hold", "ahead", "overlap_group", "keep_folders"}
@@ -32,7 +34,7 @@ def pull(entry: str, src: str, matches: list[str], to: Path) -> int:
     to.mkdir(parents=True, exist_ok=True)
     names = " ".join(f"{m}/{f}" for m in matches for f in SEED)
     cmd = f"cd {shlex.quote(src)} && for f in {names}; do [ -s $f ] && echo $f; done | nice -n 19 tar -chf - -T -"
-    p = subprocess.Popen(["ssh", "-n", "-o", "BatchMode=yes", "steammachine", cmd], stdout=subprocess.PIPE)
+    p = subprocess.Popen(["ssh", "-n", "-o", "BatchMode=yes", PC, cmd], stdout=subprocess.PIPE)
     if subprocess.run(["tar", "-xf", "-", "-C", str(to)], stdin=p.stdout).returncode or p.wait():
         sys.exit(f"{entry}: inputs not copied")
     missing = [m for m in matches if not all((to / m / f).exists() for f in SEED[:5])]

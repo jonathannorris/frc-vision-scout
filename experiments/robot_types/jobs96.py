@@ -1,12 +1,12 @@
 """jobs96.py <tables dir> <grade_h.pkl> <cams.json> <out jobs.pkl>: what to cut from every match with a kept video.
 H rows: heading crops (field camera) at launch moments (kind 0) and while driving (kind 1). V rows: pictures to look at (alliance views and field camera).
 Only robots whose name is graded confirmed at that frame."""
-import sys, json, lzma, pickle, collections, numpy as np
-sys.path.insert(0, "/Volumes/2TB/frc-match-tracker-data/work/exp95_orientation_20261222/scripts"); from orient95 import Cam, Z_C
+import os, sys, json, lzma, pickle, collections, numpy as np
+WORK = os.environ.get("FVS_WORK") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../data/work"); sys.path.insert(0, WORK + "/exp95_orientation_20261222/scripts"); from orient95 import Cam, Z_C
 T, GH, CJ, OUT = sys.argv[1:5]
 S = pickle.load(lzma.open(T + "/site96s.pkl.xz")); G = {}
 for q in GH.split(","): G.update(pickle.load(open(q, "rb")))
-C = json.load(open(CJ)); import os
+C = json.load(open(CJ))
 LIB = json.load(open(T + "/../wt/src/frc_vision_scout/view_camera_library.json"))["cameras"]
 PANE = dict(split=dict(red=(0, 540, 956, 1080), blue=(964, 540, 1920, 1080)), cmp2026=dict(blue=(0, 752, 935, 1080), red=(990, 752, 1920, 1080)))
 GFX = dict(split=[(450, 905, 1470, 1080), (20, 960, 240, 1022), (1680, 960, 1900, 1022), (290, 955, 362, 1022), (1558, 955, 1632, 1022)], cmp2026=[(505, 980, 1415, 1060), (1660, 1010, 1870, 1070)])

@@ -19,22 +19,32 @@ export const PAGES_ABOUT = [
   ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
   ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
 ];
-// the pictures our bumper-number reader learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site
+// the big simulated downloads are listed on the simulated matches' own page (and in experiments/synthetic/DATA.md)
+const SIM_MORE = "https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM";
+// the pictures our models learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site. TRAINING is the
+// bumper-number reader's set; MORE_TRAINING the robot finder's and the matcher's
 export const TRAINING = { base: "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/bumper-numbers-2026", mb: 2882, real: 454744, rendered: 29945, tars: ["real_strips_00.tar", "real_strips_01.tar", "real_strips_02.tar", "real_strips_03.tar", "real_strips_04.tar", "real_strips_05.tar", "real_strips_06.tar", "real_strips_07.tar", "real_strips_08.tar", "real_strips_09.tar", "real_strips_10.tar", "rendered_strips_00.tar", "rendered_pictures_00.tar", "rendered_pictures_01.tar"], tables: ["real_strips.csv.gz", "rendered_strips.csv.gz", "rendered_pictures.jsonl.gz"] };
-export const trainingScript = `BASE=${TRAINING.base}
+const parts = (name, n) => Array.from({ length: n }, (_, i) => `${name}_${String(i).padStart(2, "0")}.tar`), TRAINING_AT = TRAINING.base.replace(/\/[^/]+$/, "");
+export const MORE_TRAINING = [
+  { name: "robot-finder-2026", base: `${TRAINING_AT}/robot-finder-2026`, mb: 1721, pictures: 19227, tars: [...parts("field_real", 3), ...parts("hard_real", 1), ...parts("simulated", 3), ...parts("houston_real", 2)], tables: ["tiles.csv.gz"] },
+  { name: "robot-matcher-2026", base: `${TRAINING_AT}/robot-matcher-2026`, mb: 2001, pictures: 83031, tars: [...parts("plain", 5), ...parts("masked", 4)], tables: ["pictures.csv.gz"] },
+];
+export const trainingScript = `SET=bumper-numbers-2026   # or ${MORE_TRAINING.map((x) => x.name).join(", ")}
+BASE=${TRAINING_AT}/$SET
+mkdir -p $SET && cd $SET
 curl -O $BASE/SHA256SUMS
 awk '{print $2}' SHA256SUMS | while read f; do curl -C - -O "$BASE/$f"; done
 `;
-// Seconds a match, [step, where, seconds]: means of the PC's own logs for Chesapeake and Indiana (211 matches, 24 and 25 Dec 2026), rounded, timed
-// while other steps ran beside them. The fuel in flight is from Chesapeake only and the score bar from Indiana only: the other's log has no time for it.
+// Seconds a match, [step, where, RX 9070 XT (home PC), Mac mini M4], 27 Dec 2026, rounded means of the pipeline's own timing files. PC: 85 matches of 2026vtbur worked through as
+// a whole event (43.4 minutes, so 31 s a match) while other steps ran beside them. Mac mini: 2026vtbur_qm1 to qm6, one match at a time (340 s a match). Which way
+// the robots face comes out of the first step's pass on the PC and is a pass of its own on the Mac (18 s): counted in the first step for both.
 export const STEPS = [
-  ["Find the robots in the video", "Graphics card", 75],
-  ["Read the clock, score and fuel off the score bar", "Processor", 60],
-  ["Look for fuel in the air", "Processor", 50],
-  ["Read the bumper numbers", "Graphics card", 40],
-  ["Compare each robot with photos of its team's robot", "Graphics card", 12],
-  ["Follow each robot across the field", "Processor", 20],
-  ["Work out fuel and totals, and write the files", "Processor", 30],
+  ["Find the robots and fuel in the video", "Graphics card", 27, 235],
+  ["Read the clock, score and fuel off the score bar", "Processor", 16, 33],
+  ["Read the bumper numbers", "Graphics card", 3, 3],
+  ["Compare each robot with photos of its team's robot", "Graphics card", 8, 75],
+  ["Follow each robot across the field", "Processor", 10, 9],
+  ["Work out fuel and totals, and write the files", "Processor", 14, 10],
 ];
 const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
 const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
@@ -173,11 +183,13 @@ function save(name, text) {
 const columns = (title, cols) => `<details class="dt-cols"><summary>${title}</summary><dl>${cols.map(([k, what]) => `<div><dt>${k}</dt><dd>${esc(what)}</dd></div>`).join("")}</dl></details>`;
 const get = (kind) => `<span>Download </span>${kind}`;
 // the simulated matches (img/landing/sim.json, dashboard/sim_matches.py): the video, its exact data, and the real match it follows
+// a match of an earlier season (sim_past.json) has no score and no page here: its real match is on The Blue Alliance
 export function simItem(r, event, label) {
-  const name = `${event}, ${label}`, side = (a, b) => r.teams.slice(a, b).join(", ");
+  const name = `${event}, ${label}`, side = (a, b) => r.teams.slice(a, b).join(", "), score = (i) => (r.score ? ` <b>${r.score[i]}</b>` : "");
+  const real = r.score ? `href="/match/${encodeURIComponent(r.match)}"` : `href="https://www.thebluealliance.com/match/${encodeURIComponent(r.match)}" target="_blank" rel="noopener"`;
   return `<li class="dt-sim"><img src="/img/landing/sim_${esc(r.match)}.jpg" alt="" width="320" height="180" loading="lazy">
-    <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span> <b>${r.score[0]}</b><br><span class="blue">${esc(side(3, 6))}</span> <b>${r.score[1]}</b></p></div>
-    <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" href="/match/${encodeURIComponent(r.match)}" aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
+    <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span>${score(0)}<br><span class="blue">${esc(side(3, 6))}</span>${score(1)}</p></div>
+    <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
 }
 const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
 
@@ -185,7 +197,7 @@ export class DataView {
   constructor(app) { this.app = app; }
 
   async show() {
-    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null), loadJSON("/img/landing/sim.json").catch(() => [])]);
+    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims, simPast] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null), loadJSON("/img/landing/sim.json").catch(() => []), loadJSON("/img/landing/sim_past.json").catch(() => [])]);
     if (!figs) throw new Error("season_matches.json did not load");
     Object.assign(this, { season, figs, zips: (zips && zips.events) || {} });
     const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
@@ -207,6 +219,16 @@ export class DataView {
         <div><dt>totals.csv</dt><dd>Scoring attempts, fuel scored and passes per robot.</dd></div>
         <div><dt>match.json</dt><dd>Teams, when each part starts, and the score bar over time.</dd></div>
       </dl></details>
+` : ""}${simPast.length ? `<h3 class="dt-sub">Finals of 2025 and 2024</h3>
+      <p>Also drawn in Blender, on the fields of those seasons. Part of what the robots do was filled in by hand.</p>
+      <ul class="dt-list dt-sims">${simPast.map((r) => simItem(r, r.event, r.label)).join("")}</ul>
+      <details class="dt-cols"><summary>What is in the data of these finals</summary><dl>
+        <div><dt>positions.csv</dt><dd>Every robot in every video frame: where it is, its speed and heading, its lift and arm, what it holds, and its box in the video.</dd></div>
+        <div><dt>pieces.csv</dt><dd>Where every coral, algae or note is.</dd></div>
+        <div><dt>piece_list.csv</dt><dd>2025 only: one row per piece, with what was planned for it.</dd></div>
+        <div><dt>match.json</dt><dd>The teams. There is no score and no list of scoring attempts.</dd></div>
+      </dl></details>
+      <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 15 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
 ` : ""}
       <h2>Spreadsheets</h2>
       <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
@@ -234,21 +256,22 @@ export class DataView {
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
 
       <h2 id="dtTrain">Train your own model</h2>
-      <p>These are the pictures our bumper-number reader learned from, free to use for your own training: ${int(TRAINING.real)} real ones cut from match videos of 2026, and ${int(TRAINING.rendered)} drawn in Blender.</p>
-      <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve of the pictures: robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
-      <ul class="dt-list">${item("Read this first", "What is in each file, what the labels mean and who owns the pictures.", `<a class="dt-get main" href="${TRAINING.base}/README.md" target="_blank" rel="noopener">Read me</a>`)}${item("Labels of the real pictures", "Team number, alliance, match, and how clear the number is. 1.5 MB.", `<a class="dt-get" href="${TRAINING.base}/real_strips.csv.gz" aria-label="Download the labels of the real pictures, CSV">${get("CSV")}</a>`)}</ul>
-      <p>To download everything (${(TRAINING.mb / 1000).toFixed(1)} GB), run this in a terminal on a Mac or Linux:</p>
+      <p>These are the pictures our models learned from, free to use for your own training. Most are cut from match videos of 2026, the rest are drawn in Blender.</p>
+      <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve pictures of robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
+      <ul class="dt-list">${[[TRAINING, "Read bumper numbers", `${int(TRAINING.real)} real pictures of bumpers and ${int(TRAINING.rendered)} drawn ones, with team numbers.`], [MORE_TRAINING[0], "Find robots", `${int(MORE_TRAINING[0].pictures)} pictures of the field with a box around every robot, 8,023 of them drawn. For YOLO.`], [MORE_TRAINING[1], "Tell robots apart", `${int(MORE_TRAINING[1].pictures)} pictures of 497 teams' robots, each also with its number painted over.`]].map(([x, name, what]) => item(name, `${what} ${(x.mb / 1000).toFixed(1)} GB.`, `<a class="dt-get main" href="${x.base}/README.md" target="_blank" rel="noopener" aria-label="Read me: ${name}">Read me</a>`)).join("")}</ul>
+      <p>To download a set, run this in a terminal on a Mac or Linux:</p>
       <div class="dt-code dt-plain"><pre tabindex="0"><code>${esc(trainingScript)}</code></pre></div>
-      <details class="dt-cols"><summary>All files, one by one</summary><ul class="dt-notes">${[...TRAINING.tables, ...TRAINING.tars, "SHA256SUMS"].map((f) => `<li><a href="${TRAINING.base}/${f}">${f}</a></li>`).join("")}</ul></details>
-      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are small cut-outs of event broadcasts. The rights to that footage stay with its owners.</li></ul>
+      <details class="dt-cols"><summary>All files, one by one</summary>${[[TRAINING, "Read bumper numbers"], [MORE_TRAINING[0], "Find robots"], [MORE_TRAINING[1], "Tell robots apart"]].map(([x, name]) => `<p>${name}</p><ul class="dt-notes">${[...x.tables, ...x.tars, "SHA256SUMS"].map((f) => `<li><a href="${x.base}/${f}">${f}</a></li>`).join("")}</ul>`).join("")}</details>
+      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are cut-outs of event broadcasts. The rights to that footage stay with its owners.</li><li>People at the events can be seen in some pictures. Please do not use them to identify anybody.</li></ul>
 
       <h2 id="dtTime">How long a match takes</h2>
-      <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. The steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but several run at the same time.</p>
-      <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">Runs on</th><th scope="col">Time</th></tr></thead><tbody>${STEPS.map(([what, where, t]) => `<tr><th scope="row">${what}</th><td>${where}</td><td>${t} s</td></tr>`).join("")}</tbody></table>
+      <p>About 31 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. A Mac mini takes about 5.7 minutes, one match at a time.</p>
+      <p>The event we timed has only the field camera in its broadcast. Most events also show two alliance cameras. We use those too, so a match takes longer there. We have not timed one with the current software yet.</p>
+      <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">RX 9070 XT</th><th scope="col">Mac mini M4</th></tr></thead><tbody>${STEPS.map(([what, where, pc, mac]) => `<tr><th scope="row">${what}<small>${where}</small></th><td>${pc} s</td><td>${mac} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>31 s</td><td>340 s</td></tr></tfoot></table>
       <ul class="dt-notes">
-        <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory.</li>
-        <li>Times are averages over 211 matches from two events, processed in December 2026.</li>
-        <li>Events where we also use the two alliance cameras take longer.</li>
+        <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory. Average of 85 matches.</li>
+        <li>The Mac mini: the base model with the M4 chip and 16 GB of memory. Average of 6 matches. Our software is tuned for the PC, not for the Mac.</li>
+        <li>Both ran matches of the NE District UVM Event on December 27, 2026.</li>
         <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>
 

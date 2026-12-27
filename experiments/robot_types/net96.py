@@ -1,7 +1,7 @@
 """net96.py <in dir> <out dir>: exp 95's field network on the heading crops cut on the Mac (PC, CPU, one thread)"""
 import sys, os, glob, pickle, numpy as np, cv2, torch
-sys.path.insert(0, "/home/deck/exp95_orientation/scripts"); import net95 as N
-torch.set_num_threads(1); cv2.setNumThreads(1); net = N.get("/home/deck/exp95_orientation/nets/" + (sys.argv[3] if len(sys.argv) > 3 else "d4a") + "_field.pt"); os.makedirs(sys.argv[2], exist_ok=True)
+X95 = os.path.expanduser("~/exp95_orientation"); sys.path.insert(0, X95 + "/scripts"); import net95 as N
+torch.set_num_threads(1); cv2.setNumThreads(1); net = N.get(X95 + "/nets/" + (sys.argv[3] if len(sys.argv) > 3 else "d4a") + "_field.pt"); os.makedirs(sys.argv[2], exist_ok=True)
 for p in sorted(glob.glob(sys.argv[1] + "/*.pkl")):
     o = f"{sys.argv[2]}/{os.path.basename(p)}"
     if os.path.exists(o): continue

@@ -10,6 +10,7 @@
 # '{"engine":"CYCLES","device":"GPU","exposure":-5,"order":"sequence","cad_twin":true}': about 1.65 s a frame at
 # 16 samples and two-thirds size with the ID pass ("order":"sequence" is what keeps the scene loaded between frames).
 # VIDEO_WIDTH=1280 also writes the video that wide.
+PC="${FVS_PC:-frc-pc}"           # the Linux PC, as in the ssh settings
 set -eu
 NAME="$1"; TAG="$2"; EXTRA="${3:-{\}}"; START="${4:-0}"; CHUNK="${5:-100000}"
 J="data/work/synth_20261212/$NAME"
@@ -18,11 +19,11 @@ UNIT="frc-synth-$NAME-$TAG"
 BA_ON_PC="${BA_ON_PC:-ba}"
 NF=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["blender_frames"]))' "$J/job.json")
 python3 -c 'import json,sys; d=dict(engine="BLENDER_EEVEE",samples=16,tag=sys.argv[1]); d.update(json.loads(sys.argv[2])); print(json.dumps(d))' "$TAG" "$EXTRA" > "$J/params.json"
-ssh -o ConnectTimeout=10 steammachine "mkdir -p $R/tags frc-synth/code; if pgrep -af '[S]teamLaunch|[r]eaper.*AppId'; then echo 'a game is running: not rendering'; exit 9; fi"
-scp -q "$J/job.json" "$J/params.json" "steammachine:$R/"
-scp -q "$J"/tags/* "steammachine:$R/tags/"
-scp -q experiments/synthetic/baku_render.js steammachine:frc-synth/code/
-ssh steammachine 'cat > frc-synth/code/run_clip.sh; chmod +x frc-synth/code/run_clip.sh' <<'REMOTE'
+ssh -o ConnectTimeout=10 "$PC" "mkdir -p $R/tags frc-synth/code; if pgrep -af '[S]teamLaunch|[r]eaper.*AppId'; then echo 'a game is running: not rendering'; exit 9; fi"
+scp -q "$J/job.json" "$J/params.json" "$PC:$R/"
+scp -q "$J"/tags/* "$PC:$R/tags/"
+scp -q experiments/synthetic/baku_render.js "$PC":frc-synth/code/
+ssh "$PC" 'cat > frc-synth/code/run_clip.sh; chmod +x frc-synth/code/run_clip.sh' <<'REMOTE'
 #!/bin/sh
 # run_clip.sh <job> <tag> <frames> <first frame> <frames per run> [ba command]: one Baku run per chunk, same warm session.
 export PATH=$HOME/.local/bin:$PATH
@@ -40,8 +41,8 @@ done
 echo "finished $N frames" > "$JD/render_$TAG.done"
 $BA --session "clip_$1" session.shutdown >/dev/null 2>&1
 REMOTE
-ssh steammachine "systemd-run --user --collect --unit=$UNIT \$HOME/frc-synth/code/run_clip.sh $NAME $TAG $NF $START $CHUNK $BA_ON_PC"
-ssh -o ServerAliveInterval=30 steammachine "until [ -f $R/render_$TAG.done ] || ! systemctl --user is-active -q $UNIT; do sleep 10; done; cat $R/render_$TAG.done 2>/dev/null || echo 'service ended without finishing'; python3 -c 'import sys,json; d=json.load(open(sys.argv[1])); print(json.dumps(d.get(\"result\") or d.get(\"error\"))[:1500])' $R/last_run.json; ls $R/render_$TAG | wc -l; du -sh $R/render_$TAG"
+ssh "$PC" "systemd-run --user --collect --unit=$UNIT \$HOME/frc-synth/code/run_clip.sh $NAME $TAG $NF $START $CHUNK $BA_ON_PC"
+ssh -o ServerAliveInterval=30 "$PC" "until [ -f $R/render_$TAG.done ] || ! systemctl --user is-active -q $UNIT; do sleep 10; done; cat $R/render_$TAG.done 2>/dev/null || echo 'service ended without finishing'; python3 -c 'import sys,json; d=json.load(open(sys.argv[1])); print(json.dumps(d.get(\"result\") or d.get(\"error\"))[:1500])' $R/last_run.json; ls $R/render_$TAG | wc -l; du -sh $R/render_$TAG"
 mkdir -p "$J/render_$TAG"
-rsync -a "steammachine:$R/render_$TAG/" "$J/render_$TAG/"
+rsync -a "$PC:$R/render_$TAG/" "$J/render_$TAG/"
 uv run --no-sync python experiments/synthetic/finish.py --job "$J" --render "render_$TAG" --video --video-width "${VIDEO_WIDTH:-0}" | tail -3

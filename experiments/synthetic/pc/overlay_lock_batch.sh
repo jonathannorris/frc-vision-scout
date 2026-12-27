@@ -3,7 +3,7 @@
 # the same arguments, release the lock. It waits as long as the lock is held and only ever removes the lock when its
 # own marker file is inside.
 #   systemd-run --user --collect --unit=synth-overlay ~/frc-synth/overlay/overlay_lock_batch.sh <args of overlay_batch.sh>
-LOCK=/home/deck/frc-cmp-lock
+LOCK="$HOME/frc-cmp-lock"
 cd ~/frc-synth/overlay || exit 1
 echo "waiting for the lock since $(date +%T)" > lock.log
 until mkdir "$LOCK" 2>/dev/null; do sleep 10; done

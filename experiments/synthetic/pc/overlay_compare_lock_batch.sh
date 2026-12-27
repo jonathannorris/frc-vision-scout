@@ -4,7 +4,7 @@
 # long as the lock is held and only ever removes the lock when its own marker file is inside.
 #   systemd-run --user --collect --unit=overlay-compare ~/frc-synth/overlay_compare/overlay_compare_lock_batch.sh \
 #       ./overlay_compare_batch.sh overlay_compare_20261218 compare [match ...]
-LOCK=/home/deck/frc-cmp-lock
+LOCK="$HOME/frc-cmp-lock"
 cd ~/frc-synth/overlay_compare || exit 1
 echo "waiting for the lock since $(date +%T)" > lock.log
 until mkdir "$LOCK" 2>/dev/null; do sleep 10; done

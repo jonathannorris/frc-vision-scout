@@ -2,7 +2,7 @@
 and the folder's own manifest.csv. Only videos that are there. Written new each time."""
 import csv, json, os, re
 from pathlib import Path
-L = Path(__file__).resolve().parent.parent / "lists"; D = Path("/Volumes/Backup/FRC Match Tracker Data/videos_r2_2026"); H = "event_key match_key comp_level set_number match_number youtube_id youtube_title upload_date file_name bytes duration_s fps resolution status".split(); rows = []
+L = Path(__file__).resolve().parent.parent / "lists"; D = Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC Match Tracker Data/videos_r2_2026"; H = "event_key match_key comp_level set_number match_number youtube_id youtube_title upload_date file_name bytes duration_s fps resolution status".split(); rows = []
 for d in sorted(D.glob("20* - *")):
     ev = d.name.split(" - ")[0]; rec = {v["key"]: v for v in json.loads((L / f"season_{ev}.json").read_text())["verified"]}; own = {r["file"]: r for r in csv.DictReader(open(d / "manifest.csv"))}
     for f in sorted(own, key=lambda f: (len(f), f)):

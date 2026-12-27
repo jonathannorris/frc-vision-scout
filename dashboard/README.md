@@ -44,7 +44,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 - **The clip.** `2026onnob_sf7m1` (Playoff 7 at North Bay), team 610, frames 4604 to 4903.
   `python3 dashboard/landing_clip.py [--video]` writes `img/landing/clip.json` (boxes, steadied boxes, positions, the
   red alliance's fuel, the match record) and, with `--video`, `clip.mp4` and two stills from the source video on the
-  NAS; run `landing_bake.py` after it, and again after that match is re-run. `js/landing.js` draws the boxes for the
+  NAS (share `FRC_SHARE_DIR`, default `~/nas/Backup`); run `landing_bake.py` after it, and again after that match is re-run. `js/landing.js` draws the boxes for the
   frame on screen. It fetches the clip whole and plays it from memory (`blob:`), because the host (Workers static
   assets) answers a request for part of a file with the whole file, which some versions of Safari refuse to play. With reduced
   motion or data saving nothing is downloaded until Play is pressed. `*.mp4` is git-ignored: `clip.mp4` was added with
@@ -405,12 +405,15 @@ itself, because Cloudflare refuses Python's default name.
 real match it follows. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
 --from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
 site: upload a new match's ZIP before the page that links to it goes live.
+Below them the finals of 2025 and 2024 (`img/landing/sim_past.json`, from `python3 dashboard/sim_matches.py --past [--stills]`): no score, because the video repeats the real
+match's, and "Real match" goes to The Blue Alliance. The bigger downloads (training packages, bumper pictures) are one link to the simulated matches' public page; the full list is
+[experiments/synthetic/DATA.md](../experiments/synthetic/DATA.md).
 
-**Train your own model** (after the script): the public training pictures of the bumper-number reader, `TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
+**Train your own model** (after the script): the public training pictures of our models, `TRAINING` and `MORE_TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
 the public clip bucket ([docs/training-data.md](../docs/training-data.md)), not on the site.
 
-**How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. Its figures are from
-before the small bumper reader and the fuel search in the detector's pass, so they are due for a new measurement.
+**How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. One column
+for the home PC (RX 9070 XT, 85 matches of a whole event) and one for a Mac mini M4 (six matches, one at a time), both of 27 Dec 2026; the comment above `STEPS` says how they were measured.
 
 **The ZIPs** are made by `python3 dashboard/event_zips.py`, after an export and before `hosting/sync.py`: `data/dashboard/downloads/<event>.zip`
 and the list of them, `downloads/index.json` (version = hash of the file, asked for with `?v=`). A rerun makes only the events that
@@ -880,7 +883,7 @@ dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall 
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
-dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json)
+dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json, sim_past.json)
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences

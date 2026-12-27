@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-X = Path(os.environ.get("X86", "/home/deck/exp86_sim_truth_eval"))
+X = Path(os.environ.get("X86", Path.home() / "exp86_sim_truth_eval"))
 OUT = Path(os.environ.get("X86_OUT", X / "data/out"))
 DASH = Path(os.environ.get("X86_DASH", X / "data/dash"))
 TRUTH = X / "truth"

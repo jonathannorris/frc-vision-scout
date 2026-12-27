@@ -2,17 +2,18 @@
 import os, sys, pickle, time, subprocess, re
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "threads;1"; os.nice(19)
 import numpy as np, cv2
-sys.path.insert(0, "/Volumes/2TB/frc-match-tracker-data/work/exp95_orientation_20261222/scripts"); from orient95 import Cam, Z_C
+WORK = os.environ.get("FVS_WORK") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../data/work"); sys.path.insert(0, WORK + "/exp95_orientation_20261222/scripts"); from orient95 import Cam, Z_C
 cv2.setNumThreads(1); PXM, W, H, CX, CY = 64., 120, 84, 60, 58; J = pickle.load(open(sys.argv[1], "rb")); OUT = sys.argv[2]; os.makedirs(OUT, exist_ok=True)
 def calm():
     while True:
-        f = int(re.search(r"(\d+)%", subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True).stdout).group(1)); l = os.getloadavg()[0]; s = os.statvfs("/Volumes/2TB"); g = s.f_bavail * s.f_frsize / 2**30
+        f = int(re.search(r"(\d+)%", subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True).stdout).group(1)); l = os.getloadavg()[0]; s = os.statvfs(WORK); g = s.f_bavail * s.f_frsize / 2**30
         if f >= 30 and l <= 7 and g > 6: return
         print("pause", f, "% free, load", round(l, 1), "disk", round(g), "GB", flush=True); time.sleep(20)
 def crop(im, x0, y0, x1, y1, lim):
     X0, Y0, X1, Y1 = (int(round(q)) for q in (x0, y0, x1, y1)); a = np.full((Y1 - Y0, X1 - X0, 3), 90, np.uint8); a0, b0, a1, b1 = max(X0, lim[0]), max(Y0, lim[1]), min(X1, lim[2]), min(Y1, lim[3])
     if a1 > a0 and b1 > b0: a[b0 - Y0:b1 - Y0, a0 - X0:a1 - X0] = im[b0:b1, a0:a1]
     return a
+SHARE = os.environ.get("FRC_SHARE_DIR") or os.path.expanduser("~/nas/Backup")      # the paths in the jobs file were written on the PC
 PANE = dict(split={1: (0, 540, 956, 1080), 2: (964, 540, 1920, 1080)}, cmp2026={2: (0, 752, 935, 1080), 1: (990, 752, 1920, 1080)})
 for m in open(sys.argv[3]).read().split():
     out = f"{OUT}/{m}.pkl"
@@ -22,7 +23,7 @@ for m in open(sys.argv[3]).read().split():
     want = {}
     for i, f in enumerate(h[:, 0].astype(int)): want.setdefault(f, []).append(("H", i))
     for i, f in enumerate(V[:, 0].astype(int)): want.setdefault(f, []).append(("V", i))
-    cap = cv2.VideoCapture(j["video"].replace("/home/deck/nas/Backup", "/Volumes/Backup"), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
+    cap = cv2.VideoCapture(re.sub(r"^/home/[^/]+/nas/Backup(?=/)", lambda _: SHARE, j["video"]), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
     if not cap.isOpened(): print(m, "NOT OPENED", flush=True); continue
     k = 2 if cap.get(5) > 45 else 1; pos = 0; hc = [None] * len(h); vj = [None] * len(V)
     for f in sorted(want):

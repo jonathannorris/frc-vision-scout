@@ -75,7 +75,8 @@ Other matches get their frames untouched, the same array. `FRC_DEINTERLACE=0` sw
   ([identity.md](identity.md#the-small-reader-experiment-106-25-dec-2026)). Without it, it needs the optional `transformers` dependency (`uv sync --extra identity`), the
   `microsoft/trocr-large-str` model in the Hugging Face cache (`HF_HOME`; about 2.4 GB), and in practice a CUDA or
   ROCm GPU.
-- The detector weights are not in the repository: `detect` loads `data/work/models/robot_pose.pt`.
+- The trained models are not in the repository. One command downloads them from Hugging Face into `data/work/models/`, where every stage looks for them ([models.md](models.md));
+  `detect` loads `robot_pose.pt` there.
 - The Blue Alliance read key goes in `.tba_key` in the project root (git-ignored). It is only needed by
   `frc_vision_scout.tba` and the dashboard export; the batch runner works from the cached TBA files in `data/tba/`.
 
@@ -1821,7 +1822,8 @@ uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by 
 ```
 
 (`uv run frc-vision-scout batch ...` is the same.) Videos are read in place from the NAS archive
-(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`). The batch writes nothing
+(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`, else
+`FRC <year> Match Videos` in the share `FRC_SHARE_DIR`, default `~/nas/Backup`). The batch writes nothing
 to the NAS; the [season queue](season-queue.md), which runs these stages in the background, stores a compared archive of each
 finished event there.
 Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no
@@ -2199,7 +2201,7 @@ team and match are chosen, so another crop takes its place. A team that would st
 | Earlier events' photos embedded with it (`library.csv`, `library.npz`) | `data/work/models/matcher/base_library/` |
 | The event photo store (written by the batch) | `data/work/library_match/` |
 
-These are model files outside the repository. `FRC_MATCHER_MODEL`, `FRC_MATCHER_CKPT`, `FRC_MATCHER_GATE`,
+These are model files outside the repository, [on Hugging Face](models.md) with an empty library. `FRC_MATCHER_MODEL`, `FRC_MATCHER_CKPT`, `FRC_MATCHER_GATE`,
 `FRC_MATCHER_BASE_LIBRARY` and `FRC_MATCHER_LIBRARY` point elsewhere. The DINOv2 base weights must be in the
 local Hugging Face cache (`HF_HOME`); nothing is downloaded.
 

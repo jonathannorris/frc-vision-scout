@@ -388,7 +388,7 @@ same robot, so identity can come from what a robot looks like rather than from r
 of an alliance's three robots a crop shows by comparing it with the event's library photos from other matches. All
 headline tests paint the bumper digits out of the crops. It is trained on a single AMD Radeon RX 9070 XT (16 GB).
 The four rounds ended on 12 Dec 2026. The pipeline uses a later training of the same recipe, with Houston crops added
-(83,038 images, 497 teams, experiment 56).
+(83,031 images, 497 teams, experiment 56).
 
 Training labels come from the pipeline's own identities where a confident read on the same track within 2 s backs
 them (round one: 75,163 crops from 561 matches); nobody checked those labels. The tests hold out whole matches and,
@@ -927,7 +927,7 @@ seen. The levels are therefore some points too high. The differences between the
 **When it runs.** The batch runner and the single-match command read with it when its file lies in `data/work/models/small_bumper_reader.pt`. Without the file the
 big text model reads as before. `FRC_IDENTITY_SMALL=off` keeps the big one although the file is there; `FRC_IDENTITY_SMALL=<file>` takes another file, and a missing one
 stops the run. Whoever asks for a big model by name (`FRC_IDENTITY_MODEL`) or for the cascade gets it. Each match's log says it: `[identify] read with the small
-bumper reader, <file> (sha256 e36bf86a)`, or `read with the big text model, ... (the small one: <reason>)`; `auto_reads.json` has it under `model`. The weights are not in git: they are
+bumper reader, <file> (sha256 e36bf86a)`, or `read with the big text model, ... (the small one: <reason>)`; `auto_reads.json` has it under `model`. The weights are not in git. The one in use is [on Hugging Face](models.md); all are
 on the NAS under `FRC Match Tracker Data/exp106_small_reader_20261225/`, to be copied to that place under that name: `night_20261227/look3.pt`, the
 [look-and-read network](#the-look-and-read-network-27-dec-2026), since 27 Dec 2026; before that `small_reader_20261225.pt`, the network described next.
 

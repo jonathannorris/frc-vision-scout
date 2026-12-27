@@ -4,14 +4,14 @@
     .venv/bin/python hosting/add_event.py 2026onwel 2026oncmp      # copy, event files, index
     .venv/bin/python hosting/add_event.py --no-copy 2026onwel      # event files and index only
     .venv/bin/python hosting/add_event.py 2026onham --skip 2026onham_qm15   # leave one match folder uncopied
-    .venv/bin/python hosting/add_event.py 2026onosh --from-dir "/Volumes/Backup/.../runs/durham/dashboard" \
+    .venv/bin/python hosting/add_event.py 2026onosh --from-dir "<NAS share>/.../runs/durham/dashboard" \
         --only 2026onosh_qm54 2026onosh_sf1m1                      # named matches from a folder on this Mac or the NAS
     python3 dashboard/event_zips.py && python3 hosting/sync.py --verify    # then publish (separate step)
 
 For each event key it:
   1. copies that event's match folders (<event>_<match>/frames.json and meta.json, nothing else) from the PC's
-     data/dashboard with rsync over ssh. Read only on the PC. The PC is woken with the steammachine skill's
-     `wake` script if it does not answer. With --from-dir the folders come from one or more folders on this Mac
+     data/dashboard with rsync over ssh. Read only on the PC. FVS_PC is its name in the ssh
+     settings; FVS_PC_WAKE a script that wakes it, run if it does not answer. With --from-dir the folders come from one or more folders on this Mac
      (a NAS share, an experiment's output) instead, also read only; --only limits either source to the named
      matches, so an export folder that also holds matches not ready to publish can be used as it is.
   2. writes data/dashboard/tba/<event>.json from The Blue Alliance with the project's own client
@@ -37,9 +37,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-PC = "steammachine"
-PC_DASH = "/home/deck/frc-match-tracker/data/dashboard/"
-WAKE = Path.home() / ".claude/skills/steammachine/wake"
+PC = os.environ.get("FVS_PC") or "frc-pc"
+PC_DASH = "frc-match-tracker/data/dashboard/"      # in the home folder there
+WAKE = os.environ.get("FVS_PC_WAKE")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 EVENT_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}$")
 
@@ -50,8 +50,11 @@ def pc_awake() -> bool:
 
 def copy_events(eks: list[str], dash: Path, skip: list[str] = (), only: list[str] = ()) -> None:
     if not pc_awake():
+        if not WAKE:
+            sys.exit(f"error: the PC ({PC}) does not answer (FVS_PC: its ssh name, FVS_PC_WAKE: a script that wakes it); nothing copied")
         print("PC does not answer; sending Wake-on-LAN", flush=True)
-        if not WAKE.exists() or subprocess.run([str(WAKE)]).returncode != 0 or not pc_awake():
+        wake = Path(WAKE).expanduser()
+        if not wake.exists() or subprocess.run([str(wake)]).returncode != 0 or not pc_awake():
             sys.exit("error: the PC did not wake; nothing copied")
     cmd = ["rsync", "-a", "-z", "-e", " ".join(SSH)]
     cmd += [f"--exclude={mid}/" for mid in skip]  # first matching rule wins, so these go before the includes

@@ -14,6 +14,15 @@ was entered by hand. The program is the [season queue](../../docs/season-queue.m
 | PC | `ctl` | `check`, `go <events>`, `status`, `pause`, `resume`, `stop`, `start`, `try` |
 | Mac | `bring.sh <event>` | the matches finished so far (`whole`: a finished event with all its files), compared by sha256, to `work/rematch_20261223/<event>` |
 
+Settings on the Mac (environment variables; the PC needs none, its places are in its home folder):
+
+| Variable | Names | Default |
+|---|---|---|
+| `FVS_PC` | the PC, as in the ssh settings | `frc-pc` |
+| `FVS_PROJECT` | the checkout that holds `data/tba` | the one the script is in |
+| `FVS_WORK` | the work folder with the experiments' folders and `models/` | `data/work` of that checkout |
+| `FRC_SHARE_DIR` | the NAS share that holds `FRC <year> Match Videos` and `FRC Match Tracker Data` | `~/nas/Backup` |
+
 `plan_provincials.json` is the plan of 23 December 2026: North Bay, then the provincials with North Bay's photos of this run (`photos.sh` makes that library and lets them start).
 
 **Which event next:** the best picture first (rule since 23 Dec 2026). Each new event gets one line when it arrives: picture size and frames a second, share of the floor in the picture and the camera's height (`fit_check.py`),

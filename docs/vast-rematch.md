@@ -19,7 +19,8 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 
 ## Step by step
 
-`W` is a work folder on the Mac's big disk, `R` stands for `python3 experiments/vast_rematch/remote.py --work $W`.
+`W` is a work folder on the Mac's big disk, `R` stands for `python3 experiments/vast_rematch/remote.py --work $W`. `FVS_PC`, `FVS_WORK` and `FRC_SHARE_DIR` name the PC, the work folder and the NAS share
+([defaults](../experiments/pc_rematch/README.md)).
 
 0. **Inputs that must exist.** The list is that of the re-match of 23 Dec 2026, which is done. On 27 Dec 2026 match data from before 23 December moved from the NAS to a private archive in the cloud,
    so look there for what is missing. On the NAS under `FRC Match Tracker Data`: `rerun_20261215/out` (score bars and checked fits of all Ontario

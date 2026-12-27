@@ -4,7 +4,7 @@
 # ever removes the lock when its own marker file is inside. Same as overlay_compare_lock_batch.sh, for ~/frc-synth/overlay_sim.
 #   systemd-run --user --collect --unit=overlay-sim ~/frc-synth/overlay_sim/overlay_sim_lock.sh \
 #       ./overlay_sim_batch.sh <NAS folder> <tag> job [job ...]
-LOCK=/home/deck/frc-cmp-lock
+LOCK="$HOME/frc-cmp-lock"
 cd ~/frc-synth/overlay_sim || exit 1
 echo "waiting for the lock since $(date +%T)" > lock.log
 until mkdir "$LOCK" 2>/dev/null; do sleep 10; done

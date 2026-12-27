@@ -2,7 +2,7 @@
 # data/tba, so no real schedule or official record is readable). Everything is read and written under $X only:
 # videos in $X/videos (simulated keys), outputs in $X/data. No NAS video tree (FRC_NAS_DIR points at an empty folder),
 # no matcher model or library set (the real photo library is out of the picture; main run = --identity-mode reader).
-X=/home/deck/exp86_sim_truth_eval
+X=$HOME/exp86_sim_truth_eval
 unset CUDA_VISIBLE_DEVICES HIP_VISIBLE_DEVICES
 source $HOME/frc-train/env.sh
 source $HOME/frc-train/identity/venv/bin/activate

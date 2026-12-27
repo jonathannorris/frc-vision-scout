@@ -1,12 +1,13 @@
 """The homepage clip: ten seconds of one real match (the broadcast's field camera) with the tracking data for the same frames.
 
     python3 dashboard/landing_clip.py [--video] [--data FOLDER]     then run landing_bake.py
+    FRC_SHARE_DIR: the NAS share with the match videos (default ~/nas/Backup)
 
 Playoff 7 at North Bay, following team 610 (slot R3): it collects fuel at midfield, drives over the bump and shoots."""
-import json, math, subprocess, sys
+import json, math, os, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; K = ROOT / "dashboard/img/landing"; D = Path(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else ROOT / "data/dashboard"; MID = "2026onnob_sf7m1"
-SRC = "/Volumes/Backup/FRC 2026 Match Videos/2026onnob - North Bay/2026onnob_sf7m1.mp4"
+SRC = str(Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC 2026 Match Videos/2026onnob - North Bay/2026onnob_sf7m1.mp4")
 # 8884 drives behind the blue hub at frame 134, and its recorded box stays over the empty bump until frame 159: not drawn
 LEAVE_OUT = {"B1": range(134, 160)}
 START, SECS, STILL = 4604, 10, 105   # STILL: a frame in which 610 is shooting (js/landing.js has the same number)

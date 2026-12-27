@@ -114,7 +114,7 @@ truth labels behind several of them were made by Claude agents from video frames
 | Detection | video, `detections.csv` | YOLO11s pose model, version 4 since 22 Dec 2026, trained here: two classes (red, blue) and a bumper-centre keypoint. Houston's layout has weights of its own. | On 372 mostly hard real frames, labelled by Claude agents: partly hidden robots found 83.3% of the time (version 3: 65.3%), clear ones 99.6 to 99.7%; 59 false boxes against 27. Over ten whole matches robots went unseen for 562 s against 777 s. It failed the false-box limit set beforehand and was adopted on the owner's 60 blind marks. Of robots without a detection in those frames, 98 were visible and 387 hidden or mostly hidden (counted with version 3). |
 | Alliance views | video, `view_cameras.json`, `view_detections.csv` | Each view's camera is placed from its AprilTags, also from a darkened copy and with the lens known from other events. Where an event's cameras stand in one place, one or two readable tags are enough. In the Houston layout the two side views are placed anew for every stretch in which they stand still; the queue does not start an event whose views have not been measured. Every robot box in an Ontario view counts as a measurement of place and name, not only those of hidden robots. | 61 of 72 real views without a camera now get one. On 20 simulated views the floor error is 0.3 ft at the median. All cameras together, 12 real matches: robots unseen 974 to 749 s. Side views, 17 matches: confirmed names +12.4%, unknown -32.1%, about 30 s a match. |
 | Bumper reader | crops, `auto_reads.json` | The default where its file lies: a small network trained here (2.5 million parameters), which reads the whole bumper at once ([identity.md](identity.md#the-small-reader-experiment-106-25-dec-2026)). Otherwise TrOCR large (published) with a small adapter trained here, each number scored two ways. Both choose among the scheduled team numbers. Weak reads that agree count together; one lone read against the rest does not count (small reader). | Small reader against the large one, 120 matches drawn at random: 92.1% of robot time confirmed, before 90.1%; 2 of 1,927 confirmed moments that could be read by eye were wrong, before 2 of 1,891; its probable names are wrong more often, 4.0% against 1.9%. The large one: 243 of 249 readable moments right on a nine-match truth set (10 Dec, old scoring). The second scoring gave 5.6% more confirmed names and 19% less unknown time on 18 fresh real matches, with no wrong name confirmed. |
-| Visual matcher | crops and photo library, `matcher/decision.json` | DINOv2 fine-tuned here on 83,038 images of 497 teams: which of the alliance's three robots does this one look like? A robot without a photo no longer stops it: its partners are named all the same, and photos of the season's other events help until there are own ones. | Bumper digits painted out, teams never seen in training: 97.9% per tracked robot in Ontario, 98.1% on a small Houston set. |
+| Visual matcher | crops and photo library, `matcher/decision.json` | DINOv2 fine-tuned here on 83,031 images of 497 teams: which of the alliance's three robots does this one look like? A robot without a photo no longer stops it: its partners are named all the same, and photos of the season's other events help until there are own ones. | Bumper digits painted out, teams never seen in training: 97.9% per tracked robot in Ontario, 98.1% on a small Houston set. |
 | Combined naming and grades | both, `identity.json`, `id_state` in the export | Rules: a confident read wins; else a clear matcher answer over the whole piece; else elimination or a vote. Every moment is graded confirmed, probable or unknown. | On 49 stretches the owner judged: 43 right, against 25 for the reader alone. On ten simulated matches the name shown is right 92.9% of the time. Shares per event: [README](../README.md#status-and-limits). |
 | Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for a team that was absent or stood hidden all match; bumper reads weigh as evidence, and a number that moves with its robot is binding; the alliance views count as equal witnesses of place and name (`track_joint.py`); Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: per event in the [README](../README.md#status-and-limits). Distance travelled read about 10% low in the one test made (14 Dec). With the alliance views as witnesses (22 Dec, 12 Ontario matches not used for tuning) robots go unseen for 23% less time; on a simulated match with new movement 0.5% of the robot time is lost and no name is wrong. |
 | Scoring and passes | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as the flight of a piece of fuel sent by a robot, thrown by a human player or leaving a hub. A scoring attempt is a piece of fuel sent at the own hub, in or not. | Sees 31 of 49 labelled pieces of fuel (63%) on ten truth-set matches; 84 of 99 reported scoring attempts (85%) are real. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected attempts are 76% of counted fuel overall, and 53% where one robot scores alone (29% at 5 or more fuel a second): dense streams are undercounted most. |
@@ -237,11 +237,27 @@ why many checks in these docs are described as made by a Claude agent.
 
 ### Processing time
 
-The target is one match length, about 160 s a match. Whole events are well under it. One match alone was not when it was last measured, on 23 Dec 2026.
+The target is one match length, about 160 s a match. Whole events are well under it.
 
-- **Now, on the home PC:** in a test on a one-camera event (25 Dec 2026, 10 matches named while 10 others were detected, small number reader) the two streams
-  together got through 124 matches an hour. Score bars and camera fits come on top, and events with alliance views take longer. Finding
-  the robots sets the pace now; before the small reader it was reading the bumpers ([pipeline.md](pipeline.md#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026)).
+- **Now, on the home PC** (RX 9070 XT, Ryzen 7 9800X3D, 16 GB): the 85 matches of the NE District UVM Event took 43.4 minutes on 27 Dec 2026, 31 s a match, from the
+  video to the files of the site, with the small number reader and the compiled detector. Its broadcast has only the field camera. Most events (33 of the 43 on
+  the site) also show two alliance cameras; those are used too and take longer, not yet timed with the present code. Finding the
+  robots in the next matches runs beside the naming of the last ones.
+- **On a Mac mini** (M4, 16 GB): 340 s a match on six matches of the same event, one at a time. PyTorch on Apple's graphics, the detector not compiled, the
+  matcher with 64 pictures at a time so that the memory holds. The pipeline is tuned for the PC, not for the Mac.
+
+| Seconds a match | RX 9070 XT, whole event | Mac mini M4, one at a time |
+|---|---|---|
+| Finding robots and fuel (with the headings pass) | 27 | 235 |
+| Checking the video and reading the score bar | 16 | 33 |
+| Number reader | 3 | 3 |
+| Photo matcher | 8 | 75 |
+| Tracker, both passes | 10 | 9 |
+| Scoring attempts, fuel, figures, export | 14 | 10 |
+| **Time a match** (the steps overlap) | **31** | **340** |
+
+Not in these times: the camera fits, made once an event, and the second look at the names.
+
 - **On a rented card** (23 Dec 2026, large number reader, everything read afresh, before the loops were rewritten in Blood):
 
 | | Time a match |

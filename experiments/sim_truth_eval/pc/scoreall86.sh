@@ -1,7 +1,7 @@
 #!/bin/bash
 # Experiment 86: every scoring table for one run.   bash scoreall86.sh [run name]   (no name = the main run)
 # CPU only, one thread. Reads X/data (or X/runs/<run>) and X/truth; writes X/tables[/<run>].
-X=${X86:-/home/deck/exp86_sim_truth_eval}; cd "$X" || exit 1
+X=${X86:-$HOME/exp86_sim_truth_eval}; cd "$X" || exit 1
 source scripts/env86.sh cpu
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 RUN=$1; R=""; [ -n "$RUN" ] && R="--run $RUN"

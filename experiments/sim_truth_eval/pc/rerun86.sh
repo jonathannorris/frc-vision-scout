@@ -11,7 +11,7 @@
 # Durham needs its hand picks: copy data/out/2026simosh_qm55/landmark_picks.json into the run's out folder first
 # (the script does it when the file exists; the picks are tag corners in the picture, so check them on a new render).
 set -u
-X=/home/deck/exp86_sim_truth_eval; L=/home/deck/frc-cmp-lock; cd $X
+X=$HOME/exp86_sim_truth_eval; L=$HOME/frc-cmp-lock; cd $X
 m=$1; vid=$2; run=$3; who=""; [ "${4:-}" = "--approve" ] && who=$5
 R=$X/runs/$run; mkdir -p $R/videos $R/out/$m $R/work $R/dash $R/tables $R/logs
 [ -e $R/work/models ] || ln -s $X/data/work/models $R/work/models

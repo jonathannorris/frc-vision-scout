@@ -9,7 +9,7 @@
 Offseason events (TBA event type in the cache data/tba) are skipped by prepare and run: config.event_excluded;
 FRC_INCLUDE_OFFSEASON=1 includes them again.
 
-Videos are read in place from the NAS archive (--nas, FRC_NAS_DIR, or the first existing of NAS_CANDIDATES):
+Videos are read in place from the NAS archive (--nas, FRC_NAS_DIR, or "FRC <year> Match Videos" in FRC_SHARE_DIR):
 <nas>/<event_key> - <name>/<tba_match_key>.<ext>, listed with its TBA match key and YouTube id in
 <nas>/manifest_all.csv. Nothing is ever written there. Match ids are full TBA match keys (2026onham_qm22). Teams and
 official fuel come from the TBA cache in data/tba/ (event__<event>__matches.json); no network, no TBA key.
@@ -78,7 +78,8 @@ from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_tr
 from .config import OUT_DIR, WORK_DIR
 from .seasons import AFTER_TRACK, YEAR
 
-NAS_CANDIDATES = (Path(f"/home/deck/nas/Backup/FRC {YEAR} Match Videos"), Path(f"/Volumes/Backup/FRC {YEAR} Match Videos"))
+# the NAS share: FRC_SHARE_DIR, else ~/nas/Backup
+NAS_CANDIDATES = (Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / f"FRC {YEAR} Match Videos",)
 STAGES = ("precheck", "overlay", "calibration", "detect", "track", *AFTER_TRACK)      # after the tracker: the season's own (seasons/)
 # with automatic team identification on (--identity / FRC_IDENTITY_AUTO=1): "identify" between detect and track
 STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
