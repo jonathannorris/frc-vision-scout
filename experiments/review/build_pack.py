@@ -275,14 +275,9 @@ def seed_records(event: str) -> pd.DataFrame:
 
 def video_of(m: str, seeded_from: str) -> str | None:
     ev = m.split("_")[0]
-    if ev == "2026dal":
-        pats = [f"{DATA}/videos_cmp2026/2026dal - */{m}.*"]
-    else:
-        pats = [f"{ROOT}/FRC 2026 Match Videos/{ev} - */{m}.*"]
-    for p in pats:
-        for f in sorted(glob.glob(p)):
-            if f.endswith((".mp4", ".webm", ".mkv", ".mov")):
-                return f
+    for f in sorted(glob.glob(f"{ROOT}/FRC 2026 Match Videos/{ev} - */{m}.*")):
+        if f.endswith((".mp4", ".webm", ".mkv", ".mov")):
+            return f
     return None
 
 
