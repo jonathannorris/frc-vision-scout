@@ -266,10 +266,30 @@ def _jpeg_size(data: bytes) -> tuple[int, int] | None:
 
 
 # ------------------------------------------------------------------------------------------------ export
+def check_out(lib: Path, out: Path, backup: Path | None = None) -> None:
+    """The folder at `out` is replaced as a whole and what was there is deleted: so it must be an earlier export (or nothing), and never lie in, on or
+    around the library, whose PNGs exist only once."""
+    a, b = lib.resolve(), out.resolve()
+    if a == b or a in b.parents or b in a.parents:
+        raise LibraryError(f"--out {out} and the library {lib} are the same folder or lie in one another: the export would replace the photos themselves")
+    if backup and (b == backup.resolve() or b in backup.resolve().parents):
+        raise LibraryError(f"--backup {backup} lies in {out}, which is replaced")
+    if not out.exists() or (out.is_dir() and not any(x.name != ".DS_Store" for x in out.iterdir())):
+        return
+    try:
+        old = json.loads((out / "index.json").read_text())
+        ours = {"library", "counts", "events", "jpeg"} <= set(old)
+    except (OSError, ValueError, TypeError):
+        ours = False
+    if not ours or (out / "index.csv").exists():
+        raise LibraryError(f"{out} is there and is no earlier export of this program: it would be deleted; give another --out")
+
+
 def build(lib: Path, approvals: Path | None, excludes: list[Path], exclude_map: Path | None, coverage: Path | None,
           out: Path, quality: int, max_px: int, workers: int, force: bool, allow_missing: bool, check: bool,
           backup: Path | None = None) -> dict:
     t0 = time.time()
+    check_out(lib, out, backup)
     log: list[str] = []
     photos = read_library(lib, log)
     excl = read_excludes(excludes, exclude_map, log)
