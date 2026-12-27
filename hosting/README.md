@@ -1,8 +1,9 @@
 # Hosting
 
 The dashboard is live at **https://frcscout.app**, in the owner's Cloudflare account. It was first deployed on 2026-12-04
-at another address, which since 2026-12-22 redirects to frcscout.app. Public: anyone with an address can open it. It asks
-search engines not to index it.
+at another address, which since 2026-12-22 redirects to frcscout.app. Public: anyone with an address can open it. Search
+engines may list the public pages (the owner's decision, 27 Dec 2026); `/review/*`, `/data/*` and `/review/api/*` send
+`X-Robots-Tag: noindex`.
 
 Two names are left open in this file. `<old address>` is the first address, the second `pattern` under `routes` in `wrangler.jsonc`.
 `<bucket>` is the bucket of the match data, `bucket_name` in the same file.
@@ -81,7 +82,7 @@ wrangler deploy
 ```
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
-(`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
+(`app.html`, `style.css`), `robots.txt` and `sitemap.xml`, every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
 page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) and the Teams page's icons
 (`img/teams/avatars.png` and `avatars.json`, only those two and only together) into `public/`, and writes `public/_redirects`
 (the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`,
@@ -114,6 +115,37 @@ Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of th
 Static files go out compressed (Brotli) to browsers that accept it, and so do the data files from the Worker.
 
 Wrangler uses the login from `wrangler login` (a browser sign-in; no token is kept in this project).
+
+## Markdown pages
+
+Since the release of `feat/markdown-pages`, a request whose `Accept` names `text/markdown` gets a page as short markdown with full links,
+at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/<key>`, `/teams`, `/team/<n>`, `/match/<id>`
+(with their tabs, which give the same text) and `/data`. `src/markdown.js` makes the text from the published JSON.
+
+- **How a request gets there.** A URL rewrite rule on the `frcscout.app` zone sends only such requests to `/_md/<the page's path>`, and
+  `run_worker_first` gives `/_md/*` to the Worker. Page views in a browser do not match the rule, so they still cost no Worker
+  request. (Listing the pages in `run_worker_first` instead would cost one per page view, and on the free plan a page would answer 429 once
+  the day's requests are used up.) Cloudflare's own "Markdown for Agents" needs a paid zone plan and converts the HTML, which for the app's pages is an empty shell.
+- **The rule** (Rules, Create rule, URL Rewrite Rule; phase `http_request_transform`; name `markdown_pages`). Rewrite rules are on every plan, 10 on
+  the free one, and this one needs no regular expression. Path: rewrite to, *Dynamic*, `concat("/_md", http.request.uri.path)`. Query: preserve. Expression:
+
+  ```
+  (http.host eq "frcscout.app" and http.request.method in {"GET" "HEAD"} and any(lower(http.request.headers["accept"][*])[*] contains "text/markdown") and (http.request.uri.path in {"/" "/data"} or starts_with(http.request.uri.path, "/event") or starts_with(http.request.uri.path, "/team") or starts_with(http.request.uri.path, "/match")))
+  ```
+
+  Release the Worker first, then make the rule: without the Worker part, such requests would get a 404. To turn the feature off, disable the rule.
+- **The Worker decides.** The rule only looks for the words; `wantsMarkdown` reads the `q` values. Markdown when `text/markdown` is named and not ranked below
+  HTML; else the HTML page, from the static files (binding `ASSETS`). `/_md/...` asked for without `text/markdown` is a 404. Unknown pages are a
+  404 in markdown. The review page and `/training` have no markdown.
+- **Headers.** `Vary: Accept` on both versions (`build.py`, `vary()`, for the HTML). The markdown takes the policy, referrer and indexing
+  headers from the HTML page at the same address, so a change in `build.py` covers both. It is kept for 60 s.
+- **Cost.** One Worker request per markdown page. Inside it the Worker reads the data files as `/data/` does, through the same cache.
+- **CPU.** The free plan allows 10 ms a request. Parsing `index.json` alone took 10 to 20 ms on the Mac, so the big files are read as text and only the entries a page
+  needs are cut out and parsed: 0.4 to 7 ms once warm, more on the first request of a new Worker instance. This relies on how the exporter
+  writes `index.json`, `season.json` and `season_matches.json`: without spaces, and with `match` first in a team's list, `season` first in a team's
+  numbers and `matches` first in an event's. `tests/hosting/markdown.test.mjs` compares the cut parts with the whole files.
+- **Test:** `node --test tests/hosting/*.test.mjs`, with `DASHBOARD_DATA=<folder>` where `data/dashboard` is not in the checkout (else the tests on real
+  files are skipped).
 
 ## Publish data (after an export)
 
@@ -192,7 +224,8 @@ python3 hosting/sync.py --verify                            # upload, then compa
 Then the homepage's counts and its team search list (since 24 Dec 2026 the hosting session does this itself):
 
 1. After `add_event.py`, run `python3 dashboard/landing_bake.py`.
-2. `git diff --stat` may show only `dashboard/index.html` and `dashboard/img/landing/teams.json`, and in `index.html` only the
+2. `git diff --stat` may show only `dashboard/index.html`, `dashboard/img/landing/teams.json` and `dashboard/sitemap.xml` (the
+   list of public pages, which `landing_bake.py` also writes: commit it with the other two), and in `index.html` only the
    counts may differ. If anything else changed, for example the bars of the latest events, stop: the website session looks at it.
 3. Run the page tests (`node --test tests/dashboard/*.test.mjs tests/hosting/*.test.mjs`), commit to main as "feat(dashboard):
    homepage counts with ...", and push: `git fetch` first, fast-forward only.
@@ -296,7 +329,8 @@ at that time.
 
 An unlisted page, `/review/` (on both addresses; the owner's link is `https://frcscout.app/review/#k=<key>`), for going
 through the bumper-reader-against-visual-matcher comparison videos with comments and verdicts per match. Not linked
-from the site, `noindex` like everything else.
+from the site, and the only page that sends `noindex` (`headers()` in `build.py`). `robots.txt` does not name it: that file
+is public, and a crawler told to stay away would never see the `noindex`.
 
 - **Page:** `build.py` copies the `.html`, `.js`, `.json` and `.css` files at the top of
   `experiments/synthetic/review/` into `public/review/` once `REVIEW_PAGE_LIVE = True` in `build.py`; until then
@@ -345,6 +379,7 @@ existing one still works). Every save and delete is also appended to the `histor
 ```
 hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding
 hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes, ZIPs (tests/hosting/)
+hosting/src/markdown.js  the pages as markdown for requests that ask for it (/_md/*, tests/hosting/)
 hosting/src/review_api.js  the review page's comments API (/review/api/*): key check, record checks, D1
 hosting/migrations/      D1 schema of the review comments (frc-review-notes)
 hosting/review_comments.py  read the review comments back (reads ../.review_key, never prints it)

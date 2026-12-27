@@ -1,0 +1,171 @@
+// hosting/src/markdown.js: which requests get markdown, the headers, unknown pages, and that its numbers are the site's own. Run: node --test tests/hosting/*.test.mjs
+// The numbers are checked on the real files in data/dashboard (or the folder in DASHBOARD_DATA); without them those tests are skipped.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import worker from "../../hosting/src/worker.js";
+import * as M from "../../hosting/src/markdown.js";
+import { SLOTS, sortIndex, toFt } from "../../dashboard/js/data.js";
+import { TBA, nickname } from "../../dashboard/js/tba.js";
+import { robotNumbers } from "../../dashboard/js/stats.js";
+import { teamEvents, throwsWords } from "../../dashboard/js/teampage.js";
+import { eventRows } from "../../dashboard/js/pages.js";
+import { fx, int } from "../../dashboard/js/home.js";
+
+const SITE = "https://frcscout.app", MD = { Accept: "text/markdown" }, root = new URL("../../", import.meta.url);
+const HTML_HEADERS = { "Content-Type": "text/html; charset=utf-8", Vary: "Accept", "Content-Security-Policy": "default-src 'self'", "Referrer-Policy": "strict-origin-when-cross-origin" };
+globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+function site(read) {
+  const asked = [], env = {
+    DATA: { get: async (k) => { asked.push(k); const b = read(k); return b && { body: new Response(b).body, size: b.length, httpEtag: '"x"', uploaded: new Date(0), httpMetadata: { contentType: "application/json" } }; } },
+    ASSETS: { fetch: async (r) => { const p = new URL(r.url).pathname; return p.startsWith("/img/") ? new Response(fs.readFileSync(new URL(`dashboard${p}`, root))) : new Response(r.method === "HEAD" ? null : `<html>${p}`, { headers: HTML_HEADERS }); } },
+  };
+  return { asked, ask: (path, headers = MD, method = "GET") => worker.fetch(new Request(`${SITE}/_md${path}`, { headers, method }), env, { waitUntil() {} }) };
+}
+
+// ------------------------------------------------------------------ a site with one event, one match and one team that has a troublesome name
+const slot = (n) => [n, n, n, n, null, null, n, n, "A", n, n, n, n, 0, n];
+const small = {
+  "index.json": { generated_at: "2026-12-26T00:00:00+00:00", matches: [{ id: "2026aa_qm1", exported_at: "2026-12-26T00:00:00+00:00", youtube_id: "abc", teams: { R1: "1", R2: "2", R3: "3", B1: "4", B2: "5", B3: "6" }, event_key: "2026aa", tba_match_key: "2026aa_qm1", tba_label: "Qual 1" }],
+    teams: { 1: [{ match: "2026aa_qm1", slot: "R1", alliance: "red" }] }, events: { "2026aa": { file: "tba/2026aa.json", name: "Aa Regional", short_name: "Aa", start_date: "2026-03-05", end_date: "2026-03-07" } }, season: { file: "season.json", version: "s1" }, season_matches: { file: "season_matches.json", version: "m1" } },
+  "season.json": { generated_at: "x", min_matches: 3, match_ids: ["2026aa_qm1"], season: { matches: 1, levels: { qm: 1, playoff: 0 }, totals: {}, teams: 1, events: 1 }, events: { "2026aa": { matches: 1, name: "Aa Regional", teams: 1 } }, teams: { 1: { season: { n: 1, fuel: null, fuel_lo: null, fuel_hi: null, auto: null, tele: null }, events: { "2026aa": { n: 1, fuel: null, fuel_lo: null, fuel_hi: null, auto: null, tele: null } } } } },
+  "season_matches.json": { slots: SLOTS, fields: ["fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s", "att", "att_lo", "att_hi", "att_few", "defd_s"], matches: { "2026aa_qm1": { bar: [1, 2], s: [slot(null), slot(1), slot(2), slot(3), slot(4), slot(5)] } } },
+  "tba/2026aa.json": { event: { name: "Aa Regional" }, teams: { 1: { nickname: "A | [b](http://x) <i>*c*" } }, matches: [], rankings: null },
+};
+const mini = (space) => site((k) => small[k] && JSON.stringify(small[k], null, space));
+
+test("Accept: markdown only when it is named and not ranked below HTML", () => {
+  for (const a of ["text/markdown", "Text/Markdown", "text/markdown, */*", "text/markdown, text/html, */*", "text/markdown;q=0.9, text/html;q=0.8", "text/html;q=0.5,text/markdown ; q=0.7", "text/markdown;variant=GFM"]) assert.equal(M.wantsMarkdown(a), true, a);
+  for (const a of ["", null, "*/*", "text/*", "text/html", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,*/*;q=0.8", "text/markdown;q=0", "text/html, text/markdown;q=0.9", "text/markdown;q=0.5, */*", "text/markdownx", "text/markdown;q=x"]) assert.equal(M.wantsMarkdown(a), false, String(a));
+});
+
+test("the answer's headers, for GET and HEAD, with the HTML page's policy", async () => {
+  const S = mini();
+  for (const method of ["GET", "HEAD"]) {
+    const r = await S.ask("/team/1", MD, method), want = { "content-type": "text/markdown; charset=utf-8", vary: "Accept", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'", "referrer-policy": "strict-origin-when-cross-origin", "access-control-allow-origin": null };
+    assert.equal(r.status, 200);
+    for (const [k, v] of Object.entries(want)) assert.equal(r.headers.get(k), v, k);
+    assert.equal((await r.text()) === "", method === "HEAD");
+  }
+  assert.equal((await S.ask("/events", MD, "POST")).status, 405);
+});
+
+test("a request that ranks HTML higher gets the page, one that never named markdown gets nothing here", async () => {
+  const S = mini(), r = await S.ask("/team/1", { Accept: "text/html, text/markdown;q=0.5" });
+  assert.deepEqual([r.status, r.headers.get("content-type"), r.headers.get("vary"), await r.text()], [200, "text/html; charset=utf-8", "Accept", "<html>/team/1"]);
+  for (const h of [{}, { Accept: "*/*" }, { Accept: "text/html" }]) assert.equal((await S.ask("/team/1", h)).status, 404);
+  assert.deepEqual(S.asked, []);
+});
+
+test("unknown pages are a 404 in markdown, and say nothing of what they are", async () => {
+  const S = mini();
+  for (const p of ["/x", "/review/", "/review", "/training", "/data/", "/data/index.json", "/event", "/event/2026zz", "/event/2026AA", "/event/2026aa/x", "/team/2", "/team/01", "/team/1x", "/match/2026aa_qm2", "/match/2026aa", "/match/2026aa_qm1/x", "/team/%", "/teams/1", '/match/2026aa_qm1","x'])
+    { const r = await S.ask(p); assert.deepEqual([r.status, r.headers.get("content-type")], [404, "text/markdown; charset=utf-8"], p); assert.doesNotMatch(await r.text(), /review/i); }
+  // a match whose file is in the bucket but which the site does not list
+  const hidden = site((k) => (k === "2026aa_qm9/meta.json" ? "{}" : small[k] && JSON.stringify(small[k])));
+  assert.equal((await hidden.ask("/match/2026aa_qm9")).status, 404);
+  assert.deepEqual(hidden.asked, ["index.json"]);
+});
+
+test("the tabs of a page are the same text; a name cannot be markup; not known is a dash, never 0", async () => {
+  const S = mini(), a = await (await S.ask("/team/1")).text();
+  for (const p of ["/team/1/", "/team/1/auto", "/team/1/matches"]) assert.equal(await (await S.ask(p)).text(), a, p);
+  assert.match(a, /^# Team 1, A \\\| \\\[b\\\]\(http:\/\/x\) \\<i\\>\\\*c\\\*$/m);
+  assert.match(a, /\| \[Qual 1\]\(https:\/\/frcscout\.app\/match\/2026aa_qm1\) \| – \| – \| – \| – \| – \| – \| – \| – \|/);
+  for (const p of ["/event/2026aa", "/event/2026aa/matches", "/events", "/"]) assert.equal((await S.ask(p)).status, 200, p);
+});
+
+test("files written with spaces give the same text", async () => {
+  for (const p of ["/", "/events", "/event/2026aa", "/team/1", "/teams"]) assert.equal(await (await mini(1).ask(p)).text(), await (await mini().ask(p)).text(), p);
+});
+
+test("without the data: 503; season numbers held back: the page without them", async () => {
+  assert.equal((await site(() => null).ask("/events")).status, 503);
+  const { season, season_matches, ...held } = small["index.json"], S = site((k) => (k === "index.json" ? JSON.stringify(held) : small[k] && JSON.stringify(small[k])));
+  assert.match(await (await S.ask("/team/1")).text(), /No numbers from video/);
+  assert.ok(!S.asked.includes("season.json"));
+  for (const p of ["/", "/events", "/teams", "/event/2026aa"]) assert.equal((await S.ask(p)).status, 200, p);
+});
+
+// ------------------------------------------------------------------ the real files
+const D = process.env.DASHBOARD_DATA ? new URL(`file://${process.env.DASHBOARD_DATA.replace(/\/?$/, "/")}`) : new URL("data/dashboard/", root);
+const has = fs.existsSync(new URL("index.json", D)), skip = has ? false : "no data/dashboard here", file = (k) => { try { return fs.readFileSync(new URL(k, D), "utf8"); } catch { return null; } };
+const real = site(file), json = (k) => JSON.parse(file(k)), text = async (p) => { const r = await real.ask(p); assert.equal(r.status, 200, p); return r.text(); };
+let app, season, figs;
+if (has) {
+  const index = sortIndex(json("index.json")), d = json("season_matches.json");
+  figs = Object.assign(d, { get: (id, s) => { const m = d.matches[id], i = d.slots.indexOf(s); return m && m.s[i] ? Object.fromEntries(d.fields.map((k, j) => [k, m.s[i][j]])) : null; } });
+  season = json("season.json"); app = { index, matchById: new Map(index.matches.map((m) => [m.id, m])) };
+  TBA.index = index; for (const [ek, e] of Object.entries(index.events)) TBA.events[ek] = json(e.file);
+}
+const rowsOf = (s, part) => s.split("\n").filter((l) => l.startsWith("| ") && l.includes(part)).map((l) => l.slice(2, -2).split(" | "));
+const TEAMS = ["1114", "610", "8349", "148", "9401"], EVENTS = ["2026oncmp", "2026oncmp2", "2026alhu", "2026arc"], MATCHES = ["2026oncmp_f1m2", "2026onnob_sf7m1", "2026txcmp2_qm6", "2026alhu_qm11", "2026oncmp2_qm75"];
+
+test("the parts cut out of the big files are what parsing the whole file gives", { skip }, () => {
+  const I = file("index.json"), S = file("season.json"), F = file("season_matches.json"), index = json("index.json"), raw = json("season_matches.json");
+  assert.deepEqual(M.indexEvents(I), index.events);
+  assert.deepEqual(M.seasonAll(S), season.season); assert.deepEqual(M.seasonEvents(S), season.events);
+  for (const ek of Object.keys(index.events)) assert.deepEqual(M.indexMatches(I, ek), index.matches.filter((m) => m.event_key === ek), ek);
+  const heads = M.seasonHeads(S); assert.equal(heads.length, Object.keys(season.teams).length);
+  for (const h of heads) for (const k of ["n", "fuel", "fuel_lo", "fuel_hi", "auto"]) assert.equal(h[k], season.teams[h.team].season[k], h.team);
+  let at = 0;
+  for (const t of Object.keys(season.teams)) { const p = M.seasonTeam(S, t, at); assert.deepEqual(p.v, season.teams[t], t); at = p.at; assert.deepEqual(M.indexTeam(I, t), index.teams[t]); }
+  assert.deepEqual(M.figuresOf(F, Object.keys(raw.matches)).matches, raw.matches);
+});
+
+for (const ek of EVENTS) test(`event ${ek}: its teams' numbers and its matches are the site's`, { skip }, async () => {
+  const s = await text(`/event/${ek}`), teams = Object.entries(season.teams).filter(([, t]) => t.events[ek]), rows = eventRows(app, ek), got = rowsOf(s, `${SITE}/team/`), head = rowsOf(s, "Scoring attempts")[0];
+  assert.equal(got.length, teams.length);
+  for (const [team, t] of teams) {
+    const v = t.events[ek], r = Object.fromEntries(got.find((x) => x[0] === `[${team}](${SITE}/team/${team})`).map((c, i) => [head[i], c]));
+    assert.equal(r.Fuel, v.fuel === null ? "–" : `${fx(v.fuel)} (${fx(v.fuel_lo)} to ${fx(v.fuel_hi)})`); assert.equal(r["Auto fuel"], fx(v.auto, 1));
+    assert.equal(r["Distance, ft"], fx(toFt(v.dist_m))); assert.equal(r["Top speed, ft/s"], fx(toFt(v.spd_p95), 1)); assert.equal(r["Scoring attempts"].replace("\\*", ""), fx(v.att, 1));
+  }
+  assert.deepEqual([...s.matchAll(/\/match\/([a-z0-9_]+)\)/g)].map((m) => m[1]), rows.filter((r) => r.t).map((r) => r.t.id)); // the same matches in the same order
+  for (const r of rows.filter((x) => x.o && x.o.red.score !== null)) assert.ok(rowsOf(s, r.t ? `/match/${r.t.id})` : `${r.label} (no replay)`).some((c) => c[3] === `${r.o.red.score}–${r.o.blue.score}`), r.label);
+});
+
+for (const team of TEAMS) test(`team ${team}: averages and matches are the site's`, { skip }, async () => {
+  const s = await text(`/team/${team}`), evs = teamEvents(app, team, figs).filter((e) => e.games.length), v = season.teams[team].season, all = rowsOf(s, "All | ")[0];
+  assert.ok(s.startsWith(`# Team ${team}, ${nickname(team)}`));
+  assert.deepEqual(all.slice(0, 4), ["All", int(v.n), `${fx(v.fuel)} (${fx(v.fuel_lo)} to ${fx(v.fuel_hi)})`, fx(v.auto, 1)]);
+  const games = evs.flatMap((e) => e.games), n = (x) => fx(x), got = rowsOf(s, `${SITE}/match/`);
+  assert.deepEqual(got, games.map((g) => [`[${g.label}](${SITE}/match/${g.id})`, g.res ? `${g.res} ${g.score}` : "–", g.fuel === null ? "–" : `${n(g.fuel)} (${g.lo} to ${g.hi})`, n(g.auto), g.attMin ? `at least ${Math.round(g.attMin)}` : n(g.att), n(g.def_s), n(g.defd_s), n(g.dist_m), n(g.dead_s)]));
+  const blind = throwsWords(games, app.matchById);
+  assert.equal(/no camera shows/.test(s), !!blind);
+});
+
+for (const id of MATCHES) test(`match ${id}: each robot's numbers are the site's`, { skip }, async () => {
+  const s = await text(`/match/${id}`), meta = json(`${id}/meta.json`), rows = s.split("## Robots")[1].split("\n").filter((l) => /^\| \[?[\dRB]/.test(l)).map((l) => l.slice(2, -2).split(" | "));
+  assert.equal(rows.length, 6);
+  SLOTS.forEach((slot, i) => {
+    const n = robotNumbers(meta, slot, figs), r = rows[i], or = (v, lo, hi) => (v === null ? "not known" : `${v} (${lo} to ${hi})`);
+    assert.ok(r[0].includes(meta.robots[slot].team), slot);
+    if (!n) { assert.match(r[3], /did not play|left out/); return; }
+    assert.equal(r[3], or(n.fuel, ...n.range.fuel)); assert.equal(r[4], or(n.auto, ...n.range.auto));
+    assert.equal(r[5], n.att === null ? "–" : n.few ? `at least ${n.att}` : `${n.att} (${n.range.att.join(" to ")})`);
+    assert.deepEqual([r[6], r[7]], [fx(n.def), fx(n.defd)]); assert.equal(r[8], n.ft === null ? "not known" : fx(n.ft));
+  });
+  assert.ok(s.includes(`red ${meta.tba.red.score} to blue ${meta.tba.blue.score}.`));
+});
+
+test("a match with parts that were not shown says so, and has no 0 for what is not known", { skip }, async () => {
+  for (const id of ["2026txcmp2_qm6", "2026alhu_qm11"]) { const s = await text(`/match/${id}`); assert.match(s, /not known either|not known\./); assert.doesNotMatch(s.split("## Robots")[1], /\| 0 \|/); }
+});
+
+test("the homepage, the lists and the data page", { skip }, async () => {
+  const h = await text("/"), a = season.season;
+  assert.ok(h.includes(`${int(a.matches)} matches, ${int(a.teams)} teams and ${int(a.events)} events`));
+  const e = await text("/events"); for (const ek of Object.keys(season.events)) assert.ok(rowsOf(e, `/event/${ek})`)[0][2] === int(season.events[ek].matches), ek);
+  assert.match(e, /\[Ontario Provincial Championship\]\(https:\/\/frcscout\.app\/event\/2026oncmp\)/);
+  const t = await text("/teams"); assert.equal(t.split("## All teams by number")[1].trim().split(", ").length, Object.keys(app.index.teams).length);
+  const best = Object.entries(season.teams).filter(([, x]) => x.season.n >= 3).sort((x, y) => y[1].season.fuel - x[1].season.fuel)[0][0]; assert.equal(rowsOf(t, "/team/")[0][1], `[${best}](${SITE}/team/${best})`);
+  const d = await text("/data"); for (const [ek, z] of Object.entries(json("downloads/index.json").events)) assert.ok(d.includes(`/data/downloads/${z.file}?v=${z.version}`), ek);
+});
+
+test("the site's words, no word of the review page, and no broken values", { skip }, async () => {
+  for (const p of ["/", "/events", "/teams", "/data", ...EVENTS.map((e) => `/event/${e}`), ...TEAMS.map((t) => `/team/${t}`), ...MATCHES.map((m) => `/match/${m}`)]) {
+    const s = (await text(p)).replace(/https?:\/\/\S+/g, "");
+    assert.doesNotMatch(s, /\b(shots?|shooting|launch(?:es|ed)?|balls?|AI)\b/, p); assert.doesNotMatch(s, /undefined|NaN|\[object|\bnull\b/, p); assert.doesNotMatch(s, /review/i, p);
+  }
+});

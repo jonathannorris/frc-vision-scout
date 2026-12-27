@@ -1,6 +1,7 @@
 """Copy the dashboard's static files into hosting/public for `wrangler deploy` (run by wrangler: build.command).
 
 Only the files named here are published: the landing page (index.html, landing.css), the app (app.html, style.css),
+robots.txt and sitemap.xml (the list of public pages, written by landing_bake.py),
 the scripts, js/*.js and the folders under js/ (js/replay3d/*.js, the 3D field view), and the landing page's
 files under img/landing/ (.json, .svg, .jpg, .mp4 only): its short broadcast clip, the clip's data and pictures, the
 team list. That clip is the only video published. Also the Teams page's two icon files, by name (TEAM_ICONS). Not
@@ -12,7 +13,8 @@ The app's plain addresses (/events, /match/<id>/play, ...) go into public/_redir
 The unlisted review page, /review/, comes from experiments/synthetic/review/ (its .html, .js, .json and .css files at
 the top of that folder, nothing else) once REVIEW_PAGE_LIVE is True; until then /review/ is a one-line placeholder.
 /review/* gets the site's policy with one addition, the public clips bucket in media-src, so the page can play its
-videos; every other path keeps the site's policy exactly.
+videos; every other path keeps the site's policy exactly. /review/* is also the only part of public/ with a noindex
+header: search engines may list the other pages (the owner's decision, 27 Dec 2026). See headers().
 
     python3 build.py        # standard library only
 """
@@ -25,7 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "dashboard"
 OUT = HERE / "public"
-TOP_FILES = ["index.html", "landing.css", "app.html", "style.css"]
+TOP_FILES = ["index.html", "landing.css", "app.html", "style.css", "robots.txt", "sitemap.xml"]
 # the landing page's own files: its short broadcast clip (the only video published), the clip's data and pictures, the
 # team list and the mark
 LANDING_DIR = "img/landing"
@@ -70,6 +72,30 @@ def redirects(pages, exact=()) -> str:
             + "".join(f"/{p} /app 200\n" for p in sorted(exact)))
 
 
+def vary(pages, exact=()) -> str:
+    """The part of public/_headers for the pages that also have a markdown version (src/markdown.js): Vary: Accept, so no
+    cache gives one version to a request for the other. The same addresses as redirects(), and the landing page."""
+    paths = ["/"] + [p for name in sorted(pages) for p in (f"/{name}", f"/{name}/*")] + [f"/{name}" for name in sorted(exact)]
+    return "".join(f"\n{p}\n  Vary: Accept\n" for p in paths)
+
+
+def headers(csp: str) -> str:
+    """public/_headers. Search engines may list every page but the unlisted review page, which alone sends noindex. (The
+    Worker sends its own noindex with /data/* and /review/api/*; _headers does not reach its answers.)"""
+    return (
+        "/*\n"
+        f"  Content-Security-Policy: {csp}\n"
+        "  X-Content-Type-Options: nosniff\n"
+        # YouTube's embedded player needs to be told which site it is on; this is the browsers' default, stated.
+        "  Referrer-Policy: strict-origin-when-cross-origin\n"
+        # the review page: "!" drops the site policy set above for these paths, then the review policy replaces it
+        "\n/review/*\n"
+        "  ! Content-Security-Policy\n"
+        f"  Content-Security-Policy: {review_csp(csp)}\n"
+        "  X-Robots-Tag: noindex\n"
+    )
+
+
 def main() -> int:
     sys.path.insert(0, str(APP))
     sys.dont_write_bytecode = True
@@ -112,20 +138,7 @@ def main() -> int:
         (OUT / "review" / "index.html").write_text(REVIEW_PLACEHOLDER, encoding="utf-8")
 
     (OUT / "_redirects").write_text(redirects(APP_PAGES, EXACT_PAGES), encoding="utf-8")
-    (OUT / "_headers").write_text(
-        "/*\n"
-        f"  Content-Security-Policy: {CSP}\n"
-        "  X-Content-Type-Options: nosniff\n"
-        # YouTube's embedded player needs to be told which site it is on; this is the browsers' default, stated.
-        "  Referrer-Policy: strict-origin-when-cross-origin\n"
-        # keeps the site out of search results; delete this line to let search engines index it
-        "  X-Robots-Tag: noindex\n"
-        # the review page: "!" drops the site policy set above for these paths, then the review policy replaces it
-        "\n/review/*\n"
-        "  ! Content-Security-Policy\n"
-        f"  Content-Security-Policy: {review_csp(CSP)}\n",
-        encoding="utf-8",
-    )
+    (OUT / "_headers").write_text(headers(CSP) + vary(APP_PAGES, EXACT_PAGES), encoding="utf-8")
     total = sum(f.stat().st_size for f in files + review)
     page = f"review page {len(review)} files" if review else "review placeholder"
     print(f"build: {len(files)} files + {page}, {total / 1024:.0f} KB -> {OUT}")

@@ -62,3 +62,26 @@ def test_team_icons_are_published_by_name_and_only_together(tmp_path):
         build.team_icons(tmp_path)
     (folder / "avatars.json").write_text("{}")
     assert [f.name for f in build.team_icons(tmp_path)] == ["avatars.png", "avatars.json"]
+
+
+def test_pages_with_a_markdown_version_vary_by_accept_and_nothing_else_does():
+    text = build.vary(server.APP_PAGES, server.EXACT_PAGES)
+    paths = re.findall(r"^(/\S*)\n  Vary: Accept$", text, re.M)
+    assert text.count("Vary") == len(paths) == len(set(paths)) < 90  # Cloudflare takes 100 rules in _headers
+    assert {"/", "/events", "/event/*", "/team/*", "/match/*", "/data"} <= set(paths)
+    assert "/data/*" not in paths and "/*" not in paths and not any("review" in p for p in paths)
+
+
+def test_only_the_review_page_is_kept_out_of_search():
+    blocks = {b.splitlines()[0]: b for b in build.headers(server.CSP).strip().split("\n\n")}
+    assert set(blocks) == {"/*", "/review/*"}
+    assert "X-Robots-Tag: noindex" in blocks["/review/*"]
+    assert "robots" not in blocks["/*"].lower()
+    assert f"  Content-Security-Policy: {server.CSP}\n" in blocks["/*"] + "\n"  # the site's policy, unchanged
+
+
+def test_robots_and_sitemap_are_published():
+    assert {"robots.txt", "sitemap.xml"} <= set(build.TOP_FILES)
+    # the file is public: it must not give the unlisted page's address away
+    for name in ("robots.txt", "sitemap.xml"):
+        assert "/review" not in (ROOT / "dashboard" / name).read_text(encoding="utf-8")
