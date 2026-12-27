@@ -1778,7 +1778,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Defaults of the batch runner and of the single-match command: `identity.PIPELINE_DEFAULTS` in
   `src/frc_vision_scout/identity.py` holds them, and `identity.apply_pipeline_defaults()` puts each one into the
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
-  `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
+  `cli.main` calls it for `frc-vision-scout identify` and for `run` and `track` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
   `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`, `FRC_IDENTITY_WEAK=1`. To keep an old value, set the variable explicitly
   (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`
