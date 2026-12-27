@@ -1519,8 +1519,11 @@ LLVM_BIN=<folder of llvm-ar and ld.lld> .../native_src/build.sh linux     # the 
   them; no Blood and no compiler is needed to run them. Linux needs glibc 2.34 or newer and a processor with AVX2. A missing
   library, one built from other sources, or one that does not load means Python, said once on stderr.
 - After a change of a `.blood` file run both commands above and commit both libraries; a test refuses old ones.
-- `build.sh` accepts exactly Blood 0.0.20, from an archive with a known checksum: the language still changes with every
-  release.
+- `build.sh` accepts exactly Blood 0.0.24, from an archive with a known checksum: the language still changes with every
+  release. Blood keeps its cache in `~/.cache/blood` (a few hundred MB; `BLOOD_CACHE_DIR` moves it).
+- From 0.0.20 to 0.0.24 (26 Dec 2026) no source changed. `atan2` and `sin` became more exact, so numbers from cameras with a
+  wide-angle lens can differ in the last digits (up to 2e-13); every other kernel gave the same bytes. In 18,159 saved flight
+  fits of two matches source and launch frame stayed the same. Whole matches and the times below were not run again.
 - **Who changes the Python code of a hot spot changes the kernel too.** The spots are the calls of `native.use(...)`;
   `tests/test_native.py` runs both and compares them.
 - The sums run in another order, so numbers differ from about the ninth digit on. The choices are the same: every
