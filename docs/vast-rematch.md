@@ -21,8 +21,8 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 
 0. **Inputs that must exist** (do not delete before the re-match), on the NAS under `FRC Match Tracker Data`: `rerun_20261215/out` (score bars and checked fits of all Ontario
    matches; the PC's `seed_v4` consists of links into it), `cmp2026_run_20261215/out` (the same for the Houston divisions and Einstein), `exp91_season_queue_20261221` (`inputs`
-   and `packs`: Central Valley, Cabarrus, Half Moon Bay, Pinnacles), `pc_experiments_20261222` (photo stores of North Bay and Waterloo), `videos_cmp2026` (Houston videos), and
-   the video folder `FRC 2026 Match Videos`. On the PC: `~/frc-season-queue` (`seed_v4`, `seed_v5`, `new/prep/data/out`, `models`, `data/work/models`, `code/data/tba`).
+   and `packs`: Central Valley, Cabarrus, Half Moon Bay, Pinnacles), `pc_experiments_20261222` (photo stores of North Bay and Waterloo), and, beside that folder,
+   `FRC 2026 Match Videos` (the videos, Houston's divisions and Einstein included). On the PC: `~/frc-season-queue` (`seed_v4`, `seed_v5`, `new/prep/data/out`, `models`, `data/work/models`, `code/data/tba`).
    **Not in the queue's list yet:** the Houston events and new venues. They need an entry in `queue.json` with `seed_from` before `make_lanes.py` can deal them out.
 1. **Kit** (once per code version, about 340 MB): `experiments/vast_rematch/make_kit.sh $W/kit main`. Code of that commit, TBA files, detectors, matcher, reader
    adapter, headings, photo library. It takes the models from the PC (read only) and refuses to go on when it finds a key.
