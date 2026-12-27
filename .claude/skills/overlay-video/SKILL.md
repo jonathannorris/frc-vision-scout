@@ -15,7 +15,7 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 - **The Mac does not decode whole match videos** (16 GB of memory). Single frames (`--stills`) are fine on the Mac;
   whole videos are drawn on the home PC's processor, about 40 s a match.
 - **The home PC is shared.** Before starting anything there, check that no game is running and read the result before
-  starting. The main session's agents take turns through the lock folder `/home/deck/frc-cmp-lock`: wait while it is
+  starting. The main session's agents take turns through the lock folder `~/frc-cmp-lock`: wait while it is
   held, never remove someone else's lock. `pc/overlay_lock_batch.sh` does the waiting, taking and releasing.
 - **Videos go to the NAS, never into the repo.** Never overwrite a file already on the NAS: a redraw gets a new folder
   or tag.
@@ -95,8 +95,8 @@ On the home PC the scripts take everything from the experiment's NAS folder and 
 ```bash
 # on the PC, in ~/frc-synth/overlay_compare: stills, a few seeks each
 ./overlay_compare_stills.sh stills 2026oncmp2_qm53:2600 2026dal_qm81:2603,5040
-# from the Mac: the whole batch, after checking no game is running
-ssh steammachine 'systemd-run --user --collect --unit=overlay-compare \
+# from the Mac: the whole batch, after checking no game is running (<pc> = the home PC's name in your ssh settings)
+ssh <pc> 'systemd-run --user --collect --unit=overlay-compare \
     ~/frc-synth/overlay_compare/overlay_compare_lock_batch.sh ./overlay_compare_batch.sh overlay_compare_20261218 compare [match ...]'
 ```
 
@@ -202,7 +202,8 @@ and for each match a folder `data_<match>` holding its `frames.json` and `meta.j
 unit that waits for the lock:
 
 ```bash
-ssh steammachine 'systemd-run --user --collect --unit=synth-overlay ~/frc-synth/overlay/overlay_lock_batch.sh \
+# <pc> = the home PC's name in your ssh settings
+ssh <pc> 'systemd-run --user --collect --unit=synth-overlay ~/frc-synth/overlay/overlay_lock_batch.sh \
     "<event video folder on the NAS>" <output folder under synthetic_20261212> <file tag> <match> <match> ...'
 ```
 

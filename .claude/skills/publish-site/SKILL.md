@@ -7,8 +7,8 @@ description: Export the dashboard data and publish it, and deploy the site code,
 
 Reference: `hosting/README.md` (deploy, sync, caching, rollback) and `dashboard/README.md` (export). Commands were
 checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` and
-`src/frc_vision_scout/dashboard_export.py`. Live site: https://frcscout.app (the main address since
-22 Dec 2026; frc.jonathannorris.ca redirects there)
+`src/frc_vision_scout/dashboard_export.py`. Live site: https://frcscout.app (the first
+address of the site redirects there)
 
 ## Safety rules
 
@@ -82,7 +82,8 @@ Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in 
    curl -sI https://frcscout.app/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
    ```
 
-   The live policy must equal `CSP`, character for character. `curl -sI https://frc.jonathannorris.ca/` must answer 308
+   The live policy must equal `CSP`, character for character. `curl -sI https://<old address>/` (the second
+   `pattern` in `hosting/wrangler.jsonc`) must answer 308
    with `location: https://frcscout.app/`.
 2. At phone width first (375 px wide; the Browser pane's mobile preset): open `/` (the landing page: its broadcast
    clip plays, the counts match the export) and an old-style link such as `/#/events` (it must land on the app's events

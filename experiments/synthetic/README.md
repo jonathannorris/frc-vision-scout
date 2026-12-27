@@ -1981,7 +1981,7 @@ that day (qualification 8, 29, 41, 46, 75 and sf4m1), eight from 9 and 10 Decemb
 96, sf6m1 and sf9m1). An earlier version of this line said seven and seven; the files' dates say six and eight. Checked by Claude: one frame from four of the videos (qualification 8, 29, 96 and
 sf6m1), where boxes sit on robots and team numbers agree with the broadcast bar. Not checked: the other nine.
 
-The main session's agents take turns on the PC through a lock folder (`/home/deck/frc-cmp-lock`); the batch waited
+The main session's agents take turns on the PC through a lock folder (`~/frc-cmp-lock`); the batch waited
 for it, held it with its own marker file for the 15 minutes and released it (`lock_batch.sh`, `overlay_batch.sh` in
 the PC's `~/frc-synth/overlay/`).
 

@@ -469,6 +469,8 @@ As of 27 Dec 2026:
 - **Human players' throws** (24 Dec 2026): 450 matches of 24 events were counted again with the throws an alliance view shows, where the field camera
   misses them ([pipeline.md](pipeline.md)). The totals above hardly moved; 610's average at North Bay rose from 161 to 168. In 1,004 matches (26 Dec 2026), most of them in Houston, no
   camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high there, often by 2 to 3 each; the site says so on those matches.
+- **Side cameras in Houston and at three California events:** they were read with a picture centre that had been measured at another event. Places seen by a side camera
+  alone (2 to 3% of robot time in Houston, under 2% in California) are typically 0.3 to 2 ft further off than they need be. Houston is to be made again.
 - **Built, not in use:** the new number reader, the rule for one lone contrary read and the compiled detector ([Ready, but switched off](#ready-but-switched-off)); a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
 

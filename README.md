@@ -417,7 +417,7 @@ python3 dashboard/server.py                                      # site at http:
 The tests need no videos, models or keys:
 
 ```sh
-uv run python -m pytest tests                                    # the pipeline, about 10 minutes on a laptop
+uv run python -m pytest tests                                    # the pipeline, about 12 minutes on a Mac mini (M4)
 node --test tests/dashboard/*.mjs tests/hosting/*.mjs            # the website, a second
 ```
 
