@@ -86,9 +86,11 @@ export const POSITION_COLUMNS = [
   ["x_ft", "Feet from the blue wall, toward the red wall (0 to 54.3)"],
   ["y_ft", "Feet across the field, from right to left as the blue drivers see it (0 to 26.5)"],
   ["speed_ft_s", "Speed, in feet per second"],
-  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 to the blue drivers' left. Empty where unknown, and in older matches"],
+  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 to the blue drivers' left. Empty where unknown, and in older matches. Read it with heading_sure"],
   ["seen", "yes: a camera saw it in this frame; no: the position is estimated"],
+  ["heading_sure", "yes: the heading is sure; angle: only the angle is, the front may be a quarter, half or three-quarter turn away (most of them); guess: both are guesses"],
 ];
+const SURE = { f: "yes", a: "angle", u: "guess" }; // docs/headings.md
 export const sizeOf = (bytes) => (bytes >= 1e6 - 5e4 ? `${+(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 // a name that begins like a formula is text, also for a spreadsheet program (names come from The Blue Alliance; numbers are not strings here)
 const plainText = (v) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
@@ -125,8 +127,8 @@ export function positionRows(meta, fr) {
     for (const s of SLOTS) {
       const t = fr.tracks[s], st = t && ((t.pos_state || t.status || "")[i]);
       if (!t || !fin(t.x[i]) || !fin(t.y[i])) continue;
-      const deg = h && h.robots && h.robots[s] && f >= h.f0 ? h.robots[s].deg[Math.floor((f - h.f0) / h.step)] : null;
-      out.push([f, n((f - start) / fps, 3), (p >= 0 && phase[p][1]) || "", team(s), allianceOf(s), s, ft(t.x[i], 2), ft(t.y[i], 2), ft(t.sp[i], 1), deg ?? "", st === "d" || st === "v" ? "yes" : "no"]);
+      const H = h && h.robots && f >= h.f0 ? h.robots[s] : null, k = H ? Math.floor((f - h.f0) / h.step) : 0, deg = H ? H.deg[k] : null;
+      out.push([f, n((f - start) / fps, 3), (p >= 0 && phase[p][1]) || "", team(s), allianceOf(s), s, ft(t.x[i], 2), ft(t.y[i], 2), ft(t.sp[i], 1), deg ?? "", st === "d" || st === "v" ? "yes" : "no", fin(deg) ? SURE[(H.sure || "")[k]] || "" : ""]);
     }
   }
   return out;

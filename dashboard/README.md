@@ -372,7 +372,8 @@ fold is opened. Team icons (here and on the team page) are the teams' own FIRST 
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
 **Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
-season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV;
+season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV
+(its `heading_sure` says which headings can be trusted: `sure` in `docs/headings.md`; the front is settled for about 7% of them, 27 Dec 2026);
 and a short Python script that takes the ZIPs. The spreadsheets are made in the browser from the files the pages already use.
 Files are in metres, spreadsheets in feet. Passes are left out of the spreadsheets (`PASS_NOTE` in `js/data.js`). `/data` is the page
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names

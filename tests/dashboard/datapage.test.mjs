@@ -29,10 +29,10 @@ test("team averages of an event, in team order", () => {
 });
 test("positions: time from the match start, feet, heading by its step, seen or estimated", () => {
   const t = { x: [1, null, 1], y: [2, 2, 2], sp: [0, 1, 1], status: "dcd" };
-  const fr = { tracks_f0: 10, tracks_f1: 12, tracks: { R1: t }, overlay: { phase: [[0, null], [11, "auto"]] }, headings: { f0: 10, step: 2, robots: { R1: { deg: [90, null] } } } };
+  const fr = { tracks_f0: 10, tracks_f1: 12, tracks: { R1: t }, overlay: { phase: [[0, null], [11, "auto"]] }, headings: { f0: 10, step: 2, robots: { R1: { deg: [90, null], sure: "a-" } } } };
   const rows = positionRows({ fps: 10, events: { match_start: 10 }, robots: { R1: { team: "610" } } }, fr);
   assert.equal(rows[0].length, POSITION_COLUMNS.length);
-  assert.deepEqual(rows, [[10, 0, "", "610", "red", "R1", 3.28, 6.56, 0, 90, "yes"], [12, 0.2, "auto", "610", "red", "R1", 3.28, 6.56, 3.3, "", "yes"]]);   // 11: no position; 12: the last frame
+  assert.deepEqual(rows, [[10, 0, "", "610", "red", "R1", 3.28, 6.56, 0, 90, "yes", "angle"], [12, 0.2, "auto", "610", "red", "R1", 3.28, 6.56, 3.3, "", "yes", ""]]);   // 11: no position; 12: the last frame
   assert.equal(positionRows({ fps: 10, events: { match_start: 10 }, robots: {} }, { ...fr, tracks: { R1: { ...t, x: [1, 1, 1] } } }).length, 3);
 });
 test("a comma, a quote or a line break in a name stays in its cell", () => {
