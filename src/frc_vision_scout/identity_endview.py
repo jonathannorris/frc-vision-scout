@@ -74,6 +74,13 @@ def geometry(match_id: str) -> dict:
             "side": False, "open": free}
 
 
+def clear_outputs(match_id: str) -> None:
+    """Takes away what an earlier reading of the match left. The tracker, the weak reads and the grades take these files for this reading's wherever they
+    lie, and run() writes them only when it has a camera and crops."""
+    for f in ("end_scored.csv.gz", "end_pose.json", "end_crops.csv", "end_scores.npz"):
+        (work_dir(match_id, "identity") / f).unlink(missing_ok=True)
+
+
 def tracks_path(match_id: str, s: dict) -> Path | None:
     root = s.get("endview_tracks") or ""
     p = (Path(root) / match_id / "tracks.csv") if root else (out_dir(match_id) / "tracks.csv")

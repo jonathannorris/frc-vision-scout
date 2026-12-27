@@ -1035,7 +1035,8 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
                         teams=np.array(teams["red"] + teams["blue"]), frame=d.frame.to_numpy(),
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
                         alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
-    sc = read_scores(d, S, items, teams, float(s["read_margin"]), s["short"]) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
+    sc = read_scores(d, S, items, teams, float(s["read_margin"]), s["short"]) if len(items) \
+        else d.iloc[:0].reindex(columns=[*d.columns, *(c for c in SCORE_COLS if c not in d)])      # no crop to read: every column, no row
     if len(items):
         sc = mark_unlikely(sc, teams, getattr(reader, "floor", None))
     if s["doubt"] and len(items):
@@ -1043,6 +1044,9 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     if s["small"] and s["other"] and len(items):
         sc = mark_other_alliance(sc, teams)
     sc = mark_contradicted(sc)
+    from .identity_endview import clear_outputs
+
+    clear_outputs(match_id)      # before the tracker pass inside this stage, which reads them too
     end_reads, end_meta, pre = None, None, None
     if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)
         from . import identity_endview
