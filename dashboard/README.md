@@ -8,6 +8,9 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 
 ## Two pages: the front door and the app
 
+- **`robots.txt`** (served at `/robots.txt`) lets every crawler read the site. The hosted pages still say `noindex`
+  (`hosting/build.py`), and a search engine can only see that on a page it may fetch, so do not add a `Disallow` to keep
+  pages out of search. Do not list the unlisted `/review/` page in it: the file is public. There is no sitemap.
 - **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
   broadcast with the tracking drawn on it, two search fields (team, event), the ten latest events as small charts of
   their matches with a link to all of them, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,

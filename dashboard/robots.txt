@@ -1,0 +1,6 @@
+# FRC Vision Scout: https://frcscout.app/
+# Any crawler may read the site. Pages carry "X-Robots-Tag: noindex", which a search engine
+# can only see if it is allowed to fetch them, so nothing is blocked here.
+
+User-agent: *
+Allow: /
