@@ -119,7 +119,7 @@ export function positionRows(meta, fr) {
   const start = (meta.events || {}).match_start ?? fr.tracks_f0, fps = meta.fps, h = fr.headings, out = [], phase = (fr.overlay || {}).phase || [];
   const team = (s) => ((meta.robots || {})[s] || {}).team || "";
   let p = -1;
-  for (let f = fr.tracks_f0; f < fr.tracks_f1; f++) {
+  for (let f = fr.tracks_f0; f <= fr.tracks_f1; f++) { // tracks_f1 is the last frame with a position
     while (p + 1 < phase.length && phase[p + 1][0] <= f) p++;
     const i = f - fr.tracks_f0;
     for (const s of SLOTS) {
