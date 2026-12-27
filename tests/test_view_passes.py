@@ -50,6 +50,64 @@ def test_alliances_never_share_a_ball():
     assert len(PS.match(a, b)[0]) == 0
 
 
+LOW, HOP = (5.0, 0.0, 4.6), (2.0, 1.5, 4.5)      # both rise about 1.65 m; a pass (HOME) 2.1 m
+
+
+def test_a_low_flight_counts_only_in_a_burst_of_its_robot():
+    d = _flights((10, 0, 0.9, 0, (8, 4), LOW), (100, 0, 0.9, 0, (8, 4), HOME), (110, 0, 0.9, 0, (8, 4), LOW), (120, 0, 0.9, 0, (8, 4), HOME),   # alone; in a burst
+                 (115, 0, 0.9, 0, (8, 4), HOP), (112, 1, 0.9, 0, (8, 4), LOW),                                  # unlike the burst; another robot's
+                 (300, 2, 0.9, 0, (8, 4), HOP), (301, 2, 0.9, 0, (8, 4), HOP), (500, 2, 0.9, 0, (8, 4), HOME))  # two balls that bounce side by side; one high pass alone
+    assert PS.burst(d).tolist() == [False, True, True, True, False, False, False, False, True]
+
+
+def _with_fits(rows, fits):
+    """fits: per flight {robot: chi2}; the flight itself is the same for each, a frame later for another robot"""
+    d = _flights(*rows)
+    return d.assign(fits=pd.Series([{k: (c, r[0] + (k != r[1]), np.array([7.0, 3.0, 0.6]), np.array(HOME)) for k, c in x.items()} for r, x in zip(rows, fits)], dtype=object))
+
+
+def test_an_unclear_ball_goes_to_the_partner_who_is_passing():
+    rows = [(f, i, 0.9, 0, (8, 4), HOME) for f, i in ((100, 0), (110, 0), (120, 1), (130, 1), (900, 1))]
+    sure, unsure, other = {0: 50.0, 1: 90.0}, {0: 55.0, 1: 50.0}, {0: 90.0, 1: 50.0}
+    out = PS.settle(_with_fits(rows, [sure, sure, unsure, unsure, unsure]))
+    assert out.i.tolist() == [0, 0, 0, 0, 1] and out.f.tolist() == [100, 110, 121, 131, 900] and out.ax.tolist() == [8, 8, 7, 7, 8]      # the last is another stream
+    assert PS.settle(_with_fits(rows, [sure, sure, unsure, other, unsure])).i.tolist() == [0, 0, 1, 1, 1]       # robot 1 has a sure pass of its own there
+    assert PS.settle(_with_fits(rows, [sure, unsure, unsure, unsure, unsure])).i.tolist() == [0, 0, 1, 1, 1]    # one sure pass is no stream
+
+
+def test_the_other_alliance_does_not_keep_a_stream_going():
+    late = 110 + int(1.5 * PS.PAUSE * VL.fps())
+    rows = [(100, 0, 0.9, 0, (8, 4), HOME), (110, 0, 0.9, 0, (8, 4), HOME), ((110 + late) // 2, 4, 0.9, 1, (8, 4), HOME), (late, 1, 0.9, 0, (8, 4), HOME)]
+    assert PS.settle(_with_fits(rows, [{0: 50.0}, {0: 50.0}, {4: 50.0}, {0: 52.0, 1: 50.0}])).i.tolist() == [0, 0, 4, 1]
+
+
+def test_the_partners_fits_come_from_the_flights_own_balls():
+    xy = np.full((100, 6, 2), (8.0, 4.0))
+    xy[:, 2] = 12.0, 4.0                                                # red's third robot stands on its own side: it would score, not pass
+    src = VL.Sources(xy, 0)
+    chi = np.array([50.0, 60, 40, 1, 1, 1, 1, 1, 1, 1])
+    tight = np.array([-2.9, 0.0, 6.0])                                  # from (14.8, 4.0) down in red's hub: a robot outside its side does not score
+    A, V = np.tile([8.0, 4.0, 0.6], (10, 1)), np.tile(HOME, (10, 1))
+    V[0] = 6.5, 2.5, 5.5                                                # beside the hub
+    A[1], V[1] = (14.8, 4.0, 0.6), tight
+
+    class Pic:
+        cam = type("Cam", (), {"ends": (0, 1)})()
+
+        def fit(self, det, s):
+            assert det == [3, 4] and s is src
+            return dict(chi=chi, f0=np.arange(10.0) + 20, A=A, V=V)
+    row = dict(f0=20.0, i=0, al=0, evidence=0.9, n=20, view=0, target="pass", flight=dict(A=A[0], V=V[0], det=[3, 4]), pic=Pic())
+    c = type("C", (), dict(rows=[row, row | {"target": "own_hub"}], src=src, pics=[]))()
+    (fits,) = PS.with_fits(c).fits
+    assert VL._into_hub(A[1], V[1], VL.HUBS[0]) and set(fits) == {0, 1} and fits[0][0] == 50 and fits[1][0] == 60 - VL.NOT_THEIRS and fits[1][1] == 21
+
+
+def test_nothing_found_goes_through():
+    none = _with_fits([], [])
+    assert len(PS.settle(none)) == 0 and PS.burst(none).tolist() == []
+
+
 def test_banner_is_a_steady_dark_grey_box():
     rng = np.random.default_rng(0)
     frames = [rng.integers(60, 200, (1080, 1920, 3)).astype(np.uint8) for _ in range(6)]

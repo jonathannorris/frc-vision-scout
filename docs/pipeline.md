@@ -1163,6 +1163,15 @@ as a steady dark grey box and counts as hidden. What can be a pass follows the o
 side, down at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field, and not at
 the opponents' hub. Then the lists of the field camera and the two views are joined ball by ball.
 
+Two rules since version 3.1 (experiment 94, part 6):
+
+- **Hops.** A ball that hops on the floor or in a robot, or bounces after somebody's pass, rises little. A flight that rises less than
+  1.8 m (5.9 ft) counts only in a burst: at least two other passes of the same robot within 1 s, launched within 2 m/s (6.6 ft/s) of it.
+  Some robots do pass that low, but in streams; a plain height line would lose those.
+- **Partners side by side.** Where another robot of the alliance explains the ball nearly as well (chi2 less than 12 worse) and the named
+  one has no sure pass in the alliance's unbroken stream (no pause over 2 s), the ball goes to the partner with the most sure passes in that
+  stream, two at least. Hops are taken out first: they would make a passer of a robot that never passes.
+
 With the switch off nothing of this runs and the passes in the export are null. With it, the shots stay the same row for row, and
 `tables.robot_launches` gets per robot and period `passes`, `passes_low`, `passes_high`, and per robot `passes_open`: the share of an
 expected pass the field camera could show from where the robot passed. Where the banner hides much (0.4 to 0.8 at provincials
@@ -1183,9 +1192,13 @@ tested on passes and there is no second camera to join.
 | 5885 in `2026onbar_qm18`, free view, own number written down first | 105 by an AI model | 100 |
 | Every counted pass of `2026onnob_sf7m1` looked at by a Claude agent | none | 95: about a quarter are no passes, 8 stand under the wrong partner |
 
+Those tests are of version 3. Version 3.1 was built on the simulated matches, the clips of development and `2026onnob_sf7m1`, so these are no
+test of it: that match 75 counted, all 75 passes of the right robot (before: 86, of which 67); simulated 86.3% named right (before 88.8%), 62
+under a partner (68), 42 that never happened (52).
+
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
-got its firing partner's passes. A next version has to pass a test on whole matches first.
+got its firing partner's passes. Version 3.1 is made against both, and has to pass a test on whole matches it has never seen first.
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
