@@ -2029,6 +2029,7 @@ that fell back to the reader is graded on bumper reads alone.
 |---|---|---|
 | `FRC_IDENTITY_CERTAINTY` | on | `0`, `off`, `false` or `no` turn it off: no joins file and no added export fields |
 | `FRC_IDENTITY_CERTAINTY_RULES` | `3` | `2` grades as before experiment 100 (22 Dec 2026; [identity.md](identity.md), "Rules 3"). `1` grades as before experiment 87 (21 Dec 2026): weaker bumper crops do not count, and unsupported vote-fill and carried names are probable |
+| `FRC_IDENTITY_LONE_READ` | off | `1`: one read of another team no longer makes a whole stretch unknown where the matcher's pictures show the named team before and after it ([identity.md](identity.md), "Lone reads of another team"); rules 3 only |
 | `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 

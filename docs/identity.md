@@ -764,6 +764,39 @@ Rules 2 with six changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The l
   alliance is right there or was lost within 2 m (6.6 ft) of it. Otherwise the detector only got the colour of a
   half-hidden robot wrong, as it often does, and the name stays.
 
+#### Lone reads of another team (26 Dec 2026, `FRC_IDENTITY_LONE_READ=1`, off by default)
+
+"One odd read" above still made a whole stretch unknown when the robot had no right read of its own near it. In `2026ontor_qm38` one read of 4039
+on a strip without a visible number took 62 s from 2634, although the matcher's pictures showed 2634 all along. With this setting a lone read is
+weighed against those pictures (`identity_certainty.lone_conflicts`):
+
+- **Lone**: the reads of another team between two right ones make one voice. Reads less than 1 s apart are one voice. Two voices for the same team
+  work as before.
+- **Pictures** (`picture_support`): the matcher's crops one by one, not its answers, because an answer holds for a whole track piece and cannot show
+  that the robot changed inside it. A picture counts when three in a row are more like the shown team than like either partner, by 0.1 or more.
+- Pictures of the shown team within 1.5 s **on both sides**: the read counts for nothing. Otherwise the time from the last such picture (or right read)
+  before it to the first one after it is `g`. After a real exchange the pictures show the other team, so nothing ends the doubt.
+- On such a stretch three pictures in a row that show another robot are `g` as well, up to the next sign of the shown team on either side.
+
+| 120 matches of 2026, share of robot time | confirmed | probable | unknown |
+|---|---|---|---|
+| small reader, off / on | 92.08 / 92.46 % | 5.65 / 5.67 % | 2.27 / 1.88 % |
+| look-and-read, off / on | 93.13 / 93.47 % | 4.87 / 4.88 % | 2.00 / 1.65 % |
+
+The gain is 0.37 points (95 % range by event 0.23 to 0.52) and 0.34 (0.16 to 0.55). The rule was chosen on eight of the 15 events; on the other seven
+it gains 0.40 and 0.25 (its last two details, which only take names away, were added after made exchanges on all 15). Of 59 random newly confirmed
+moments, read by Claude without seeing the name, 41 were right, none was wrong and 18 could not be read. The even sample of judged moments has the same two wrong confirmed names with and without it.
+
+**Does it still catch an exchange of two robots?** Real ones are rare: three were seen on these 120 matches, and nothing changed on any of them. So
+exchanges were made by hand: from a moment at which two partners stand within 2 m (6.6 ft) all evidence goes to the other name, and only one contrary
+read is left. On 781 robots of a draw that no choice was based on, the wrong name stayed confirmed for over 1 s longer than without the rule on one
+(2.6 s), even with the matcher's answers made to go on naming the old team. Two details of the rule come from such trials: with undecided pictures
+passed over, and without the last point above, a wrong name stayed for up to 15 s, among others where the matcher half takes 8 for its partner 841
+(`2026cancmp_qm24`).
+
+Tried and not taken: two right reads count as two witnesses only when they are 0.5 s (1 s) apart. It costs 0.2 (1.1 to 1.3) points of confirmed time,
+and none of the known wrong names went away.
+
 #### Doubted reads (experiment 87, 21 Dec 2026, on by default)
 
 Drive-team members at the near rail can carry their team number on a dark shirt, and the reader gives that number to
