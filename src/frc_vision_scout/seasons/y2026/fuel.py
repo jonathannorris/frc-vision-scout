@@ -579,7 +579,7 @@ def fit_kernel(inp: Inputs, C: pd.DataFrame, med_lag_guess: int = 80) -> tuple[t
     params = tuple(float(v) for v in best.x)
     yy = sum(float((_binned(inp.inc[al] * inp.counting[al]) ** 2).sum()) for al in ALLIANCES)
     info = dict(shape=round(params[0], 3), scale_frames=round(params[1], 3), loc_frames=round(params[2], 3),
-                loss=round(best.fun, 2), r2_binned=round(1 - best.fun / yy, 4),
+                loss=round(best.fun, 2), r2_binned=round(1 - best.fun / yy, 4) if yy > 0 else None,      # (no fuel in the whole match)
                 **kernel_stats(gamma_kernel(*params)))
     if narrow is not None:   # only then: the spread of the first fit, a spike
         info["refitted_from_spread_s"] = narrow
@@ -635,6 +635,9 @@ def kernel_checks(inp: Inputs, params: tuple, C: pd.DataFrame, E_by_al: dict) ->
     out["far_vs_near"] = dict(definition="far = fitted launch point >= 3.5 m from the hub centre",
                               far_launches=int(len(far_launch)), near_launches=int(len(L) - len(far_launch)),
                               best_far_offset_s=round(res[0][1] / cfg.FPS, 2), loss_reduction=round(b2 - res[0][0], 2))
+    if not np.isfinite(flight).any():         # attempts from the own side that never come up to the hub's height (own_zone_rule), or none at all
+        out["flight_time_aligned"] = None
+        return out
     # flight-time aligned evidence (launch frame + flight time - median flight)
     fl = pd.Series(flight, index=L.index).fillna(np.nanmedian(flight))
     med = float(np.nanmedian(flight))
@@ -1419,6 +1422,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
 
     require_events(match_id)   # clear error when the score bar gave no match period
     t0 = time.time()
+    NOTES.clear()              # those of the match before, in a process that works on several
     od = out_dir(match_id)
     inp = load_inputs(match_id)
     TM.mark("split: delay and efficiency")
@@ -1582,7 +1586,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         g = {}
         for al in ALLIANCES:
             a = af[(af.alliance == al)].set_index("period")
-            bar_auto = int(inp.counter[al][np.searchsorted(inp.frames, inp.events["teleop_start"]) - 1])
+            k = int(np.searchsorted(inp.frames, inp.events["teleop_start"]))
+            bar_auto = int(inp.counter[al][k - 1]) if k else 0      # (0: the recording begins in teleop)
             bar_total = int(inp.counter[al][-1])
             aft = W[(W.best_slot.map(alliance_of) == al) & W.after_buzzer]
             g[al] = dict(bar_total=bar_total, official_total=off[al]["auto"] + off[al]["teleop"],
@@ -1608,7 +1613,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             rep["validation"] = validate_all(inp, results, kparams)
         for s, txt in rep["validation"].get("notes", {}).items():
             NOTES[s] = txt
-    rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith(("sc_", "_range"))])
+    rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith(("sc_", "_"))])
     ss = scouting_summary(inp, rf, _limits_split(inp, results["est"]))
     TM.mark("picture of the fuel")
     from .fuel_plot import plot_fuel

@@ -131,7 +131,7 @@ def with_field(ev: pd.DataFrame, still: dict, od) -> pd.DataFrame:
         t = L[inside(L, al)]
         out.append(pd.DataFrame(dict(launch_frame=t.launch_frame.astype(int), t=t.t, slot=t.slot, team=t.team, alliance=al, target="own_hub",
                                      evidence=0.5, seen_by="field camera", points=t.n_points, maybe_two=0, field=True)))
-    return pd.concat([x for x in out if len(x)], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
+    return pd.concat([x for x in out if len(x)] or out[:1], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
 
 
 def seen_share(match_id: str, slot, frame, tr: pd.DataFrame) -> np.ndarray:
