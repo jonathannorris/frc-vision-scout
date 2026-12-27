@@ -19,6 +19,8 @@ export const PAGES_ABOUT = [
   ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
   ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
 ];
+// the big simulated downloads are listed on the simulated matches' own page (and in experiments/synthetic/DATA.md)
+const SIM_MORE = "https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM";
 // the pictures our bumper-number reader learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site
 export const TRAINING = { base: "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/bumper-numbers-2026", mb: 2882, real: 454744, rendered: 29945, tars: ["real_strips_00.tar", "real_strips_01.tar", "real_strips_02.tar", "real_strips_03.tar", "real_strips_04.tar", "real_strips_05.tar", "real_strips_06.tar", "real_strips_07.tar", "real_strips_08.tar", "real_strips_09.tar", "real_strips_10.tar", "rendered_strips_00.tar", "rendered_pictures_00.tar", "rendered_pictures_01.tar"], tables: ["real_strips.csv.gz", "rendered_strips.csv.gz", "rendered_pictures.jsonl.gz"] };
 export const trainingScript = `BASE=${TRAINING.base}
@@ -173,11 +175,13 @@ function save(name, text) {
 const columns = (title, cols) => `<details class="dt-cols"><summary>${title}</summary><dl>${cols.map(([k, what]) => `<div><dt>${k}</dt><dd>${esc(what)}</dd></div>`).join("")}</dl></details>`;
 const get = (kind) => `<span>Download </span>${kind}`;
 // the simulated matches (img/landing/sim.json, dashboard/sim_matches.py): the video, its exact data, and the real match it follows
+// a match of an earlier season (sim_past.json) has no score and no page here: its real match is on The Blue Alliance
 export function simItem(r, event, label) {
-  const name = `${event}, ${label}`, side = (a, b) => r.teams.slice(a, b).join(", ");
+  const name = `${event}, ${label}`, side = (a, b) => r.teams.slice(a, b).join(", "), score = (i) => (r.score ? ` <b>${r.score[i]}</b>` : "");
+  const real = r.score ? `href="/match/${encodeURIComponent(r.match)}"` : `href="https://www.thebluealliance.com/match/${encodeURIComponent(r.match)}" target="_blank" rel="noopener"`;
   return `<li class="dt-sim"><img src="/img/landing/sim_${esc(r.match)}.jpg" alt="" width="320" height="180" loading="lazy">
-    <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span> <b>${r.score[0]}</b><br><span class="blue">${esc(side(3, 6))}</span> <b>${r.score[1]}</b></p></div>
-    <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" href="/match/${encodeURIComponent(r.match)}" aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
+    <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span>${score(0)}<br><span class="blue">${esc(side(3, 6))}</span>${score(1)}</p></div>
+    <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
 }
 const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
 
@@ -185,7 +189,7 @@ export class DataView {
   constructor(app) { this.app = app; }
 
   async show() {
-    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null), loadJSON("/img/landing/sim.json").catch(() => [])]);
+    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims, simPast] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null), loadJSON("/img/landing/sim.json").catch(() => []), loadJSON("/img/landing/sim_past.json").catch(() => [])]);
     if (!figs) throw new Error("season_matches.json did not load");
     Object.assign(this, { season, figs, zips: (zips && zips.events) || {} });
     const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
@@ -207,6 +211,16 @@ export class DataView {
         <div><dt>totals.csv</dt><dd>Scoring attempts, fuel scored and passes per robot.</dd></div>
         <div><dt>match.json</dt><dd>Teams, when each part starts, and the score bar over time.</dd></div>
       </dl></details>
+` : ""}${simPast.length ? `<h3 class="dt-sub">Finals of 2025 and 2024</h3>
+      <p>Also drawn in Blender, on the fields of those seasons. Part of what the robots do was filled in by hand.</p>
+      <ul class="dt-list dt-sims">${simPast.map((r) => simItem(r, r.event, r.label)).join("")}</ul>
+      <details class="dt-cols"><summary>What is in the data of these finals</summary><dl>
+        <div><dt>positions.csv</dt><dd>Every robot in every video frame: where it is, its speed and heading, its lift and arm, what it holds, and its box in the video.</dd></div>
+        <div><dt>pieces.csv</dt><dd>Where every coral, algae or note is.</dd></div>
+        <div><dt>piece_list.csv</dt><dd>2025 only: one row per piece, with what was planned for it.</dd></div>
+        <div><dt>match.json</dt><dd>The teams. There is no score and no list of scoring attempts.</dd></div>
+      </dl></details>
+      <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 15 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
 ` : ""}
       <h2>Spreadsheets</h2>
       <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>

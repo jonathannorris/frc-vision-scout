@@ -1,6 +1,7 @@
 """The simulated matches on the Data page (/data): one small ZIP of exact data per match, a still, and the page's list.
 
     python3 dashboard/sim_matches.py --from FOLDER --out FOLDER [--stills]
+    python3 dashboard/sim_matches.py --past [--stills]
 
 FOLDER holds one folder per match below, named by its Blue Alliance key, with what the renderer left behind:
   truth.json           every robot in every video frame (experiments/synthetic/finish.py; an older truth3d.json does too)
@@ -10,6 +11,9 @@ FOLDER holds one folder per match below, named by its Blue Alliance key, with wh
 Writes <out>/sim_<match>_data.zip (upload these to the bucket the videos are in, see experiments/synthetic/VIDEOS.md),
 dashboard/img/landing/sim.json, which the page reads, and with --stills dashboard/img/landing/sim_<match>.jpg (ffmpeg).
 A new match: add a row to MATCHES, run this, upload its ZIP. A name on the bucket is never used for other content.
+
+--past writes dashboard/img/landing/sim_past.json, the finals of earlier seasons (PAST), and with --stills their stills. Their ZIPs are made by
+experiments/synthetic/past_seasons/public_data.py and are on the bucket already: this reads the teams out of them.
 Standard library only (Python >= 3.9).
 """
 from __future__ import annotations
@@ -37,6 +41,14 @@ MATCHES = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", y) for m, v, y in (
     ("2026onnob_qm2", "dec22", 0), ("2026onwat_qm10", "dec22", 0), ("2026onham_qm47", "dec22", 0), ("2026ontor_qm48", "dec22", 0),
     ("2026onosh_qm55", "dec22", 0), ("2026onwin_qm61", "dec22", 0), ("2026onbar_qm46", "dec22", 0), ("2026onwel_qm7", "dec22", 0),
     ("2026oncmp2_qm3", "r1", 0), ("2026onham_qm22", "r1", 0), ("2026onnob_qm18", "r1", 0))]
+# (match, its video, event, match name, the still's crop of the video: width, height, x, y), newest season first
+PAST = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", e, l, c) for m, v, e, l, c in (
+    ("2025cmptx_f1m1", "dec27", "Einstein 2025", "Final 1", "800:450:1000:170"),
+    ("2025oncmp_f1m1", "dec27", "Ontario Provincial Championship 2025", "Final 1", "784:441:260:175"),
+    ("2025oncmp_f1m2", "dec27", "Ontario Provincial Championship 2025", "Final 2", "784:441:1000:175"),
+    ("2024cmptx_f1m1", "dec25", "Einstein 2024", "Final 1", "720:405:1190:90"),
+    ("2024oncmp_f1m1", "dec27", "Ontario Provincial Championship 2024", "Final 1", "940:528:160:4"),
+    ("2024oncmp_f1m2", "dec27", "Ontario Provincial Championship 2024", "Final 2", "940:528:940:4"))]
 KIND = {"shot": "scoring attempt", "pass": "pass", "human_player": "human player", "spill": "spill"}
 README = """FRC Vision Scout: exact data of the simulated match {match}
 https://frcscout.app/data
@@ -117,12 +129,46 @@ def pack(match, video, top, folder):
     return files, row
 
 
+def fetch(name, method="GET"):
+    return urllib.request.urlopen(urllib.request.Request(BUCKET + name, method=method, headers={"User-Agent": "frc-vision-scout"}))
+
+
+def write(name, rows):
+    (SITE / name).write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n")
+
+
+def past(stills):
+    rows = []
+    for match, video, event, label, crop in PAST:
+        name = f"sim_{match}_data.zip"
+        with fetch(name) as r:
+            blob = r.read()
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            info = json.loads(z.read(f"sim_{match}/match.json"))
+        if info["match"] != match:
+            raise SystemExit(f"error: {name} is of {info['match']}")
+        with fetch(video, "HEAD") as r:
+            size = int(r.headers["Content-Length"])
+        rows.append({"match": match, "event": event, "label": label, "video": BUCKET + video, "teams": [info["teams"][s] for s in ("R1", "R2", "R3", "B1", "B2", "B3")],
+                     "seconds": round(info["frames"] / info["fps"]), "video_bytes": size, "data": BUCKET + name, "data_bytes": len(blob)})
+        if stills:
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-user_agent", "frc-vision-scout", "-ss", "40", "-i", BUCKET + video, "-frames:v", "1", "-vf", f"crop={crop},scale=320:180",
+                            "-q:v", "4", str(SITE / f"sim_{match}.jpg")], check=True)
+        print(f"{match}: {len(blob) / 1e6:.2f} MB")
+    write("sim_past.json", rows)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--from", dest="src", type=Path, required=True)
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--stills", action="store_true", help="also make the stills, from frames.mp4")
+    ap.add_argument("--from", dest="src", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--past", action="store_true", help="the finals of earlier seasons instead")
+    ap.add_argument("--stills", action="store_true", help="also make the stills, from frames.mp4 (--past: from the public videos)")
     a = ap.parse_args()
+    if a.past:
+        return past(a.stills)
+    if not (a.src and a.out):
+        ap.error("--from and --out are needed")
     a.out.mkdir(parents=True, exist_ok=True)
     rows = []
     for match, video, top in MATCHES:
@@ -133,14 +179,14 @@ def main():
                 info = zipfile.ZipInfo(f"sim_{match}/{n}", WHEN)
                 info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
                 z.writestr(info, text, compresslevel=9)
-        with urllib.request.urlopen(urllib.request.Request(BUCKET + video, method="HEAD", headers={"User-Agent": "frc-vision-scout"})) as r:
+        with fetch(video, "HEAD") as r:
             size = int(r.headers["Content-Length"])
         rows.append({**row, "video_bytes": size, "data": BUCKET + name, "data_bytes": (a.out / name).stat().st_size})
         if a.stills:
             clip = a.src / match / "frames.mp4"
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "40", "-i", str(clip), "-frames:v", "1", "-vf", "crop=ih*16/9:ih,scale=320:180", "-q:v", "4", str(SITE / f"sim_{match}.jpg")], check=True)
         print(f"{match}: {row['fuel']} pieces of fuel, {rows[-1]['data_bytes'] / 1e6:.2f} MB")
-    (SITE / "sim.json").write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n")
+    write("sim.json", rows)
 
 
 if __name__ == "__main__":

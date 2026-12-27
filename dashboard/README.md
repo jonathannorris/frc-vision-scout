@@ -405,6 +405,9 @@ itself, because Cloudflare refuses Python's default name.
 real match it follows. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
 --from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
 site: upload a new match's ZIP before the page that links to it goes live.
+Below them the finals of 2025 and 2024 (`img/landing/sim_past.json`, from `python3 dashboard/sim_matches.py --past [--stills]`): no score, because the video repeats the real
+match's, and "Real match" goes to The Blue Alliance. The bigger downloads (training packages, bumper pictures) are one link to the simulated matches' public page; the full list is
+[experiments/synthetic/DATA.md](../experiments/synthetic/DATA.md).
 
 **Train your own model** (after the script): the public training pictures of the bumper-number reader, `TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
 the public clip bucket ([docs/training-data.md](../docs/training-data.md)), not on the site.
@@ -880,7 +883,7 @@ dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall 
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
-dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json)
+dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json, sim_past.json)
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
