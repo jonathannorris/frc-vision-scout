@@ -39,6 +39,8 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
                                     never meets a new size (fast path; default off: the last digit of a confidence may differ)
+    FRC_DETECT_COMPILED  a folder with compiled programs of the network for AMD cards (detect_compiled.py; fast path with FP16). Default: none, the network runs in
+                                    PyTorch; also for every picture size the folder has no program for
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
 
 Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
@@ -266,7 +268,11 @@ class YoloRobotDetector:
                 m = m.half()
                 m.model[-1].float()
                 m.model[-1].register_forward_pre_hook(lambda _m, args: ([t.float() for t in args[0]],))
-            self.net = m
+            self.net, self.weights = m, Path(weights)
+            from . import detect_compiled
+
+            if (where := detect_compiled.folder()) is not None and self.half:
+                self.compiled = detect_compiled.Compiled(self, where)
         self.settings = dict(device=self.device, fast_path=self.fast, half=self.half,
                              cudnn_enabled=bool(torch.backends.cudnn.enabled), torch=torch.__version__,
                              # not asked on CPU/MPS: on ROCm the query alone opens /dev/kfd (GPU kept untouched)
@@ -274,6 +280,8 @@ class YoloRobotDetector:
                              torch_threads=torch.get_num_threads(),
                              gpu_name=torch.cuda.get_device_name(0) if gpu else None, weights=str(weights),
                              conf=conf, imgsz=imgsz, iou=iou, default_batch=self.default_batch())
+        if getattr(self, "compiled", None) is not None:
+            self.settings["compiled"] = self.compiled.why or f"{self.compiled.where}, MIGraphX {self.compiled.version}"
 
     def default_batch(self) -> int:
         """FRC_DETECT_BATCH, else 16 on the fast path (best measured) and 8 on the predict path (as before)."""
@@ -332,7 +340,8 @@ class YoloRobotDetector:
             x = self.to_card(crops, torch)
             x = x.flip(-1).permute(0, 3, 1, 2).contiguous()  # BGR->RGB, BCHW
             x = (x.half() if self.half else x.float()).div_(255)
-            p = self.net(x)
+            c = getattr(self, "compiled", None)
+            p = c.run(x) if c is not None and c.ready(h, w, len(x)) else self.net(x)
             p = (p[0] if isinstance(p, (list, tuple)) else p).transpose(1, 2).float()  # (B, N, 4+nc+kpt)
             fine = torch.isfinite(p).all()
             conf, cls = p[..., 4:4 + self.nc].max(-1)
@@ -502,6 +511,8 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
             det = YoloRobotDetector(weights or weights_for(match_id), conf=conf, band=detect_band(match_id))
         else:
             det.band = detect_band(match_id)
+        if getattr(det, "compiled", None) is not None:
+            det.compiled.used.clear()
         batch = batch or det.default_batch()
         if prefetch is None:
             prefetch = _env_flag("FRC_DETECT_PREFETCH")
@@ -565,6 +576,8 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     sec = time.time() - t0
     LAST_RUN.clear()
     if method == "yolo":
+        if getattr(det, "compiled", None) is not None:
+            LAST_RUN["compiled"] = [f"{h}x{w}" for h, w in sorted(det.compiled.used)]
         LAST_RUN.update(batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again, spent={k: round(v, 2) for k, v in spent.items()})
     LAST_RUN.update(match=match_id, frames=n_read, seconds=round(sec, 2),
                     ms_per_frame=round(1000 * sec / n_read, 2) if n_read else None)

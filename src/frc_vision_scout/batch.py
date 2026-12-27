@@ -873,6 +873,7 @@ def task_detect(m: str, stop: int | None) -> dict:
                     "seconds_network_and_decode": round(time.time() - t, 1),
                     "seconds_split": {**lr.get("spent", {}), **(taps.split if taps else {})},      # docs/pipeline.md, "Where the pass spends its time"
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"),
+                    **({"compiled_sizes": lr["compiled"]} if "compiled" in lr else {}),
                     "batches_twice": lr.get("batches_twice"), "batches_again": lr.get("batches_again"), **n}
         run_stage_fn("detect", lambda: gpu_share.call(det), res)
     return {"stages": res}
