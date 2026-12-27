@@ -104,6 +104,25 @@ def test_the_files_are_put_in_place_whole(monkeypatch, tmp_path):
     assert [f.read() for f in opened] == ["the old one"] * 2 and all(p.read_text() != "the old one" for p in files)
 
 
+def test_no_shared_blobs_of_a_striped_picture(monkeypatch, tmp_path):
+    """the bar's pass hands out the frames as broadcast; the ball finder must see an interlaced picture without its stripes, so it reads the video itself"""
+    from frc_vision_scout import interlace
+    from frc_vision_scout.seasons.y2026 import shots_detect
+
+    made = []
+    monkeypatch.setenv("FRC_SHARE_BLOBS", "1")
+    monkeypatch.setattr(shots_detect, "BlobCollector", lambda m: made.append(m) or (_ for _ in ()).throw(KeyError(m)))
+    monkeypatch.setattr(interlace, "parts", lambda m: ((0, 540),))
+    _run(monkeypatch, tmp_path, 1)
+    assert not made
+    monkeypatch.setattr(interlace, "parts", lambda m: ())
+    try:
+        _run(monkeypatch, tmp_path, 1)
+    except KeyError:
+        pass
+    assert made == ["2026test_qm1"]
+
+
 if __name__ == "__main__":
     import os
 

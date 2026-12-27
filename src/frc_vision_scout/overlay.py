@@ -34,6 +34,7 @@ import pandas as pd
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import bar_video
 from . import config as cfg
+from . import interlace
 from . import timing as TM
 from .seasons import game
 from .video import iter_frames
@@ -660,7 +661,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     if step == 1:
         from .seasons.y2026 import shots_detect
 
-        if shots_detect.shared_enabled():   # FRC_SHARE_BLOBS: shots blobs from this video pass
+        if shots_detect.shared_enabled() and not interlace.parts(match_id):   # FRC_SHARE_BLOBS: shots blobs from this video pass, whose frames keep an interlaced picture's stripes
             share = shots_detect.BlobCollector(match_id)
     complete = False
 
