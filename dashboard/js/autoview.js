@@ -296,9 +296,11 @@ export class AutoView {
     const same = this.m === m;
     this.m = m;
     const A = m.meta.auto;
+    // nothing of the match shown before stays: neither its video and maps nor its cards
+    $("autoMatch").classList.toggle("no-auto", !A);
     if (!A) {
-      $("autoNote").textContent = "No auto numbers for this match.";
-      $("aCards").innerHTML = ""; this.fv.leave(); return;
+      this.pause(); this.fv.leave();
+      $("autoNote").textContent = "No auto numbers for this match."; return;
     }
     $("autoNote").innerHTML = officialAuto(m.meta);
     const hp = throwsNote(m.meta);
