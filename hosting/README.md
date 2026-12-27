@@ -149,6 +149,13 @@ at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/
 - **Test:** `node --test tests/hosting/*.test.mjs`, with `DASHBOARD_DATA=<folder>` where `data/dashboard` is not in the checkout (else the tests on real
   files are skipped).
 
+## Search for Agents
+
+Cloudflare's "Search for Agents" is on for `frcscout.app` (since 27 Dec 2026; the owner's decision the same day: leave it on). It crawls the public
+pages into an AI Search index, every 24 hours by default, and answers searches at `/.well-known/search`. It also puts four `agent:` meta tags into every HTML
+page, so the live pages differ from `public/` by those tags. `/review/` was not in the index on 27 Dec 2026 (17 pages). Usage falls under
+Cloudflare's AI Search pricing. The switch is in the Cloudflare dashboard, on the domain's Overview page.
+
 ## Publish data (after an export)
 
 ```sh
