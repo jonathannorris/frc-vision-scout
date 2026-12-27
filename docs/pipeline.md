@@ -656,6 +656,13 @@ at the same place over the right-hand view, whichever alliance that is and whate
 a few reads under that spot are left out there for nothing; `2026ausc` (views higher up) has neither.
 An event that draws the mark elsewhere would need a field of its own.
 
+**A finished match under another row** (`side_redo.py`, no graphics card, on a copy of the match's `data/out` and `data/work`):
+`side_redo read` keeps the tags of both views (this decodes the video), `side_redo apply --place ...` makes the side cameras, the boxes that count, the
+bumper reads and the looks for headings again from stored files; then the batch runs from `match_decide` on. `apply --off` takes
+the side views out (run the batch with `FRC_SIDE_VIEWS=off` then), `undo` puts the first run's files back. Applied with 1002 it must give the
+first run's reads again; do that once before a larger run. Boxes the first run dropped under the old camera do not come back: only a
+new view pass (graphics card) finds them.
+
 On the usual screen `side_place` changes only the side cameras (`layout.is_cmp2026`): detector weights and the count of
 attempts stay those of `cmp2026`. In a layout with another bar or field window, side views help the names and the tracker;
 attempts are not counted.
