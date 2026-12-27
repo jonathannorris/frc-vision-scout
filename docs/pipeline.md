@@ -433,7 +433,7 @@ In some recordings a piece of the match is gone: from one frame to the next the 
 the gap: in 2026cascmp_qm103 all 95, so nothing looked wrong.
 
 `clock_gap.py` finds a gap of 2.5 s or more by the clock alone, after the cuts for frozen and replayed video. The fuel stage then gives the jump's fuel to nobody
-(it is "without a source"), lets no attempt from before the gap explain fuel after it, and leaves the jump out of the fitted delay and of the robots' ranges: they are the
+(it is "without a source"), lets no attempt and no throw from before the gap explain fuel after it, and leaves the jump out of the fitted delay and of the robots' ranges: they are the
 ranges of the fuel that was seen. Nothing is made up for the missing time, so such a robot's numbers are short. `fuel_report.json` and `meta.json` name the gaps in
 `clock_gaps` (first frame after it, clock before and after, seconds, fuel per alliance), in `meta.json` with a sentence for the page in `note`. A match without a gap stays
 byte for byte the same. `check_event.py` reports a gap in the middle of a match as a fault when it is over 10 s: decide whether the match can stay. At the buzzer it is
@@ -1125,6 +1125,10 @@ cores of the batch PC.
 6. Two balls fired side by side may never separate in the picture. A flight's yellow area against one ball's, and how
    often this robot's flights are that large, give the chance that it stands for one ball more. Per robot as many flights
    count twice (`maybe_two`) as these chances add up to.
+
+Frames become seconds at the match's own analysis rate (`view_launches.fps`, also for the Blood kernels). Until 27 Dec 2026 it was 30 for
+every match, which bends flights wrongly in videos of 25 to 29 frames a second. Rates within 1.5% of 30 (29.55 to 30.45) still count as 30:
+the limits were measured that way, and the matches counted before keep their counts.
 
 | File | Content |
 |---|---|

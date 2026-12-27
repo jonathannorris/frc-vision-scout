@@ -79,6 +79,29 @@ def test_tables_take_the_joined_passes():
     assert e.target.tolist() == ["own_hub", "pass", "pass"] and e.team.tolist() == [1, 7, 7]
 
 
+def test_passes_in_a_stretch_shown_twice_do_not_count(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from frc_vision_scout.stalls import FrameMap
+
+    found = PS.join(_flights((30, 1, 0.9, 0, (8, 4), HOME), (55, 1, 0.9, 0, (8, 4), HOME), (75, 1, 0.9, 0, (8, 4), HOME), (90, 1, 0.9, 0, (8, 4), HOME)), _flights())
+    monkeypatch.setattr(PS, "count", lambda *a: (found, np.ones(6)))
+    ev = pd.DataFrame(dict(launch_frame=[5], t=[0.2], slot=["R1"], team=[1], alliance="red", target=["own_hub"], evidence=[0.9], seen_by="arc",
+                           points=[20], maybe_two=[1]))
+    robots = pd.DataFrame(dict(slot=list(VL.SLOTS), launches=0, passes=0))
+    for stalls, want in ((None, [30, 55, 75, 90]), (FrameMap([(50, 60)], [(70, 80)]), [30, 90])):
+        m = NS(sources=lambda homeward: VL.Sources(np.zeros((100, 6, 2)), 0, np.ones((100, 6), bool)), seen_before=[], start=0, end=100, n=1, teams={}, stalls=stalls)
+        e, r = PS.add("m", m, ev, robots, views=object())
+        assert e[e.target == "pass"].launch_frame.tolist() == want and r.passes.tolist() == [0, len(want), 0, 0, 0, 0]
+
+
+def test_old_passes_go_even_when_nothing_else_is_left():
+    ev = pd.DataFrame(dict(launch_frame=[9], t=[0.3], slot=["R1"], team=[1], alliance="red", target=["pass"], evidence=[0.99], seen_by="arc", points=[20], maybe_two=[0]))
+    robots = pd.DataFrame(dict(slot=list(VL.SLOTS), launches=0, passes=1))
+    e, r = PS.into_tables(ev, robots, PS.join(_flights(), _flights()), np.full(6, np.nan), {})
+    assert len(e) == 0 and r.passes.sum() == 0
+
+
 def test_a_lost_robots_ball_that_scored_is_no_pass_as_well():
     seen = np.ones((100, 6), bool)
     seen[5:, 0] = False
@@ -111,7 +134,10 @@ def test_houstons_field_camera_never_expects_homeward_throws(monkeypatch):
 
     def count(pics, src, *a):
         seen.append(src.expected is VL.toward_hub)
+        assert VL.fps() == 25.0                                                        # the match's own rate, whatever ran before
         raise Stop
+    monkeypatch.setattr(VL.cfg, "FPS", 30.0)
+    monkeypatch.setitem(VL.cfg._FPS_CACHE, "2026test_qm1", 25)
     monkeypatch.setattr(VL, "count", count)
     monkeypatch.setattr(PS, "possible", lambda m: False)
     for field, version in ((True, "3"), (True, "2"), (False, "3"), (False, "2")):
@@ -126,6 +152,8 @@ def test_passes_can_be_added_afterwards_and_leave_the_shots_alone(tmp_path, monk
     from frc_vision_scout import config
 
     monkeypatch.setattr(config, "out_dir", lambda m, *a: tmp_path)
+    monkeypatch.setattr(config, "FPS", 30.0)
+    monkeypatch.setitem(config._FPS_CACHE, "2026test_qm1", 25)
     ev = pd.DataFrame(dict(launch_frame=[5, 9, 40], t=[0.167, 0.3, 1.333], slot=["R1", "R1", ""], team=["1", "1", ""], alliance="red",
                            target=["own_hub", "pass", "human_player"], evidence=[0.9, 0.99, 1.0], seen_by="arc", points=20, maybe_two=[1, 0, 0]))
     ev.to_csv(tmp_path / VL.EVENTS_FILE, index=False)
@@ -145,7 +173,7 @@ def test_passes_can_be_added_afterwards_and_leave_the_shots_alone(tmp_path, monk
         rep = PS.run("2026test_qm1")
         after = (tmp_path / VL.EVENTS_FILE).read_text().splitlines()
         assert [x for x in after if ",pass," not in x] == [x for x in before if ",pass," not in x]
-        assert [x.split(",")[:3] for x in after if ",pass," in x] == [["30", "1.0", "R2"]]
+        assert [x.split(",")[:3] for x in after if ",pass," in x] == [["30", "1.2", "R2"]]             # 30 frames at 25 a second
         assert rep["source"] == "alliance_view" and rep["passes"]["robots"]["R2"] == 1 and rep["passes"]["robots"]["R1"] == 0
     assert (pd.read_csv(tmp_path / VL.ROBOTS_FILE).passes_open == 0.5).all()
 

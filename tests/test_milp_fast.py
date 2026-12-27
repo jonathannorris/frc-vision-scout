@@ -11,6 +11,7 @@ import hashlib
 
 import numpy as np
 import pandas as pd
+import pytest
 from scipy.optimize import OptimizeResult
 
 from frc_vision_scout import config as cfg
@@ -431,3 +432,33 @@ def test_time_share_used_up_falls_back_with_main_time_limit(monkeypatch):
     assert lg["milp_method"] == "legacy" and lg["milp_fast"]["why"] == "fast time share used up"
     assert [o["time_limit"] for o in seen] == [123] and seen[0]["mip_rel_gap"] == 1e-4
     assert p == p_old
+
+
+def test_the_fallback_has_the_fast_models_links(monkeypatch):
+    """relaxed rules: a far link kept for a read tracklet is for the robot of its read only, in the fallback model too (it had them for every robot)."""
+    tracks, tl, d = synthetic()
+    monkeypatch.setattr(TM, "K_LINKS", 1)
+    reads = {i: tm for i, tm in ((1, 101), (7, 102), (13, 103), (19, 201), (25, 202), (31, 203))}      # each robot read once: no group of equals
+    w = {i: 0.5 for i in reads}
+    _, fast = _solve(monkeypatch, "core", tracks, tl, d, 0, 600, COMM, reads, None, relax=TM.Relax(weight=w))
+    p, slow = _solve(monkeypatch, False, tracks, tl, d, 0, 600, COMM, reads, None, relax=TM.Relax(weight=w))
+    assert fast["milp_fast"]["groups"] == [1] * 6
+    assert slow["milp_vars"] == fast["milp_vars"] and abs(slow["milp_objective"] - fast["milp_objective"]) < 0.1
+    assert slow["milp_proven"] is True
+
+
+def test_too_few_pieces_says_so(monkeypatch):
+    tracks, tl, d = synthetic()
+    keep = [t for t in range(len(tracks)) if not 6 <= t < 18 and t < 36]      # one red robot is all the camera ever saw
+    tr = [tracks[t] for t in keep]
+    ids = np.concatenate([t["dets"] for t in tr])
+    new = {int(o): n for n, o in enumerate(ids)}
+    d2 = d.iloc[ids].reset_index(drop=True).assign(det_id=range(len(ids)))
+    tr = [{**t, "dets": [new[int(i)] for i in t["dets"]]} for t in tr]
+    for t in tr[1:6]:
+        d2.loc[t["dets"], "conf"] = 0.05                                       # (its later pieces too weak to begin with)
+    tl2 = T.summarise_tracklets(tr, d2)
+    n = int((tl2[tl2.p_red > 0.5].nseed >= TM.SEED_MIN_N).sum())
+    assert n < 3
+    with pytest.raises(RuntimeError, match=f"red has {n} for 3 robots"):
+        _solve(monkeypatch, True, tr, tl2, d2, 0, 600, COMM, {}, None)

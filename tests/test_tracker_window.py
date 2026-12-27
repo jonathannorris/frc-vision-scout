@@ -127,6 +127,7 @@ def test_appearance_cache_decoded_from_before_frame_0_is_recomputed():
             td = Path(td)
             p.setattr(cfg, "WORK_DIR", td / "work")
             m = "t"
+            p.setattr(TA, "video_path", lambda mid: td)      # (the frames are made up)
             det = pd.DataFrame({"det_id": [0, 1], "frame": [0, 2], "conf": [0.9, 0.9], "x0": [10.0, 10.0],
                                 "y0": [10.0, 10.0], "x1": [40.0, 40.0], "y1": [40.0, 40.0],
                                 "bx": [25.0, 25.0], "by": [35.0, 35.0]})
@@ -441,3 +442,62 @@ def test_fuel_timelines_and_plot_keep_the_tracked_frames_when_the_counter_runs_p
         plot_fuel(inp, tl, atl, rf, Path(td) / "fuel.png")
         assert (Path(td) / "fuel.png").stat().st_size > 0
 
+
+
+def test_colours_that_do_not_fit_are_made_again_once(tmp_path, monkeypatch):
+    """Boxes without a feature (too small) never match: the file used to be deleted and made again without end. Without the video it must stay."""
+    import pytest
+
+    m = "t"
+    monkeypatch.setattr(cfg, "WORK_DIR", tmp_path / "work")
+    monkeypatch.setattr(cfg, "VIDEO_DIR", tmp_path)
+    monkeypatch.delenv("FRC_NAS_DIR", raising=False)
+    det = pd.DataFrame({"det_id": range(4), "frame": [0, 2, 4, 6], "conf": 0.9, "x0": 10.0, "y0": 10.0, "x1": [40.0, 15.0, 15.0, 15.0],
+                        "y1": 40.0, "bx": 25.0, "by": 35.0})
+    monkeypatch.setattr(TA, "load_detections", lambda mid: det.copy())
+    decoded = []
+
+    def frames(mid, start=0, stop=None, step=1):
+        decoded.append(start)
+        for i in range(start, stop):
+            yield i, np.random.default_rng(1).integers(0, 255, (48, 64, 3), dtype=np.uint8)
+    monkeypatch.setattr(TA, "iter_frames", frames)
+    path = cfg.work_dir(m, "track") / "appearance.npz"
+    np.savez_compressed(path, keys=np.array([[0, 1, 1]], np.int64), feat=np.ones((1, 42), np.float32), range=np.array([0, 100]), version=TA.FEATURE_VERSION)
+    before = path.read_bytes()
+    with pytest.raises(RuntimeError, match="no video"):
+        TA.load_or_compute_features(m, det, 0, 10)
+    assert path.read_bytes() == before and not decoded
+    (tmp_path / f"{m}.mp4").write_bytes(b"video")
+    assert set(TA.load_or_compute_features(m, det, 0, 10)) == {0} and decoded == [0]
+    assert [f.name for f in path.parent.iterdir()] == ["appearance.npz"]
+
+
+def test_a_match_without_a_single_robot_in_sight_says_so(monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(track, "video_frames", lambda m: 520)      # detections only before the match
+    with pytest.raises(RuntimeError, match="no robot seen"):
+        _run_tracker(100, 400, 30)
+
+
+def test_the_check_of_the_hand_reads_knows_who_played(monkeypatch):
+    """read_holdout: as many robots as played, and pieces that are one robot seen twice stay apart, as in the solve it checks."""
+    from frc_vision_scout import track_milp
+
+    asked = []
+    monkeypatch.setattr(track_milp, "solve", lambda tr, tl, d, a, b, comm, *x, extra_pairs=None, **k: asked.append((comm, extra_pairs)) or {})
+    played = [("red", 1), ("red", 2), ("blue", 4), ("blue", 5), ("blue", 6)]
+    track.read_holdout([], None, pd.DataFrame(columns=["frame", "bx", "by", "fx", "fy", "conf", "p_red"], dtype=float), 0, 9, played, [], {}, None, False, [(3, 7)])
+    assert all([al for al, _ in c] == ["red"] * 2 + ["blue"] * 3 and p == [(3, 7)] for c, p in asked) and len(asked) == 3
+
+
+def test_a_window_shorter_than_the_rates_window():
+    n = 12
+    one = np.zeros(n)
+    one[4] = 1
+    long = np.zeros(200)
+    long[4] = 1
+    assert len(S.box_rate(one)) == n and np.array_equal(S.box_rate(one), S.box_rate(long)[:n])
+    L = pd.DataFrame(dict(launch_frame=[104], conf=[0.5]))
+    assert np.allclose(S._mean_conf(L, n, 100), 0.5)

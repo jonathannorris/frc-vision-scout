@@ -383,10 +383,15 @@ def link_blobs(frames: list, blobs: list) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------ fuel from the views
-@functools.lru_cache(None)
 def _constants() -> np.ndarray:
     from .seasons.y2026 import view_launches as V
-    return np.array([V.G, V.BALL_R, V.FPS, *V.HUBS[0], *V.HUBS[1], V.HUB_Z, *V.OWN_X, V.T_HUB, V.RISE, V.RISE_SD, V.PASS_TO, V.PASS_S, V.PASS_MAX,
+    return _constants_at(V.fps())
+
+
+@functools.lru_cache(4)
+def _constants_at(fps: float) -> np.ndarray:                  # by the rate: a process may work on matches of several
+    from .seasons.y2026 import view_launches as V
+    return np.array([V.G, V.BALL_R, fps, *V.HUBS[0], *V.HUBS[1], V.HUB_Z, *V.OWN_X, V.T_HUB, V.RISE, V.RISE_SD, V.PASS_TO, V.PASS_S, V.PASS_MAX,
                      *V.PASS_SD, V.HUB_NEAR, V.NOT_THEIRS, V.REACH, *V.SPEEDS, V.SIZE_SD, V.SIZE_MAX, V.GEO.FIELD_LENGTH, *V.ROBOT[:2]], float)
 
 

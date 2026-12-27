@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
+from ... import config as cfg
 from ... import field_geometry as GEO
 from . import view_balls as VB
 from . import view_launches as VL
@@ -103,7 +104,7 @@ class FieldPicture(VL.Picture):
             return super().on_path(A, V, f0)
         root = V[2] ** 2 + 2 * VL.G * (FLOOR - A[2])
         dur = (V[2] + np.sqrt(root)) / -VL.G if root > 0 else 0.0
-        t = np.arange(np.ceil(f0) + 1, min(np.floor(f0 + min(dur, LONGEST) * VL.FPS), self.last) + 1)
+        t = np.arange(np.ceil(f0) + 1, min(np.floor(f0 + min(dur, LONGEST) * VL.fps()), self.last) + 1)
         return self.found_at(A, V, f0, t)
 
 
@@ -180,7 +181,7 @@ def open_share(pic: VL.Picture, passes: pd.DataFrame) -> np.ndarray:
         P = np.c_[g.ax, g.ay, np.full(len(g), VL.ROBOT[1])]
         seen = []
         for p, v in zip(P, VL.toward_hub(P, np.full(len(g), i))[0]):
-            t = np.arange(1, int((v[2] + np.sqrt(v[2] ** 2 - 2 * VL.G * p[2])) / -VL.G * VL.FPS))
+            t = np.arange(1, int((v[2] + np.sqrt(v[2] ** 2 - 2 * VL.G * p[2])) / -VL.G * VL.fps()))
             X = VL.path(p, v, 0, t)
             seen.append(pic.pane.shows(pic.cam.project(X), np.nan_to_num(pic.cam.radius(X), nan=9.0)).mean())
         out[int(i)] = float(np.mean(seen))
@@ -214,12 +215,12 @@ def into_tables(ev: pd.DataFrame, robots: pd.DataFrame, passes: pd.DataFrame, op
     """view_launches' tables with these passes in place of the alliance views' own."""
     from .shots import SLOTS
 
-    new = pd.DataFrame(dict(launch_frame=passes.f.round().astype(int), t=(passes.f.round() / VL.FPS).round(3),
+    new = pd.DataFrame(dict(launch_frame=passes.f.round().astype(int), t=(passes.f.round() / VL.fps()).round(3),
                             slot=[SLOTS[i] for i in passes.i], team=[teams.get(SLOTS[i], "") for i in passes.i],
                             alliance=[("red", "blue")[a] for a in passes.al], target="pass", evidence=passes.p.round(3),
                             seen_by=passes.seen_by, points=passes.n, maybe_two=0))
     keep = ev[ev.target != "pass"]
-    ev = pd.concat([x for x in (keep, new) if len(x)] or [ev], ignore_index=True).sort_values(["launch_frame", "slot"], ignore_index=True)
+    ev = pd.concat([x for x in (keep, new) if len(x)] or [keep], ignore_index=True).sort_values(["launch_frame", "slot"], ignore_index=True)
     n = [int((new.slot == s).sum()) for s in robots.slot]
     r = [span(k, open_[SLOTS.index(s)]) for k, s in zip(n, robots.slot)]
     other = np.median(open_[np.isfinite(open_)]) if np.isfinite(open_).any() else np.nan      # a robot without a pass: the match's
@@ -234,6 +235,8 @@ def add(match_id: str, m: "VL.Scene", ev: pd.DataFrame, robots: pd.DataFrame, vi
     if views is None:
         views = VL.count([p.again() for p in m.pics], src, m.seen_before, m.n)
     passes, open_ = count(match_id, views, src, m.seen_before, m.start, m.end, m.n)
+    if m.stalls is not None and len(passes):      # a stretch the broadcast showed twice is no match time (as for the attempts, view_launches.finish)
+        passes = passes[~m.stalls.dropped(passes.f.round().to_numpy(int))].reset_index(drop=True)
     out = into_tables(ev, robots, without_scoring(passes, ev, src), open_, m.teams)
     VB._HELD.clear()
     return out
@@ -253,6 +256,7 @@ def run(match_id: str) -> dict | None:
     if not all(f.exists() for f in files) or not possible(match_id):
         print(f"{match_id}: not counted before, or no split layout with a field calibration: no passes", flush=True)
         return None
+    cfg.use_match(match_id)
     m = VL.scene(match_id, passes=True)
     if m is None:
         return None

@@ -236,7 +236,7 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
         inm = (frames >= m0) & (frames < m1)
         cov[s] = {"detected_frac_all": round(det.mean(), 3), "detected_frac_match": round(det[inm].mean(), 3),
                   "n_gaps": len(runs)}
-    G = pd.DataFrame(allgaps)
+    G = pd.DataFrame(allgaps, columns=["slot", "f0", "f1", "n", "s"])      # (no gap at all: an empty table)
     bins = [0, 5, 15, 30, 90, 300, 10 ** 6]
     labels_b = ["1-5", "6-15", "16-30", "31-90", "91-300", ">300"]
     G["bin"] = pd.cut(G.n, bins, labels=labels_b)

@@ -18,6 +18,7 @@ Linking: triplets of smoothly moving blobs in consecutive frames, chained, with 
 """
 from __future__ import annotations
 
+import os
 import time
 from collections import deque
 
@@ -221,6 +222,8 @@ def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
         print(f"  blobs: kept ones ({KEPT_FILE})", flush=True)
         yield from got
         return
+    if _video_gone(match_id):          # reading on would give no frame, and an empty table that looks like a match without scoring attempts
+        raise no_picture(match_id, KEPT_FILE)
     if not keep_enabled():
         yield from _detect_blobs(match_id, f_start, f_stop, progress)
         return
@@ -617,6 +620,14 @@ def keep_enabled() -> bool:
     return os.environ.get("FRC_KEEP_SIGHTINGS", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def no_picture(match_id: str, name: str) -> RuntimeError:
+    """The error for a match whose video is gone and whose kept sightings (file name) are missing or made with other settings or frames."""
+    from ...config import work_dir
+
+    p = work_dir(match_id, "shots") / name
+    return RuntimeError(f"{match_id}: no video, and {'the kept sightings do not fit the settings or frames asked for' if p.exists() else 'no kept sightings'} ({p})")
+
+
 def _video_gone(match_id: str) -> bool:
     from ...config import video_path
 
@@ -790,7 +801,7 @@ class BlobCollector:
         if self.err or not complete:
             return None
         p = work_dir(self.match_id, "shots") / SHARED_FILE
-        tmp = p.with_name(p.stem + ".tmp.npz")
+        tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")        # a name of its own: two runs on one match never write into one file
         meta = {"signature": _signature(self.match_id), "eof": True, "n_frames": len(self.items)}
         np.savez(tmp, meta=np.array(json.dumps(meta)), **pack_blobs(self.items))
         tmp.replace(p)

@@ -461,12 +461,14 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
     the field picture's yellow is then kept too (field_wanted), from the same pass over the video: passes are counted from it.
     field_too (area SPLIT, nothing kept): the field picture is searched in the same pass and held for the next call."""
     from ...config import video_path
-    from .shots_detect import _video_gone, keep_enabled
+    from .shots_detect import _video_gone, keep_enabled, no_picture
 
     if area == FIELD and (match_id, first, last) in _HELD:
         return _HELD[match_id, first, last][:2]
     keep = keep_enabled()
     got = _load_kept(match_id, first, last, area, workers) if keep or _video_gone(match_id) else None
+    if got is None and _video_gone(match_id):
+        raise no_picture(match_id, KEPT_FILE if area == SPLIT else KEPT_FIELD)
     if field_too and got is None and not keep and area == SPLIT:
         (got, other), _, grey = _search(match_id, first, last, workers, [SPLIT, FIELD], grey=True)
         _HELD.clear()

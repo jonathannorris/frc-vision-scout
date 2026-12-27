@@ -1037,7 +1037,7 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
     every: frozenset | None = None   # set when the next pass is the last: no view observation at all
     passes: list = []
     for k in range(TV.MAX_PASSES + 1):
-        TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL = frozenset(), {}, frozenset()
+        TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL, TJ.LAST_USED = frozenset(), {}, frozenset(), {}
         last = every is not None
         this = one(every if last else drop)
         if k == 0 and TV.DETAILS:   # the seen-twice measures of the first views-on pass, for checking the check
@@ -1177,6 +1177,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     from . import track_joint as TJ
 
     TM.mark("alliance views in the tracker")
+    if not tracks:
+        raise RuntimeError(f"{match_id}: no robot seen in the match's frames ({f_lo}-{f_end}): look at detections.csv and the camera fit")
     joint, jo, jlog = None, None, {}
     use_joint = TJ.active(match_id)
     if use_joint:   # all views as equal witnesses (track_joint.py): field pieces a view shows to be one robot joined
@@ -1781,7 +1783,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         rep = verify(match_id, tr_kept, d, cal, ev, feats, slot_dets, log)
         if reads:
             rep["identity"]["read_holdout"] = read_holdout(tracks_m, tl_m, d_m, f_lo, f_end, commodities, reads_m, teams,
-                                                           feats, use_appearance)
+                                                           feats, use_appearance, view_pairs)
         else:
             rep["identity"]["read_holdout"] = {"skipped": "no bumper reads"}
         if auto is not None:
@@ -1846,7 +1848,9 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     src = Path(__file__).parent
     od = out_dir(match_id)
     files = [src / f for f in ("track.py", "track_milp.py", "track_appearance.py", "track_identity.py",
-                               "track_report.py", "match_window.py", "video.py")]
+                               "track_report.py", "match_window.py", "video.py",
+                               "track_joint.py", "track_views.py", "track_noshow.py", "stalls.py", "native.py")]
+    files += sorted((src / "native_src").rglob("*.blood"))
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
     files += [work_dir(match_id, "track") / "appearance.npz"]
@@ -1882,7 +1886,7 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     return out
 
 
-def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, use_appearance) -> dict:
+def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, use_appearance, pairs=None) -> dict:
     """Identity check that does not grade the reads with themselves: split the reads into two halves
     by alternating 20 s time blocks, re-solve the stitching with one half (constraints + appearance
     references from that half only), and check every read of the other half: is the detection it
@@ -1926,12 +1930,12 @@ def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, u
         ac = None
         if use_appearance and feats is not None:
             ac, _ = team_appearance_cost(tracklet_appearance(tracks, d, feats), tracks, rt, commodities)
-        paths = solve(tracks, tl, d, f_lo, f_end, commodities, rt, ac, {})
+        paths = solve(tracks, tl, d, f_lo, f_end, commodities, rt, ac, {}, extra_pairs=pairs)
         out[f"train_half_{half}"] = score(paths, test, {k: c[1] for k, c in enumerate(commodities)})
         out[f"train_half_{half}"]["n_train_reads"] = len(train)
     # no reads, no appearance
-    lbl = [(al, f"{al}{j}") for al in ALLIANCES for j in range(3)]
-    paths = solve(tracks, tl, d, f_lo, f_end, lbl, {}, None, {})
+    lbl = [(al, f"{al}{j}") for j, (al, _) in enumerate(commodities)]      # as many robots as played
+    paths = solve(tracks, tl, d, f_lo, f_end, lbl, {}, None, {}, extra_pairs=pairs)
     owner = {i: k for k, p in paths.items() for t in p for i in tracks[t]["dets"]}
     from collections import Counter
     votes = {k: Counter() for k in paths}
