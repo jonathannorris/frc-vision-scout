@@ -12,6 +12,11 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (the owner's decision, 27 Dec 2026). Its last line names the sitemap. The unlisted `/review/` page is kept out of search
   by its own `noindex` header (`hosting/build.py`), not by `robots.txt`. Never name it there: the file is public and would
   give the address away, and a crawler that is told not to fetch a page never sees its `noindex`.
+  It has three groups: every crawler, AI search and answer crawlers, and AI training crawlers. All are allowed today, with
+  `Content-Signal: search=yes, ai-input=yes` and nothing said about training. A crawler named in a group ignores the `*` group, so
+  each group repeats its rules. To refuse training, set `Disallow: /` in the training group and add `ai-train=no` to all three
+  Content-Signal lines; the signal alone is not enough, because ClaudeBot follows the rule that names it. The test and the
+  file's comment change with it.
 - **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Data, and each event, team and
   match in `data/index.json`, one address each (no tabs, not `/training`, never `/review/`). `landing_bake.py` writes it on
   every run, so commit it together with `index.html` and `teams.json`; an event or match that is taken out leaves the list the same
