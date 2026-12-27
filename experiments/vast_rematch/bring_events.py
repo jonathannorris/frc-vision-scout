@@ -28,7 +28,7 @@ o = {"done": (L / "DONE").exists() and all((q.parent / "ENDED").exists() for q i
 for q in sorted(L.glob("*/queue.json")):
     r, Q = q.parent, json.loads(q.read_text())
     s = json.loads((r / "state.json").read_text()) if (r / "state.json").exists() else {}
-    o["lanes"][r.name] = {"events": {(e.get("run") or e["event"]): {"event": e["event"], "matches": len(e.get("matches") or [])} for e in Q["events"]},
+    o["lanes"][r.name] = {"events": {(e.get("run") or e["event"]): {"event": e["event"], "matches": len(e.get("matches") or []), "names": e.get("matches") or []} for e in Q["events"]},
                           "done": list(s.get("events_done") or {}) if (r / "ENDED").exists() else [], "left_out": s.get("left_out") or {}, "halted": (r / "HALTED").exists(),
                           "stops": [[y["at"], y["why"]] for y in s.get("yields") or [] if y["why"].startswith("only ")],
                           "full": sum(f.read_text(errors="replace").count("the card is full") for f in r.glob("data/work/2026*/batch/log.txt"))}
@@ -57,31 +57,35 @@ def warnings(d: dict, seen: dict) -> list[str]:
     return out
 
 
-def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path, copy: Path | None = None) -> int:
+def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path, copy: Path | None = None, matches=()) -> int:
     """One event; returns the number of files. What the safety copy already has with the same hash is taken from there, only the rest crosses the line.
-    Raises when a file is not the same."""
+    Raises when a file is not the same, or when one of the matches has no whole export or no record there: the machine's copy may be gone soon."""
     part = home / f".{run}.part"
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
     root, e, r = f"{lanes}/{lane}", shlex.quote(ev), shlex.quote(run)
-    find = (f"cd {shlex.quote(root)} && {{ find staged/{r} -type f; find data/out/{e}_* data/work/{e}_* -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/tmp/*'; "
-            f"find data/work/library_match/{e} -type f; echo queue.json; echo state.json; echo daemon.out; }}")
-    s = b.run(f"{find} | xargs -d '\\n' sha256sum")
+    find = (f"cd {shlex.quote(root)} && {{ find staged/{r} -type f && find data/out/{e}_* data/work/{e}_* -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/tmp/*' && "
+            f"{{ [ ! -d data/work/library_match/{e} ] || find data/work/library_match/{e} -type f; }} && printf '%s\\n' queue.json state.json daemon.out; }}")
+    s = b.run("bash -c " + shlex.quote(f"set -o pipefail; {find} | xargs -d '\\n' sha256sum"))      # a folder that cannot be listed is an error, not a shorter list
     want = {x[66:]: x[:64] for x in s.stdout.splitlines()}
     if s.returncode or len(want) < 10:
         raise RuntimeError(f"no list of files: {s.stderr[-300:]}")
+    lacks = [m for m in matches if not {f"staged/{run}/{m}/meta.json", f"staged/{run}/{m}/frames.json", f"data/out/{m}/status.json"} <= set(want)]
+    if lacks:
+        raise RuntimeError(f"{run} is not whole there: {len(lacks)} of {len(matches)} matches without export or record, {lacks[:5]}")
     for f, h in want.items():
         c = copy / f if copy else None
         if c and c.is_file() and hashlib.sha256(c.read_bytes()).hexdigest() == h:
             (part / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(c, part / f)
     rest = [f for f in want if not (part / f).exists()]
-    p = subprocess.Popen([*b.ssh(), f"cd {shlex.quote(root)} && tar -czf - -T -"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    t = subprocess.Popen(["tar", "-xzf", "-", "-C", str(part)], stdin=p.stdout)
-    p.stdin.write(("\n".join(rest) + "\n").encode())
-    p.stdin.close()
-    if t.wait() or p.wait():
-        raise RuntimeError("the transfer broke off")
+    if rest:                                          # tar refuses to pack nothing
+        p = subprocess.Popen([*b.ssh(), f"cd {shlex.quote(root)} && tar -czf - -T -"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        t = subprocess.Popen(["tar", "-xzf", "-", "-C", str(part)], stdin=p.stdout)
+        p.stdin.write(("\n".join(rest) + "\n").encode())
+        p.stdin.close()
+        if t.wait() or p.wait():
+            raise RuntimeError("the transfer broke off")
     keep = {f: h for f, h in want.items() if f not in ("state.json", "daemon.out")}      # these two go on changing
     (part / "SHA256").write_text("".join(f"{h}  {f}\n" for f, h in keep.items()))
     c = subprocess.run(["shasum", "-a", "256", "-c", "--quiet", "SHA256"], cwd=part, capture_output=True, text=True)
@@ -139,7 +143,7 @@ def main() -> int:
                         say(f"STOP: less than {a.least_gb:.0f} GB free at home")
                         return 1
                     t = time.time()
-                    n = bring(b, a.lanes, lane, run, e["event"], a.home, kept / lane)
+                    n = bring(b, a.lanes, lane, run, e["event"], a.home, kept / lane, [m for m in e["names"] if m not in d["left_out"]])
                     k = len(list((a.home / run / "staged" / run).glob("*/frames.json")))
                     say(f"HOME {run}: {k} of {e['matches']} matches, {n} files compared, {time.time() - t:.0f} s")
                 if all((a.home / run).exists() for run in d["events"]):

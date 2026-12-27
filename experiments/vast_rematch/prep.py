@@ -23,13 +23,15 @@ def main() -> int:
     q = SQ.Queue(a.root)
     lock, taken, t0 = threading.Lock(), set(), time.time()
     (q.root / "logs").mkdir(parents=True, exist_ok=True)
+    env, event = {}, {}                               # of each match: an entry's own settings ("env") count for its matches only
     for ev in q.cfg["events"]:
         q.ev = ev
         q.seed(ev)
         if q.fits_open(ev):
             raise SystemExit(f"camera fits to look at: {q.fits_open(ev)[:5]}")
+        env[q.rid(ev)] = q.env(True, {"FRC_ONE_PASS": "1" if q.cfg["one_pass"] else "0"})
+        event.update(dict.fromkeys(q.matches(ev), q.rid(ev)))
     ms = [m for ev in q.cfg["events"] for m in q.matches(ev)]
-    env = q.env(True, {"FRC_ONE_PASS": "1" if q.cfg["one_pass"] else "0"})
 
     def done(m):
         return q.ok(m, "overlay", "calibration", "detect")
@@ -39,7 +41,8 @@ def main() -> int:
         with lock:
             here = {v.stem for v in a.videos.glob("*/*") if v.suffix in (".mp4", ".webm", ".mkv", ".mov")}
             free = [m for m in ms if m not in taken and not done(m) and not q.left_out(m)]
-            got = [m for m in free if m in here][:4]
+            got = [m for m in free if m in here]
+            got = [m for m in got if event[m] == event[got[0]]][:4]      # one process, one event's settings
             if free and not got and time.time() - t0 < a.stream * 3600:
                 return None
             taken.update(got)
@@ -55,7 +58,7 @@ def main() -> int:
                 if g:
                     with open(q.root / "logs" / f"prep{n}.log", "a") as fh:
                         subprocess.run(["nice", "-n", "10", *q.batch("run", "--identity", "--until", "detect", "--workers", "2", "--threads-per-worker", "2", "--detect-device", "cuda:0",
-                                                                     "--matches", *g)], env=env, cwd=q.root, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                                                                     "--matches", *g)], env=env[event[g[0]]], cwd=q.root, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
             print(time.strftime("%H:%M:%S"), f"{sum(map(done, ms))} of {len(ms)} detected, {time.time() - t0:.0f} s", flush=True)
 
     pool = [threading.Thread(target=work, args=(n,)) for n in range(a.procs)]
