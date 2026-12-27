@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -53,6 +54,12 @@ def program_name(weights: Path, h: int, w: int, version: str, arch: str) -> str:
     """The file of one program. The weights count by content: a new robot_pose.pt never meets a program of the old one."""
     sha = hashlib.sha256(Path(weights).read_bytes()).hexdigest()[:12]
     return f"{Path(weights).stem}-{sha}_{BATCH}x{h}x{w}_{arch}_migraphx{version.split('+')[0]}_v{FORMAT}.mxr"
+
+
+def blas_steps(prog) -> list[str]:
+    """Steps of a program that go to hipBLASLt or rocBLAS instead of a kernel of its own. There should be none: hipBLASLt of ROCm 10.0 reads beyond the end of a matrix on
+    gfx1201, FP16 included, and the card can fault (ROCm/rocm-libraries PR 8909). MIGraphX 2.17 makes its own kernels for matrix products there."""
+    return sorted(set(re.findall(r"gpu::(?:hipblaslt\w*|\w*gemm\w*)", str(prog))))
 
 
 class Compiled:
@@ -159,6 +166,8 @@ def build(where: Path, weights: Path, h: int, w: int, mode: str = "eager") -> Pa
     export(weights, h, w, onnx)
     p = mgx.parse_onnx(str(onnx))
     p.compile(mgx.get_target("gpu"), offload_copy=False, compile_mode=getattr(mgx.compile_modes, mode))
+    if blas := blas_steps(p):
+        raise RuntimeError(f"the program would call {', '.join(blas)} (see blas_steps)")
     part = f.with_suffix(".part")
     mgx.save(p, str(part))
     part.replace(f)

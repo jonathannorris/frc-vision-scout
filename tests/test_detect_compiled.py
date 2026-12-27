@@ -169,3 +169,9 @@ def test_the_views_sizes_are_in_the_list():
     lay = layout_views(COMPOSITES["cmp2026"])
     assert (lay["pad"], 1920) in C.SIZES["robot_pose_cmp2026"]
     assert all(h % 32 == 0 and w % 32 == 0 for v in C.SIZES.values() for h, w in v)
+
+
+def test_calls_of_the_matrix_libraries_are_seen():
+    own = "main:@9 = gpu::code_object[symbol=mlir_dot0_softmax](main:@7,main:@8) -> half_type, {16, 4, 840, 840}"
+    assert C.blas_steps(own) == []
+    assert C.blas_steps(own + "\nmain:@10 = gpu::hipblaslt_op[op=gpu::hip_gemm](main:@7)\nmain:@11 = gpu::gemm[alpha=1](main:@8)") == ["gpu::gemm", "gpu::hip_gemm", "gpu::hipblaslt_op"]
