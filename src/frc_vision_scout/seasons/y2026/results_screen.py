@@ -215,17 +215,20 @@ def tail(total: int, inc: np.ndarray, due: np.ndarray, lost: int, end: int, fps:
 
 
 def find(frames, match_id: str) -> dict:
-    """The first screen read the same twice. frames: (index, picture as broadcast)"""
-    before, seen = None, 0
+    """The first screen of this match read the same twice; one that names another match (a recording can show the one before or after) only when no other comes.
+    frames: (index, picture as broadcast)"""
+    before, seen, other = None, 0, None
     for i, f in frames:
         if sides(f) is None:
             continue
         seen += 1
         r = read(f, match_id)
         if r is not None and r == before:
-            return {**r, "frame": int(i)}
+            if r["named"]:
+                return {**r, "frame": int(i)}
+            other = other or {**r, "frame": int(i)}
         before = r if r is not None else before
-    return {"why": "the results screen could not be read" if seen else "no results screen in the video"}
+    return other or {"why": "the results screen could not be read" if seen else "no results screen in the video"}
 
 
 def run(match_id: str, match_end: int | None = None) -> dict:
