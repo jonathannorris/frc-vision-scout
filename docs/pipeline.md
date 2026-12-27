@@ -694,8 +694,8 @@ at the same place over the right-hand view, whichever alliance that is and whate
 a few reads under that spot are left out there for nothing; `2026ausc` (views higher up) has neither.
 An event that draws the mark elsewhere would need a field of its own.
 
-On the usual screen `side_place` changes only the side cameras (`layout.is_cmp2026`): detector weights and the count of
-attempts stay those of `cmp2026`. In a layout with another bar or field window, side views help the names and the tracker;
+On the usual screen `side_place` changes only the side cameras (`layout.is_cmp2026`, `layout.is_composite`): detector weights, the count of
+attempts and the limits and rules for the field camera's fit stay those of `cmp2026`. In a layout with another bar or field window, side views help the names and the tracker;
 attempts are not counted.
 
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, on by default)

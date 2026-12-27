@@ -72,7 +72,7 @@ def applies(m: str) -> bool:
     """Only matches drawn in a composite layout are ever judged by the rule."""
     from . import layout as LAYOUT
 
-    return LAYOUT.match_spec(m) in LAYOUT.COMPOSITES.values()
+    return LAYOUT.is_composite(LAYOUT.match_spec(m))
 
 
 # ---------------------------------------------------------------------------- groups

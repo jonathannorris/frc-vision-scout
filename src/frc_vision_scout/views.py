@@ -44,6 +44,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -96,7 +97,7 @@ def layout_views(spec) -> dict | None:
     layout has none or is not one of the known ones."""
     from .layout import STANDARD, open_end_views, over_views
 
-    if spec == STANDARD:
+    if replace(spec, later=None) == STANDARD:      # what changes later is put back or blacked in the frames (layout.as_before)
         return {"name": "split", **_SPLIT}
     if open_end_views(spec):      # nothing is drawn over the views
         return {"name": "split", **_SPLIT, "masks": over_views(spec)}

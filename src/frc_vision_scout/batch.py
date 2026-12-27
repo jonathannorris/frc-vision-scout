@@ -740,7 +740,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                 tries = [("existing landmarks.json", None)]
             else:
                 tries = ([("pinned to " + pin, pin)] if pin else []) + [("first fit (camera position search)", None)]
-                if LAYOUT.match_spec(m) in LAYOUT.COMPOSITES.values():
+                if LAYOUT.is_composite(LAYOUT.match_spec(m)):
                     # composite layouts (the 2026 Championship, experiment 48): zoomed playoff framings can fit a lens
                     # that folds back inside the field; a refused first fit is tried once more with that ruled out
                     tries.append((NOFOLD_TRY, None))

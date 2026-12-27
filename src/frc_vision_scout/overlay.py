@@ -836,7 +836,7 @@ def _no_bar_teams(match_id: str, read: dict) -> bool:
 
     if any(x is not None for al in ("red", "blue") for x in (read or {}).get(al) or []):
         return False
-    return LAYOUT.match_spec(match_id) in LAYOUT.COMPOSITES.values()
+    return LAYOUT.is_composite(LAYOUT.match_spec(match_id))
 
 
 def apply_match_teams(match_id: str, summary: dict, verbose: bool = True) -> None:
