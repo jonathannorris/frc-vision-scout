@@ -72,6 +72,17 @@ test("the simulated matches: each has its still, video, data and score, and one 
   const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
   assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
 });
+test("the finals of earlier seasons: no score, and the real match is on The Blue Alliance", () => {
+  const dir = new URL("../../dashboard/img/landing/", import.meta.url), rows = JSON.parse(readFileSync(new URL("sim_past.json", dir), "utf8"));
+  assert.equal(new Set(rows.map((r) => r.match)).size, 6);
+  for (const r of rows) {
+    assert.ok(readFileSync(new URL(`sim_${r.match}.jpg`, dir)).length > 1000, r.match);
+    assert.ok(r.event.endsWith(r.match.slice(0, 4)) && r.label === `Final ${r.match.slice(-1)}` && r.teams.length === 6, r.match);
+    assert.match(r.video, new RegExp(`/sim_${r.match}_dec\\d+_broadcast_1080p\\.mp4$`)); assert.match(r.data, new RegExp(`/sim_${r.match}_data\\.zip$`));
+    const html = simItem(r, r.event, r.label);
+    assert.ok(html.includes(`https://www.thebluealliance.com/match/${r.match}"`) && !html.includes('href="/match/') && !/undefined|<b>/.test(html));
+  }
+});
 
 test("the training pictures: every file has an address on the public bucket, and the script takes them all", async () => {
   const { TRAINING, trainingScript } = await import("../../dashboard/js/datapage.js"), all = [...TRAINING.tars, ...TRAINING.tables];
