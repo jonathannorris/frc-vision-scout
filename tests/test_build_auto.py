@@ -90,3 +90,20 @@ def test_a_tag_seen_only_early_is_printed(match, monkeypatch, capsys):
     monkeypatch.setattr(FL, "detect_tags", lambda frames: t)
     FL.build(m)
     assert "not known" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fps, want", [(29.97, 30), (29.6, 30), (30.0, 30), (25.0, 25)])
+def test_the_robots_check_takes_its_seconds_from_the_match(monkeypatch, tmp_path, fps, want):
+    """its first seconds are counted in frames; 30 stays what a match of about 30 frames/s gets"""
+    from frc_vision_scout import batch
+
+    od, end = tmp_path / "2026x_qm1", round(fps * 170)
+    od.mkdir()
+    monkeypatch.setattr(batch, "OUT_DIR", tmp_path)
+    (od / "calibration.json").write_text(json.dumps({"camera": F._look_at_camera([8.27, -20.0, 5.0], [8.27, 4.0, 0.0], 1500.0).to_dict()}))
+    (od / "detections.csv").write_text("frame,bx,by,conf,alliance\n300,900,300,0.9,red\n")
+    (od / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 100, "match_end": end}, "events_t": {"match_end": round(end / fps, 3)}}))
+    got = []
+    monkeypatch.setattr(F, "check_robots_on_field", lambda *a, fps=30.0: got.append(fps) or ([], {}))
+    batch.camera_robot_check("2026x_qm1")
+    assert got == [want]

@@ -45,6 +45,36 @@ def test_switches(monkeypatch):
     assert TV.bearing_enabled()
 
 
+def test_the_view_pass_knows_the_frame_rate_and_ends_its_threads(monkeypatch):
+    """a 50 frames/s video: the side views' tags are looked for every so many seconds, so the rate must be the match's; a video that fails midway leaves no thread"""
+    from types import SimpleNamespace
+
+    from frc_vision_scout import config, overlay, video, views as V
+
+    said = []
+
+    class Pass:
+        def __init__(self, *a):
+            said.append(config.FPS)
+
+        def drop(self):
+            said.append("dropped")
+
+    def broken(*a, **k):
+        raise OSError("the video ends here")
+        yield
+
+    monkeypatch.setattr(config, "FPS", 30.0)
+    monkeypatch.setattr(config, "match_fps_fraction", lambda m: 25.0)
+    monkeypatch.setattr(overlay, "require_events", lambda m: {"match_start": 0, "match_end": 4000})
+    monkeypatch.setattr(video, "iter_frames", broken)
+    monkeypatch.setattr(V, "match_views", lambda m: {"views": {}})
+    monkeypatch.setattr(V, "ViewPass", Pass)
+    with pytest.raises(OSError):
+        V.run("2026x_qm1", det=SimpleNamespace(default_batch=lambda: 8))
+    assert said == [25.0, "dropped"]
+
+
 def test_claim_rules():
     o = _obs([
         # 0: same-alliance field detection 0.8 m away -> claimed

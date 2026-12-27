@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 
 from . import timing as TM
+from .config import write_atomic
 
 ENV = "FRC_ALLIANCE_VIEWS"
 VIEW_STEP = 3            # analysis frames between view detections (10 per second at 30 fps)
@@ -230,7 +231,7 @@ class ViewPass:
         doc = {"_doc": "views.py: camera fit of each alliance view (view pixels: x - view x0, y - view y0)",
                "layout": self.lay["name"], "views": self.lay["views"], "tag_frames": sorted(self.tag_at),
                "cameras": cams}
-        (od / CAMERAS_FILE).write_text(json.dumps(doc, indent=1))
+        write_atomic(od / CAMERAS_FILE, json.dumps(doc, indent=1))
         return {"layout": self.lay["name"], "view_detections": int(len(df)), "frames": self.frames_read,
                 "fits_ok": {v: bool(c.get("ok")) for v, c in cams.items()}}
 
@@ -247,7 +248,7 @@ class ViewPass:
                "layout": self.lay["name"], "views": self.lay["views"], "tag_frames": sorted(self.tag_at),
                "boxes_found": int(len(df)), "boxes_placed": int((name != "").sum()), "boxes_kept": int(keep.sum()),
                "banner": list(banner) if banner else None, "cameras": cams}
-        (od / CAMERAS_FILE).write_text(json.dumps(doc, indent=1))
+        write_atomic(od / CAMERAS_FILE, json.dumps(doc, indent=1))
         return {"layout": self.lay["name"], "view_detections": int(len(out)), "of_boxes": int(len(df)),
                 "frames": self.frames_read, "fits_ok": {v: bool(c.get("ok")) for v, c in cams.items()}}
 
@@ -844,7 +845,7 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
     """The view pass alone, for a match whose detections.csv already exists (its own decode of the match period; with
     FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views.
     With a looker (headings.looker_or_none(), None with FRC_HEADINGS=0 or without the weights file) the robots are also looked at for their headings, in this decode."""
-    from .config import out_dir
+    from .config import out_dir, use_match
     from .detect import YoloRobotDetector, weights_for
     from .overlay import require_events
     from .video import iter_frames
@@ -854,6 +855,7 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
         print(f"{match_id}: this broadcast layout has no alliance views (or an unknown one)", flush=True)
         return None
     t0 = time.time()
+    use_match(match_id)      # the side views' tags are looked for every so many seconds
     ev = require_events(match_id)
     a, b = int(ev["match_start"]), int(ev["match_end"])
     det = det or YoloRobotDetector(weights_for(match_id))
@@ -861,12 +863,15 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
     vp = ViewPass(det, lay, (lo, hi), (a, b), det.default_batch())
     tap = _headings(match_id, lambda H: H.Tap(match_id, lay, looker)) if looker is not None else None
     TM.mark("video and network on the alliance views")
-    for i, fr in iter_frames(match_id, start=lo, stop=hi + 1, side_views=True):
-        vp.add(i, fr)
-        if tap is not None and _headings(match_id, lambda H: tap.add(i, fr, vp) or True) is None:
-            tap = None      # it failed and said so: the view pass goes on without it
-    TM.mark("cameras of the views, and headings")
-    out = vp.finish(out_dir(match_id))
+    try:
+        for i, fr in iter_frames(match_id, start=lo, stop=hi + 1, side_views=True):
+            vp.add(i, fr)
+            if tap is not None and _headings(match_id, lambda H: tap.add(i, fr, vp) or True) is None:
+                tap = None      # it failed and said so: the view pass goes on without it
+        TM.mark("cameras of the views, and headings")
+        out = vp.finish(out_dir(match_id))
+    finally:
+        vp.drop()
     if tap is not None:
         _headings(match_id, lambda H: tap.finish(vp))
     out["seconds"] = round(time.time() - t0, 1)

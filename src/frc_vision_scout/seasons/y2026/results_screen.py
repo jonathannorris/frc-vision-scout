@@ -277,7 +277,10 @@ def main() -> int:
     """python -m frc_vision_scout.results_screen <match> ...: read (again) the results screen from the match's video"""
     import sys
 
+    from ... import config as cfg
+
     for m in sys.argv[1:]:
+        cfg.use_match(m)
         r = run(m)
         print(m, r.get("why") or r, flush=True)
     return 0

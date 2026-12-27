@@ -916,12 +916,13 @@ def camera_robot_check(m: str) -> dict | None:
     cal = read_json(cp) or {}
     cam = field.Camera.from_dict(cal["camera"])
     d = pd.read_csv(dp)
-    ev = (read_json(od / "overlay_summary.json", {}) or {}).get("events") or {}
+    summ = read_json(od / "overlay_summary.json", {}) or {}
+    ev, end_s = summ.get("events") or {}, (summ.get("events_t") or {}).get("match_end")
     a, b = ev.get("match_start"), ev.get("match_end")
     if a is not None and b is not None:
         d = d[(d.frame >= a) & (d.frame < b)]
     probs, num = field.check_robots_on_field(cam, d[["bx", "by"]].to_numpy(float), d.conf.to_numpy(float),
-                                             (d.alliance == "red").to_numpy(), d.frame.to_numpy(float))
+                                             (d.alliance == "red").to_numpy(), d.frame.to_numpy(float), fps=round(b / end_s) if b and end_s else 30.0)
     camera_id = [round(float(v), 4) for v in np.r_[cam.center, cam.fx, cam.rvec]]
     rec = {"match": m, "at": now(), "calibration_root": cal.get("reused_from") or m, "camera_id": camera_id,
            "passed": not probs, "problems": probs, **num}
