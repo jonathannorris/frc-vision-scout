@@ -26,22 +26,27 @@ export function fromHash(hash) {
   return PAGES.includes(v) ? `/${parts.map(enc).join("/")}` : "/events";
 }
 
-let onRoute = () => {};
+let onRoute = () => {}, shown = "";
+const here = () => location.pathname + location.search;
 export function go(path, { replace = false } = {}) {
   if (path !== location.pathname + location.search || location.hash) history[replace ? "replaceState" : "pushState"](null, "", path);
+  shown = here();
   return onRoute();
 }
 
 // `show` is called for every address: following a link inside the app, Back and Forward
 export function startRouting(show) {
   onRoute = show;
-  window.addEventListener("popstate", () => show());
+  shown = here();
+  // another part of the page that is already open (/data#spreadsheets): the browser scrolls there, the page is not built again
+  window.addEventListener("popstate", () => { if (here() === shown && fromHash(location.hash) === null) return; shown = here(); show(); });
   window.addEventListener("hashchange", () => { const p = fromHash(location.hash); if (p) go(p, { replace: true }); });
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest("a[href]");
     if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
     if (a.origin !== location.origin || !isAppPath(a.pathname)) return;
+    if (a.hash.length > 1 && a.pathname + a.search === here()) return;   // the browser's own jump within the page
     e.preventDefault();
-    go(a.pathname + a.search);
+    go(a.pathname + a.search + a.hash);
   });
 }

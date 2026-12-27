@@ -401,6 +401,9 @@ Files are in metres, spreadsheets in feet. Passes are left out of the spreadshee
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
 itself, because Cloudflare refuses Python's default name.
 
+Every title on the page is a link to itself (`title()` in `js/datapage.js`; its id is the title in lower case with hyphens), so `/data#spreadsheets` opens the page there. The homepage
+links to `/data#how-long-a-match-takes`: change that title and the homepage's link has to change too.
+
 **Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
 real match it follows. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
 --from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
