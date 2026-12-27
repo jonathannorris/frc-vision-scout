@@ -1,7 +1,7 @@
 """grade96.py <matches.txt> <out.pkl>: the project's own name-certainty rules (identity_certainty, rules 2, reader only) on the stored Houston outputs; those matches were exported before the grades existed"""
 import os, sys, pickle, json, time
 from pathlib import Path
-R = Path(os.environ["NAS"]) / ("FRC Match Tracker Data/" + (sys.argv[3] if len(sys.argv) > 3 else "cmp2026_run_20261215") + "/out"); os.environ["FRC_OUT_DIR"] = str(R); os.environ["FRC_WORK_DIR"] = "/home/deck/exp96_robot_types/none"
+R = Path(os.environ["NAS"]) / ("FRC Match Tracker Data/" + (sys.argv[3] if len(sys.argv) > 3 else "cmp2026_run_20261215") + "/out"); os.environ["FRC_OUT_DIR"] = str(R); os.environ["FRC_WORK_DIR"] = str(Path.home() / "exp96_robot_types/none")
 from frc_vision_scout import identity_certainty as IC
 O = {}; t0 = time.time()
 for m in open(sys.argv[1]).read().split():

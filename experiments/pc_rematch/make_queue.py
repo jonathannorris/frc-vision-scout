@@ -1,5 +1,6 @@
 """make_queue.py <root> <event ...> | <root> plan.json [--matches m,...]: on the PC. queue.json and queue_page.json of the re-match in <root>.
-plan.json: a list of queue entries ({"event": ..., "matches": [...], ...}, docs/season-queue.md) or {"events": [...], "env": {...}, "queue": {...}}."""
+plan.json: a list of queue entries ({"event": ..., "matches": [...], ...}, docs/season-queue.md) or {"events": [...], "env": {...}, "queue": {...}}.
+A value in it that starts with ~/ is a place in the home folder."""
 import json, sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def main(root: str, *what: str) -> None:
     if "--matches" in what:
         ms = what[what.index("--matches") + 1].split(","); events = [{"event": e, "matches": [m for m in ms if m.startswith(e + "_")]} for e in dict.fromkeys(m.split("_")[0] for m in ms)]
     elif what and what[0].endswith(".json"):
-        plan = json.loads(Path(what[0]).read_text()); plan = plan if isinstance(plan, dict) else {"events": plan}; events = plan["events"]
+        plan = json.loads(Path(what[0]).read_text().replace('"~/', f'"{H}/')); plan = plan if isinstance(plan, dict) else {"events": plan}; events = plan["events"]
     else:
         events = [{"event": e} for e in what]
     out = []

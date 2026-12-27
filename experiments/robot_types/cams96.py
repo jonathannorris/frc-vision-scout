@@ -2,7 +2,7 @@
 import os, sys, json, glob, tarfile, io, time
 import numpy as np
 from pathlib import Path
-N = Path(os.environ["NAS"]); H = Path("/home/deck"); D = N / "FRC Match Tracker Data"
+N = Path(os.environ["NAS"]); H = Path.home(); D = N / "FRC Match Tracker Data"
 vids = {Path(p).stem: p for p in glob.glob(str(N / "FRC 2026 Match Videos/*/2026*")) if p.endswith((".mp4", ".webm", ".mkv"))}
 C = {}
 def add(m, name, txt):

@@ -1,10 +1,10 @@
 #!/bin/bash
 # gpujob86.sh: experiment 86, the GPU steps (inference only) in short holds of the shared GPU lock
-# (/home/deck/frc-cmp-lock; mkdir to take, removes only its own). Hold 1: the alliance-view pass for all twelve
+# (~/frc-cmp-lock; mkdir to take, removes only its own). Hold 1: the alliance-view pass for all twelve
 # simulated matches. Holds 2-4: detect + identify (bumper reader alone) for four matches each. Between holds the
 # lock is released for 75 s so the training agent's scoring can get in. Any non-zero exit or a hold over its time
 # limit stops the chain (no more GPU work is started).
-X=/home/deck/exp86_sim_truth_eval; L=/home/deck/frc-cmp-lock; cd $X
+X=$HOME/exp86_sim_truth_eval; L=$HOME/frc-cmp-lock; cd $X
 log() { echo "$(date +%T) $*" >> $X/logs/jobs.log; }
 game() { pgrep -af "[S]teamLaunch|[r]eaper.*AppId" | grep -q .; }
 MINE=0

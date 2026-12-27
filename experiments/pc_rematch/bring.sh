@@ -3,23 +3,24 @@
 #   without "whole": staged/<event>/<match>/ and data/out/<match>/status.json of the matches finished so far (any time; a match is in staged/ only when complete)
 #   whole:           a finished event with everything a later step needs: data/out, data/work without pictures, its photos, queue.json, state.json. Needs "keep_folders" in the plan.
 #   results:         a finished event for the site and the checks only: as "whole" without data/work (sightings, crops, photos). That goes from the PC straight to the NAS (pack_work.py): the Mac's disk is small
+# Settings: FVS_PC, FVS_WORK (README.md).
 set -euo pipefail
-RR=${FVS_REMOTE:-frc-rematch}; E=$1; TO=${FVS_TO:-/Volumes/2TB/frc-match-tracker-data/work/rematch_20261223}/$E; mkdir -p "$TO"; T="$TO/.new"; rm -rf "$T"; mkdir "$T"; trap 'rm -rf "$T"' EXIT
+PC=${FVS_PC:-frc-pc}; RR=${FVS_REMOTE:-frc-rematch}; E=$1; TO=${FVS_TO:-${FVS_WORK:-$(cd "$(dirname "$0")/../.." && pwd)/data/work}/rematch_20261223}/$E; mkdir -p "$TO"; T="$TO/.new"; rm -rf "$T"; mkdir "$T"; trap 'rm -rf "$T"' EXIT
 if [ "${2:-}" = whole ]; then
-  ssh -n -o BatchMode=yes steammachine "python3 -c \"import json,sys,os;sys.exit('$E' not in json.load(open(os.path.expanduser('~/$RR/state.json')))['events_done'])\"" || { echo "$E is not finished"; exit 1; }
+  ssh -n -o BatchMode=yes "$PC" "python3 -c \"import json,sys,os;sys.exit('$E' not in json.load(open(os.path.expanduser('~/$RR/state.json')))['events_done'])\"" || { echo "$E is not finished"; exit 1; }
   LIST="find staged/$E \$(cd staged/$E && ls -d 2026* | sed 's#.*#data/out/& data/work/&#') data/work/library_match/${E%%-*} -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/.*'"
 elif [ "${2:-}" = results ]; then
-  ssh -n -o BatchMode=yes steammachine "python3 -c \"import json,sys,os;sys.exit('$E' not in json.load(open(os.path.expanduser('~/$RR/state.json')))['events_done'])\"" || { echo "$E is not finished"; exit 1; }
+  ssh -n -o BatchMode=yes "$PC" "python3 -c \"import json,sys,os;sys.exit('$E' not in json.load(open(os.path.expanduser('~/$RR/state.json')))['events_done'])\"" || { echo "$E is not finished"; exit 1; }
   LIST="find staged/$E \$(cd staged/$E && ls -d 2026* | sed 's#.*#data/out/&#') -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/.*'"
 else
   LIST="for m in \$(cd staged/$E && ls -d 2026*); do find staged/$E/\$m data/out/\$m/status.json -type f; done"
 fi
-ssh -n -o BatchMode=yes steammachine "set -eo pipefail; cd ~/$RR; { $LIST; } | sort > tmp_bring_$E.txt && nice -n 19 xargs -d '\\n' sha256sum < tmp_bring_$E.txt" > "$T/SHA256"
+ssh -n -o BatchMode=yes "$PC" "set -eo pipefail; cd ~/$RR; { $LIST; } | sort > tmp_bring_$E.txt && nice -n 19 xargs -d '\\n' sha256sum < tmp_bring_$E.txt" > "$T/SHA256"
 ( cd "$TO" && { shasum -a 256 -c "$T/SHA256" 2>/dev/null || true; } | sed -n 's/: OK$//p' ) | sort > "$T/have"; cut -c67- "$T/SHA256" | sort > "$T/all"; comm -13 "$T/have" "$T/all" > "$T/want"
-if [ -s "$T/want" ]; then mkdir "$T/f"; ssh -o BatchMode=yes steammachine "cd ~/$RR && nice -n 19 tar cf - -T -" < "$T/want" | tar xf - -C "$T/f"
+if [ -s "$T/want" ]; then mkdir "$T/f"; ssh -o BatchMode=yes "$PC" "cd ~/$RR && nice -n 19 tar cf - -T -" < "$T/want" | tar xf - -C "$T/f"
   ( cd "$T/f" && grep -Ff "$T/want" "$T/SHA256" | shasum -a 256 --quiet -c - ); ( cd "$T/f" && find . -type d -exec mkdir -p "$TO/{}" \; && find . -type f -exec mv {} "$TO/{}" \; ); fi
 if [ "${2:-}" = whole ] || [ "${2:-}" = results ]; then for f in queue.json state.json; do      # the run goes on and rewrites them: as they are now, in one piece
-  ssh -n -o BatchMode=yes steammachine "cat ~/$RR/$f" > "$T/$f"; python3 -c "import json,sys;json.load(open(sys.argv[1]))" "$T/$f"; mv "$T/$f" "$TO/$f"; ( cd "$TO" && shasum -a 256 $f ) >> "$T/SHA256"; done; fi
+  ssh -n -o BatchMode=yes "$PC" "cat ~/$RR/$f" > "$T/$f"; python3 -c "import json,sys;json.load(open(sys.argv[1]))" "$T/$f"; mv "$T/$f" "$TO/$f"; ( cd "$TO" && shasum -a 256 $f ) >> "$T/SHA256"; done; fi
 if [ "${2:-}" = whole ] || [ "${2:-}" = results ]; then python3 - "$TO" "$E" <<'P'      # every match of the entry is here with its export, or was left out there
 import json,sys
 from pathlib import Path

@@ -3,7 +3,7 @@
 # the TRUE end-camera poses (whatif_site/sitecustomize.py), for the ten matches whose layout the identify stage reads
 # end views from. GPU inference only, two short holds of the shared lock, then the CPU stages from track to trim
 # (GPU hidden), then the tables. Any non-zero exit stops the chain.
-X=/home/deck/exp86_sim_truth_eval; L=/home/deck/frc-cmp-lock; cd $X
+X=$HOME/exp86_sim_truth_eval; L=$HOME/frc-cmp-lock; cd $X
 log() { echo "$(date +%T) $*" >> $X/logs/jobs.log; }
 game() { pgrep -af "[S]teamLaunch|[r]eaper.*AppId" | grep -q .; }
 MINE=0

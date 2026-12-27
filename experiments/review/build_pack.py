@@ -31,6 +31,7 @@ import gzip
 import json
 import math
 import os
+import re
 import sys
 import time
 from multiprocessing import Pool
@@ -54,10 +55,10 @@ MIN_IN_MATCH_S = 1.0  # s: a stretch that crosses the start or the final buzzer 
 
 
 def nas_root() -> str:
-    for p in ("/Volumes/Backup", os.path.expanduser("~/nas/Backup")):
-        if os.path.isdir(os.path.join(p, "FRC Match Tracker Data")):
+    for p in (os.environ.get("FRC_SHARE_DIR"), os.path.expanduser("~/nas/Backup")):
+        if p and os.path.isdir(os.path.join(p, "FRC Match Tracker Data")):
             return p
-    sys.exit("NAS not mounted")
+    sys.exit("NAS not mounted (FRC_SHARE_DIR names its folder)")
 
 
 ROOT = nas_root()
@@ -70,11 +71,8 @@ SEED_MODEL = "v2_a__ckpt_step001000_raw__eeed43b1d7c0"
 
 
 def local(p: str) -> str:
-    """A path written on the PC (/home/deck/nas/Backup/...) as a path on this machine."""
-    for pre in ("/home/deck/nas/Backup", "/Volumes/Backup"):
-        if p.startswith(pre):
-            return ROOT + p[len(pre):]
-    return p
+    """A path written on the PC or the Mac (the NAS share, "Backup", in its place there) as a path on this machine."""
+    return re.sub(r"^(/home/[^/]+/nas|/Volumes)/Backup(?=/|$)", lambda _: ROOT, p)
 
 
 def match_label(m: str) -> str:
