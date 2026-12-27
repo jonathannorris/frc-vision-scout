@@ -11,7 +11,7 @@ and at some events most of a flight with it; the alliance views see those, often
      (shots.PASS_GAIN_M) nearer the own wall, on the field, and not at the opponents' hub. A flight the field camera saw
      clearly needs only 5 ft (SURE_GAIN): some robots pass from beside their hub.
   3. The lists are joined ball by ball: each view's passes are matched one to one with the field picture's, what is left of the
-     two views with each other. A pass only one view saw needs more evidence (ONE_VIEW).
+     two views with each other. A pass only one view saw needs more evidence (ONE_VIEW) and starts at its robot (AT_ROBOT).
   4. Balls that hop are taken out, and names are settled (burst(), settle()): a low flight counts only in a burst of the same
      robot whose launches are alike; a flight that two partners explain nearly as well goes to the one with sure passes in the
      same stream, not to one without any (version 3.1, experiment 94, part 6).
@@ -49,10 +49,12 @@ SURE_GAIN, SURE_P, SURE_N = 1.5, 0.97, 18       # m, evidence, sightings: the ho
 SPARE, HUB_FAR = 1.5, 4.0            # m: a pass comes down on the field with this to spare, this far from the opponents' hub
 OWN_WALL = 2.5                       # m: the same behind the robot's own wall, which stops long passes
 EVIDENCE, ONE_VIEW = 0.5, 0.9        # least evidence; the same for a pass only one alliance view saw, unless it is alike (TWIN) to the robot's others
+AT_ROBOT = 1.5                       # m: a pass only one view saw starts this near its robot. A robot the tracker lost fits a partner's scoring attempts
+# seen from the far side; no second camera and no other robot in that view contradicts
 TWIN = 1.5                           # m/s: so near in speed to two passes of the robot within STREAM, a weaker flight counts too
 PATCHY, UNTAKEN, APART = 0.5, 0.8, 1.5          # such a flight in the field camera: least share seen of what should be, share of its balls that no
 # counted flight has, frames from any other pass of the robot
-LOW, HIGH, HIDDEN = (4.0, 0.10), (3.0, 0.15), 1.5   # range: passes -/+ (balls, share), and + share of the hidden part
+LOW, HIGH, HIDDEN = (3.0, 0.05), (3.0, 0.15), 1.5   # range: passes -/+ (balls, share), and + share of the hidden part
 NONE_HIGH = 1.0                      # passes: the same for a robot with nothing counted
 SAME = 4.0                           # frames: two cameras' launch frames of one ball
 LOW_TOP = 1.8                        # m: a flight that rises less may be a hop (those of one match looked at, 2026onnob_sf7m1, rise up to 1.7)
@@ -205,8 +207,8 @@ def twins(d: pd.DataFrame, sure: pd.DataFrame) -> np.ndarray:
     return ((dt <= STREAM * VL.fps()) & (d.i.to_numpy()[:, None] == sure.i.to_numpy()) & (np.linalg.norm(a[:, None] - b, axis=2) <= TWIN)).sum(1)
 
 
-def join(field: pd.DataFrame, views: pd.DataFrame) -> pd.DataFrame:
-    """The passes of a match: f, i, al, p, n and seen_by."""
+def join(field: pd.DataFrame, views: pd.DataFrame, src: "VL.Sources | None" = None) -> pd.DataFrame:
+    """The passes of a match: f, i, al, p, n and seen_by. src: where the robots were (AT_ROBOT)."""
     left = []
     for v in (0, 1):
         x = views[views["view"] == v].reset_index(drop=True)
@@ -215,6 +217,9 @@ def join(field: pd.DataFrame, views: pd.DataFrame) -> pd.DataFrame:
     two, other = left[0].loc[r].reset_index(drop=True), left[1].loc[c].reset_index(drop=True)
     two = two.where(two.p >= other.p, other)
     one = pd.concat([left[0].drop(index=r), left[1].drop(index=c)], ignore_index=True)
+    if src is not None and len(one):
+        at = src.at(one.f.to_numpy(float))[np.arange(len(one)), one.i.to_numpy(int)]
+        one = one[~(np.hypot(at[:, 0] - one.ax, at[:, 1] - one.ay) > AT_ROBOT)].reset_index(drop=True)
     sure = pd.concat([x[COLUMNS] for x in (field, two, one[one.p >= ONE_VIEW]) if len(x)] or [field[COLUMNS]], ignore_index=True)
     parts = [field.assign(seen_by="field camera"), two.assign(seen_by="both alliance views"),
              one[(one.p >= ONE_VIEW) | (twins(one, sure) >= BESIDES)].assign(seen_by="one alliance view")]
@@ -298,7 +303,7 @@ def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], 
     pic = field_picture(match_id, start, end, n)
     c = VL.count([pic], src, field, n, Weighed)
     a, b = with_fits(c), with_fits(views)
-    out = join(a[can_be(a, field=True)].reset_index(drop=True), b[can_be(b)].reset_index(drop=True))
+    out = join(a[can_be(a, field=True)].reset_index(drop=True), b[can_be(b)].reset_index(drop=True), src)
     more = patchy(c, out)
     out = settle(out[burst(out)].reset_index(drop=True)).drop(columns="fits")    # (hops first: they would make a passer of a robot that never passes)
     out = pd.concat([out, more], ignore_index=True) if len(more) else out

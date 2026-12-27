@@ -68,6 +68,15 @@ def test_weaker_flights_count_when_the_robot_passes_like_that():
     assert out.f.tolist() == [100, 107, 120, 131, 400]
 
 
+def test_a_pass_of_one_view_starts_at_its_robot():
+    xy = np.full((300, 6, 2), np.nan)
+    xy[:, 0] = 8.0, 4.0
+    src = VL.Sources(xy, 0)
+    views = _flights((100, 0, 0.95, 1, (8, 5), HOME), (120, 0, 0.95, 1, (8, 6), HOME), (140, 1, 0.95, 1, (8, 6), HOME))      # 1 m off; 2 m off; no track
+    assert PS.join(_flights(), views, src).f.tolist() == [100, 140]
+    assert PS.join(_flights((121, 0, 0.9, 0, (8, 6), HOME)), views, src).f.tolist() == [100, 121, 140]                        # another camera saw it too
+
+
 def test_the_own_wall_stops_a_long_pass():
     far = _flights((10, 0, 0.9, 0, (12.0, 4.0), HOME), (10, 0, 0.9, 0, (13.0, 4.0), HOME), (10, 3, 0.9, 0, (12.0, 4.0), HOME), (10, 3, 0.9, 0, (4.5, 4.0), (-5.5, 0.0, 5.5)))
     assert PS.can_be(far).tolist() == [True, False, False, True]                               # 2 m past it; 3 m; the wrong way; blue, 2 m past its own
@@ -281,7 +290,7 @@ def test_switch(monkeypatch):
 def test_a_hidden_flight_widens_the_range_upward():
     lo, hi = PS.span(100, 1.0)
     lo2, hi2 = PS.span(100, 0.6)
-    assert lo == lo2 == 86 and hi == 118 and hi2 > 170
+    assert lo == lo2 == 92 and hi == 118 and hi2 > 170
 
 
 def test_a_robot_with_nothing_counted_has_a_narrow_range():

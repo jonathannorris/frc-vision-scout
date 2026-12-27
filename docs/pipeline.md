@@ -1177,7 +1177,10 @@ them counts when one alliance view saw it with evidence 0.5 (0.9 otherwise), or 
 (70% otherwise), mostly on balls no counted flight has. Tried without gain on real matches: counting balls side by side by their yellow
 (it works in the simulated ones), and a lower homeward line inside a burst.
 
-The range is `passes_low` = 0.90 n - 4 and `passes_high` = (1.15 + 1.5 hidden share) n + 3; 0 to 1 for a robot with nothing counted.
+A pass only one view saw must also start within 1.5 m (4.9 ft) of its robot's track: a robot the tracker had lost was given a partner's
+scoring attempts, seen from the far side.
+
+The range is `passes_low` = 0.95 n - 3 and `passes_high` = (1.15 + 1.5 hidden share) n + 3; 0 to 1 for a robot with nothing counted.
 
 With the switch off nothing of this runs and the passes in the export are null. With it, the shots stay the same row for row, and
 `tables.robot_launches` gets per robot and period `passes`, `passes_low`, `passes_high`, and per robot `passes_open`: the share of an
@@ -1214,7 +1217,7 @@ got its firing partner's passes. Versions 3.1 and 3.2 are made against both, but
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
-throws are unreliable. The range holds the truth for 68 of 72 simulated and 46 of 47 real development robots.
+throws are unreliable. The range holds the truth for 67 of 72 simulated and 46 of 47 real development robots.
 
 #### Houston and California: the same counter in the field camera
 
