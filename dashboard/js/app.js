@@ -9,9 +9,9 @@
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
-import { Playback, shapeSvg, liveRow } from "./playback.js";
+import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView } from "./autoview.js";
 import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
@@ -226,7 +226,7 @@ class App {
       }
       return;
     }
-    const f = this.pb.frame, t = trackAt(m, s, f), L = liveRow(m, s, f), fu = fuelAt(m, s, f), lost = t && t.notSeen ? notSeenAt(m, s, f) : null;
+    const f = this.pb.frame, t = trackAt(m, s, f), L = liveRow(m, s, f), fu = fuelSoFar(m, s, f), lost = t && t.notSeen ? notSeenAt(m, s, f) : null;
     if (el.dataset.slot !== s || el.dataset.match !== m.id) {
       el.dataset.slot = s; el.dataset.match = m.id;
       el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamOf(m.meta, s)}</h2>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) : ""}</div>
@@ -239,7 +239,7 @@ class App {
     $("dHide").textContent = this.pb.visible(s) ? "Hide on the field" : "Show on the field";
     const kv = (k, v) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
     el.querySelector(".d-live").innerHTML = kv("Now", L.kind && L.kind !== "lost" ? `<span class="shoot">${L.now}</span>` : lost ? "–" : esc(L.now || "–")) +
-      kv("Speed", L.speed || "–") + kv("Fuel so far", fu ? `${fu.est} <small>could be ${fu.low} to ${fu.high}</small>` : "0") +
+      kv("Speed", L.speed || "–") + kv("Fuel so far", !fu ? "–" : fu.low === undefined ? "0" : `${fu.est} <small>could be ${fu.low} to ${fu.high}</small>`) +
       kv("Position", lost ? `out of view, ${Math.floor(lost.secs)} s` : t ? (t.inView || !t.coasted ? "seen" : "estimated") : "–");
   }
 
