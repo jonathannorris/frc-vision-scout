@@ -39,6 +39,22 @@ def fuel_wanted(m: str) -> bool:
     return os.environ.get("FRC_ONE_PASS_FUEL", "").strip().lower() not in ("0", "off", "false", "no") and native.enabled() and balls_early(m, 2)
 
 
+CV_ENV = "FRC_PASS_CV_THREADS"
+
+
+def cv_threads(m: str) -> int:
+    """How many threads OpenCV may use for one call while the pass searches for moving fuel in threads of its own (Balls): one, as that search spends twice the
+    processor time otherwise; four for a video that is enlarged (720p), which one thread does not keep up with. OpenCV lets one call at a time have
+    them. FRC_PASS_CV_THREADS=N: N. The pictures do not depend on it."""
+    import cv2
+
+    from .video import video_info
+
+    if v := os.environ.get(CV_ENV, "").strip():
+        return max(1, int(v))
+    return min(4, cv2.getNumThreads()) if "native_size" in video_info(cfg.video_path(m)) else 1
+
+
 class Behind:
     """One helper thread behind the detector. At most WAIT batches (or `wait`) wait for it; then give() waits, and the detector with it. What is given must own
     its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory."""
@@ -184,7 +200,7 @@ class Balls:
         self.m = m
         self.first, self.stop = stream_window(m)
         self.lo, self.hi = max(0, self.first - SD.H), self.stop + SD.H
-        self.col = SD.BlobCollector(m)
+        self.col = SD.BlobCollector(m, hold_cv=False)          # Taps has set OpenCV's threads
 
     def add(self, i, fr):
         pass
@@ -247,6 +263,7 @@ class Taps:
     ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
     lock = threading.Lock()
     search = None                     # view_tags.Search: the alliance cameras' tags, looked for once for all parts
+    cv_was = None                     # OpenCV's threads before the pass, when it has changed them
 
     def __init__(self, m: str, det, looker=None):
         from .seasons.y2026 import shots_detect as SD
@@ -254,9 +271,12 @@ class Taps:
 
         cfg.use_match(m)
         self.m, self.parts, self.out, self.search = m, [], {}, Search()
+        balls = SD.keep_enabled() and not SD.above_window_rows(m)
+        if balls:                               # before any helper works: the setting holds for the whole process and must not change beside other calls
+            self._try("OpenCV's threads", lambda: self._hold_cv(cv_threads(m)))
         self.after = helper("after", self.WAIT)
         make = [("views", lambda: Views(m, det, looker, self.search)), ("colours", lambda: Colours(m))]
-        if SD.keep_enabled() and not SD.above_window_rows(m):
+        if balls:
             make.append(("balls", lambda: Balls(m)))
         from . import kept_crops
 
@@ -266,6 +286,18 @@ class Taps:
             make += [("crops", lambda: kept_crops.Crops(m, det, self.search)), ("looks", lambda: kept_crops.Looks(m))]
         for name, f in make:
             self._try(name, lambda f=f: self.parts.append(f()))
+
+    def _hold_cv(self, n: int | None) -> None:
+        """OpenCV's threads for the pass; None: as they were."""
+        import cv2
+
+        if n is not None:
+            self.cv_was = cv2.getNumThreads()
+        elif self.cv_was is None:
+            return
+        else:
+            n, self.cv_was = self.cv_was, None
+        cv2.setNumThreads(n)
 
     def _try(self, name, fn, part=None):
         from . import gpu_share
@@ -321,3 +353,4 @@ class Taps:
         for p in self.parts:
             getattr(p, "drop", lambda: None)()
         self.parts = []
+        self._hold_cv(None)

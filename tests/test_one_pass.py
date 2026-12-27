@@ -453,3 +453,54 @@ def test_a_search_that_fails_never_leaves_the_pass_waiting(monkeypatch, late):
     t.join(20)
     assert not t.is_alive() and not col.th.is_alive()
     assert [str(e) for e in col.err] == ["late" if late else "early"]
+
+
+def test_opencvs_threads_are_set_once_by_the_pass(monkeypatch):
+    """Before the first helper starts, never again until drop(); the collector on its own holds OpenCV to one thread and gives it back."""
+    import cv2
+
+    from frc_vision_scout.seasons.y2026 import shots
+
+    before, calls, real = cv2.getNumThreads(), [], cv2.setNumThreads
+    monkeypatch.setattr(cv2, "setNumThreads", lambda n: (calls.append(n), real(n))[1])
+    monkeypatch.setattr(shots_detect, "area_max", lambda m=None: 360)
+    fr = [(i, f[:540]) for i, f in _frames(40)]
+    try:
+        col = shots_detect.BlobCollector("m", threads=2)
+        assert calls == [1]
+        for i, f in fr:
+            col.give(i, f)
+        want = col.end()
+        assert calls == [1, before] and any(b is not None for _, b in want)
+        calls.clear()
+        monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: False)
+        monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
+        monkeypatch.setattr(one_pass, "Views", lambda *a: calls.append("a part starts") or 1 / 0)
+        monkeypatch.setattr(one_pass, "Colours", lambda *a: 1 / 0)
+        monkeypatch.setattr(shots_detect, "above_window_rows", lambda m: 0)
+        monkeypatch.setattr(shots, "stream_window", lambda m: (10, 30))
+        kept = []
+        monkeypatch.setattr(shots_detect, "save_kept", lambda m, a, b, items: kept.extend(items))
+        monkeypatch.setenv("FRC_KEEP_SIGHTINGS", "1")
+        monkeypatch.delenv("FRC_KEEP_CROPS", raising=False)
+        monkeypatch.setenv(one_pass.CV_ENV, "3")
+        t = one_pass.Taps("m", None)
+        t.flushed([i for i, _ in fr], [f for _, f in fr], [])
+        assert t.finish()["balls"] == "ok" and calls == [3, "a part starts"]
+        t.drop()
+        t.drop()
+        assert calls == [3, "a part starts", before] and cv2.getNumThreads() == before
+        assert kept == [(i, b) for i, b in want if 10 <= i < 30] and len(kept) > 10
+    finally:
+        real(before)
+
+
+def test_more_opencv_threads_only_for_an_enlarged_video(monkeypatch):
+    import cv2
+
+    monkeypatch.setattr(one_pass.cfg, "video_path", lambda m: m)
+    monkeypatch.setattr(video, "video_info", lambda p: {"native_size": [1280, 720]} if p == "small" else {})
+    monkeypatch.delenv(one_pass.CV_ENV, raising=False)
+    assert one_pass.cv_threads("m") == 1 and one_pass.cv_threads("small") == min(4, cv2.getNumThreads())
+    monkeypatch.setenv(one_pass.CV_ENV, "6")
+    assert one_pass.cv_threads("m") == 6

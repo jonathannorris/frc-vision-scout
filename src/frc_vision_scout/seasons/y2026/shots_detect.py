@@ -275,13 +275,14 @@ def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
 
 
 def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0, above: int = 0,
-                       amax: int | None = None):
+                       amax: int | None = None, hold_cv: bool = True):
     """The moving-yellow blobs of detect_blobs from an iterator of (frame index, BGR frame).
 
     threads > 1 ("mpool"): the per-frame mask and the per-frame component step run for several frames at once in a
     thread pool, each OpenCV call single-threaded (cv2.setNumThreads(1) while this runs; OpenCV's own splitting of
     one 1920x540 image over every core spent about twice the CPU time for the same work). The running background
-    count stays in frame order here; every value is the same as without the pool.
+    count stays in frame order here; every value is the same as without the pool. hold_cv False: OpenCV's threads are the
+    caller's business (the setting holds for the whole process, and OpenCV forbids changing it beside other work).
 
     above > 0 (FRC_SHOTS_ABOVE_WINDOW): each frame is a strip of `above` rows above the field window plus the window
     (video.iter_frames_above); blob rows are returned in canonical pixels (strip row - above).
@@ -307,8 +308,9 @@ def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0
     pool = None
     if threads > 1:
         from concurrent.futures import ThreadPoolExecutor
-        n_cv = cv2.getNumThreads()
-        cv2.setNumThreads(1)
+        if hold_cv:
+            n_cv = cv2.getNumThreads()
+            cv2.setNumThreads(1)
         pool = ThreadPoolExecutor(max_workers=threads)
     try:
         if pool is None:
@@ -356,7 +358,8 @@ def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0
     finally:
         if pool is not None:
             pool.shutdown(wait=True, cancel_futures=True)
-            cv2.setNumThreads(n_cv)
+            if hold_cv:
+                cv2.setNumThreads(n_cv)
 
 
 class Linker:
@@ -715,9 +718,10 @@ def load_shared(match_id: str, f_start: int, f_stop: int):
 
 
 class BlobCollector:
-    """Runs _blobs_from_frames over the frames a caller hands it (tee), in a background thread."""
+    """Runs _blobs_from_frames over the frames a caller hands it (tee), in a background thread. hold_cv: OpenCV works with one
+    thread a call from here to end(); False when the caller has set its threads (one_pass.Taps)."""
 
-    def __init__(self, match_id: str, threads: int | None = None):
+    def __init__(self, match_id: str, threads: int | None = None, hold_cv: bool = True):
         import queue
         import threading
 
@@ -729,8 +733,10 @@ class BlobCollector:
         self.items: list = []
         self.err: list = []
         self.ended = False
-        self.n_cv = cv2.getNumThreads()
         th = MASK_THREADS if (threads is None and _fast_enabled("mpool")) else (threads or 0)
+        self.n_cv = cv2.getNumThreads() if hold_cv and th > 1 else None
+        if self.n_cv is not None:
+            cv2.setNumThreads(1)
         taken = threading.Event()      # the worker has read END: nothing comes after it
 
         def frames():
@@ -743,7 +749,7 @@ class BlobCollector:
 
         def work():
             try:
-                self.items.extend(_blobs_from_frames(frames(), 0, 0, th, amax=area_max(match_id)))
+                self.items.extend(_blobs_from_frames(frames(), 0, 0, th, amax=area_max(match_id), hold_cv=False))
             except BaseException as e:  # noqa: BLE001 - reported by close()
                 self.err.append(e)
                 while not taken.is_set() and self.q.get() is not self.END:   # drain so the producer never blocks
@@ -767,7 +773,8 @@ class BlobCollector:
             self.ended = True
             self.q.put(self.END)
             self.th.join()
-            cv2.setNumThreads(self.n_cv)
+            if self.n_cv is not None:
+                cv2.setNumThreads(self.n_cv)
         return self.items
 
     def close(self, complete: bool) -> str | None:
