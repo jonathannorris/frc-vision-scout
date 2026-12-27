@@ -95,7 +95,7 @@ class Views:
 
     name = "views"
 
-    def __init__(self, m: str, det, looker=None):
+    def __init__(self, m: str, det, looker=None, search=None):
         from . import headings as H, views as V
         from .overlay import require_events
 
@@ -105,7 +105,7 @@ class Views:
         a, b = int(ev["match_start"]), int(ev["match_end"])
         self.first, self.last = V.window(a, b)
         if self.lay is not None:
-            self.vp = V.ViewPass(det, self.lay, (self.first, self.last), (a, b), det.default_batch())
+            self.vp = V.ViewPass(det, self.lay, (self.first, self.last), (a, b), det.default_batch(), search)
         if looker is not None:
             self.tap = H.LiveTap(m, self.lay, looker)
 
@@ -246,14 +246,16 @@ class Taps:
     WAIT = 2
     ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
     lock = threading.Lock()
+    search = None                     # view_tags.Search: the alliance cameras' tags, looked for once for all parts
 
     def __init__(self, m: str, det, looker=None):
         from .seasons.y2026 import shots_detect as SD
+        from .view_tags import Search
 
         cfg.use_match(m)
-        self.m, self.parts, self.out = m, [], {}
+        self.m, self.parts, self.out, self.search = m, [], {}, Search()
         self.after = helper("after", self.WAIT)
-        make = [("views", lambda: Views(m, det, looker)), ("colours", lambda: Colours(m))]
+        make = [("views", lambda: Views(m, det, looker, self.search)), ("colours", lambda: Colours(m))]
         if SD.keep_enabled() and not SD.above_window_rows(m):
             make.append(("balls", lambda: Balls(m)))
         from . import kept_crops
@@ -261,7 +263,7 @@ class Taps:
         if fuel_wanted(m):
             make.append(("fuel", lambda: Fuel(m)))
         if kept_crops.enabled():
-            make += [("crops", lambda: kept_crops.Crops(m, det)), ("looks", lambda: kept_crops.Looks(m))]
+            make += [("crops", lambda: kept_crops.Crops(m, det, self.search)), ("looks", lambda: kept_crops.Looks(m))]
         for name, f in make:
             self._try(name, lambda f=f: self.parts.append(f()))
 
@@ -314,6 +316,8 @@ class Taps:
 
     def drop(self):
         self.after.drop()
+        if self.search is not None:
+            self.search.drop()
         for p in self.parts:
             getattr(p, "drop", lambda: None)()
         self.parts = []

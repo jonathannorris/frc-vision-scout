@@ -34,6 +34,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -129,6 +130,58 @@ def scan_glare(frames, scales=SCALES) -> dict:
             reads += [(k, GLARE_GAMMA, s, int(i), (q[0] + 0.5) / s - 0.5) for i, q in zip([] if ids is None else ids.ravel(), c) if int(i) in G.TAGS]
             squares += [(k, q) for q in ((r[0] + 0.5) / s - 0.5 for r in rej) if min(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[1])) > MIN_SQUARE_PX]
     return {"reads": reads, "squares": squares}
+
+
+class Picture:
+    """One view on one frame, searched for tags at most once, whoever asks first (Search)."""
+
+    def __init__(self, image: np.ndarray):
+        self.image, self.lock, self.found = image, threading.Lock(), {}
+
+    def _once(self, what: str, find) -> dict:
+        with self.lock:
+            if what not in self.found:
+                self.found[what] = find()
+            return self.found[what]
+
+    def look(self) -> dict:
+        """scan() of this picture; without the darkened copy when only the normal picture counts"""
+        return self._once("look", lambda: scan([self.image]) if enabled() else scan([self.image], gammas=(1.0,)))
+
+    def glare(self) -> dict:
+        return self._once("glare", lambda: scan_glare([self.image]))
+
+
+class Search:
+    """The pictures of the alliance views a pass over the video keeps for the cameras, and the tags in them. Every picture is searched by a helper thread while the
+    pass goes on (parallel.offload "tags"; else when `place` asks). The alliance views and the reader's end views want the same parts of the same frames: given
+    the same Search (one_pass.Taps) they share pictures and reads. One for each pass: it knows frames, not matches."""
+
+    def __init__(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from .parallel import offload
+
+        self.pool, self.pics = ThreadPoolExecutor(1) if offload("tags") else None, {}
+
+    def add(self, i: int, rect: tuple, frame: np.ndarray) -> Picture:
+        """The part rect (x0, y0, x1, y1) of frame i."""
+        key = (int(i), tuple(rect))
+        if key not in self.pics:
+            x0, y0, x1, y1 = rect
+            self.pics[key] = Picture(frame[y0:y1, x0:x1].copy())
+            if self.pool is not None:
+                self.pool.submit(self.pics[key].look)      # an error comes again when place looks
+        return self.pics[key]
+
+    def drop(self) -> None:
+        if self.pool is not None:
+            self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def joined(found: list[dict]) -> dict:
+    """scan()'s answer for several pictures from the answers for each."""
+    return {"reads": [(k, *r[1:]) for k, f in enumerate(found) for r in f["reads"]], "squares": [(k, q) for k, f in enumerate(found) for _, q in f["squares"]]}
 
 
 def pooled_tags(reads: list) -> dict[int, dict]:
@@ -399,25 +452,26 @@ def fit_quads(quads: dict, lib: list[dict], size) -> tuple[dict | None, str | No
 
 
 def place(frames, match_id: str, solve, layout: str | None = "split", size=(956, 540)) -> tuple[dict, dict]:
-    """Camera of one view from its pose frames: (fit, tags of the normal picture). solve(tags) is the caller's own
+    """Camera of one view from its pose frames (pictures, or a Search's): (fit, tags of the normal picture). solve(tags) is the caller's own
     solver and makes the fit of the normal picture exactly as before experiment 92.
     The returned fit says how it was made: "method" normal (that fit) | tags (3+ tags readable in the normal picture,
     other events' lens) | darkened (at least one tag only readable in the darkened copy) | location (at least one tag
     placed by its position), with "tags_normal", "tags_darkened", "tags_located". A fit that is not "normal" carries
     the usable normal fit, if there is one, as "normal_fit"; `settle` decides between them. If nothing new passes,
     the normal result is returned with "tried"."""
-    from .field_landmarks import detect_tags
+    from .field_landmarks import tags_of
 
     if not len(frames):
         return solve({}), {}
-    seen = detect_tags(np.asarray(frames), scales=SCALES)
+    pics = [f if isinstance(f, Picture) else Picture(f) for f in frames]
+    sc = joined([p.look() for p in pics])
+    seen = tags_of([(k, t, q) for k, g, _, t, q in sc["reads"] if g == 1.0], len(pics))      # as detect_tags reads them
     normal = solve(seen)
     if not enabled():
         return normal, seen
-    sc = scan(frames)
     fit = decide(normal, sc["reads"], sc["squares"], match_id, solve, layout, size)
     if not fit.get("ok") and layout == "split" and game.VIEW_CAMERAS is not None:
-        gl = scan_glare(frames)
+        gl = joined([p.glare() for p in pics])
         again = decide(normal, sc["reads"] + gl["reads"], sc["squares"] + gl["squares"], match_id, solve, layout, size)
         if again.get("ok"):
             return {**again, "glare": True}, seen

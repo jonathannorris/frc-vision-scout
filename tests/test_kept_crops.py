@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from frc_vision_scout import config as cfg
-from frc_vision_scout import detect, field_landmarks, video
+from frc_vision_scout import detect, video, view_tags
 from frc_vision_scout import identity as I
 from frc_vision_scout import identity_endview as EV
 from frc_vision_scout import kept_crops as KC
@@ -58,7 +58,7 @@ def match(tmp_path, monkeypatch):
     monkeypatch.setattr(interlace, "parts", lambda m: ())
     monkeypatch.setattr(video, "video_frame_step", lambda m: 1)
     monkeypatch.setattr(video, "iter_frames_selected", lambda m, want, start=None, stop=None, **k: ((i, picture(i)) for i in sorted(want)))
-    monkeypatch.setattr(field_landmarks, "detect_tags", lambda arr, scales=(2, 3): {})
+    monkeypatch.setattr(view_tags, "scan", lambda frames, **k: {"reads": [], "squares": []})
     monkeypatch.setattr(EV, "detector", lambda *a: Det())
     for k in ("FRC_IDENTITY_STEP", "FRC_IDENTITY_MIN_CONF", "FRC_IDENTITY_MIN_BOX_W"):
         monkeypatch.delenv(k, raising=False)

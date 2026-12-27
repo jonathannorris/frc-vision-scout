@@ -147,7 +147,11 @@ class EndViews:
     """Boxes, crops and cameras of the end views from the match's frames, given in order with add(); finish() returns
     (end_df, end_crops, pose, timing). Fed by detect_and_pose, or by the robot detector's own pass (kept_crops.py)."""
 
-    def __init__(self, match_id: str, s0: int, e0: int, det=None):
+    def __init__(self, match_id: str, s0: int, e0: int, det=None, search=None):
+        """search: the pass's view_tags.Search, else one of its own."""
+        from .view_tags import Search
+
+        self.search = search if search is not None else Search()
         self.match_id, self.s0, self.e0 = match_id, s0, e0
         self.geo = geo = geometry(match_id)
         self.det = det if det is not None else detector(match_id) if geo["side"] else detector()
@@ -193,8 +197,8 @@ class EndViews:
         if fi in self.want and geo["side"]:
             self.tags.add(fi, fr)
         elif fi in self.want:
-            for v, (x0, y0, x1, y1) in geo["views"].items():
-                self.frames[v].append(fr[y0:y1, x0:x1].copy())
+            for v, rect in geo["views"].items():
+                self.frames[v].append(self.search.add(fi, rect, fr))
         if fi < self.s0 or fi > self.e0 or (fi - self.s0) % STEP:
             return
         row0, row1 = geo["rows"]

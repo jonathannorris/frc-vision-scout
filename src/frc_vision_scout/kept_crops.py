@@ -52,7 +52,7 @@ class Crops:
 
     name = "crops"
 
-    def __init__(self, m: str, det):
+    def __init__(self, m: str, det, search=None):
         from . import detect, identity as I, identity_endview as EV
         from .layout import STANDARD, has_end_views, match_spec
         from .overlay import require_events
@@ -68,7 +68,7 @@ class Crops:
                 raise RuntimeError("the end views need another detector")
             if match_spec(m) != STANDARD and not (geo["side"] or geo["open"]):
                 raise RuntimeError("the end views are drawn otherwise in this pass")
-            self.ev = EV.EndViews(m, self.a, self.b, det)
+            self.ev = EV.EndViews(m, self.a, self.b, det, search)
 
     def add(self, i, fr):
         if self.ev is not None and i in self.ev.needed:

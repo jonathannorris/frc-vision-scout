@@ -38,14 +38,14 @@ def fork_map(fn, items, workers: int) -> list:
         cv2.setNumThreads(threads)
 
 
-OFFLOAD = ("card", "after", "headings", "finish", "fuel")
+OFFLOAD = ("card", "after", "headings", "finish", "fuel", "tags")
 
 
 def offload(part: str) -> bool:
     """FRC_DETECT_OFFLOAD: which work the detector's own thread hands to helpers; all of it by default, "off" = none, else a comma list of OFFLOAD.
     Same results either way. card: filling the batch that goes to the graphics card; after: what the parts of one_pass do with a batch's
     frames; headings: cutting and packing the robots' pictures; finish: writing the parts' files side by side; fuel: the search for
-    fuel in flight (one_pass.Fuel)."""
+    fuel in flight (one_pass.Fuel); tags: the search for the camera tags of the alliance views (view_tags.Search)."""
     v = os.environ.get("FRC_DETECT_OFFLOAD", "").strip().lower()
     return v in ("", "1", "on", "all") or part in v.split(",")
 

@@ -130,9 +130,11 @@ class ViewPass:
     """Fed every decoded canonical frame by detect.run; detects robots in the views every VIEW_STEP-th frame with the
     detector detect.run uses, and keeps the views' pictures on TAG_FRAMES frames for the camera fit."""
 
-    def __init__(self, det, lay: dict, frames: tuple[int, int], tag_frames: tuple[int, int], batch: int):
+    def __init__(self, det, lay: dict, frames: tuple[int, int], tag_frames: tuple[int, int], batch: int, search=None):
         """frames: analysis frames [f0, f1] to detect in; tag_frames: [a, b] over which the TAG_FRAMES pictures for the
-        camera fit are spread (the match period when known)."""
+        camera fit are spread (the match period when known). search: the pass's view_tags.Search, else one of its own."""
+        from .view_tags import Search
+
         self.det, self.lay, self.batch = det, lay, batch
         self.half = half_enabled(lay["name"])
         self.f0, self.f1 = frames
@@ -142,7 +144,7 @@ class ViewPass:
             from . import config as cfg, side_views as SV
 
             self.tag_at, self.tags = set(SV.tag_frames(self.f0, self.f1, cfg.FPS)), SV.TagReader()
-        self.tag_pics = {v: [] for v in lay["views"]}
+        self.tag_pics, self.search = {v: [] for v in lay["views"]}, search if search is not None else Search()
         self.rows: list = []
         self.buf_i, self.buf_f = [], []
         self.frames_read = 0
@@ -169,12 +171,12 @@ class ViewPass:
         if len(self.buf_f) == self.batch:
             self.flush()
 
-    def _keep(self, fr, i=0):
+    def _keep(self, fr, i):
         if self.tags is not None:
             self.tags.add(i, fr)
             return
-        for v, (x0, y0, x1, y1) in self.lay["views"].items():
-            self.tag_pics[v].append(fr[y0:y1, x0:x1].copy())
+        for v, rect in self.lay["views"].items():
+            self.tag_pics[v].append(self.search.add(i, rect, fr))
 
     def flush(self) -> None:
         if not self.buf_f:
