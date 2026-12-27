@@ -133,7 +133,9 @@ at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/
   (http.host eq "frcscout.app" and http.request.method in {"GET" "HEAD"} and any(lower(http.request.headers["accept"][*])[*] contains "text/markdown") and (http.request.uri.path in {"/" "/data"} or starts_with(http.request.uri.path, "/event") or starts_with(http.request.uri.path, "/team") or starts_with(http.request.uri.path, "/match")))
   ```
 
-  Release the Worker first, then make the rule: without the Worker part, such requests would get a 404. To turn the feature off, disable the rule.
+  The rule exists since 27 Dec 2026, on the owner's yes: rule `814996554a954cd0b9e7b287cec52af6` (ref `markdown_pages`), the only one in ruleset
+  `cd9fb9dded8544a694825cc2c3237af8`. Do not make a second one. To turn the feature off, disable the rule. Do that also before going back to a Worker
+  version older than `c26658e1-e7b6-4c4b-a9c2-f33bc1e08c29`: without the Worker part, such requests would get a 404.
 - **The Worker decides.** The rule only looks for the words; `wantsMarkdown` reads the `q` values. Markdown when `text/markdown` is named and not ranked below
   HTML; else the HTML page, from the static files (binding `ASSETS`). `/_md/...` asked for without `text/markdown` is a 404. Unknown pages are a
   404 in markdown. The review page and `/training` have no markdown.
@@ -141,7 +143,7 @@ at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/
   headers from the HTML page at the same address, so a change in `build.py` covers both. It is kept for 60 s.
 - **Cost.** One Worker request per markdown page. Inside it the Worker reads the data files as `/data/` does, through the same cache.
 - **CPU.** The free plan allows 10 ms a request. Parsing `index.json` alone took 10 to 20 ms on the Mac, so the big files are read as text and only the entries a page
-  needs are cut out and parsed: 0.4 to 7 ms once warm, more on the first request of a new Worker instance. This relies on how the exporter
+  needs are cut out and parsed: 0.4 to 7 ms once warm, more on the first request of a new Worker instance. Measured on Cloudflare on 27 Dec 2026, over the first 59 requests after the rule was made (all of the Worker's): half took under 6.3 ms, one in ten over 10.4 ms, the slowest 21 ms, and none failed. This relies on how the exporter
   writes `index.json`, `season.json` and `season_matches.json`: without spaces, and with `match` first in a team's list, `season` first in a team's
   numbers and `matches` first in an event's. `tests/hosting/markdown.test.mjs` compares the cut parts with the whole files.
 - **Test:** `node --test tests/hosting/*.test.mjs`, with `DASHBOARD_DATA=<folder>` where `data/dashboard` is not in the checkout (else the tests on real
@@ -290,8 +292,8 @@ team played (21 for a team with 21 matches).
   alerts are its only control.
 - On the Workers Free plan the Worker stops answering after 100,000 requests in a day (the page still loads; data
   requests fail until the next day), which also bounds R2 reads.
-  The limit is for the whole account, all Workers together, and starts again at midnight UTC. Which plan the account is
-  on was not readable with the tools at hand on 23 Dec 2026 (Billing, Subscriptions shows it).
+  The limit is for the whole account, all Workers together, and starts again at midnight UTC. The account is
+  on the free plan (the owner, 27 Dec 2026).
 - **Room for downloads** (Data page): 14 to 23 Dec 2026 had at most 4,634 requests a day on this Worker and 759 on the
   account's other one. An event's ZIP is one request, and the page's script makes one more for the list, so a free
   day has room for tens of thousands of events. One file at a time an event is about 60 to 280 requests, the season
