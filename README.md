@@ -84,7 +84,7 @@ EPA ratings, worked out from the official results with Statbotics' method.
   Events, match tables, team pages, rankings, and a match page that plays the broadcast's YouTube video beside a 3D or
   2D field view of the tracked robots.
 - **The data:** [frcscout.app/data](https://frcscout.app/data): spreadsheets, a ZIP of every event's match files, and a short script that fetches them.
-- **Training pictures:** the pictures our models learned from (bumper numbers, robots with boxes, robots by team), free for training your own: [docs/training-data.md](docs/training-data.md).
+- **Training pictures:** the pictures our models learned from (bumper numbers, robots with boxes, robots by team, robots with angles), free for training your own: [docs/training-data.md](docs/training-data.md).
 - **[Architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW):** how each stage works, the run-by-run
   history and lessons learned. Its source is [`docs/architecture/index.html`](docs/architecture/index.html).
 - **[3D replay explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w):** what the 3D view measures, infers and
