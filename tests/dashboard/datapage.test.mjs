@@ -91,7 +91,6 @@ test("the training pictures: every file has an address on the public bucket, and
   assert.ok(all.every((f) => /^[\w]+\.(tar|csv\.gz|jsonl\.gz)$/.test(f)));
   for (const x of MORE_TRAINING) {
     assert.match(x.base, new RegExp(`^https://pub-[0-9a-f]+\\.r2\\.dev/training/${x.name}$`)); assert.ok([...x.tars, ...x.tables].every((f) => /^\w+\.(tar|csv\.gz)$/.test(f)) && new Set(x.tars).size === x.tars.length && x.mb > 1000);
-    assert.ok(trainingScript.includes(x.name));
   }
-  assert.ok(trainingScript.startsWith("SET=bumper-numbers-2026 ") && trainingScript.includes("SHA256SUMS") && `${trainingScript.match(/BASE=(\S+)\/\$SET/)[1]}/bumper-numbers-2026` === TRAINING.base);
+  assert.ok(trainingScript.startsWith("SET=bumper-numbers-2026\n") && !trainingScript.includes("#") && trainingScript.includes("SHA256SUMS") && `${trainingScript.match(/BASE=(\S+)\/\$SET/)[1]}/bumper-numbers-2026` === TRAINING.base);
 });

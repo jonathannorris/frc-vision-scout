@@ -9,10 +9,10 @@ The pictures and labels that our models learned from are public since 27 Dec 202
 | `robot-finder-2026` ([README](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/robot-finder-2026/README.md)) | finding robots ([pipeline.md](pipeline.md#detector)) | 19,227 tiles of 640 x 320 pixels in YOLO pose format, 8,023 of them rendered: the sets of version 4 and of the Houston model, training and check parts | 1.7 GB |
 | `robot-matcher-2026` ([README](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/robot-matcher-2026/README.md)) | telling robots apart by their looks ([identity.md](identity.md#the-same-robot-matcher-experiment-four-rounds-11-to-12-dec-2026-finished)) | 83,031 cut-outs of 497 teams' robots from 801 matches, each also with its number painted over: the training list of `v2_a` | 2.0 GB |
 
-To download a set (a Mac or Linux terminal):
+To download a set (a Mac or Linux terminal). For the other two, change the first line to `SET=robot-finder-2026` or `SET=robot-matcher-2026`:
 
 ```bash
-SET=bumper-numbers-2026   # or robot-finder-2026, robot-matcher-2026
+SET=bumper-numbers-2026
 BASE=https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/$SET
 mkdir -p $SET && cd $SET
 curl -O $BASE/SHA256SUMS

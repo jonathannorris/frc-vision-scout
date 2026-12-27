@@ -29,7 +29,8 @@ export const MORE_TRAINING = [
   { name: "robot-finder-2026", base: `${TRAINING_AT}/robot-finder-2026`, mb: 1721, pictures: 19227, tars: [...parts("field_real", 3), ...parts("hard_real", 1), ...parts("simulated", 3), ...parts("houston_real", 2)], tables: ["tiles.csv.gz"] },
   { name: "robot-matcher-2026", base: `${TRAINING_AT}/robot-matcher-2026`, mb: 2001, pictures: 83031, tars: [...parts("plain", 5), ...parts("masked", 4)], tables: ["pictures.csv.gz"] },
 ];
-export const trainingScript = `SET=bumper-numbers-2026   # or ${MORE_TRAINING.map((x) => x.name).join(", ")}
+// no "#" comments in it: the Mac's terminal (zsh) takes them for a command when they are pasted, and then SET stays empty
+export const trainingScript = `SET=bumper-numbers-2026
 BASE=${TRAINING_AT}/$SET
 mkdir -p $SET && cd $SET
 curl -O $BASE/SHA256SUMS
@@ -259,7 +260,7 @@ export class DataView {
       <p>These are the pictures our models learned from, free to use for your own training. Most are cut from match videos of 2026, the rest are drawn in Blender.</p>
       <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve pictures of robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
       <ul class="dt-list">${[[TRAINING, "Read bumper numbers", `${int(TRAINING.real)} real pictures of bumpers and ${int(TRAINING.rendered)} drawn ones, with team numbers.`], [MORE_TRAINING[0], "Find robots", `${int(MORE_TRAINING[0].pictures)} pictures of the field with a box around every robot, 8,023 of them drawn. For YOLO.`], [MORE_TRAINING[1], "Tell robots apart", `${int(MORE_TRAINING[1].pictures)} pictures of 497 teams' robots, each also with its number painted over.`]].map(([x, name, what]) => item(name, `${what} ${(x.mb / 1000).toFixed(1)} GB.`, `<a class="dt-get main" href="${x.base}/README.md" target="_blank" rel="noopener" aria-label="Read me: ${name}">Read me</a>`)).join("")}</ul>
-      <p>To download a set, run this in a terminal on a Mac or Linux:</p>
+      <p>To download a set, run this in a terminal on a Mac or Linux. For the other two, change the first line to ${MORE_TRAINING.map((x) => `<code>SET=${x.name}</code>`).join(" or ")}.</p>
       <div class="dt-code dt-plain"><pre tabindex="0"><code>${esc(trainingScript)}</code></pre></div>
       <details class="dt-cols"><summary>All files, one by one</summary>${[[TRAINING, "Read bumper numbers"], [MORE_TRAINING[0], "Find robots"], [MORE_TRAINING[1], "Tell robots apart"]].map(([x, name]) => `<p>${name}</p><ul class="dt-notes">${[...x.tables, ...x.tars, "SHA256SUMS"].map((f) => `<li><a href="${x.base}/${f}">${f}</a></li>`).join("")}</ul>`).join("")}</details>
       <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are cut-outs of event broadcasts. The rights to that footage stay with its owners.</li><li>People at the events can be seen in some pictures. Please do not use them to identify anybody.</li></ul>
