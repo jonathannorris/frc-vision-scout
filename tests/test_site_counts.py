@@ -69,6 +69,11 @@ class SiteCounts(unittest.TestCase):
     def texts(self):
         return self.readme.read_text(encoding="utf-8"), self.page.read_text(encoding="utf-8")
 
+    def test_a_graded_event_without_a_second_of_named_time(self):
+        p = self.repo / "data/dashboard/2026aaa_qm1/meta.json"
+        put(p, {**json.loads(p.read_text()), "identity_certainty": robot_cert()})
+        self.assertIn("Beta", self.write() + self.texts()[0])
+
     def test_not_seen_uses_the_sites_rule(self):
         _, n = self.count()
         self.assertEqual((n["2026aaa"]["lost_s"], n["2026aaa"]["track_s"]), (0, 3.5))

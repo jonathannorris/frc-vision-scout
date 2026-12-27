@@ -40,12 +40,19 @@ def read_key(path: Path) -> str:
     return key
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The key goes to the address asked for and to no other: urllib would send it along."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None      # answered as the error it is
+
+
 def fetch(base: str, key: str, include_deleted: bool) -> list[dict]:
     url = base.rstrip("/") + PATH + ("?all=1" if include_deleted else "")
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json",
                                                "User-Agent": "frc-review-readback"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=30) as r:
             body = json.load(r)
     except urllib.error.HTTPError as e:
         # the API's own error text only; the request (and so the key) is never echoed

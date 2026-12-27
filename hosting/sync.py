@@ -275,6 +275,13 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
                     if ph.get("v") and not hashlib.sha1(files[img]).hexdigest().startswith(ph["v"]):
                         sys.exit(f"error: {img} is not the photo {key} names (its ?v= differs); export the library again")
 
+    if hold_unchecked:
+        # a match folder the index does not name (an export that was cut off, an index not rebuilt) has not been looked at here at all
+        loose = sorted({k.split("/")[0] for k in files if MATCH_FILE_RE.match(k)} - {m["id"] for m in index.get("matches", [])})
+        for key in [k for k in files if k.split("/")[0] in loose]:
+            del files[key]
+        if loose:
+            print(f"--hold-unchecked: left out, not in index.json: {', '.join(loose)}")
     if held:
         # the library's photos come from every match, the held ones included: publish none of it
         for key in [k for k in files if k.startswith(LIBRARY)]:
@@ -423,7 +430,7 @@ def r2_get(bucket: str, key: str) -> bytes | None:
         if r.returncode == 0 and out.is_file():
             return out.read_bytes()
         msg = (r.stderr + r.stdout).decode(errors="replace")
-        if "does not exist" in msg or "NoSuchKey" in msg or "10007" in msg or "404" in msg:
+        if re.search(r"specified key does not exist|NoSuchKey|\b10007\b", msg):      # not any "404" or "does not exist": a missing bucket or a wrong login is no empty bucket
             return None
         sys.exit(f"error: could not read {key} from the bucket:\n{msg.strip()[-600:]}")
 
@@ -587,6 +594,8 @@ def main(argv=None) -> int:
                          "a small update. Without it every file is checked and verified again")
     ap.add_argument("--verify", action="store_true", help="afterwards, fetch every file through the public address, as the page would, and compare")
     a = ap.parse_args(argv)
+    if a.prune and a.hold_unchecked:
+        ap.error("--prune does not go with --hold-unchecked: what is held back (its matches, every photo, ZIP and season file) would count as gone and be deleted")
 
     files, held = collect(a.hold_unchecked)
     total = sum(files.size(k) for k in files)

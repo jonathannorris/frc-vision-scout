@@ -75,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------ routing
     def target(self) -> Path | None:
         path = unquote(urlsplit(self.path).path)
-        if "\x00" in path:
+        if "\x00" in path or (path and not path.startswith("/")):      # GET *
             return None
         if path in ("", "/"):
             return resolve(APP_DIR, "index.html")
@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             return resolve(VIDEO_DIR, name)
         rel = path.lstrip("/")
-        if rel.endswith(".py") or any(part.startswith(".") for part in rel.split("/")):
+        if rel.lower().endswith(".py") or any(part.startswith(".") for part in rel.split("/")):
             return None
         return resolve(APP_DIR, rel)
 

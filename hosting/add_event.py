@@ -63,6 +63,14 @@ def copy_events(eks: list[str], dash: Path, skip: list[str] = (), only: list[str
         sys.exit(f"error: rsync failed (exit {r.returncode}); nothing else done")
 
 
+def frames_problem(frames: dict, meta: dict) -> str | None:
+    """why these two files are not one export: the page takes the teams from the one and the paths from the other"""
+    for k in ("id", "fps", "frames"):
+        if frames.get(k) != meta.get(k):
+            return f"frames.json has {k} {frames.get(k)!r}, meta.json {meta.get(k)!r}"
+    return None
+
+
 def copy_from_dirs(eks: list[str], dash: Path, dirs: list[str], skip: list[str] = (), only: list[str] = (),
                    replace: bool = False) -> list[str]:
     """Copy match folders (frames.json and meta.json only) from folders on this Mac. Nothing is written to the
@@ -87,14 +95,16 @@ def copy_from_dirs(eks: list[str], dash: Path, dirs: list[str], skip: list[str] 
         problems.append("no match folders for these events in the --from-dir folders")
     same: list[str] = []
     for mid, f in sorted(found.items()):
-        ek = mid.split("_", 1)[0]
+        ek, both = mid.split("_", 1)[0], {}
         for name in ("frames.json", "meta.json"):
             try:
-                obj = json.loads((f / name).read_text())
+                obj = both[name] = json.loads((f / name).read_text())
                 if name == "meta.json" and (obj.get("id") != mid or obj.get("event_key") != ek):
                     problems.append(f"{mid}/meta.json says id {obj.get('id')!r}, event {obj.get('event_key')!r}")
             except (OSError, json.JSONDecodeError) as e:
                 problems.append(f"{mid}/{name}: {type(e).__name__}")
+        if len(both) == 2 and (why := frames_problem(both["frames.json"], both["meta.json"])):
+            problems.append(f"{mid}: {why}")
         have = dash / mid
         if have.is_dir():
             try:
@@ -133,13 +143,16 @@ def check_folders(eks: list[str], dash: Path) -> dict[str, int]:
         folders = sorted(d for d in dash.glob(f"{ek}_*") if d.is_dir())
         counts[ek] = len(folders)
         for d in folders:
+            both = {}
             for name in ("frames.json", "meta.json"):
                 try:
-                    obj = json.loads((d / name).read_text())
+                    obj = both[name] = json.loads((d / name).read_text())
                     if name == "meta.json" and (obj.get("id") != d.name or obj.get("event_key") != ek):
                         bad.append(f"{d.name}/meta.json says id {obj.get('id')!r}, event {obj.get('event_key')!r}")
                 except (OSError, json.JSONDecodeError) as e:
                     bad.append(f"{d.name}/{name}: {type(e).__name__}")
+            if len(both) == 2 and (why := frames_problem(both["frames.json"], both["meta.json"])):
+                bad.append(f"{d.name}: {why}")
     if bad:
         sys.exit("error: these copied files are not usable; index not rebuilt:\n  " + "\n  ".join(bad[:20]))
     return counts

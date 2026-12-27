@@ -119,6 +119,35 @@ def test_held_matches_keep_the_zips_back(site):
     assert not any(k.startswith(("downloads/", "2026aa_qm1/")) for k in bucket) and "2026aa_qm2/meta.json" in bucket
 
 
+def test_a_match_folder_the_index_does_not_name_is_held_back_too(site, capsys):
+    data, bucket, order = site
+    (data / "2026aa_qm3").mkdir()
+    for f in ("meta.json", "frames.json"):
+        (data / "2026aa_qm3" / f).write_text("{}")
+    assert sync.main(["--hold-unchecked"]) == 0
+    assert not any("2026aa_qm3" in k for k in bucket) and "2026aa_qm2/meta.json" in bucket and "not in index.json: 2026aa_qm3" in capsys.readouterr().out
+
+
+def test_what_is_held_back_is_never_pruned(site):
+    data, bucket, order = site
+    with pytest.raises(SystemExit):
+        sync.main(["--hold-unchecked", "--prune", "--yes"])
+    assert not bucket and not order
+
+
+@pytest.mark.parametrize("said,none", [("The specified key does not exist.", True), ("The specified bucket does not exist.", False),
+                                       ("Authentication error [code: 10000] (request 4041404)", False), ("404 page not found", False)])
+def test_only_a_missing_key_counts_as_missing(monkeypatch, said, none):
+    import types
+    fresh = load("hosting_sync_2", ROOT / "hosting" / "sync.py")
+    monkeypatch.setattr(fresh, "wrangler", lambda *a, **k: types.SimpleNamespace(returncode=1, stderr=said.encode(), stdout=b""))
+    if none:
+        assert fresh.r2_get("b", "k") is None
+    else:
+        with pytest.raises(SystemExit, match="could not read"):
+            fresh.r2_get("b", "k")
+
+
 def test_a_file_that_changes_during_the_run_is_not_uploaded(site, monkeypatch):
     data, bucket, order = site
     check = sync.check_zips

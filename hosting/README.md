@@ -151,7 +151,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   serves anything else. To check a match file by hand, add its `?v=<exported_at>` from `index.json`: the same
   address without `?v=` is cached for 5 minutes, so it can show the previous export for that long after a sync.
   The page never asks for a match file without `?v=`.
-- Nothing is deleted unless `--prune` is given (it lists the files and asks).
+- Nothing is deleted unless `--prune` is given (it lists the files and asks). It does not go with `--hold-unchecked`: what is held back would count as gone.
 - `--hold-unchecked` leaves out matches where a team was named by software alone (automatic read, elimination,
   fill) or an alliance is flagged for a check, and uploads an index without them. Off by default: such matches are
   published; the dashboard gives those teams a small grey "A" mark in headings and tables.

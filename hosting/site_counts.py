@@ -176,7 +176,7 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
          "text": f"A match keeps the versions that made it until it is run again. Made with {made}. Read "
          f"with the two-way bumper scoring: {two}. Fuel split by counted scoring attempts: {counted}. With name grades, and named by the bumper reader and the visual matcher "
          f"together where that was possible: {graded}." + ("" if plain == "none yet" else f" Named by the bumper reader alone, with no grades: {plain}.")}]
-    best = sorted((c["s_C"] / (c["s_C"] + c["s_P"] + c["s_U"]), r["name"]) for r, c in table if c["graded"])
+    best = sorted((c["s_C"] / (c["s_C"] + c["s_P"] + c["s_U"]), r["name"]) for r, c in table if c["graded"] and c["s_C"] + c["s_P"] + c["s_U"])
     if best:
         a, b, u = (f"{100 * t[k] / (t['s_C'] + t['s_P'] + t['s_U']):.0f}%" for k in ("s_C", "s_P", "s_U"))
         status.append({"state": "open", "title": "Team names", "text":
