@@ -20,6 +20,10 @@ test("a row per robot per match: the right alliance's scores, feet, and blanks f
   assert.deepEqual([rows[3].team, rows[3].alliance, rows[3].alliance_fuel, rows[3].alliance_score, rows[3].opponent_score], ["1114", "blue", 200, 215, 310]);
   assert.deepEqual([rows[0].attempts, rows[1].attempts, rows[2].attempts, rows[2].fuel], [120, "", "", ""]);   // too few seen; not counted
 });
+test("a match played twice: the video is of the first play, so the second play's official score is not beside its robots", () => {
+  const twice = { ...figs, matches: { m1: { ...figs.matches.m1, video_of_replayed_play: true } } }, r = row(ROBOT_COLUMNS, robotRows(index, twice, "2026a", events)[0]);
+  assert.deepEqual([r.fuel, r.alliance_fuel, r.alliance_score, r.opponent_score], [100, 300, "", ""]);
+});
 test("team averages of an event, in team order", () => {
   const s = { n: 9, fuel: 50.25, dist_m: 10, spd_p95: 3, z_own: 0.5, z_mid: 0.3, z_bump: 0.06, z_opp: 0.14, det: 0.8 };
   const rows = teamRows({ teams: { 1114: { season: s, events: {} }, 610: { season: s, events: { "2026a": { ...s, n: 4 } } } } }, "", () => "").map((r) => row(TEAM_COLUMNS, r));

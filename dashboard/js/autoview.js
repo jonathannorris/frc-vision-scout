@@ -13,7 +13,7 @@ import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYE
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
 import { barHtml } from "./stats.js";
-import { partlyShown } from "./fuelcount.js";
+import { partlyShown, isReplayed, REPLAYED } from "./fuelcount.js";
 import { FieldView, AUTO_STORE_KEY } from "./field3d.js";
 
 const $ = (id) => document.getElementById(id);
@@ -212,6 +212,12 @@ export function autoWords(r, bursts, lead = 0) {
   };
   return `${start}${when("Scoring", false)}${when("Passing", true)}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
+// the official fuel in auto, in a sentence; not beside the auto of a play that was stopped and played again
+export function officialAuto(meta) {
+  if (isReplayed(meta)) return REPLAYED;
+  const off = meta.tba && meta.tba.periods && meta.tba.periods.find((r) => r.period === "auto");
+  return off && [off.red, off.blue].every((x) => x && Number.isFinite(x.official)) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
+}
 // ================================================================== the view
 export class AutoView {
   constructor(app) {
@@ -294,8 +300,7 @@ export class AutoView {
       $("autoNote").textContent = "No auto numbers for this match.";
       $("aCards").innerHTML = ""; this.fv.leave(); return;
     }
-    const off = m.meta.tba && m.meta.tba.periods && m.meta.tba.periods.find((r) => r.period === "auto");
-    $("autoNote").innerHTML = off && [off.red, off.blue].every((x) => x && Number.isFinite(x.official)) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
+    $("autoNote").innerHTML = officialAuto(m.meta);
     const hp = throwsNote(m.meta);
     if (hp) $("autoNote").insertAdjacentHTML("beforeend", ` ${esc(hp)}`);
     $("aTEnd").textContent = `${fmtS(A.duration_s + this.lead)} s`;

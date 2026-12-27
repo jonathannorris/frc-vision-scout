@@ -7,6 +7,7 @@ import { TBA, nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
 import { eventLine, groupLines } from "./eventnames.js";
 import { eventInfo, eventRows } from "./pages.js";
+import { isReplayed } from "./fuelcount.js";
 
 const $ = (id) => document.getElementById(id);
 export const REPO = "https://github.com/jonathannorris/frc-vision-scout";
@@ -51,8 +52,8 @@ export const ROBOT_COLUMNS = [
   ["defence_s", "Seconds of close defence", (r) => n(r.f.def_s, 1)],
   ["defended_s", "Seconds it was defended itself", (r) => n(r.f.defd_s, 1)],
   ["alliance_fuel", "Its alliance's fuel, read from the video", (r) => n(r.bar)],
-  ["alliance_score", "Its alliance's official score", (r) => n(r.score)],
-  ["opponent_score", "The other alliance's official score", (r) => n(r.against)],
+  ["alliance_score", "Its alliance's official score. Empty where the match was played twice: the video is of the first play, the score of the second", (r) => n(r.score)],
+  ["opponent_score", "The other alliance's official score, or empty in the same way", (r) => n(r.against)],
   ["match_key", "Match, by its Blue Alliance key; this site's files have the same name", (r) => r.id],
   ["slot", "The robot's place in the match files: R1 to R3, B1 to B3 (not the driver station)", (r) => r.slot],
 ];
@@ -103,8 +104,9 @@ export function robotRows(index, figs, ek = "", events = TBA.events) {
   const official = new Map(Object.values(events).flatMap((e) => ((e && e.matches) || []).map((o) => [o.key, o]))), out = [];
   for (const m of index.matches) {
     if (ek && m.event_key !== ek) continue;
-    const x = figs.matches[m.id], o = official.get(m.tba_match_key);
+    const x = figs.matches[m.id];
     if (!x) continue;
+    const o = isReplayed(x) ? null : official.get(m.tba_match_key);
     for (const slot of SLOTS) {
       const f = figs.get(m.id, slot), a = allianceOf(slot), b = a === "red" ? "blue" : "red";
       if (!f || (x.dnp || []).includes(slot)) continue;
