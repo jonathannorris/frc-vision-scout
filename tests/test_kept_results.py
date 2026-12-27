@@ -258,3 +258,43 @@ def test_what_is_kept_is_not_looked_for_again(drawn, monkeypatch):
     assert batch.balls_early(M, 2)
     VL.find_balls(M)
     assert not batch.balls_early(M, 2)
+
+
+def test_the_field_picture_is_left_out_when_nobody_reads_it(drawn, monkeypatch):
+    """FRC_KEEP_FIELD_SIGHTINGS=0: the views' file is the same, nothing reads the video again for the other one, and passes still get theirs."""
+    from frc_vision_scout import batch, layout, views
+    from frc_vision_scout.seasons.y2026 import view_balls as VB, view_launches as VL
+
+    root, reads = drawn
+    shots = root / "work" / M / "shots"
+    monkeypatch.delenv("FRC_VIEW_PASSES", raising=False)
+    monkeypatch.setattr(VL, "_match_frames", lambda m: (0, 639))
+    monkeypatch.setattr(layout, "match_spec", lambda m: layout.STANDARD)
+    monkeypatch.setattr(views, "match_views", lambda m: {})
+    monkeypatch.setenv("FRC_VIEW_LAUNCHES_WORKERS", "1")
+
+    def tapped():
+        s = VL.sightings(M)
+        for i in range(700):
+            s.add(i, None, _frame(i))
+        s.finish()
+        got = {f.name: f.read_bytes() for f in shots.glob("*_sightings.npz")}
+        return got
+
+    both = tapped()
+    assert set(both) == {VB.KEPT_FILE, VB.KEPT_FIELD} and not batch.balls_early(M, 2)
+    for f in shots.glob("*_sightings.npz"):
+        f.unlink()
+    monkeypatch.setenv(VB.FIELD_ENV, "0")
+    alone = tapped()
+    assert set(alone) == {VB.KEPT_FILE} and _content(shots / VB.KEPT_FILE) and alone[VB.KEPT_FILE] == both[VB.KEPT_FILE]
+    assert not batch.balls_early(M, 2)                            # nothing left to do
+    VB.search(M, 0, 639)
+    assert not reads and not (shots / VB.KEPT_FIELD).exists()      # and the counter does not go to the video either
+    (shots / VB.KEPT_FILE).unlink()
+    VL.find_balls(M)
+    assert len(reads) == 1 and {f.name for f in shots.glob("*_sightings.npz")} == {VB.KEPT_FILE}
+    monkeypatch.setenv("FRC_VIEW_PASSES", "1")
+    assert batch.balls_early(M, 2)
+    VB.search(M, 0, 639)
+    assert len(reads) == 2 and (shots / VB.KEPT_FIELD).read_bytes() == both[VB.KEPT_FIELD]

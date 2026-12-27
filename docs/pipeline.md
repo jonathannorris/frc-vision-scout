@@ -1909,6 +1909,11 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   pass while the card waited. Now they share the pictures, a helper thread searches each one as it arrives (`FRC_DETECT_OFFLOAD` part `tags`), and at the end only the
   fitting is left. On the Mac, one thread, that part of the pass fell from 12 to 13 seconds a match to 5 seconds beside the pass and 1 to 1.6 at its end. The cameras were equal to
   the byte on the 24 pictures of five split-layout videos (three real, two simulated), each also made brighter and darker so that every way of `place` was used.
+- **The field picture's fuel only where it is read** (`FRC_KEEP_FIELD_SIGHTINGS=0`; the default keeps it, as before). In the split layout the search for fuel in flight goes over the
+  field picture as well as the alliance views. Only the passes read that part (`FRC_VIEW_PASSES`, off by default); it is kept
+  (`field_ball_sightings.npz`, about 17 MB a match) so that they can be counted later without the video. It was 2.8 of 6.4 ms a frame on the Mac. With the switch at 0 it is left out unless passes are on; every
+  other file is the same and no later stage reads the video for it. Counting passes afterwards then needs the video. Houston and California are not touched: there
+  the file of that name holds the fuel the counter uses.
 - **Short last batches filled up** (`FRC_DETECT_FILL=1`, off by default). A match ends with up to four batches of an odd size (field picture, alliance views, those at half size,
   end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
   answers for the repeats are dropped. Off, because a batch of another size may be computed by another kernel: the last digit of a confidence can differ.
