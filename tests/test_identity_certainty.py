@@ -95,6 +95,9 @@ def test_matcher_strong_needs_three_over_a_second_and_gate():
     # gate failed on two of them: weak
     C2 = C.assign(gate_pass=[True, False, False, True])
     assert IC.grade(T, [], D, C2, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
+    # and when no crop of the whole match passed; without a gate table nothing is known against them
+    assert IC.grade(T, [], D, C.assign(gate_pass=False), joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
+    assert IC.grade(T, [], D, None, joins={}).query("slot == 'R1'").cls.iloc[0] == "c"
     # margin below 0.25: weak; no reference: weak
     assert IC.grade(T, [], D.assign(smargin=0.2), C, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
     assert IC.grade(T, [], D.assign(gallery_base=0), C, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
