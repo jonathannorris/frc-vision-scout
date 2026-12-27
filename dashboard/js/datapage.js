@@ -19,6 +19,12 @@ export const PAGES_ABOUT = [
   ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
   ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
 ];
+// the pictures our bumper-number reader learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site
+export const TRAINING = { base: "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/bumper-numbers-2026", mb: 2882, real: 454744, rendered: 29945, tars: ["real_strips_00.tar", "real_strips_01.tar", "real_strips_02.tar", "real_strips_03.tar", "real_strips_04.tar", "real_strips_05.tar", "real_strips_06.tar", "real_strips_07.tar", "real_strips_08.tar", "real_strips_09.tar", "real_strips_10.tar", "rendered_strips_00.tar", "rendered_pictures_00.tar", "rendered_pictures_01.tar"], tables: ["real_strips.csv.gz", "rendered_strips.csv.gz", "rendered_pictures.jsonl.gz"] };
+export const trainingScript = `BASE=${TRAINING.base}
+curl -O $BASE/SHA256SUMS
+awk '{print $2}' SHA256SUMS | while read f; do curl -C - -O "$BASE/$f"; done
+`;
 // Seconds a match, [step, where, seconds]: means of the PC's own logs for Chesapeake and Indiana (211 matches, 24 and 25 Dec 2026), rounded, timed
 // while other steps ran beside them. The fuel in flight is from Chesapeake only and the score bar from Indiana only: the other's log has no time for it.
 export const STEPS = [
@@ -226,6 +232,15 @@ export class DataView {
       <div id="dtPy"><h2>With a script</h2>
       <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
+
+      <h2 id="dtTrain">Train your own model</h2>
+      <p>These are the pictures our bumper-number reader learned from, free to use for your own training: ${int(TRAINING.real)} real ones cut from match videos of 2026, and ${int(TRAINING.rendered)} drawn in Blender.</p>
+      <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve of the pictures: robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
+      <ul class="dt-list">${item("Read this first", "What is in each file, what the labels mean and who owns the pictures.", `<a class="dt-get main" href="${TRAINING.base}/README.md" target="_blank" rel="noopener">Read me</a>`)}${item("Labels of the real pictures", "Team number, alliance, match, and how clear the number is. 1.5 MB.", `<a class="dt-get" href="${TRAINING.base}/real_strips.csv.gz" aria-label="Download the labels of the real pictures, CSV">${get("CSV")}</a>`)}</ul>
+      <p>To download everything (${(TRAINING.mb / 1000).toFixed(1)} GB), run this in a terminal on a Mac or Linux:</p>
+      <div class="dt-code dt-plain"><pre tabindex="0"><code>${esc(trainingScript)}</code></pre></div>
+      <details class="dt-cols"><summary>All files, one by one</summary><ul class="dt-notes">${[...TRAINING.tables, ...TRAINING.tars, "SHA256SUMS"].map((f) => `<li><a href="${TRAINING.base}/${f}">${f}</a></li>`).join("")}</ul></details>
+      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are small cut-outs of event broadcasts. The rights to that footage stay with its owners.</li></ul>
 
       <h2 id="dtTime">How long a match takes</h2>
       <p>About 1.5 to 2 minutes per match, when our PC works through a whole event. The steps below add up to almost ${Math.ceil(STEPS.reduce((t, x) => t + x[2], 0) / 60)} minutes, but several run at the same time.</p>

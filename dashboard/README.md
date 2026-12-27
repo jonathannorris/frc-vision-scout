@@ -406,6 +406,9 @@ real match it follows. The list is `img/landing/sim.json`; the list, the stills 
 --from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
 site: upload a new match's ZIP before the page that links to it goes live.
 
+**Train your own model** (after the script): the public training pictures of the bumper-number reader, `TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
+the public clip bucket ([docs/training-data.md](../docs/training-data.md)), not on the site.
+
 **How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. Its figures are from
 before the small bumper reader and the fuel search in the detector's pass, so they are due for a new measurement.
 
