@@ -629,7 +629,8 @@ view pass use them with these rules:
 6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
    quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
-   follows on the robot within 2 s.
+   follows on the robot within 2 s. A crop marked `partner` or `graphic` does not count as a weak vote in the certainty
+   grades either.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the

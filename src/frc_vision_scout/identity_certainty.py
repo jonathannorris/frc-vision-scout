@@ -384,7 +384,8 @@ def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame
                  pose: dict | None = None, iou_min: float = 0.6) -> pd.DataFrame:
     """Rules 2: the scored bumper crops with VOTE_LO <= margin < VOTE_HI tied to the final tracks. Field crops
     (auto_read_scores.csv): the detected box of the same alliance they overlap best, IoU >= iou_min; doubted
-    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose."""
+    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose;
+    not those with a partner or the sponsor's mark over the number."""
     out = []
     def pick(S):
         d = S.doubt == 1 if "doubt" in S else False
@@ -401,6 +402,8 @@ def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame
     if end is not None and len(end) and pose and any(p.get("ok") for p in pose.values()):
         from .identity_endview import assign
 
+        if "left_out" in end:      # identity_endview.side_checks: the number may not be this robot's (as track_views.load_end_reads)
+            end = end[~end.left_out.isin(["partner", "graphic"])]
         E = pick(end).drop(columns=["slot", "slot_team", "d1", "d2", "assign"], errors="ignore").reset_index(drop=True)
         t = T[T.x_m.notna() & (T.status == "detected")]
         if len(E) and len(t):
