@@ -10,10 +10,10 @@ The pictures and labels that our models learned from are public since 27 Dec 202
 | `robot-matcher-2026` ([README](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/robot-matcher-2026/README.md)) | telling robots apart by their looks ([identity.md](identity.md#the-same-robot-matcher-experiment-four-rounds-11-to-12-dec-2026-finished)) | 83,031 cut-outs of 497 teams' robots from 801 matches, each also with its number painted over: the training list of `v2_a` | 2.0 GB |
 | `robot-angle-2026` ([README](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/robot-angle-2026/README.md)) | telling which way a robot faces ([headings.md](headings.md)) | 186,569 cut-outs of 102 teams' robots from 66 matches, each with an angle: all the real pictures behind `headings_r102.pt` | 1.1 GB |
 
-To download a set (a Mac or Linux terminal):
+To download a set (a Mac or Linux terminal). For another set, change the name in the first line to `robot-finder-2026`, `robot-matcher-2026` or `robot-angle-2026`:
 
 ```bash
-SET=bumper-numbers-2026   # or robot-finder-2026, robot-matcher-2026, robot-angle-2026
+SET=bumper-numbers-2026
 BASE=https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/$SET
 mkdir -p $SET && cd $SET
 curl -O $BASE/SHA256SUMS
