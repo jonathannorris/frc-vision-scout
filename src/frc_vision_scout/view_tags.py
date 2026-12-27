@@ -77,7 +77,8 @@ def enabled() -> bool:
 
 # ------------------------------------------------------------------------------------------------ reading
 def order(q: np.ndarray) -> np.ndarray:
-    """Corners by image position: tl, tr, br, bl (as field_landmarks.detect_tags names them)."""
+    """Corners by image position: tl, tr, br, bl. For squares whose code was not read; a decoded tag's corners are named by its pattern
+    (field_landmarks.named_corners), which also holds where the tag leans so much that a lower corner stands above an upper one."""
     o = np.argsort(q[:, 1])
     t, b = q[o[:2]], q[o[2:]]
     tl, tr = t[np.argsort(t[:, 0])]
@@ -195,6 +196,8 @@ def pooled_tags(reads: list) -> dict[int, dict]:
     """Tags of the normal and the darkened pictures together, shaped like field_landmarks.detect_tags' output.
     n_detections: the normal picture's own reads when they are enough (then the corners are exactly those of the normal
     picture), else the number of different FRAMES that read the tag in either picture."""
+    from .field_landmarks import named_corners
+
     by: dict = {}
     for k, g, _, t, q in reads:
         by.setdefault(t, {}).setdefault(k, {}).setdefault(g, []).append(np.asarray(q, float))
@@ -206,7 +209,7 @@ def pooled_tags(reads: list) -> dict[int, dict]:
         else:
             per = [np.mean(f[1.0] if 1.0 in f else next(iter(f.values())), axis=0) for f in fr.values()]
             q, n, how = np.median(per, axis=0), len(per), "darkened"
-        out[t] = dict(zip(CORNERS, order(q).tolist())) | {"n_detections": n, "how": how}
+        out[t] = dict(zip(CORNERS, named_corners(q).tolist())) | {"n_detections": n, "how": how}
     return out
 
 
