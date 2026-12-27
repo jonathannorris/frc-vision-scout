@@ -301,3 +301,9 @@ def test_queue_keeps_the_times_of_an_entry_whose_folders_go(tmp_path):
     q.ev_t0 = time.time()
     q.keep_times(ev, got)
     assert len(list((root / "timing").glob("second*.json"))) == 2 and json.loads((root / "timing" / "second.json").read_text())["queue"].get("spent") is None
+
+
+def test_a_record_without_a_time_of_day_still_gives_a_line():
+    from frc_vision_scout import timing_report as TR
+
+    assert TR.line({"stages": {"fuel": {"status": "ok", "timing": {"wall_s": 3.0}}}}).startswith("3 s of work in 0 s")

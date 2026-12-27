@@ -95,7 +95,7 @@ def line(st: dict, since: float | None = None) -> str:
     big = sorted(by.items(), key=lambda x: -x[1])
     waited = sum((r["doc"].get("waited_s") or 0) + (r["doc"].get("begin_s") or 0) for r in got if r["kind"] != "earlier")
     lost = sum(r["wall"] for r in got if r["kind"] == "earlier")
-    return (f"{sum(by.values()):.0f} s of work in {max(b for _, b in spans) - min(a for a, _ in spans):.0f} s: " + ", ".join(f"{LABEL.get(k, k)} {v:.1f}" for k, v in big[:6])
+    return (f"{sum(by.values()):.0f} s of work in {max(b for _, b in spans) - min(a for a, _ in spans) if spans else 0:.0f} s: " + ", ".join(f"{LABEL.get(k, k)} {v:.1f}" for k, v in big[:6])
             + (f", the rest {sum(v for _, v in big[6:]):.1f}" if len(big) > 6 else "") + f"; waited {waited:.0f} s for its turn and for processes to begin"
             + (f"; {lost:.0f} s of it in earlier tries" if lost else ""))
 

@@ -68,7 +68,9 @@ def main() -> int:
     ap.add_argument("--only", default="", help="lane names, with commas")
     ap.add_argument("--first", type=int, default=12, help="so many first matches of an event are named again when it is finished")
     a = ap.parse_args()
-    mark = alone()      # noqa: F841 - held until this process ends
+    mark = alone()                                    # held until this process ends
+    if mark is None:
+        raise SystemExit("another run_lanes.py works on this machine: nothing touched")
     want = [x for x in a.only.split(",") if x]
     roots = [p.parent for p in a.lanes.glob("*/queue.json") if not want or p.parent.name in want]
     size = {r: sum(len(e["matches"]) for e in json.loads((r / "queue.json").read_text())["events"]) for r in roots}

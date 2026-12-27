@@ -75,6 +75,15 @@ def members(data: Path, ek: str, matches: list[dict]):
             yield f"{ek}/{m['id']}/{name}", body
 
 
+def old_field(data: Path, path: Path, ek: str) -> bool:
+    """the ZIP holds another field.json than data/dashboard: made_of() does not know that file"""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return z.read(f"{ek}/field.json") != (data / "field.json").read_bytes()
+    except (KeyError, zipfile.BadZipFile):
+        return True
+
+
 def make(data: Path, out: Path, ek: str, matches: list[dict]) -> dict:
     tmp = out / f".{ek}.zip.part"
     try:
@@ -135,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(wanted) - len(faults)} of {len(wanted)} ZIPs are complete and up to date")
         return 1 if faults else 0
     out.mkdir(exist_ok=True)
-    todo = [ek for ek in wanted if (had.get(ek) or {}).get("made_of") != made_of(ek, events[ek]) or not (out / f"{ek}.zip").is_file()]
+    todo = [ek for ek in wanted if (had.get(ek) or {}).get("made_of") != made_of(ek, events[ek]) or not (out / f"{ek}.zip").is_file()
+            or old_field(a.data, out / f"{ek}.zip", ek)]
     with ThreadPoolExecutor(3) as pool:   # three at a time: quick, and light on memory
         for ek, entry in zip(todo, pool.map(lambda ek: make(a.data, out, ek, events[ek]), todo)):
             had[ek] = entry

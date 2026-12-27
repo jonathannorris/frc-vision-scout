@@ -35,7 +35,8 @@ for (repo, rev, f), sha in WANT.items():
     assert h.hexdigest() == sha, f"{repo} {f}: not the PC's file"
     print(repo, "same as on the PC")
 P
-( cd $K && sha256sum -c --quiet MANIFEST.sha256 ) && echo "kit files complete"
+( cd $K && sha256sum -c --quiet MANIFEST.sha256 ) || { echo "the kit is not whole: send it again"; exit 1; }      # behind && a failure would not end the script
+echo "kit files complete"
 CUDA_VISIBLE_DEVICES=0 PYTHONPATH=$K/code/src HF_HOME=$R/hf HF_HUB_OFFLINE=1 venv/bin/python - <<'P'
 import torch, torchvision, cv2, numpy, scipy, pandas, transformers, ultralytics
 print("torch", torch.__version__, torchvision.__version__, "cudnn", torch.backends.cudnn.version(), "cv2", cv2.__version__, "numpy", numpy.__version__)

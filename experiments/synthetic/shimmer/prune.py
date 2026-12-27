@@ -3,18 +3,20 @@ import sys,re,os,subprocess as sp,json
 from pathlib import Path
 W=Path(os.environ['W'])
 key,mode,*tags=sys.argv[1:]
+def need(true,what):      # not assert: python -O leaves those out and the pictures would go unchecked
+    if not true:raise SystemExit(f'nothing more removed: {what}')
 job={'wat':'2026onwat_qm10_v5','bar':'2026onbar_qm46_v4'}[key]
-assert mode in ('remote','both','local')
+need(mode in ('remote','both','local'),mode)
 dirs=[]
 for tag in tags:
-    assert re.fullmatch('[a-z0-9]+',tag)
+    need(re.fullmatch('[a-z0-9]+',tag),tag)
     dest=W/'pull'/key/tag
     m=json.loads((dest/'meta.json').read_bytes())
-    assert 'CYCLES:OPTIX' in m['device'] and 1<=m['parts']<=5
+    need('CYCLES:OPTIX' in m['device'] and 1<=m['parts']<=5,f'{tag}: meta.json')
     out=W/'results'/f'{key}_{tag}'
-    assert out.with_suffix('.json').exists() and out.with_suffix('.mp4').is_file()
-    assert len((dest/'rgb.txt').read_text().splitlines())>=m['n']
-    if 'id_s' in m['avg']:assert (W/'results'/f'{key}_{tag}_labels.json').is_file()
+    need(out.with_suffix('.json').exists() and out.with_suffix('.mp4').is_file(),f'{tag}: no result')
+    need(len((dest/'rgb.txt').read_text().splitlines())>=m['n'],f'{tag}: too few pictures')
+    if 'id_s' in m['avg']:need((W/'results'/f'{key}_{tag}_labels.json').is_file(),f'{tag}: no labels')
     for i in range(m['parts']):
         dirs.append(f'jobs/{job}/render_aa{key}{tag}p{i}')
     if mode in ('local','both'):

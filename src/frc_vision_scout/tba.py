@@ -523,6 +523,8 @@ def match_input(client: Client | None, ek: str, short: str, match_id: str | None
         return 1
     new = tba_match_input(m)
     mid = match_id or short
+    if match_key_for(mid, {"event_key": ek}) != mk:      # a folder with a name of its own: without this the results of another match, or none, would be looked up
+        new = {"tba_match_key": mk, **new}
     path = OUT_DIR / mid / "match.json"
     src = f"TBA {mk}, fetched {next((e['fetched_at'] for e in client.log if e.get('fetched_at')), '?')}"
     if not path.exists():
@@ -542,6 +544,8 @@ def match_input(client: Client | None, ek: str, short: str, match_id: str | None
     for k in ("teams", "official"):
         if k in have and k in new and have[k] != new[k]:
             diffs.append(f"  {k}: match.json {json.dumps(have[k])}\n  {'':{len(k)}}  TBA        {json.dumps(new[k])}")
+    if have.get("tba_match_key") not in (None, mk):
+        diffs.append(f"  tba_match_key: match.json {have['tba_match_key']!r}, asked for {mk!r}")
     if have.get("event_key") not in (None, ek):
         diffs.append(f"  event_key: match.json {have['event_key']!r}, asked for {ek!r}")
     print(f"{path.relative_to(PROJECT_ROOT)} vs TBA {mk}: " + ("no differences" if not diffs else "DIFFERENT"))

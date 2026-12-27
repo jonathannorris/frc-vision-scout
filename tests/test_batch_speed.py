@@ -177,7 +177,7 @@ def _fake_runner(monkeypatch):
     r.log = lambda msg: r.logs.append(msg)
     r.update = lambda m, res: (r.updated.append(res), r.st[m]["stages"].update(res["stages"]))
     r.after_identify = lambda m: r.after.append(m)
-    r.refresh = lambda m: None
+    r.refresh = r.save = lambda m: None
     return r
 
 

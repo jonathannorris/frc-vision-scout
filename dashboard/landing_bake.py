@@ -36,6 +36,7 @@ import json
 import math
 import re
 import urllib.request
+from html import escape
 from pathlib import Path
 
 import sitemap  # dashboard/sitemap.py
@@ -66,7 +67,7 @@ def clock(s: int) -> str:
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 HOUSTON = "cmptx arc cur dal gal hop joh mil new".split()
-RAW = Path("/Volumes/2TB/frc-match-tracker-data/tba")  # The Blue Alliance's own files: the week of the season is only there
+RAW = DASH.parent / "data/tba"  # The Blue Alliance's own files: the week of the season is only there
 TOP = 970  # the score that fills a skyline: one scale for every event, so they can be compared
 
 
@@ -126,7 +127,7 @@ def event_card(key, name, index, tba) -> str:
         if week is None:
             raise SystemExit(f"no week of the season for {key} in {RAW}")
         when = f'<span class="week">Week {week}</span>, '
-    return (f'<li><a href="/event/{key}" data-event="{key}"><b>{name}</b>'
+    return (f'<li><a href="/event/{key}" data-event="{key}"><b>{escape(name)}</b>'
             f'<svg viewBox="0 0 {n} 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bars}</svg>'
             f'<span class="when">{when}<span class="count">{len(ids)} matches</span></span>{won}</a></li>')
 

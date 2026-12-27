@@ -313,6 +313,7 @@ class Queue:
         self.tuned: dict | None = None                # the tune.json this process has taken; the one in the state is for the reader
         self.bars: dict | None = None                 # the score bars being read beside the card's work: {"p", "ms", "t0", "fh"}
         self.bars_wait = 0.0
+        self.fault: str | None = None                 # a GPU fault of the second process, found when it was stopped: check_stop() halts the queue
         self.two_on = False                           # both() allows it while its own steps run
         self.two_tried: set = set()                   # matches it did not finish are left to the usual detect step
         self.naming: list = []                        # the group both() is at
@@ -510,6 +511,8 @@ class Queue:
                     break
 
     def check_stop(self) -> None:
+        if self.fault:
+            raise Halt(self.fault)
         if self.stopping:
             raise Stop
 
@@ -517,6 +520,12 @@ class Queue:
         end = time.time() + s
         while time.time() < end:
             self.check_stop()
+            if (self.two or self.bars or self.packing) and (b := self.blocked()):      # what goes on beside a pause gives way as beside a step
+                self.beside_end(b[1])
+                self.pack_end(b[1])
+                self.bars_end(b[1])
+            elif self.two is not None:
+                self.beside_poll()
             time.sleep(min(POLL_S, max(0.0, end - time.time())))
 
     # ----------------------------------------------------------------- a step cut off from outside
@@ -527,9 +536,13 @@ class Queue:
                              "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE]
                                       for m in ms}})
 
+    def done_of(self, ms) -> dict:
+        return {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}
+
     def close_step(self) -> None:
+        beside = {k: {**b, "done": self.done_of(b["done"])} for k in ("open_beside", "open_bars") if (b := self.state.get(k))}
         self.clocked("writing to the disk", os.sync)  # outputs on disk before anything counts them as finished
-        self.save(open_step=None)
+        self.save(open_step=None, **beside)           # that holds for what the processes beside the step have finished too: a reboot takes none of it back
 
     def recover(self) -> None:
         """At start: the daemon was killed in the middle of a step. After a kill the files are as the step left them, so
@@ -563,10 +576,11 @@ class Queue:
 
     @staticmethod
     def undo(st: dict, had: list) -> None:
-        """Only these stages of a status.json count; the time the others took stays noted."""
+        """Only these stages of a status.json count; the time the others took stays noted. They stay in it as interrupted: the batch takes the files of a stage
+        without a record for finished ones, and a power cut can leave half a file."""
         TM.records(st)
         for s in [s for s in st["stages"] if s not in had]:
-            st["stages"].pop(s)
+            st["stages"][s] = {"status": "interrupted", "at": now(), "note": "cut off by a reboot"}
 
     def step_text(self, at: int) -> str:
         with open(self.root / "logs" / "steps.log", "rb") as fh:
@@ -850,12 +864,19 @@ class Queue:
         if self.two is None:
             return
         t, self.two = self.two, None
+        with open(self.root / "logs" / "steps_beside.log", "rb") as fh:      # before it is stopped: what it says of being stopped is no fault
+            fh.seek(t["at"])
+            text = fh.read().decode(errors="replace")
         self.end_group(t["p"])
         self.spent(f"beside: {t['kind']}, stopped", time.time() - t["t0"], self.rid(t["ev"]))
         t["fh"].close()
         os.sync()
         self.save(open_beside=None)
         self.log(f"beside: stopped after {time.time() - t['t0']:.0f} s, {sum(self.ok(m, t['kind']) for m in t['ms'])} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} ({why})")
+        try:
+            self.check_gpu(t["t0"], text)
+        except Halt as e:                             # not raised here: this is called while other things are being stopped
+            self.fault = str(e)
 
     def beside_wait(self, ms: list[str]) -> None:
         """Let it finish the matches that are needed now: two processes never work on the same match."""
@@ -998,14 +1019,20 @@ class Queue:
         def todo(*st):
             return [m for m in (self.matches(ev) if only is None else only) if not self.left_out(m) and not (st and self.ok(m, *st))]
 
+        want = ev.get("matches")
+        if want == []:
+            return
         if not self.matches(ev) or [m for m in todo() if not (self.out / m / "match.json").exists()]:
             self.wait_clear()
-            want = ev.get("matches")
-            self.step("prepare", self.batch("prepare", ev["event"], *(["--matches", *want] if want else [])),
+            code, _ = self.step("prepare", self.batch("prepare", ev["event"], *(["--matches", *want] if want else [])),
                       False, self.cfg["step_timeout_s"])
+            if code:                                  # the NAS or its list of videos: no match may be left out for that, nor the event end without its matches
+                raise RuntimeError(f"{self.rid(ev)}: the matches could not be prepared (exit {code}, logs/steps.log)")
             if not want:
-                write_json(self.root / "lists" / f"{ev['event']}.json",
-                           sorted(p.parent.name for p in self.out.glob(f"{ev['event']}_*/match.json")))
+                found = sorted(p.parent.name for p in self.out.glob(f"{ev['event']}_*/match.json"))
+                if not found:
+                    raise RuntimeError(f"{self.rid(ev)}: no video of this event in the NAS list (manifest_all.csv)")
+                write_json(self.root / "lists" / f"{ev['event']}.json", found)
             for m in todo():
                 if not (self.out / m / "match.json").exists():
                     self.leave_out(m, "no video on the NAS")
@@ -1247,10 +1274,15 @@ class Queue:
         """Complete matches into staged/: the folder appears whole or not at all."""
         for m in ms:
             src, dst = self.dash / m, self.staged_dir(m)
-            if dst.exists() or not self.ok(m, *FINAL_STAGES):
+            if self.staged(m) or not self.ok(m, *FINAL_STAGES):
                 continue
             if not all((src / f).exists() for f in ("meta.json", "frames.json")):
+                self.export_again(m)
                 continue
+            if dst.exists():                          # half a folder: it would be in the way for ever
+                aside = dst.with_name(f".{m}.incomplete-{int(time.time())}")
+                os.replace(dst, aside)
+                self.log(f"{m}: its folder in staged/ was not whole, put aside as {aside.name}")
             tmp = dst.with_name(f".{m}.tmp")
             shutil.rmtree(tmp, ignore_errors=True)
             tmp.mkdir(parents=True)
@@ -1266,6 +1298,17 @@ class Queue:
                 self.state["looks"] = {k: v for k, v in self.state["looks"].items() if k != m} | ({m: gaps} if gaps else {})
                 self.save()
             self.log(f"{m}: done" + (f", LOOK: {gaps}" if gaps else ""))
+
+    def export_again(self, m: str) -> None:
+        """Every stage is recorded as finished and a file of the export is not there: made again, and counted as a failed try, so that the queue cannot go round for ever."""
+        from .batch import folder_lock
+
+        p = self.out / m / "status.json"
+        with folder_lock(p.parent):
+            st = read_json(p) or {"stages": {}}
+            st["stages"]["export"] = {"status": "interrupted", "at": now(), "note": "a file of the export was missing"}
+            write_json(p, st)
+        self.failed(m, "export", "recorded as finished, but meta.json or frames.json is not there")
 
     def say_times(self, m: str) -> None:
         """One line on where the match's time went."""
@@ -1724,6 +1767,8 @@ class Queue:
             self.beside_end("the queue ends")
             self.pack_end("the queue ends")
             self.bars_end("the queue ends")
+            if self.fault and not (self.root / "HALTED").exists():
+                write_json(self.root / "HALTED", {"at": now(), "why": self.fault})
             if self.child is not None:
                 self.kill_child()
             self.lock.give()

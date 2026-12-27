@@ -19,7 +19,9 @@ hangs costs the queue at most WAIT_S, and never an error.
 """
 from __future__ import annotations
 
+import os
 import re
+import signal
 import subprocess
 import time
 from datetime import datetime
@@ -170,10 +172,11 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
 
 
 def put(src: Path, dst: str, wait_s: float = WAIT_S) -> str | None:
-    """Replace dst's contents with src's; None, or why not. Never waits longer than wait_s, even for a child that a dead
+    """Replace dst with a copy of src, whole or not at all; None, or why not. Never waits longer than wait_s, even for a child that a dead
     network mount holds."""
+    part = os.path.join(os.path.dirname(dst), f".{os.path.basename(dst)}.new")
     try:
-        c = subprocess.Popen(["timeout", "-k", "2", str(wait_s), "cp", "--", str(src), dst], stdin=subprocess.DEVNULL,
+        c = subprocess.Popen(["timeout", "-k", "2", str(wait_s), "sh", "-c", 'cp -- "$1" "$2" && mv -f -- "$2" "$3"', "sh", str(src), part, dst], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as e:
         return f"{type(e).__name__}"
@@ -183,5 +186,9 @@ def put(src: Path, dst: str, wait_s: float = WAIT_S) -> str | None:
         if code is not None:
             return None if code == 0 else f"copy failed ({code})"
         time.sleep(0.05)
-    c.kill()
+    try:
+        os.killpg(c.pid, signal.SIGKILL)              # the copy too, not only the one that watches it
+        c.wait(0.5)
+    except (OSError, subprocess.TimeoutExpired):      # held by the mount: it goes when that answers
+        pass
     return f"no answer within {wait_s:.0f} s"

@@ -1847,7 +1847,8 @@ flowchart TD
 - Match ids are full TBA keys (`2026onham_qm22`). `--matches a b c` runs a list; `--until STAGE` stops early (for
   example `--until calibration` runs only the CPU stages up to the calibration decision); `--from STAGE` and
   `--force` re-run on purpose; `--dry-run` lists what would run. Re-running skips stages recorded ok, retries
-  failed ones and re-runs everything downstream of a re-run stage.
+  failed ones and re-runs everything downstream of a re-run stage, also in a later run: what was finished from its earlier results gets the
+  status `outdated` as soon as the stage is done again (`--from detect --until detect`, then an ordinary run).
 - `--workers N` CPU processes (default 3; tracking needs up to about 1 GB each). Use `--workers 1` on a laptop.
 - Per match: `data/out/<match>/status.json` (stage status, [seconds and where they went](#where-the-time-goes), traceback tail, metrics) and
   `data/work/<match>/batch/log.txt`. Per event in `data/work/batch/events/<event>/`: `status.jsonl`, `status.csv`,

@@ -18,6 +18,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -36,6 +37,33 @@ def without_photos(out: Path) -> bool:
     f = out / "identity.json"
     c = (json.loads(f.read_text()).get("combined") or {}) if f.exists() else {}
     return c.get("fallback_code") == "no_reference" or "missing" in c or "other_events" in c
+
+
+def match_key(m: str) -> str:
+    """m, when it is a match and not a path: folders named after it are removed and replaced."""
+    if not re.fullmatch(r"\d{4}[a-z0-9]+_[a-z0-9]+", m):
+        raise SystemExit(f"not a match: {m}")
+    return m
+
+
+def replace_folders(pairs: list) -> None:
+    """[(new, old)]: every new folder is copied beside the old one first and only then takes its place, so that at any moment each match has a whole folder there or beside it
+    (.<match>.old when this was cut off: it goes back, nothing is copied over it)."""
+    aside = lambda dst, x: dst.with_name(f".{dst.name}.{x}")      # noqa: E731
+    for src, dst in pairs:
+        if not src.is_dir():
+            raise RuntimeError(f"nothing to put in place: {src}")
+        if aside(dst, "old").exists() and not dst.exists():
+            os.replace(aside(dst, "old"), dst)
+        shutil.rmtree(aside(dst, "new"), ignore_errors=True)
+        shutil.copytree(src, aside(dst, "new"), symlinks=True)
+    for _, dst in pairs:
+        shutil.rmtree(aside(dst, "old"), ignore_errors=True)
+        if dst.exists():
+            os.replace(dst, aside(dst, "old"))
+        os.replace(aside(dst, "new"), dst)
+    for _, dst in pairs:
+        shutil.rmtree(aside(dst, "old"), ignore_errors=True)
 
 
 def env_for(q: dict, entry: dict, t: Path, ev: str, base: Path | None, any_event: bool) -> dict:
@@ -81,12 +109,7 @@ def again(root: Path, q: dict, entry: dict, m: str, base: Path | None = None, an
     before = root / "first" / "before" / run / m
     if not before.exists():
         shutil.copytree(old, before)
-    for src, dst in ((t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)):      # each folder is replaced whole, the export last
-        tmp = dst.with_name(f".{m}.new")
-        shutil.rmtree(tmp, ignore_errors=True)
-        shutil.copytree(src, tmp)
-        shutil.rmtree(dst)
-        os.replace(tmp, dst)
+    replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)])      # each folder is replaced whole, the export last
     shutil.rmtree(t)
     return {**row, "result": "ok", "seconds": round(time.time() - t0)}
 

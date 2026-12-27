@@ -622,7 +622,13 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     t = time.perf_counter()
     df = table(rows)
     out = out_csv or out_dir(match_id) / "detections.csv"
-    df.to_csv(out, index=False)
+    out = Path(out)
+    part = out.with_name(f".{out.name}.part-{os.getpid()}")      # never half a file under its name: the batch takes a file that is there for a finished one
+    with open(part, "w", newline="") as fh:
+        df.to_csv(fh, index=False)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(part, out)
     spent["table"] = time.perf_counter() - t
     for name, k in (("waiting for the next picture", "decoder_wait"), ("network on the field picture", "network_field"), ("handing batches to the helpers", "hand_on"),
                     ("writing the detections", "table")):

@@ -891,13 +891,14 @@ def _headings(match_id: str, fn):
 
 
 def _note_time(m: str, doc: dict) -> None:
-    """This pass is no stage of the batch: its time goes among the tasks of the match's status.json, when there is one (nobody else writes it meanwhile:
-    two processes never work on the same match)."""
-    from .batch import read_json, status_path, write_json_atomic
+    """This pass is no stage of the batch: its time goes among the tasks of the match's status.json, when there is one."""
+    from .batch import read_json, status_lock, status_path, write_json_atomic
 
-    if st := read_json(status_path(m)):
-        TM.task(st, "alliance views, a pass of their own", doc)
-        write_json_atomic(status_path(m), st)
+    if status_path(m).exists():
+        with status_lock(m):
+            if st := read_json(status_path(m)):
+                TM.task(st, "alliance views, a pass of their own", doc)
+                write_json_atomic(status_path(m), st)
 
 
 def main():

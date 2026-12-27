@@ -119,6 +119,13 @@ class Client:
     def _cache_path(self, path: str) -> Path:
         return self.cache_dir / (re.sub(r"[^A-Za-z0-9_.=-]+", "__", path.strip("/")) + ".json")
 
+    def held(self, path: str) -> dict:
+        """The last answer kept, however old ({"data", "fetched_at", ...}); {} when there is none."""
+        try:
+            return dict(json.loads(self._cache_path(path).read_text()))
+        except (OSError, ValueError, TypeError):
+            return {}
+
     def get(self, path: str):
         cp = self._cache_path(path)
         cached = None
@@ -264,11 +271,13 @@ def fetch(event_keys: list[str], force: bool = False, dash_dir: Path | None = No
             if isinstance(r, dict) and str(r.get("team", "")).isdigit():
                 recs[str(r["team"])] = r
         missing = sorted((t for t in wanted if t not in recs), key=int)
-        for t in missing[:MAX_TEAM_YEARS]:
+        had = {t: d for t in missing if (d := c.held(f"/team_year/{int(t)}/{year}"))}
+        recs |= {t: d["data"] for t, d in had.items() if isinstance(d.get("data"), dict)}
+        for t in sorted(missing, key=lambda t: (had.get(t) or {}).get("fetched_at") or "")[:MAX_TEAM_YEARS]:      # never asked first, then the oldest answers: each run gets further
             r, _st, _fa = c.get(f"/team_year/{int(t)}/{year}")
             if isinstance(r, dict):
                 recs[t] = r
-        left = len(missing) - min(len(missing), MAX_TEAM_YEARS)
+        left = max(0, len(missing) - len(had) - MAX_TEAM_YEARS)
         v = season_view(year, recs, wanted, f"district list: {st}" + (f"; {left} teams not looked up (limit)" if left
                                                                       else ""), fa)
         if _keeps_good_copy(out_dir / f"season_{year}.json", not v["ok"] or not isinstance(lst, list)):

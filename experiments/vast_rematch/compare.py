@@ -5,9 +5,10 @@ Teams are compared, not slot names. A "robot second" is one second of one robot 
   bar       overlay.csv the same, byte for byte
   det       detections of confidence 0.3 or more: share of a's boxes with a box of b on it (IoU 0.9), median and 99.9 % corner difference in px
   views     the same for the alliance views, and how far apart the fitted alliance cameras stand (m)
-  pos       share of robot seconds in which a team is more than 0.3 m / 1 m apart; pos_over_0_3m_seen: only while both runs see it
+  pos       share of robot seconds (with a place in both runs) in which a team is more than 0.3 m / 1 m apart; pos_over_0_3m_seen: only while both
+            runs see it; pos_one_only: share in which only one run has a place
   grade     share of robot seconds with another certainty grade (confirmed, probable, unknown), and the share a / b of each grade
-  fuel      per team: balls credited (a > b); launches in all; score-bar fuel
+  fuel      per team: balls credited (a > b); launches in all; score-bar fuel; fuel_one_only: teams whose fuel only one run gives
   heading   entries where both are sure of the angle: share more than 15 degrees apart, modulo a quarter turn
 """
 import argparse
@@ -51,7 +52,9 @@ def match_boxes(a: pd.DataFrame, b: pd.DataFrame, keys) -> tuple[float, float, f
         ok = u[np.arange(len(A)), j] >= 0.9
         hit += int(ok.sum())
         diff.append(np.abs(A[ok] - B[j[ok]]).max(1))
-    d = np.concatenate(diff) if diff else np.array([np.nan])
+    d = np.concatenate(diff) if diff else np.zeros(0)
+    if not len(d):                                # not one box in both: no difference to give
+        d = np.array([np.nan])
     return hit / max(len(a), 1), float(np.median(d)), float(np.quantile(d, 0.999)), len(a), len(b)
 
 
@@ -60,29 +63,34 @@ def compare(p) -> dict:
     ta, tb = teams(ma), teams(mb)
     sa, sb = {t: s for s, t in ta.items()}, {t: s for s, t in tb.items()}
     r = {"match": p["match"], "same_teams": sorted(sa) == sorted(sb), "slots_moved": sum(sb.get(t) != s for t, s in sa.items())}
-    n = far3 = far1 = g = pst = seen = far3s = 0
+    n = placed = one = far3 = far1 = g = pst = seen = far3s = 0
     states = {"a": {}, "b": {}}
     worst = []
     for t in sorted(set(sa) & set(sb)):
         A, B = fa["tracks"][sa[t]], fb["tracks"][sb[t]]
-        k = min(len(A["x"]), len(B["x"]))
-        x = np.array([[v if v is not None else np.nan for v in q[c][:k]] for q in (A, B) for c in ("x", "y")], float)
+        # the same frames of the video: the lists of the two exports can begin at another one (tracks_f0)
+        oa, ob = max(fb["tracks_f0"] - fa["tracks_f0"], 0), max(fa["tracks_f0"] - fb["tracks_f0"], 0)
+        k = max(0, min(len(A["x"]) - oa, len(B["x"]) - ob))
+        x = np.array([[v if v is not None else np.nan for v in q[c][o:o + k]] for q, o in ((A, oa), (B, ob)) for c in ("x", "y")], float).reshape(4, k)
         d = np.hypot(x[0] - x[2], x[1] - x[3])
-        ia, ib = np.array(list(A.get("id_state", "-" * k)[:k])), np.array(list(B.get("id_state", "-" * k)[:k]))
-        pa, pb = (np.array(list((q.get("pos_state") or q["status"])[:k])) for q in (A, B))      # exports from before the field: status
+        ia, ib = (np.array(list((q.get("id_state") or "-" * (o + k))[o:o + k])) for q, o in ((A, oa), (B, ob)))
+        pa, pb = (np.array(list((q.get("pos_state") or q["status"])[o:o + k])) for q, o in ((A, oa), (B, ob)))      # exports from before the field: status
         n += k
+        placed += int(np.isfinite(d).sum())
+        one += int((np.isfinite(x[0]) != np.isfinite(x[2])).sum())
         far3 += int((d > 0.3).sum())
         far1 += int((d > 1).sum())
         g += int((ia != ib).sum())
         pst += int((pa != pb).sum())
-        both = (pa != "c") & (pb != "c")          # in view of a camera in both runs
+        both = np.isin(pa, ("d", "v")) & np.isin(pb, ("d", "v")) & np.isfinite(d)          # in view of a camera in both runs
         seen += int(both.sum())
         far3s += int(((d > 0.3) & both).sum())
         for q, i in (("a", ia), ("b", ib)):
             for c in "CPU":
                 states[q][c] = states[q].get(c, 0) + int((i == c).sum())
         worst.append((round(float((d > 0.3).sum()) / fa["fps"], 1), t))
-    r.update(robot_s=round(n / fa["fps"], 1), pos_over_0_3m=round(100 * far3 / n, 2), pos_over_1m=round(100 * far1 / n, 2), grade_other=round(100 * g / n, 2),
+    n, placed = max(n, 1), max(placed, 1)         # no team in both runs, or none with a place: zeros, robot_s says so
+    r.update(robot_s=round(n / fa["fps"], 1), pos_one_only=round(100 * one / n, 2), pos_over_0_3m=round(100 * far3 / placed, 2), pos_over_1m=round(100 * far1 / placed, 2), grade_other=round(100 * g / n, 2),
              pos_over_0_3m_seen=round(100 * far3s / max(seen, 1), 3), seen_state_other=round(100 * pst / n, 2), **{f"grade_{c}_{q}": round(100 * states[q].get(c, 0) / n, 1) for c in "CPU" for q in "ab"},
              worst=" ".join(f"{t}:{s}s" for s, t in sorted(worst, reverse=True) if s >= 1))
 
@@ -90,7 +98,8 @@ def compare(p) -> dict:
         o = {}
         for x in m["tables"]["robot_fuel"]:
             if x.get("period") in ("match", "total"):
-                o[int(x["team"])] = x["fuel_est"]
+                if x.get("team"):
+                    o[int(x["team"])] = x["fuel_est"]      # None: withheld
         if not o:
             for x in m["tables"]["robot_fuel"]:
                 if x.get("team"):
@@ -98,6 +107,7 @@ def compare(p) -> dict:
         return o
     qa, qb = fuel(ma), fuel(mb)
     r["fuel_teams"] = " ".join(f"{t}:{qa.get(t)}>{qb.get(t)}" for t in sorted(set(qa) | set(qb)) if qa.get(t) != qb.get(t)) or "same"
+    r["fuel_one_only"] = sum((qa.get(t) is None) != (qb.get(t) is None) for t in set(qa) | set(qb))      # withheld or missing in one run: not the same as 0
     r["fuel_moved"] = sum(abs((qa.get(t) or 0) - (qb.get(t) or 0)) for t in set(qa) | set(qb))
     r["fuel_all_a"], r["fuel_all_b"] = sum(v or 0 for v in qa.values()), sum(v or 0 for v in qb.values())
     r["launches_a"], r["launches_b"] = len(fa["launches"]["rows"]), len(fb["launches"]["rows"])
@@ -149,7 +159,7 @@ def main() -> None:
     rows = [compare(p) for p in json.loads(a.pairs.read_text())]
     for r in rows:
         print(json.dumps(r))
-    w = sum(r["robot_s"] for r in rows)
+    w = sum(r["robot_s"] for r in rows) or 1
     print("all, weighted by robot seconds:", {k: round(sum(r[k] * r["robot_s"] for r in rows) / w, 2) for k in ("pos_over_0_3m", "pos_over_0_3m_seen", "pos_over_1m", "grade_other", "seen_state_other")},
           "fuel moved", sum(r["fuel_moved"] for r in rows), "of", sum(r["fuel_all_a"] for r in rows), file=sys.stderr)
     if a.csv:

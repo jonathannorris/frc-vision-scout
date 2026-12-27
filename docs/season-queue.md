@@ -30,6 +30,9 @@ You usually need none of these:
 
 It goes on by itself when the reason is gone. A pause costs at most the stage that was running (up to about 80 seconds of work a match).
 
+When the videos of an event cannot be listed (`batch prepare` ends with an error, or finds no video of an event without a `matches` list) the queue stops with that error
+instead of leaving matches out, and the service tries again after five minutes.
+
 **`HALTED` in the status** means a GPU reset, hang or HIP error was seen. It does not start again until
 `~/frc-season-queue/HALTED` is removed. Look at `journalctl -k` first.
 

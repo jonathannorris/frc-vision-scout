@@ -143,7 +143,7 @@ def test_an_automatic_camera_fit_is_watched_too(tmp_path, monkeypatch):
 def test_first_stage():
     f = batch.first_stage
     assert f("autocal", ("m", None, [])) == "calibration" and f("fitrule", ("2026xxtst", [])) == "fit_rule"
-    assert f("pre", ("m", [], True)) == "precheck" and f("pretrack", ("m",)) == "pretrack" and f("identify_end", ()) == "identify"
+    assert f("pre", ("m", ["precheck", "overlay"], True)) == "precheck" and f("pre", ()) == "precheck" and f("pretrack", ("m",)) == "pretrack" and f("identify_end", ()) == "identify"
     assert f("trk", ("m", "track_matched")) == "track_matched" and f("post", ("m", ["shots", "fuel"])) == "shots"
 
 
