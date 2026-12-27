@@ -598,7 +598,11 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     reads: list = []
     n_ok = 0
     if items:
-        sc = I.mark_contradicted(I.read_scores(d, S, items, teams, float(s["end_margin"]), s.get("short", "")))
+        sc = I.read_scores(d, S, items, teams, float(s["end_margin"]), s.get("short", ""))
+        sc = I.mark_unlikely(sc, teams, getattr(reader, "floor", None))
+        if s.get("small") and s.get("other", 1):
+            sc = I.mark_other_alliance(sc, teams)
+        sc = I.mark_contradicted(sc)
         crop, sc = sc.index.to_numpy(), sc.reset_index(drop=True)
         sc = assign(sc, pose, tr)
         if any(p.get("rect") for p in pose.values()):   # cmp2026's side views

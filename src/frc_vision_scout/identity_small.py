@@ -22,6 +22,7 @@ import numpy as np
 H, W, BLANK, DIGITS = 48, 192, 10, 5
 WINDOW = "strip"         # the window's name in the score files; identity_short.medians knows it
 BATCH = 256
+FLOOR = -9.0             # look-and-read only: a winner less likely than e^-9 (before the scaling by 10 / cut) is no read
 
 
 def _net(w: int, d: int, layers: int):
@@ -54,6 +55,48 @@ def _net(w: int, d: int, layers: int):
     return Net()
 
 
+def _look(w: int, d: int, layers: int):
+    """The look-and-read network (weights files of kind "look"): DIGITS slots choose where to look with the whole strip in view, but what they say comes
+    only from the features at that place, which see 45 of the strip's 192 px. Out: (n, DIGITS, 11), log probability of 0..9 and of the end for each slot."""
+    import torch
+    from torch import nn
+
+    class Res(nn.Module):
+        def __init__(self, a, b, st=(1, 1), k=(3, 3)):
+            super().__init__()
+            p = (k[0] // 2, k[1] // 2)
+            self.c1, self.b1 = nn.Conv2d(a, b, k, st, p, bias=False), nn.BatchNorm2d(b)
+            self.c2, self.b2 = nn.Conv2d(b, b, k, 1, p, bias=False), nn.BatchNorm2d(b)
+            self.k = nn.Sequential(nn.AvgPool2d(st) if st != (1, 1) else nn.Identity(), nn.Conv2d(a, b, 1, bias=False), nn.BatchNorm2d(b)) \
+                if a != b or st != (1, 1) else nn.Identity()
+
+        def forward(self, x):
+            return torch.relu(self.k(x) + self.b2(self.c2(torch.relu(self.b1(self.c1(x))))))
+
+    class Look(nn.Module):
+        def __init__(self):
+            super().__init__()
+            v = (3, 1)
+            self.f = nn.Sequential(nn.Conv2d(3, w, 3, 1, 1, bias=False), nn.BatchNorm2d(w), nn.ReLU(), Res(w, w, (2, 2)), Res(w, w), Res(w, 2 * w, (2, 2)),
+                                   Res(2 * w, 2 * w), Res(2 * w, 4 * w, (2, 1), v), Res(4 * w, 4 * w, (1, 1), v), Res(4 * w, d, (1, 1), v))
+            self.p, self.col = nn.Parameter(torch.zeros(1, H // 8 * W // 4, d)), nn.Parameter(torch.zeros(1, W // 4, d))
+            self.t = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, 6, 2 * d, .1, batch_first=True, norm_first=True), layers, enable_nested_tensor=False)
+            self.q, self.endk = nn.Parameter(torch.zeros(1, DIGITS, d)), nn.Parameter(torch.zeros(1, 1, d))
+            self.dec = nn.TransformerDecoderLayer(d, 6, 2 * d, .1, batch_first=True, norm_first=True)
+            self.key, self.qk, self.n, self.o, self.scale = nn.Linear(d, d), nn.Linear(d, d), nn.LayerNorm(d), nn.Linear(d, 10), d ** -.5
+
+        def forward(self, x):
+            f = self.f(x)
+            loc, c = f.flatten(2).transpose(1, 2), self.t(f.mean(2).transpose(1, 2) + self.col)
+            q = self.qk(self.dec(self.q.expand(len(x), -1, -1), c))
+            k = self.key(loc + self.p + c.repeat(1, H // 8, 1))
+            a = (torch.cat([q @ k.transpose(1, 2), q @ self.endk.expand(len(x), -1, -1).transpose(1, 2)], 2) * self.scale).float().log_softmax(-1)
+            digit = self.o(self.n(loc)).float().log_softmax(-1)
+            return torch.cat([torch.logsumexp(a[:, :, :-1, None] + digit[:, None], 2), a[:, :, -1:]], 2)
+
+    return Look()
+
+
 def _fold(net) -> None:
     """Every batch norm into the convolution before it: the same sums in one step. MIOpen cannot build its batch norm kernels on SteamOS."""
     from torch import nn
@@ -65,7 +108,7 @@ def _fold(net) -> None:
         b.c1, b.b1 = fuse(b.c1, b.b1), one
         b.c2, b.b2 = fuse(b.c2, b.b2), one
         if isinstance(b.k, nn.Sequential):
-            b.k = fuse(b.k[0], b.k[1])
+            b.k = fuse(b.k[0], b.k[1]) if len(b.k) == 2 else nn.Sequential(b.k[0], fuse(b.k[1], b.k[2]))
 
 
 def lattice(teams: list[int]) -> tuple[np.ndarray, np.ndarray]:
@@ -78,7 +121,14 @@ def lattice(teams: list[int]) -> tuple[np.ndarray, np.ndarray]:
 
 
 def number_scores(lp: np.ndarray, teams: list[int]) -> np.ndarray:
-    """log probability of each number: lp (strips, places, 11) -> (strips, numbers). The forward sum of CTC."""
+    """log probability of each number: lp (strips, places, 11) -> (strips, numbers). The forward sum of CTC; for the look-and-read network, whose
+    places are the digits in order, the sum over the digits and the end."""
+    if lp.shape[1] == DIGITS:
+        out = np.zeros((len(lp), len(teams)))
+        for i, t in enumerate(teams):
+            s = [int(c) for c in str(int(t))]
+            out[:, i] = lp[:, range(len(s)), s].sum(1) + (lp[:, len(s), BLANK] if len(s) < DIGITS else 0)
+        return out
     lat, n = lattice(teams)
     e = lp.astype(np.float64)[:, :, lat]                                  # strips, places, numbers, states
     skip = np.zeros(lat.shape, bool)                                      # from a digit straight to the next, if they differ
@@ -120,8 +170,10 @@ class SmallReader:
         self.dtype = torch.float32
         q = torch.load(path, map_location="cpu", weights_only=True)
         self.model_name, self.cut = f"small reader, step {q['step']}", float(q["cut"])
-        self.net = _net(*q["arch"]).eval()
+        self.net = (_look if q.get("kind") == "look" else _net)(*q["arch"]).eval()
         self.net.load_state_dict(q["net"])
+        # on the scale of the scores this reader hands out; None: no floor (CTC files, whose log probabilities are on another scale)
+        self.floor = float(q.get("floor", FLOOR)) * 10 / self.cut if q.get("kind") == "look" else None
         _fold(self.net)
         self.net.to(self.device)
         self.adapter_info = {"file": str(path), "step": int(q["step"]), "cut": self.cut}

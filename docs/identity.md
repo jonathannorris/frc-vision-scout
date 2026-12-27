@@ -960,6 +960,29 @@ One photo in its library is wrong: 67 stands there as 9771 (`2026micmp1_qm4`). T
 Repeated runs gave identical files, also beside detection. No card error. The processor work now sets the pace of the naming stream: the search for fuel in the field picture (28 s a match on a worker) used to
 be done while the reader ran, and is now waited for in the later matches of a group.
 
+**The larger check (26 Dec 2026).** 120 matches of 15 events, drawn at random from matches the reader was not trained on, replayed with both readers. Claude agents, Fable, GPT and Gemini
+read the bumpers of 2,997 random moments without knowing any answer; a team counts as read when two readings name it and no fairly sure one names another.
+
+| | Big reader | Small reader |
+|---|---|---|
+| Confirmed / probable / unknown, share of robot time | 90.1 / 7.5 / 2.4 % | 92.1 / 5.7 / 2.3 % |
+| Confirmed under a wrong name, of the readable confirmed moments | 2 of 1,891 | 2 of 1,927 |
+| Probable under a wrong name | 1.9 % | 4.0 % |
+
+About a quarter of the moments are confirmed although nobody could read the bumper there; nothing is known about those. The owner looked at 64 of the hardest moments and named a team in 55.
+
+**Matches of 2024 and 2025.** The 31 matches of experiment 110 (Ontario provincials), none of them in training, same rules: 66.8 % of robot time confirmed with the big reader, 80.6 % with the small one
+(2024: 73.1 and 82.8; 2025: 60.6 and 78.4), more in every match. Read blind by two Claude agents, 310 random moments: 1 of 110 and 2 of 135 readable confirmed names were wrong.
+
+**Robots of the other alliance** (`FRC_IDENTITY_OTHER`, 26 Dec 2026; on by default with the small reader, `0` = off; `identity.mark_other_alliance`). The reader chooses among the three teams of the alliance
+the detector gave the robot. When a dark blue bumper was called red, its true number is not among them, and the least bad of the three could still win clearly: in `2026txcmp2_qm11` 5572, blue, was read as
+3310, red, in frames 3376, 3416 and 3436. Now a crop is no read (margin 0, column `other`) where the best number of the other alliance beats the best of its own by 7, or by 3 when less than 0.30 of the
+strip is in its own bumper colour. On 96,613 pictures of 74 matches in Michigan and Texas it takes away 45 of 43,226 reads, among them all 19 on robots whose number of the other alliance is plain to the
+reader (partly so by the way these were picked: by the same scores). On the 120 matches above nothing changes: 92.1 % confirmed, the same two wrong. How often it changes a final name at the events with dark bumpers was not measured.
+
+**Training pictures.** The numbers painted on strips (see Training) were flat drawings. The owner decided on 26 Dec 2026 that such pictures are no longer used, for training or tests: only real pictures and
+rendered ones. This reader is still from before. Every check in this section was made on real pictures.
+
 **Limits.** "Confirmed" is the pipeline's own grade, and more reads raise it by themselves. No number here was confirmed by a person. The replay keeps the photo matcher's answers of the season run,
 whose photos came from the big reader. The times were taken before the medians were left out, which does not change the work.
 
