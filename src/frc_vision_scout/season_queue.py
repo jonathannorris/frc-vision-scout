@@ -527,9 +527,13 @@ class Queue:
                              "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE]
                                       for m in ms}})
 
+    def done_of(self, ms) -> dict:
+        return {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}
+
     def close_step(self) -> None:
+        beside = {k: {**b, "done": self.done_of(b["done"])} for k in ("open_beside", "open_bars") if (b := self.state.get(k))}
         self.clocked("writing to the disk", os.sync)  # outputs on disk before anything counts them as finished
-        self.save(open_step=None)
+        self.save(open_step=None, **beside)           # that holds for what the processes beside the step have finished too: a reboot takes none of it back
 
     def recover(self) -> None:
         """At start: the daemon was killed in the middle of a step. After a kill the files are as the step left them, so
@@ -563,10 +567,11 @@ class Queue:
 
     @staticmethod
     def undo(st: dict, had: list) -> None:
-        """Only these stages of a status.json count; the time the others took stays noted."""
+        """Only these stages of a status.json count; the time the others took stays noted. They stay in it as interrupted: the batch takes the files of a stage
+        without a record for finished ones, and a power cut can leave half a file."""
         TM.records(st)
         for s in [s for s in st["stages"] if s not in had]:
-            st["stages"].pop(s)
+            st["stages"][s] = {"status": "interrupted", "at": now(), "note": "cut off by a reboot"}
 
     def step_text(self, at: int) -> str:
         with open(self.root / "logs" / "steps.log", "rb") as fh:

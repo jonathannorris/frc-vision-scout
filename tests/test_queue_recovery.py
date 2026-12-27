@@ -50,3 +50,24 @@ def test_an_event_without_a_single_video_is_an_error(q, monkeypatch):
     with pytest.raises(RuntimeError, match="no video of this event"):
         q.fresh(q.ev)
     assert not (q.root / "lists").exists()
+
+
+def test_after_a_reboot_the_file_of_a_cut_off_stage_is_not_taken_for_a_finished_one(q, monkeypatch):
+    m = MS[0]
+    put(q, m, overlay=OK, detect={"status": "running"}, views=OK)
+    q.save(open_beside={"boot": "an earlier boot", "done": {m: ["overlay"]}})
+    q.recover()
+    S = stages(q, m)
+    assert S["overlay"] == OK and S["detect"]["status"] == S["views"]["status"] == "interrupted"
+    monkeypatch.setattr(batch, "OUT_DIR", q.out)      # the batch: a file without a record is adopted, one with this record is not
+    (q.out / m / "detections.csv").write_text("frame,x0\n1,")
+    assert not q.ok(m, "detect") and "interrupted" not in batch.DONE
+
+
+def test_what_the_process_beside_has_finished_by_the_end_of_a_step_is_safe(q):
+    m, n = MS
+    put(q, m, detect=OK)
+    put(q, n, detect={"status": "running"})
+    q.save(open_beside={"boot": SQ.boot_id(), "done": {m: [], n: []}}, open_step={"name": "names", "boot": SQ.boot_id(), "done": {}, "log_at": 0})
+    q.close_step()
+    assert q.state["open_beside"]["done"] == {m: ["detect"], n: []} and q.state["open_step"] is None
