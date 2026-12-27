@@ -72,3 +72,11 @@ test("the simulated matches: each has its still, video, data and score, and one 
   const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
   assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
 });
+
+test("the training pictures: every file has an address on the public bucket, and the script takes them all", async () => {
+  const { TRAINING, trainingScript } = await import("../../dashboard/js/datapage.js"), all = [...TRAINING.tars, ...TRAINING.tables];
+  assert.match(TRAINING.base, /^https:\/\/pub-[0-9a-f]+\.r2\.dev\/training\/[\w-]+$/);
+  assert.equal(new Set(all).size, 17);
+  assert.ok(all.every((f) => /^[\w]+\.(tar|csv\.gz|jsonl\.gz)$/.test(f)));
+  assert.ok(trainingScript.startsWith(`BASE=${TRAINING.base}\n`) && trainingScript.includes("SHA256SUMS"));
+});
