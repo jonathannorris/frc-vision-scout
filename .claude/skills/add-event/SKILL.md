@@ -88,7 +88,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
 
    For an event from the queue, take the staged folders: `--from-dir <folder>`, with `--only <match_id>...` for part of them
    and `--replace` when the event is already on the Mac. Back up the folders it replaces first.
-   Without `--from-dir` it copies only from the ssh host set in `hosting/add_event.py`, read-only, and wakes the PC if needed.
+   Without `--from-dir` it copies only from the ssh host named by `FVS_PC`, read-only, and wakes the PC with the script `FVS_PC_WAKE` if needed.
    `--no-copy` rebuilds event files and index from folders already on the Mac; `--no-statbotics` skips ratings.
 
 7. **Passes and dead time.** The site's pass and dead-time columns come from analyses kept outside the repository
