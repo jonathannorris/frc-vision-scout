@@ -123,7 +123,7 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                       "note": ("on the field out of sight: " if absent[s].get("basis") == "checked_hidden" else "did not play: ") + absent[s]["reason"]}
             continue
         al = "red" if s[0] == "R" else "blue"
-        lab = [t for t in slot_paths[s] if t in read_team]
+        lab = [t for t in slot_paths[s] if t in read_team and read_team[t] == slot_team[s]]      # (another team's read the chain overruled names nobody)
         frames = sorted({f for t in lab for f in tracks[t]["frames"]})
         v = votes[s]
         bad = [x for x in v if x["team"] != slot_team[s]]
