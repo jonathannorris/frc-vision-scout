@@ -240,7 +240,8 @@ why many checks in these docs are described as made by a Claude agent.
 The target is one match length, about 160 s a match. Whole events are well under it.
 
 - **Now, on the home PC** (RX 9070 XT, Ryzen 7 9800X3D, 16 GB): the 85 matches of the NE District UVM Event took 43.4 minutes on 27 Dec 2026, 31 s a match, from the
-  video to the files of the site, with the small number reader and the compiled detector. It has one field camera; events with alliance views take longer. Finding the
+  video to the files of the site, with the small number reader and the compiled detector. Its broadcast has only the field camera. Most events (33 of the 43 on
+  the site) also show two alliance cameras; those are used too and take longer, not yet timed with the present code. Finding the
   robots in the next matches runs beside the naming of the last ones.
 - **On a Mac mini** (M4, 16 GB): 340 s a match on six matches of the same event, one at a time. PyTorch on Apple's graphics, the detector not compiled, the
   matcher with 64 pictures at a time so that the memory holds. The pipeline is tuned for the PC, not for the Mac.
