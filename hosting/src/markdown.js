@@ -1,0 +1,296 @@
+// Markdown versions of the pages, for requests that ask for them (Accept: text/markdown). README.md, "Markdown pages".
+//
+// A browser's page views never come here: a URL rewrite rule on the zone sends only requests whose Accept names text/markdown to
+// /_md/<the page's path>, and the Worker answers those (wrangler.jsonc: assets.run_worker_first). The text is made from the same
+// published JSON as the pages, with the pages' own rules where they can be had without a browser (dashboard/js/).
+//
+// CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
+// they are read as text and only the entries a page needs are cut out and parsed (pick, below).
+import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
+import { eventLine, groupLines, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
+import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
+import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
+import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
+import { PAGES_ABOUT, REPO, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
+
+export const MD_PREFIX = "/_md";
+const EVENT = /^\d{4}[a-z0-9]{2,12}$/, MATCH = /^(\d{4}[a-z0-9]{2,12})_[a-z0-9]+$/, TEAM = /^[1-9]\d{0,4}$/;
+
+// ------------------------------------------------------------------ Accept
+// Markdown only for a request that names text/markdown and does not rank HTML above it. "*/*" and "text/*" alone mean HTML; at the same q the
+// markdown is sent, since a client that names it wants it and browsers never do.
+export function wantsMarkdown(accept) {
+  const q = {};
+  for (const part of String(accept || "").toLowerCase().split(",")) {
+    const [type, ...params] = part.split(";").map((s) => s.trim()), p = params.find((s) => /^q\s*=/.test(s));
+    const v = p ? Number(p.split("=")[1]) : 1;
+    if (type) q[type] = Math.max(q[type] ?? 0, v >= 0 && v <= 1 ? v : 0);
+  }
+  const html = q["text/html"] ?? q["text/*"] ?? q["*/*"] ?? 0;
+  return (q["text/markdown"] ?? 0) > 0 && q["text/markdown"] >= html;
+}
+
+// ------------------------------------------------------------------ parts of a big JSON file
+// the end of the JSON value that starts at i
+function endOf(s, i) {
+  let depth = 0;
+  for (let p = i; p < s.length; p++) {
+    const c = s.charCodeAt(p);
+    if (c === 34) { for (p++; s.charCodeAt(p) !== 34; p++) if (s.charCodeAt(p) === 92) p++; if (!depth) return p + 1; }
+    else if (c === 123 || c === 91) depth++;
+    else if (c === 125 || c === 93) { if (!depth) return p; if (!--depth) return p + 1; }
+    else if (c === 44 && !depth) return p;
+  }
+  return s.length;
+}
+// The exporter writes these files without spaces, which the cutting relies on; one written another way is brought to that form (slower, still right)
+export const compact = (s) => (/^\{"[^"]*":\S/.test(s) ? s : JSON.stringify(JSON.parse(s)));
+const cut = (s, i) => JSON.parse(s.slice(i, endOf(s, i)));
+// the value of "key" whose text begins with `begins`, looked for from `from` on, then from the start. {v, at} or null
+function pick(s, key, begins, from = 0) {
+  const what = `"${key}":${begins}`;
+  let i = s.indexOf(what, from);
+  if (i < 0 && from) i = s.indexOf(what);
+  return i < 0 ? null : { v: cut(s, i + key.length + 3), at: i };
+}
+export const indexEvents = (s) => { const i = s.lastIndexOf('"events":{'); return i < 0 ? {} : cut(s, i + 9); };
+export const indexTeam = (s, team) => (pick(s, team, '[{"match":') || { v: null }).v;
+export function indexMatch(s, id, from = 0) { const what = `{"id":"${id}",`; let i = s.indexOf(what, from); if (i < 0 && from) i = s.indexOf(what); return i < 0 ? null : { v: cut(s, i), at: i }; }
+// the matches of one event: they stand together, as the exporter lists them by name
+export function indexMatches(s, ek) {
+  const out = [], what = `{"id":"${ek}_`;
+  for (let i = s.indexOf(what); i >= 0; i = s.indexOf(what, i + 1)) { const e = endOf(s, i); out.push(JSON.parse(s.slice(i, e))); if (!s.startsWith(`,${what}`, e)) break; i = e; }
+  return out;
+}
+// where an entry of index.json's last part points: {file, version} of season.json or season_matches.json, or null
+const pointer = (s, key) => { const i = s.lastIndexOf(`"${key}":{"file":`); return i < 0 ? null : cut(s, i + key.length + 3); };
+export const seasonAll = (s) => (pick(s, "season", '{"matches":') || { v: null }).v;
+export const seasonEvents = (s) => { const i = s.indexOf('"events":{"'); return i < 0 ? {} : cut(s, i + 9); };
+export const seasonTeam = (s, team, from = 0) => pick(s, team, '{"season":{', from);
+const minMatches = (s) => +((/"min_matches":(\d+)/.exec(s.slice(0, 500)) || [])[1] || 3);
+// the head of every team's season numbers: [{team, n, fuel, fuel_lo, fuel_hi, auto}]
+export function seasonHeads(s) {
+  const out = [], mark = '":{"season":{';
+  for (let i = s.indexOf(mark); i >= 0; i = s.indexOf(mark, i + 1)) {
+    const v = JSON.parse(`${s.slice(i + mark.length - 1, s.indexOf(',"tele":', i))}}`);
+    out.push({ team: s.slice(s.lastIndexOf('"', i - 1) + 1, i), ...v });
+  }
+  return out;
+}
+// some matches of season_matches.json, with get(id, slot) as home.js loadFigures gives it
+export function figuresOf(s, ids) {
+  const list = (key) => { const p = s && pick(s, key, "["); return p ? p.v : []; }, F = list("fields"), S = list("slots"), matches = {};
+  let at = 0;
+  for (const id of [...ids].sort()) { const p = s && pick(s, id, "{", at); if (p) { matches[id] = p.v; at = p.at; } }
+  return { matches, get(id, slot) { const row = ((matches[id] || {}).s || [])[S.indexOf(slot)]; return row ? Object.fromEntries(F.map((k, j) => [k, row[j]])) : null; } };
+}
+
+// ------------------------------------------------------------------ writing
+// text from the data (names) as plain text: nothing in it is taken for markdown, a link or a table's edge
+const t = (s) => String(s ?? "").replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>|#]/g, "\\$&");
+const table = (head, rows) => [head, head.map(() => "---"), ...rows].map((r) => `| ${r.join(" | ")} |`).join("\n");
+const page = (...parts) => `${parts.flat().filter(Boolean).join("\n\n")}\n`;
+const list = (items) => items.filter(Boolean).map((x) => `- ${x}`).join("\n");
+const dash = (v, d = 0) => fx(v, d);                                  // "–" for a number that is not known
+const range = (v, lo, hi, d = 0) => (fin(v) ? `${fx(v, d)}${fin(lo) && fin(hi) ? ` (${fx(lo)} to ${fx(hi)})` : ""}` : "–");
+const some = (s, k) => (fin(s[k]) ? `${fx(s[k], 1)}${behind(s, k) < s.n ? "\\*" : ""}` : "–"); // *: from only some of the matches, as in the site's table
+const ESTIMATE = "Numbers for one robot come from vision models and code that watch the match video. Fuel per robot is an estimate, given with how low and how high it could be. A dash means not known or not counted.";
+const TBA_SOURCE = "Official results and team names are from [The Blue Alliance](https://www.thebluealliance.com/).";
+const LEVEL = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
+const order = (a, b) => (LEVEL[a.comp_level] ?? 9) - (LEVEL[b.comp_level] ?? 9) || a.set - b.set || a.number - b.number;
+const played = (o) => !!o && fin(o.red.score) && fin(o.blue.score);
+const score = (o) => (played(o) ? `${o.red.score}–${o.blue.score}` : "not played");
+const WINNER = { red: "Red", blue: "Blue" };
+
+// ------------------------------------------------------------------ the pages: each gives the text, or null for a page that does not exist
+// x: { site, index (text), read(name, version) -> text or null, asset(path) -> text or null }
+const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && await x.read(p.file, p.version); return s ? compact(s) : null; };
+const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
+const eventFile = async (x, ek, e) => { const s = e && e.file && await x.read(e.file, generated(x)); return s ? JSON.parse(s) : null; };
+
+async function home(x) {
+  const s = await seasonFile(x, "season"), all = s && seasonAll(s), sum = (all && all.totals) || {};
+  const fuel = all && sum.official_fuel_matches === all.matches ? sum.official_fuel : sum.score_bar_fuel;
+  return page("# FRC Vision Scout: open scouting data from FRC match videos",
+    `Vision models and code find each robot in the broadcast of FIRST Robotics Competition matches, then trace where it drives and what it scores. The result is an open scouting dataset that anyone can use${all ? `: ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far` : ""}.`,
+    "## Pages", list([`[Events](${x.site}/events): every event`, `[Teams](${x.site}/teams): every team`, `[Data](${x.site}/data): all of it to download, free to use`,
+      `One event: ${x.site}/event/2026oncmp1 (the event's key on The Blue Alliance)`, `One team: ${x.site}/team/610`, `One match: ${x.site}/match/2026onnob_sf7m1`]),
+    "These pages are also sent as markdown to a request with `Accept: text/markdown`.",
+    all && "## The season in numbers", all && list([fin(fuel) && `${int(fuel)} fuel scored`, fin(sum.distance_m) && `${int(sum.distance_m / 1609.344)} miles driven, all robots together`, all.levels && `${int(all.levels.qm)} qualification and ${int(all.levels.playoff)} playoff matches`]),
+    "## How far to trust it", list(["Measured: where each robot is, typically within about a foot. Each alliance's fuel and score.", "Estimated: fuel per robot, always with a low and a high. Position while a robot is hidden.", "Not perfect: some scoring is missed, some team numbers are wrong."]),
+    `Match data: [The Blue Alliance](https://www.thebluealliance.com/). Ratings: [Statbotics](https://www.statbotics.io/). FRC Vision Scout is a community project, not affiliated with or endorsed by FIRST.`);
+}
+
+const linesOf = (events, info) => Object.keys(events).filter(Boolean).map((k) => ({ ...eventLine(k, { ...events[k], ...(info[k] || {}) }), n: events[k].matches, teams: events[k].teams }));
+async function events(x) {
+  const s = await seasonFile(x, "season"), info = indexEvents(x.index);
+  if (!s) return page("# Events", "Season numbers are not available at the moment.", list(Object.keys(info).map((k) => `[${t(eventLine(k, info[k]).name)}](${x.site}/event/${k})`)));
+  const lines = linesOf(seasonEvents(s), info), all = seasonAll(s);
+  return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(all.teams)} teams.`,
+    groupLines(lines, "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", int(e.n), int(e.teams)]))]));
+}
+
+async function event(x, ek) {
+  const info = EVENT.test(ek) ? indexEvents(x.index)[ek] : null;
+  if (!info) return null;
+  const [ev, s] = await Promise.all([eventFile(x, ek, info), seasonFile(x, "season")]), e = { ...info, ...((ev && ev.event) || {}) }, tracked = indexMatches(x.index, ek), min = s ? minMatches(s) : 3;
+  const names = (ev && ev.teams) || {}, teams = new Set([...Object.keys(names), ...tracked.flatMap((m) => Object.values(m.teams)).filter(Boolean)]), rows = [];
+  let at = 0;
+  if (s) for (const team of [...teams].sort((a, b) => a - b)) { const p = seasonTeam(s, team, at); if (p) { at = p.at; if (p.v.events[ek]) rows.push({ team, s: p.v.events[ek] }); } }
+  // the order of the site's own table: by fuel, the teams with too few matches last
+  rows.sort((a, b) => (a.s.n < min) - (b.s.n < min) || fin(b.s.fuel) - fin(a.s.fuel) || b.s.fuel - a.s.fuel || a.team - b.team);
+  const rank = (ev && ev.rankings && ev.rankings.teams) || {}, epa = rows.some((r) => r.s.sb && fin(r.s.sb.epa)), ranked = rows.some((r) => rank[r.team]), week = seasonWeek(ek, e.start_date);
+  const byKey = new Map(tracked.map((m) => [m.tba_match_key || m.id, m])), official = [...((ev && ev.matches) || [])].sort(order);
+  const nameOf = (label, m) => (m ? `[${t(label)}](${x.site}/match/${m.id})` : `${t(label)} (no replay)`), side = (a) => (a.teams || []).join(", ");
+  const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
+  return page(`# ${t(e.name || ek)}`,
+    `${[week ? `Week ${week}` : "", fmtDates(e), [e.city, e.state_prov].filter(Boolean).map(t).join(", ")].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
+    list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${x.site}/data/downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
+    "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : "No tracked matches at this event.",
+    rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
+      rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1),
+        ...(ranked ? (rank[team] ? [rank[team].rank, `${rank[team].wins}–${rank[team].losses}–${rank[team].ties}`] : ["–", "–"]) : []), ...(epa ? [dash((v.sb || {}).epa, 1)] : [])])),
+    rows.some((r) => r.s.n < min) && `(few): fewer than ${min} matches tracked, so listed last.`,
+    rows.some((r) => fin(r.s.att) && behind(r.s, "att") < r.s.n) && "\\* counted in only some of the team's matches.",
+    (official.length || tracked.length) && "## Matches",
+    official.length ? table(["Match", "Red", "Blue", "Score, red–blue", "Winner"], official.map((o) => [nameOf(o.label, byKey.get(o.key)), side(o.red), side(o.blue), score(o), played(o) ? WINNER[o.winner] || "Tie" : "–"]))
+      : list(tracked.map((m) => nameOf(m.tba_label || m.id, m))),
+    TBA_SOURCE);
+}
+
+async function teams(x) {
+  const [s, names] = await Promise.all([seasonFile(x, "season"), x.asset("/img/landing/teams.json").then((j) => JSON.parse(j || "{}"))]);
+  if (!s) return page("# Teams", "Season numbers are not available at the moment.");
+  const all = seasonHeads(s), min = minMatches(s), top = all.filter((r) => r.n >= min && fin(r.fuel)).sort((a, b) => b.fuel - a.fuel || a.team - b.team), TOP = 50;
+  return page("# Teams", `${int(all.length)} teams. ${ESTIMATE}`, `A team's own page is ${x.site}/team/ and its number, such as ${x.site}/team/610.`,
+    `## Top ${Math.min(TOP, top.length)} by fuel a match, over the season`, `Of the ${int(top.length)} teams with at least ${min} matches tracked.`,
+    table(["Place", "Team", "Name", "Matches", "Fuel", "Auto fuel"], top.slice(0, TOP).map((r) => [1 + top.findIndex((o) => o.fuel === r.fuel), `[${r.team}](${x.site}/team/${r.team})`, t(names[r.team]), r.n, range(r.fuel, r.fuel_lo, r.fuel_hi), dash(r.auto, 1)])),
+    "## All teams by number", all.map((r) => r.team).sort((a, b) => a - b).join(", "));
+}
+
+async function team(x, number) {
+  const own = TEAM.test(number) ? indexTeam(x.index, number) : null;
+  if (!own) return null;
+  const info = indexEvents(x.index), slots = new Map(own.map((m) => [m.match, m.slot])), ids = [...slots.keys()].sort(), found = new Map();
+  let at = 0;
+  for (const id of ids) { const p = indexMatch(x.index, id, at); if (p) { found.set(id, p.v); at = p.at; } }
+  const eks = [...new Set([...found.values()].map((m) => m.event_key))].sort((a, b) => ((info[a] || {}).start_date || "9999").localeCompare((info[b] || {}).start_date || "9999") || a.localeCompare(b));
+  const [s, f, ...files] = await Promise.all([seasonFile(x, "season"), seasonFile(x, "season_matches"), ...eks.map((ek) => eventFile(x, ek, info[ek]))]);
+  const figs = figuresOf(f, ids), p = s && seasonTeam(s, number), num = p ? p.v : { season: null, events: {} }, who = files.map((ev) => ((ev && ev.teams) || {})[number]).find(Boolean) || {};
+  const evs = eks.map((ek, i) => {
+    const byKey = new Map(((files[i] && files[i].matches) || []).map((o) => [o.key, o]));
+    const rows = [...found.values()].filter((m) => m.event_key === ek).map((m) => { const o = byKey.get(m.tba_match_key) || null; return { o, label: (o && o.label) || m.tba_label || m.id, playoff: !!o && o.comp_level !== "qm", t: { id: m.id, teams: { [slots.get(m.id)]: number } } }; })
+      .sort((a, b) => (a.o && b.o ? order(a.o, b.o) : !a.o - !b.o));
+    const lo = (g) => figs.get(g.id, slots.get(g.id));
+    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
+    return { ek, name: eventLine(ek, info[ek] || {}).name, games, rank: ((files[i] && files[i].rankings && files[i].rankings.teams) || {})[number], of: files[i] && files[i].rankings && files[i].rankings.count };
+  });
+  const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
+  const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} it may not have played or was out of sight` : ""].filter(Boolean).join(" and ");
+  const blind = games.filter((g) => (found.get(g.id).human_throws_not_shown || []).includes(slots.get(g.id)[0] === "R" ? "red" : "blue")).length, sb = S && S.sb;
+  const year = +eks[0].slice(0, 4);
+  return page(`# Team ${number}${who.nickname ? `, ${t(who.nickname)}` : ""}`, [who.city, who.state_prov, who.country].filter(Boolean).map(t).join(", "),
+    list([`Page: ${x.site}/team/${number}`, `On The Blue Alliance: ${teamUrl(number, year)}`]),
+    "## Averages per match", ESTIMATE,
+    S ? table(["Event", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", "Defence, s", "Defended, s", "Stopped, s", "Rank", "Record"],
+      [...evs.filter((e) => num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–"]), ["All", ...avg(S), "", ""]]) : "No numbers from video for this team yet.",
+    S && list(["Scoring attempts: fuel sent at its own hub, in or not. \\* means counted in only some of its matches.", "Defence: seconds within 5 ft of an opponent, in the opponents' zone. Defended: seconds an opponent was that close to it in its own zone. Stopped: seconds it stood still for no visible reason.",
+      "Rank and record: official, from the qualification matches.", left && `Left out: ${left}.`, blind && `In ${blind} of ${games.length} matches no camera shows its human player's throws, so its auto fuel there is probably 1 to 3 too high.`]),
+    S && fin(S.z_own) && `Where it spends a match: ${pct(S.z_own)} in its own zone, ${pct((S.z_mid || 0) + (S.z_bump || 0))} in the middle, ${pct(S.z_opp || 0)} in the opponents' zone.`,
+    sb && fin(sb.epa) && `EPA ${fx(sb.epa)}: a rating from official results, the points it adds to its alliance's score.${fin(sb.rank_w) ? ` ${nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? `, ${nth(sb.rank_d)} of ${int(sb.of_d)} in its district` : ""}.` : ""}`,
+    games.length && "## Match by match",
+    evs.filter((e) => e.games.length).flatMap((e) => [`### ${t(e.name)}`, table(["Match", "Result", "Fuel", "Auto fuel", "Scoring attempts", "Defence, s", "Defended, s", "Distance, ft", "Stopped, s"],
+      e.games.map((g) => [`[${t(g.label)}](${x.site}/match/${g.id})`, g.res, range(g.fuel, g.lo, g.hi), dash(g.auto), g.attMin ? `at least ${Math.round(g.attMin)}` : dash(g.att), dash(g.def_s), dash(g.defd_s), dash(g.dist_m), dash(g.dead_s)]))]),
+    TBA_SOURCE);
+}
+
+const PARTS = [["Auto", "autoCount"], ["Transition", "transitionCount"], ["Shift 1", "shift1Count"], ["Shift 2", "shift2Count"], ["Shift 3", "shift3Count"], ["Shift 4", "shift4Count"], ["End game", "endgameCount"]];
+const known = (v, d = 0) => (fin(v) ? fx(v, d) : "not known");
+async function match(x, id) {
+  const ek = (MATCH.exec(id) || [])[1], at = ek && indexMatch(x.index, id);
+  if (!at) return null;
+  const m = at.v, info = indexEvents(x.index)[ek] || {}, [file, f, ev] = await Promise.all([x.read(`${id}/meta.json`, m.exported_at), seasonFile(x, "season_matches"), eventFile(x, ek, info)]);
+  if (!file) return null;
+  const meta = JSON.parse(file), figs = figuresOf(f, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
+  const extra = [["Tower", "tower_points"], ["Fouls", "foul_points"], ["Adjustment", "adjust_points"]].filter(([, k]) => T && (T.red[k] || T.blue[k]));
+  const parts = T ? PARTS.filter(([, k]) => fin((T.red.hub || {})[k]) && fin((T.blue.hub || {})[k])) : [], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((o) => /_sf\d/.test(o.key));
+  const counts = isReplayed(meta) ? [] : matchCounts(meta), first = firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);
+  const robots = SLOTS.map((s) => {
+    const r = meta.robots[s], al = WINNER[r.alliance], name = r.team ? `[${r.team}](${x.site}/team/${r.team})` : t(teamText(meta, s)), nick = t((names[r.team] || {}).nickname);
+    if (isAbsent(meta, s) || isDoubtful(meta, s)) return [name, nick, al, isAbsent(meta, s) ? "did not play" : "left out", "–", "–", "–", "–", "–", "–"];
+    const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, g = figs.get(id, s) || {}, a = attemptsOf(meta, s), ft = ftNum(sm.distance_m ?? sc.distance_m), is = (n, lo, hi) => (fin(n) ? range(n, lo, hi) : "not known");
+    return [name, nick, al, is(sc.total_fuel_est, sc.total_fuel_low, sc.total_fuel_high), is(sc.auto_fuel_est, sc.auto_fuel_low, sc.auto_fuel_high), !a ? "–" : a.few ? `at least ${a.n}` : range(a.n, a.lo, a.hi), dash(g.def_s), dash(g.defd_s), ft === "–" ? "not known" : ft, pct(sm.detected_frac)];
+  });
+  const out = SLOTS.filter((s) => isAbsent(meta, s) || isDoubtful(meta, s)).map((s) => `${t(teamText(meta, s))}: ${t(((isAbsent(meta, s) ? absentWhy(meta, s) : doubtWhy(meta, s)).note || doubtShort(meta, s, true)).split(/ Checked by /)[0])}`);
+  return page(`# ${t(label)}, ${t(eventLine(ek, info).name)}`,
+    done && `${T.winner ? `${WINNER[T.winner]} won` : "A tie"}, red ${T.red.score} to blue ${T.blue.score}.`,
+    list([`Page: ${x.site}/match/${id}`, `Event: [${t(info.name || ek)}](${x.site}/event/${ek})`, m.youtube_id && `Video: https://www.youtube.com/watch?v=${m.youtube_id}`, m.tba_match_key && `On The Blue Alliance: ${matchUrl(m.tba_match_key)}`, first && `On FIRST's results site: ${first}`]),
+    "## Official result", done ? table(["Alliance", "Teams", ...parts.map(([n]) => n), ...extra.map(([n]) => n), "Score", ...(fin(T.red.rp) ? ["Ranking points"] : [])],
+      ["red", "blue"].map((a) => [WINNER[a], T[a].teams.join(", "), ...parts.map(([, k]) => T[a].hub[k]), ...extra.map(([, k]) => T[a][k] || 0), T[a].score, ...(fin(T.red.rp) ? [`${T[a].rp}${(T[a].bonus_rp || []).length ? ` (${T[a].bonus_rp.map(t).join(", ")})` : ""}`] : [])])) : "No official result yet.",
+    done && parts.length > 0 && "The parts of the match are in fuel; a fuel is a point.",
+    isReplayed(meta) && REPLAYED,
+    counts.length > 0 && `Fuel, official and read from the video: ${counts.map((c) => `${c.name.toLowerCase()} ${c.off} and ${known(c.ours)}${c.ours === null ? "" : ` (${diffWords(c.off, c.ours)})`}`).join(", ")}.`,
+    "## Robots", [ESTIMATE, t(skippedNote(meta)), t(throwsNote(meta, { matches: [m], notes: notesOf(x.index) }))].filter(Boolean).join(" "),
+    table(["Team", "Name", "Alliance", "Fuel", "Auto fuel", "Scoring attempts", "Defence, s", "Defended, s", "Distance, ft", "Seen by a camera"], robots),
+    out.length > 0 && list(out),
+    "## Data files", list([`Teams, times, official result and totals (JSON, about 0.2 MB): ${x.site}/data/${id}/meta.json?v=${v}`, `Where every robot was in every video frame (JSON, about 2 MB): ${x.site}/data/${id}/frames.json?v=${v}`]),
+    TBA_SOURCE);
+}
+const notesOf = (s) => { const i = s.lastIndexOf('"notes":{'); return i < 0 ? {} : cut(s, i + 8); };
+
+async function data(x) {
+  const s = await seasonFile(x, "season"), all = s && seasonAll(s), info = indexEvents(x.index), zips = JSON.parse(await x.read("downloads/index.json") || "{}").events || {};
+  const lines = groupLines(Object.keys(zips).filter((k) => info[k]).map((k) => eventLine(k, info[k])), "district").flatMap(([, l]) => l);
+  const columns = (cols) => list(cols.map(([k, what]) => `\`${k}\`: ${t(what)}`));
+  return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
+    list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([id, name, what]) => `[${name}](https://claude.ai/artifact/${id}): ${what}`)]),
+    "## Raw match data", "One ZIP per event, with two JSON files for each match. A script has to send a User-Agent of its own: Python's default one is refused.",
+    table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${x.site}/data/downloads/${z.file}?v=${z.version})`]; })),
+    list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${x.site}/data/2026onnob_sf7m1/meta.json`,
+      `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${x.site}/data/2026onnob_sf7m1/frames.json`,
+      `\`field.json\`: the field's size, zones and structures: ${x.site}/data/field.json`, `The list of these ZIPs: ${x.site}/data/downloads/index.json`, "Units in the files: metres and metres per second."]),
+    "## Season files", list([`Averages of every team, by event and over the season: ${x.site}/data/season.json`, `Every robot in every match: ${x.site}/data/season_matches.json`, `The list of matches: ${x.site}/data/index.json`]),
+    "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
+    "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
+    "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "Some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
+}
+
+// the pages by path; the tabs of an event, a team and a match are one text
+const TABS = { event: /^(?:scouting|matches|rankings|teams|numbers)$/, team: /^(?:auto|matches|compare)$/, match: /^(?:play|robots|auto|\d{1,6})(?:\/\d{1,6})?$/ };
+export function pageOf(path) {
+  let p;
+  try { p = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { return null; }
+  const [name, arg, ...tab] = p;
+  if (!name) return (x) => home(x);
+  if (p.length === 1 && path !== "/data/") return { events, teams, data }[name] || null;
+  const one = { event, team, match }[name];
+  return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
+}
+
+// ------------------------------------------------------------------ the answer
+// data: the Worker's own answer to a /data/ request, so both use one cache and one list of files that may be read
+export async function markdownPage(request, env, data) {
+  const url = new URL(request.url), path = url.pathname.slice(MD_PREFIX.length) || "/", accept = request.headers.get("Accept") || "";
+  const say = (status, text, headers = {}) => new Response(request.method === "HEAD" ? null : text, { status, headers: { "X-Content-Type-Options": "nosniff", "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", Vary: "Accept", ...headers } });
+  // the zone's rule sends only requests that name text/markdown; anything else asked for this address itself
+  if (!/text\/markdown/i.test(accept)) return say(404, "Not found\n", { "Content-Type": "text/plain; charset=utf-8" });
+  if (request.method !== "GET" && request.method !== "HEAD") return say(405, "Method not allowed\n", { Allow: "GET, HEAD" });
+  const asset = (p, init) => env.ASSETS.fetch(new Request(url.origin + p, init));
+  if (!wantsMarkdown(accept)) return asset(path + url.search, { method: request.method, headers: request.headers });
+  const make = pageOf(path), missing = () => say(404, `# Not found\n\nThere is no such page. Events: ${url.origin}/events. Teams: ${url.origin}/teams.\n`);
+  if (!make) return missing();
+  const read = async (name, version) => {
+    const r = await data(new Request(`${url.origin}/data/${name}${version ? `?v=${encodeURIComponent(version)}` : ""}`));
+    if (r.status !== 200 && r.status !== 404) throw new Error(`${name}: ${r.status}`);
+    return r.status === 200 ? r.text() : null;
+  };
+  const index = await read("index.json");
+  if (!index) return say(503, "The data is not available at the moment.\n", { "Retry-After": "60" });
+  const text = await make({ site: url.origin, index: compact(index), read, asset: async (p) => { const r = await asset(p); return r.ok ? r.text() : null; } });
+  if (text === null) return missing();
+  // the headers of the HTML page at the same address (build.py, _headers): policy, referrer, indexing
+  const html = await asset(path, { method: "HEAD" }), same = {};
+  for (const h of ["Content-Security-Policy", "Referrer-Policy", "X-Robots-Tag"]) if (html.headers.has(h)) same[h] = html.headers.get(h);
+  return say(200, text, { ...same, "Cache-Control": "public, max-age=60" });
+}

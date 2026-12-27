@@ -70,6 +70,13 @@ def redirects(pages, exact=()) -> str:
             + "".join(f"/{p} /app 200\n" for p in sorted(exact)))
 
 
+def vary(pages, exact=()) -> str:
+    """The part of public/_headers for the pages that also have a markdown version (src/markdown.js): Vary: Accept, so no
+    cache gives one version to a request for the other. The same addresses as redirects(), and the landing page."""
+    paths = ["/"] + [p for name in sorted(pages) for p in (f"/{name}", f"/{name}/*")] + [f"/{name}" for name in sorted(exact)]
+    return "".join(f"\n{p}\n  Vary: Accept\n" for p in paths)
+
+
 def main() -> int:
     sys.path.insert(0, str(APP))
     sys.dont_write_bytecode = True
@@ -123,7 +130,8 @@ def main() -> int:
         # the review page: "!" drops the site policy set above for these paths, then the review policy replaces it
         "\n/review/*\n"
         "  ! Content-Security-Policy\n"
-        f"  Content-Security-Policy: {review_csp(CSP)}\n",
+        f"  Content-Security-Policy: {review_csp(CSP)}\n"
+        + vary(APP_PAGES, EXACT_PAGES),
         encoding="utf-8",
     )
     total = sum(f.stat().st_size for f in files + review)

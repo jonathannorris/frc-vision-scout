@@ -3,8 +3,9 @@
 // each event (only downloads/<event>.zip).
 //
 // Everything else on the site is a static asset and never reaches this code (wrangler.jsonc: assets.run_worker_first
-// lists only /data/* and /review/api/*). The bucket has no public address; this binding is the only way in.
+// lists only /data/*, /review/api/* and /_md/*). The bucket has no public address; this binding is the only way in.
 // /review/api/* is the review page's comments API, in review_api.js; it never touches the bucket.
+// /_md/* is the markdown version of the pages, in markdown.js: only requests that ask for text/markdown get there.
 //
 //   - Same origin as the page, and no Access-Control-* headers, so another website's scripts cannot read the data.
 //   - A request that says it comes from another site (Sec-Fetch-Site, Origin or Referer) is refused with 403.
@@ -15,6 +16,7 @@
 //     kept for a year; anything else 5 minutes.
 
 import { API_PREFIX, reviewApi } from "./review_api.js";
+import { MD_PREFIX, markdownPage } from "./markdown.js";
 
 // The JSON files served: the site's own, each kind named, and nothing else. The bucket also holds things that are not the
 // site's (the video downloader's, under frc-<year>/), so a name that merely ends in .json is not enough. A new kind of file
@@ -103,6 +105,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith(API_PREFIX)) return reviewApi(request, env);
+    if (url.pathname.startsWith(`${MD_PREFIX}/`)) return markdownPage(request, env, (r) => this.fetch(r, env, ctx));
     if (!url.pathname.startsWith(PREFIX)) return plain(404, "Not found");
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Method not allowed", { Allow: "GET, HEAD" });
 

@@ -62,3 +62,11 @@ def test_team_icons_are_published_by_name_and_only_together(tmp_path):
         build.team_icons(tmp_path)
     (folder / "avatars.json").write_text("{}")
     assert [f.name for f in build.team_icons(tmp_path)] == ["avatars.png", "avatars.json"]
+
+
+def test_pages_with_a_markdown_version_vary_by_accept_and_nothing_else_does():
+    text = build.vary(server.APP_PAGES, server.EXACT_PAGES)
+    paths = re.findall(r"^(/\S*)\n  Vary: Accept$", text, re.M)
+    assert text.count("Vary") == len(paths) == len(set(paths)) < 90  # Cloudflare takes 100 rules in _headers
+    assert {"/", "/events", "/event/*", "/team/*", "/match/*", "/data"} <= set(paths)
+    assert "/data/*" not in paths and "/*" not in paths and not any("review" in p for p in paths)

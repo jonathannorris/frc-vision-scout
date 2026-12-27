@@ -63,6 +63,14 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
   come from the score bar, the software does not see every launch or every pass, the 3D view's balls are simulated.
 
+### Pages as markdown
+
+On the hosted site a request with `Accept: text/markdown` gets the homepage, `/events`, `/event/<key>`, `/teams`, `/team/<n>`,
+`/match/<id>` and `/data` as short markdown, made by the Worker (`hosting/src/markdown.js`; `hosting/README.md`, "Markdown
+pages"). `server.py` does not do this. It uses functions of `js/data.js`, `eventnames.js`, `eventcharts.js`, `fuelcount.js`, `home.js`,
+`tba.js` and `datapage.js`, so these must stay loadable without a browser, and a number or a rule changed on a page may need the same
+change there; `tests/hosting/markdown.test.mjs` compares the two.
+
 ## Site structure
 
 All of this is the app, `app.html`. Top bar on every page: the site title (links to the landing page), **Events**, **Teams**, a search box (team number or nickname,
