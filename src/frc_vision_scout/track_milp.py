@@ -587,8 +587,8 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
             if i in seeded and p[i] >= 0.5:
                 S[i, k] = add("s", k, i, None, LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS)
                 E[i, k] = add("e", k, i, None, LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS)
-        for a, b, c in links:
-            if (a, k) in U and (b, k) in U:
+        for a, b, c in links:      # (with relax: the far links as in _build, only for the robot of the read)
+            if (a, k) in U and (b, k) in U and (relax is None or (a, b) in relax.near or team in (read_team.get(a), read_team.get(b))):
                 L[a, b, k] = add("l", k, a, b, c)
     n = len(cost)
     rows, cols, vals, lo, hi = [], [], [], [], []
@@ -636,10 +636,15 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     log["milp_vars"] = n
     log["milp_constraints"] = r_
     log["milp_status"] = res.message
+    log["milp_proven"] = res.status == 0      # False: the best answer when the time was up
     log["milp_objective"] = None if res.x is None else round(float(res.fun), 2)
     log["milp_s"] = round(time.time() - t0, 1)
     if res.x is None:
-        raise RuntimeError(f"MILP failed: {res.message}")
+        n = {al: len({i for i, k in S if commodities[k][0] == al}) for al in pal}
+        want = {al: sum(a == al for a, _ in commodities) for al in pal}
+        few = [f"{al} has {n[al]} for {want[al]} robots" for al in pal if n[al] < want[al]]
+        raise RuntimeError(f"MILP failed: {res.message}" + (f" Every robot needs a tracklet of its own with {SEED_MIN_N} or more sure detections: "
+                                                             f"{', '.join(few)} (detections or camera fit?)" if few else ""))
     x = np.round(res.x).astype(int)
     paths = {k: [] for k in range(len(commodities))}
     for (i, k), j in U.items():
