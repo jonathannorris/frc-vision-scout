@@ -189,7 +189,7 @@ For experiment 64's simulated matches (18 December), where who each robot is is 
 
 ```bash
 uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> \
-    --video "/Volumes/Backup/FRC 2026 Match Videos/<event folder>/<match>.mp4" \
+    --video "<NAS share>/FRC 2026 Match Videos/<event folder>/<match>.mp4" \
     --launches --stills 620,2100,3560 --out data/work/synth_20261212/<folder>/stills
 ```
 
