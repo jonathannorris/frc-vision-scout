@@ -98,6 +98,22 @@ def test_only_the_side_cameras_differ_on_the_usual_screen_with_its_own_centre(mo
         assert PS.possible("m") == (name is None)
 
 
+def test_the_rules_for_the_field_camera_do_not_go_by_the_side_views(monkeypatch, tmp_path):
+    """fy/fx 1.036, as at Curie, is fine on this screen, and stays fine once the views' centre row has been entered"""
+    from frc_vision_scout import field as F, fit_rule as FR, overlay as O
+
+    for b, yes in ((CMP.as_dict(), True), (OWN_CENTRE, True), (TWO_CENTRES, True), ({**CMP.as_dict(), "later": {"from_frame": 4000, "views": True}}, True), (RED_LEFT, False)):
+        _match(monkeypatch, tmp_path, b)
+        assert (F.composite_camera_limits("m") == F.COMPOSITE_LIMITS, FR.applies("m"), O._no_bar_teams("m", {})) == (yes, yes, yes), b
+
+
+def test_a_change_later_in_the_match_keeps_the_views():
+    late = {"later": {"from_frame": 4000, "field_dy": 0, "views": True}}
+    for b in ({}, CMP.as_dict(), L.COMPOSITES["large_low_views"].as_dict()):
+        a, s = L.spec_from(b), L.spec_from({**b, **late})
+        assert s.later and V.layout_views(s) == V.layout_views(a) and V.layout_views(s) is not None and L.camera_rows(s) == L.camera_rows(a) and L.is_cmp2026(s) == L.is_cmp2026(a)
+
+
 def test_the_field_camera_ends_above_the_views():
     assert L.camera_rows(L.spec_from(RED_LEFT)) == L.camera_rows(CMP) == (0, 704)
     assert L.camera_rows(L.spec_from(LOWER)) == (0, 736)

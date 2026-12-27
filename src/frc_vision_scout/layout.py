@@ -230,10 +230,11 @@ def match_spec(match_id: str) -> Spec:
     """The match's layout from match.json "broadcast" (read every call: the batch precheck may write it)."""
     from .config import load_match_info
 
+    given = load_match_info(match_id).get("broadcast")
     try:
-        return spec_from(load_match_info(match_id).get("broadcast"))
-    except (OSError, ValueError, AttributeError):
-        return STANDARD
+        return spec_from(given)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:      # a slip in a layout written by hand: never the standard rows instead
+        raise ValueError(f"{match_id}: match.json \"broadcast\" cannot be read: {type(e).__name__}: {e}") from e
 
 
 END_VIEW_ROWS = (540, 1080)     # the rows of the split layout that hold its two alliance views
@@ -320,13 +321,24 @@ BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
 
 def side_place(spec: Spec) -> SidePlace | None:
     """Where the layout draws its side views; None when it has none that can be read."""
-    return USUAL_SIDE_PLACE if spec == COMPOSITES["cmp2026"] else spec.side_place if spec.side_views else None
+    return USUAL_SIDE_PLACE if spec.side_place is None and is_cmp2026(spec) else spec.side_place if spec.side_views else None
+
+
+def plain(spec: Spec) -> Spec:
+    """The layout without what match.json may say about it for one event or match: where its side views are cut, and what changes later in the match. It stays
+    the same screen, so whoever asks which screen it is compares this."""
+    return replace(spec, side_place=None, later=None) if spec.side_place or spec.later else spec
+
+
+def is_composite(spec: Spec) -> bool:
+    """One of the fixed composite layouts."""
+    return plain(spec) in COMPOSITES.values()
 
 
 def is_cmp2026(spec: Spec) -> bool:
     """The Houston and California screen, also where its side views show another part of their cameras' pictures (the centre row
     differs from event to event) and match.json says so in broadcast.side_place."""
-    return (replace(spec, side_place=None) if spec.side_place else spec) == COMPOSITES["cmp2026"]
+    return plain(spec) == COMPOSITES["cmp2026"]
 
 
 def side_band(spec: Spec, pl: SidePlace) -> tuple[int, int]:
@@ -439,7 +451,7 @@ SMALL_BAR = (0, 940, 1920, 1080)      # what the small bar at the bottom covers,
 def camera_rows(spec: Spec) -> tuple[int, int]:
     """First and last row + 1 of the frame that show the one field camera, without rows a full-width bar covers; an even number of them. The
     field window is a part of it: above and below lie the rest of the flights and of the floor."""
-    if spec == COMPOSITES["cmp2026"]:
+    if spec.side_place is None and is_cmp2026(spec):
         return 0, SIDE_VIEW_ROWS[0]
     if spec.side_place and not spec.field_rows:          # the same kind of screen
         return 0, side_band(spec, spec.side_place)[0]

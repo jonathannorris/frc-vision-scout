@@ -196,7 +196,7 @@ def build(match_id: str):
     print(f"wrote {path}: {len(points)} points, {sum(len(l['uv']) for l in lines)} line samples")
     for k, v in sorted(tags.items()):
         print(f"  tag {k}: {v['n_detections']} detections, corner std {v['corner_std_px']:.2f}px, "
-              f"early-late {np.round(v['early_minus_late_px'], 2)}")
+              f"early-late {np.round(v['early_minus_late_px'], 2) if v['early_minus_late_px'] else 'not known (not read in both quarters)'}")
 
 
 # ============================================================================ automatic landmarks (new camera position)
@@ -350,72 +350,6 @@ def _initial_camera(pts):
     return Camera(rv, tv, f, f, 960.0, 270.0, np.zeros(N_DIST)), err
 
 
-def _line_score(img_g, cam, polarity_by_line, half=4, spacing=10.0):
-    """Mean contrast of the expected thin lines along their projections with this camera (higher = better aligned)."""
-    H, W = img_g.shape
-    tot, n_lines = 0.0, 0
-    occ = _occluders(cam)
-    for name, pol in polarity_by_line.items():
-        P = _line_xyz(name, 300)
-        uv = cam.project(P)
-        vals, last = [], None
-        for i in range(len(uv)):
-            u, v = uv[i]
-            if not (np.isfinite(u) and np.isfinite(v)) or not (half + 2 < u < W - half - 3 and half + 2 < v < H - half - 3):
-                continue
-            if last is not None and np.hypot(u - last[0], v - last[1]) < spacing:
-                continue
-            last = (u, v)
-            dpt = float(np.linalg.norm(P[i] - cam.center))
-            if any(dist < dpt and cv2.pointPolygonTest(hull, (float(u), float(v)), True) > -4 for _, hull, dist in occ):
-                continue
-            ui, vi = int(round(u)), int(round(v))
-            if name == "center_line":
-                prof = img_g[vi, ui - half:ui + half + 1]
-            else:
-                prof = img_g[vi - half:vi + half + 1, ui]
-            c = (prof.max() - np.median(prof)) if pol == "bright" else (np.median(prof) - prof.min())
-            vals.append(min(float(c), 60.0))
-        if len(vals) >= 5:
-            tot += float(np.mean(vals)) * min(1.0, len(vals) / 20)
-            n_lines += 1
-    return tot, n_lines
-
-
-def _scan_focal(img, pts):
-    """Planar tag targets leave focal length vs distance poorly determined. For each focal length on a grid, pose
-    from the point landmarks (all IPPE / SQPNP solutions), then score how well the guardrail tops, far floor edge and
-    centre line line up with thin bright/dark lines in the reference image. Returns the best camera."""
-    from .field import Camera, N_DIST
-
-    g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(float), (3, 3), 0)
-    obj = np.array([p["xyz"] for p in pts], np.float64)
-    im = np.array([p["uv"] for p in pts], np.float64)
-    pol = {k: v[1] for k, v in AUTO_LINES.items()}
-    best, table = None, []
-    for f in np.geomspace(700, 8000, 48):
-        K = np.array([[f, 0, 960.0], [0, f, 270.0], [0, 0, 1]])
-        sols = []
-        for flag in (cv2.SOLVEPNP_IPPE, cv2.SOLVEPNP_SQPNP):
-            try:
-                n, rvs, tvs, errs = cv2.solvePnPGeneric(obj, im, K, None, flags=flag)
-            except cv2.error:
-                continue
-            sols += [(rv.ravel(), tv.ravel(), float(np.ravel(e)[0])) for rv, tv, e in zip(rvs, tvs, errs)]
-        for rv, tv, err in sols:
-            R, _ = cv2.Rodrigues(rv)
-            if np.any((obj @ R.T + tv)[:, 2] <= 0) or err > 3.0:
-                continue
-            cam = Camera(rv, tv, f, f, 960.0, 270.0, np.zeros(N_DIST))
-            if cam.center[2] < 1.0:      # a broadcast camera is above the guardrail
-                continue
-            s, nl = _line_score(g, cam, pol)
-            table.append((round(float(f)), round(s, 1), nl, np.round(cam.center, 1).tolist(), round(err, 2), cam))
-            if best is None or s > best[0]:
-                best = (s, cam, err)
-    return best, table
-
-
 def _passes(imgs, fit_pts, cam, fit_kw, verbose=False, tag=""):
     """The trace-and-fit passes of build_auto (AUTO_PASSES) from camera `cam`. Returns (cam, lines, log rows, prob,
     free, final rms px)."""
@@ -554,6 +488,18 @@ def _pinned_start(fit_pts, trusted, pin):
     return cam, float(np.sqrt(np.mean(np.sum(r ** 2, 1)))) if len(r) else float("nan")
 
 
+def _reference_from(match_id: str, start: int, stop: int | None) -> dict | None:
+    """What the reference pictures and tags.json are read from: kept beside them, so that a match whose video, layout or match time was corrected does not get
+    the points of the old picture. None without a video: what is there is all there is."""
+    from .config import video_frame_step, video_path
+    from .layout import match_spec
+
+    p = video_path(match_id)
+    if not p.exists():
+        return None
+    return dict(video=p.name, bytes=p.stat().st_size, frame_step=video_frame_step(match_id), layout=match_spec(match_id).as_dict(), start=start, stop=stop)
+
+
 @TM.part("points and lines of the field")
 def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True, trusted=None,
                trusted_source: str | None = None, pin_free: tuple = (), fit_prior: str = "rectilinear") -> dict:
@@ -569,27 +515,31 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
     from . import field_geometry as G
 
     od, wd = out_dir(match_id), work_dir(match_id, "field")
-    tags_path = wd / "tags.json"
+    tags_path, from_path = wd / "tags.json", wd / "reference_from.json"
+    # Broadcasts often open on a crowd / wide shot: when the overlay stage found the match, only frames from the
+    # match itself are used (the field camera is then on the field), so "prematch" = the first ~10 s of the match.
+    start, stop = 0, None
+    sp = od / "overlay_summary.json"
+    if sp.exists():
+        ev = json.loads(sp.read_text()).get("events", {})
+        if ev.get("match_start") is not None:
+            start = max(0, int(ev["match_start"]))
+        if ev.get("match_end") is not None:
+            stop = int(ev["match_end"])
+    now = json.loads(json.dumps(_reference_from(match_id, start, stop)))
+    was = json.loads(from_path.read_text()) if from_path.exists() else None      # none: from before 27 Dec 2026, taken as it is
     if reuse_reference and tags_path.exists() and (od / "reference_field.png").exists() \
-            and (od / "reference_prematch.png").exists():
+            and (od / "reference_prematch.png").exists() and (was is None or now is None or was == now):
         med, pre = cv2.imread(str(od / "reference_field.png")), cv2.imread(str(od / "reference_prematch.png"))
         tags = {int(k): v for k, v in json.loads(tags_path.read_text()).items()}
     else:   # one streamed pass (every 30th frame, field view only); the samples are not kept on disk.
-        # Broadcasts often open on a crowd / wide shot: when the overlay stage found the match, only frames from the
-        # match itself are used (the field camera is then on the field), so "prematch" = the first ~10 s of the match.
-        start, stop = 0, None
-        sp = od / "overlay_summary.json"
-        if sp.exists():
-            ev = json.loads(sp.read_text()).get("events", {})
-            if ev.get("match_start") is not None:
-                start = max(0, int(ev["match_start"]))
-            if ev.get("match_end") is not None:
-                stop = int(ev["match_end"])
         with TM.part("reading the video for the fit"):
             frames, med, pre = build_reference(match_id, save_samples=False, start=start, stop=stop)
         with TM.part("looking for the tags"):
             tags = detect_tags(frames)
         tags_path.write_text(json.dumps({str(k): v for k, v in tags.items()}, indent=1))
+        if now is not None:
+            from_path.write_text(json.dumps(now, indent=1))
         del frames
     imgs = {"median": med, "prematch": pre}
     points = []
@@ -703,7 +653,7 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
     # most line samples explained within ALIGN_TOL px; near-ties (within 3 %) go to the lower fit rms
     top = max(h["align"]["total"] for h in hyps)
     near = [h for h in hyps if h["align"]["total"] >= 0.97 * top]
-    chosen = min(near, key=lambda h: h["rms"])
+    chosen = min(near, key=lambda h: (not np.isfinite(h["rms"]), h["rms"]))      # no rms (nan, nothing kept) is the worst, not the first
     cam_init, lines = chosen["start"], chosen["lines"]
     others = [h for h in hyps if h is not chosen]
     log.append(dict(step="chosen hypothesis", name=chosen["name"], alignment_total=chosen["align"]["total"],

@@ -38,10 +38,12 @@ def find(timer, ev: dict, fps: float) -> list[dict]:
     if not len(v):
         return []
 
-    def since(i: int) -> float:                              # s of the match gone when frame i's reading began
-        if v[i] == SS.TELEOP_S and f[i] < ev["teleop_start"]:      # 2:20 stands from the end of auto through the pause
-            return (ev["auto_end"] - ev["match_start"]) / fps
-        return SS._since_start(v[i], f[i] >= ev["teleop_start"] or v[i] > SS.AUTO_S, ev, fps)
+    pause = (ev["teleop_start"] - ev["auto_end"]) / fps
+
+    def since(i: int) -> float:                              # s of the match gone when frame i's reading began, by the clock alone: auto counts its 20 s
+        if v[i] == SS.TELEOP_S and f[i] < ev["teleop_start"]:      # 2:20 stands from the end of auto through the pause; also where a field's
+            return float(SS.AUTO_S)                                # clock took 23 s for auto (2026new_qm18, qm35): nothing is missing there
+        return SS.AUTO_S + pause + SS.TELEOP_S - v[i] if f[i] >= ev["teleop_start"] or v[i] > SS.AUTO_S else SS.AUTO_S - v[i]
     edge = np.r_[0, np.flatnonzero(v[1:] != v[:-1]) + 1]
     out = []
     for a, b in zip(edge[:-1], edge[1:]):

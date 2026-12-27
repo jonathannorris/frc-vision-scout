@@ -75,6 +75,7 @@ TAGS = {
     31: (0.008077, 3.745713, 0.552450, 0),
     32: (0.008077, 4.177513, 0.552450, 0),
 }
+WALL_TAGS = {"red": (13, 14, 15, 16), "blue": (29, 30, 31, 32)}      # on the alliance walls, two pairs each: what field.check_walls judges a fit by
 
 # ---- HUB [MANUAL 5.4], [DWG] sheet 3, [ACCEPT] ------------------------------------------------
 HUB_SIZE = 47.0 * IN             # 47 x 47 in footprint [MANUAL 5.4][DWG]

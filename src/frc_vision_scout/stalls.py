@@ -710,6 +710,11 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
             if e < r:
                 st["unseen"] = [int(e), int(r)]
                 out["unseen"].append([int(e), int(r)])
+            if e > hi:      # as for a rewind
+                st["note"] = "the cut runs past the period's end: not cut"
+                out["notes"].append(f"clock held at {hd['V']:g} from frame {hd['tick']}: cut {s}-{e} runs past the {name} period (ends {hi}); not cut")
+                out["stalls"].append({**st, "applied": False})
+                continue
             st["applied"] = True
             out["stalls"].append(st)
             out["cuts"].append([int(s), int(e)])

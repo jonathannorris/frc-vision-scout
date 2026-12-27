@@ -64,20 +64,34 @@ def _since_start(v: float, tele: bool) -> float:
     return AUTO_S + TELEOP_S - v if tele else AUTO_S - v
 
 
-def _lost(meta: dict) -> dict[str, float]:
-    """{period: s of it that are missing from the recording} (meta.json clock_gaps; the clock before and after each). Matches exported before
-    there were clock_gaps say only how much of the end the video lacks (match_window.bar.clock_vs_video_s)."""
-    ts, out = (meta.get("events") or {}).get("teleop_start"), {}
+def _gaps(meta: dict) -> list[tuple[int, dict[str, float]]]:
+    """[(first frame after a gap in the recording, {period: s of it that are missing})] from meta.json clock_gaps. What is missing ends where the new
+    reading begins and is missing_s long: the reading before the gap was on screen for a while, and that time was shown. (Over the end of auto missing_s
+    has the pause too, which is no part's time; so never from before the old reading.)"""
+    ts, out = (meta.get("events") or {}).get("teleop_start"), []
     for g in meta.get("clock_gaps") or []:
         v0, v1 = g["clock"]
         t1 = v1 > AUTO_S or (ts is not None and g["frame"] >= ts)
         t0 = v0 > AUTO_S or (t1 and v0 >= v1)
-        a, b, at = _since_start(v0, t0), _since_start(v1, t1), 0.0
+        a, b, at, by = _since_start(v0, t0), _since_start(v1, t1), 0.0, {}
+        if g.get("missing_s") is not None:
+            a = max(a, b - g["missing_s"])
         for p, s in LENGTH.items():
             k = min(b, at + s) - max(a, at)
             if k > 0:
-                out[p] = out.get(p, 0.0) + k
+                by[p] = k
             at += s
+        out.append((g["frame"], by))
+    return out
+
+
+def _lost(meta: dict) -> dict[str, float]:
+    """{period: s of it that are missing from the recording} (meta.json clock_gaps; the clock before and after each). Matches exported before
+    there were clock_gaps say only how much of the end the video lacks (match_window.bar.clock_vs_video_s)."""
+    out: dict[str, float] = {}
+    for _, by in _gaps(meta):
+        for p, k in by.items():
+            out[p] = out.get(p, 0.0) + k
     end = ((meta.get("match_window") or {}).get("bar") or {}).get("clock_vs_video_s") or 0
     if not meta.get("clock_gaps") and end >= END_S:
         out["shift6"] = min(end, LENGTH["shift6"])
@@ -211,9 +225,10 @@ def apply(meta: dict, frames: dict) -> tuple[dict, dict, list[str]]:
                     robots[s]["zone_seconds_by_period"].pop(p, None)
     m["robots"] = robots
     if frames.get("fuel"):
-        first = min((a for a, _ in spans), default=None)
-        if first is None:      # missing from the recording: the running number stands on nothing from the gap on
-            first = min(g["frame"] for g in meta["clock_gaps"])
+        # a part without a frame of its own is missing from the recording: the running number stands on nothing from its gap on, and without a gap
+        # (the video ends before the part) from the end of the match on
+        skipped = [p for p in gone if p not in at]
+        first = min([a for a, _ in spans] + [f for f, by in _gaps(meta) if any(p in by for p in skipped)], default=meta["events"]["match_end"])
         fr["fuel"] = {s: ([x for x in v if x[0] < first] + [[first, None]]) if v else v for s, v in frames["fuel"].items()}
     if "auto" in gone and (meta.get("auto") or {}).get("robots"):
         start = {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None, "not_shown_s": round(shown(meta)["auto"][1], 2)}

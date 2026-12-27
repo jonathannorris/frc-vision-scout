@@ -42,7 +42,7 @@ from scipy.optimize import least_squares
 
 from . import field_geometry as G
 from . import timing as TM
-from .config import DEFAULT_MATCH_ID, FIELD_VIEW, FRAME_W, out_dir
+from .config import DEFAULT_MATCH_ID, FIELD_VIEW, FRAME_W, out_dir, write_atomic
 
 FIELD_LENGTH, FIELD_WIDTH = G.FIELD_LENGTH, G.FIELD_WIDTH
 N_DIST = 3  # Kannala-Brandt k1..k3
@@ -684,7 +684,7 @@ COMPOSITE_LIMITS = dict(abs_log_aspect=0.06)
 # here, used in the fit or not: by what the miss means on the floor at the foot of that wall.
 WALL_MISS_MAX_IN = 6.0      # refused above this ...
 WALL_MISS_LOOK_IN = 4.0     # ... and named for a look above this
-WALL_TAGS = {"red": (13, 14, 15, 16), "blue": (29, 30, 31, 32)}
+WALL_TAGS = G.WALL_TAGS         # the season's: {} where the tags on the alliance walls have not been measured, and nothing is judged
 
 
 def wall_tag_points(pts: list[dict]) -> dict[int, tuple[float, float]]:
@@ -758,7 +758,7 @@ def composite_camera_limits(match_id: str) -> dict | None:
 
     spec = LAYOUT.match_spec(match_id)
     # "field_rows": the field picture is one of several drawn into the frame, also when the layout is written by hand into match.json (2026txcmp2)
-    return dict(COMPOSITE_LIMITS) if spec in LAYOUT.COMPOSITES.values() or spec is not None and spec.field_rows else None
+    return dict(COMPOSITE_LIMITS) if spec is not None and (LAYOUT.is_composite(spec) or spec.field_rows) else None
 
 
 class CalibrationRefused(RuntimeError):
@@ -1291,7 +1291,7 @@ def reuse_apply(match_id: str, meas: dict, check: dict) -> dict:
     d = json.loads(calibration_path(from_match).read_text())
     d["reused_from"] = from_match
     d["reuse_check"] = check
-    calibration_path(match_id).write_text(json.dumps(d, indent=1, default=float))
+    write_atomic(calibration_path(match_id), json.dumps(d, indent=1, default=float))
     return check
 
 
@@ -1373,7 +1373,7 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
         (od / "calibration_refused.json").write_text(json.dumps(cal, indent=1, default=float))
         raise CalibrationRefused(f"{match_id}: calibration refused: " + "; ".join(problems) +
                                  f" (fit kept in {od / 'calibration_refused.json'}, look at calibration_overlay.png)")
-    calibration_path(match_id).write_text(json.dumps(cal, indent=1, default=float))
+    write_atomic(calibration_path(match_id), json.dumps(cal, indent=1, default=float))
     print(json.dumps({k: summ[k] for k in ("all", "far_half(y<W/2)", "near_half(y>=W/2)")}, indent=1))
     print("camera", json.dumps(cam.to_dict()))
     return cal

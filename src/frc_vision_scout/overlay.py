@@ -34,6 +34,7 @@ import pandas as pd
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import bar_video
 from . import config as cfg
+from . import interlace
 from . import timing as TM
 from .seasons import game
 from .video import iter_frames
@@ -585,8 +586,8 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # auto: first frame showing 0:19
     i19 = _first_run(t == game.AUTO_S - 1)
     i219_any = _first_run(t == game.TELEOP_S - 1)
-    if i19 is not None and i219_any is not None and i19 > i219_any:
-        # the only 0:19 is teleop's: the video starts after 0:19 of auto (a recording that begins mid-auto)
+    if i219_any is not None and (i19 is None or i19 > i219_any):
+        # no 0:19 but teleop's, or not even that one (the bar was gone or stood still then): the video starts after 0:19 of auto (a recording that begins mid-auto)
         i19 = _late_auto_start(t, fr, i219_any)
         if i19 is not None:
             ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
@@ -660,7 +661,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     if step == 1:
         from .seasons.y2026 import shots_detect
 
-        if shots_detect.shared_enabled():   # FRC_SHARE_BLOBS: shots blobs from this video pass
+        if shots_detect.shared_enabled() and not interlace.parts(match_id):   # FRC_SHARE_BLOBS: shots blobs from this video pass, whose frames keep an interlaced picture's stripes
             share = shots_detect.BlobCollector(match_id)
     complete = False
 
@@ -716,7 +717,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     raw_cols = [c + "_raw" for c in VALUE_COLS] + ["red_arrow_raw", "blue_arrow_raw"]
     extra = ["bar", "red_arrow_score", "blue_arrow_score"]
     out = df[COLUMNS + raw_cols + extra]
-    out.to_csv(od / "overlay.csv", index=False, float_format="%.4g")
+    part = "" if step == 1 else f"_step{step}"      # a sampled read goes to files of its own: every later stage takes overlay.csv for one row per frame
+    tmp = od / f".overlay{part}.csv.tmp"
+    out.to_csv(tmp, index=False, float_format="%.4g")
+    tmp.replace(od / f"overlay{part}.csv")
 
     summary = build_summary(df, ev, team_reads, step, elapsed)
     if by_clock is not None:   # key only present when no shift was read
@@ -735,8 +739,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
         if verbose:
             print("WARNING: the video skips match time:", gaps, flush=True)
     apply_match_teams(match_id, summary, verbose)
-    with open(od / "overlay_summary.json", "w") as fh:
-        json.dump(summary, fh, indent=2)
+    cfg.write_atomic(od / f"overlay_summary{part}.json", json.dumps(summary, indent=2))
     if step == 1:
         from .seasons.y2026 import results_screen
 
@@ -836,7 +839,7 @@ def _no_bar_teams(match_id: str, read: dict) -> bool:
 
     if any(x is not None for al in ("red", "blue") for x in (read or {}).get(al) or []):
         return False
-    return LAYOUT.match_spec(match_id) in LAYOUT.COMPOSITES.values()
+    return LAYOUT.is_composite(LAYOUT.match_spec(match_id))
 
 
 def apply_match_teams(match_id: str, summary: dict, verbose: bool = True) -> None:
@@ -968,7 +971,7 @@ def require_events(match_id: str = DEFAULT_MATCH_ID, keys: tuple[str, ...] = REQ
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--match", default=DEFAULT_MATCH_ID)
-    ap.add_argument("--step", type=int, default=1)
+    ap.add_argument("--step", type=int, default=1, help="only every so many frames, to look at: written to overlay_step<n>.csv and overlay_summary_step<n>.json, which no stage reads")
     ap.add_argument("--fast", default=None, help="sets FRC_OVERLAY_FAST (unset = on; '0' = the original code)")
     a = ap.parse_args()
     if a.fast is not None:

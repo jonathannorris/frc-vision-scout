@@ -951,7 +951,8 @@ def trim_one(mid: str, dry_run: bool = False) -> dict:
 def install_one(mid: str, src: Path, dry_run: bool = False) -> dict:
     """one staged match (src/<mid>/meta.json + frames.json, written by dashboard_export.export_match elsewhere) in
     place of the published folder: the window rule is applied again (a staged export is already within it, so
-    nothing changes; an older one is trimmed here) and the two files replace the published folder whole"""
+    nothing changes; an older one is trimmed here) and the two files replace the published folder whole. Not
+    installed: a v1 match that lost its late fuel, and a match without a window over a published one that has it"""
     from .dashboard_export import swap_in, write_json
     s = Path(src) / mid
     meta = json.loads((s / "meta.json").read_text())
@@ -961,6 +962,9 @@ def install_one(mid: str, src: Path, dry_run: bool = False) -> dict:
     m, fr, info = match_trim(meta, frames)
     d = _dash_dir() / mid
     old = json.loads((d / "meta.json").read_text()) if (d / "meta.json").is_file() else None
+    pub = (old or {}).get("match_window") or {}
+    if not info["applied"] and (info.get("v1_dropped") or pub.get("rule") and pub.get("applied", True)):
+        return {"match": mid, "event": m.get("event_key"), "applied": False, "reason": info.get("reason", ""), "changed": False}
     teams = lambda x: ";".join(f"{k}:{(v or {}).get('team')}" for k, v in sorted((x.get("robots") or {}).items()))
     rep = {"match": mid, "event": m.get("event_key"), "applied": True, "reason": "", "changed": True,
            "replaces_published": old is not None, "window_applied": info["applied"],
@@ -1095,6 +1099,10 @@ def main(argv=None) -> int:
     if a.cmd == "retrim":
         if pre.resolve() == dd.resolve():
             ap.error("--pretrim is the published folder itself")
+        if a.to and Path(a.to).resolve() == pre.resolve():
+            ap.error("--to is the --pretrim folder: the untrimmed copies would be replaced")
+        if a.to and Path(a.to).resolve() == dd.resolve():
+            ap.error("--to is the published folder: leave --to out to write there and rebuild the index")
         listed = lambda q: not q.name.startswith(".") and (q / "meta.json").is_file() and (q / "frames.json").is_file()
         ids = a.match or sorted(q.name for q in pre.iterdir() if listed(q) and listed(dd / q.name))
         missing = [m for m in ids if not listed(pre / m)]
@@ -1175,7 +1183,7 @@ def main(argv=None) -> int:
         idx = write_index()
         print(f"index: {len(idx['matches'])} matches, {len(idx['teams'])} teams; season "
               f"{(idx.get('season') or {}).get('version')}, season_matches {(idx.get('season_matches') or {}).get('version')}")
-    return 1 if any(str(r.get("reason", "")).startswith("error") for r in reps) else 0
+    return 1 if any(str(r.get("reason", "")).startswith("error") for r in reps) or a.cmd == "install" and skipped else 0
 
 
 if __name__ == "__main__":

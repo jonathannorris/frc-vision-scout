@@ -26,6 +26,7 @@ TAGS = {                                       # [WPILIB]
     17: (4.073906, 3.306318, 0.308102, 240), 18: (3.657600, 4.025900, 0.308102, 180), 19: (4.073906, 4.745482, 0.308102, 120),
     20: (4.904740, 4.745482, 0.308102, 60), 21: (5.321046, 4.025900, 0.308102, 0), 22: (4.904740, 3.306318, 0.308102, 300),
 }
+WALL_TAGS: dict = {}                           # no tags hang in pairs on the alliance walls: field.check_walls has nothing to judge
 REEF_BLUE, REEF_RED = ((TAGS[18][0] + TAGS[21][0]) / 2, CENTER_Y), ((TAGS[7][0] + TAGS[10][0]) / 2, CENTER_Y)      # [TAGS]
 REEF_APOTHEM = (TAGS[21][0] - TAGS[18][0]) / 2                                                                    # [TAGS] 0.83 m
 REEF_H = 1.8                                   # [LOOK] top of the pipes

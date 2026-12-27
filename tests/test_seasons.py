@@ -22,6 +22,9 @@ for name in game.LAYOUTS:
     s = L.COMPOSITES[name]; c = L.normalise(frame, s)
     assert L.spec_from(s.as_dict()) == s and c.shape == frame.shape and V.layout_views(s)["name"] == "split"
     out["layouts"][name] = [int((c[:540] == frame[s.field_y0:s.field_y0 + 540]).all(axis=(1, 2)).sum()), len(L.over_views(s))]
+cam = field._look_at_camera([G.CENTER_X, -4.9, 3.6], [G.CENTER_X, G.CENTER_Y, 0.0], 1120.0)
+seen = [dict(key=f"tag{t}_{k}", uv=cam.project(G.tag_corners(t)[k][None])[0].tolist()) for t in sorted(G.TAGS)[:16] for k in ("tl", "tr", "br", "bl")]
+out["walls"] = [field.check_walls(cam, seen, np.full((540, 1920, 3), 90, np.uint8))[0], list(field.WALL_TAGS)]
 for m in ("2026onwat_qm1", "2025oncmp1_qm9", "2024oncmp1_qm6", "qm31"):
     try: check_match(m); out[m] = True
     except ValueError: out[m] = False
@@ -40,7 +43,7 @@ def test_2026_is_the_default():
     d = season()
     assert (d["name"], d["auto"], d["teleop"], d["size"], d["tags"]) == ("REBUILT", 20, 140, [16.541, 8.069], 32)
     assert d["2026onwat_qm1"] and d["qm31"] and not d["2025oncmp1_qm9"] and not d["2024oncmp1_qm6"]
-    assert len(d["zones"]) == 5 and d["boxes"] == 2 and d["layouts"] == {}
+    assert len(d["zones"]) == 5 and d["boxes"] == 2 and d["layouts"] == {} and d["walls"][1] == ["red", "blue"]
     assert d["stages"][1:] == [["track", "shots", "fuel", "figures", "export", "trim"], ["overlay", "detect", "track", "shots", "fuel", "render"]]
 
 
@@ -48,6 +51,7 @@ def test_2025():
     d = season(2025)
     assert (d["name"], d["auto"], d["teleop"], d["size"], d["tags"]) == ("REEFSCAPE", 15, 135, [17.548, 8.052], 22)
     assert d["2025oncmp1_qm9"] and not d["2026onwat_qm1"]
+    assert d["walls"] == [[], []]           # 2026's tags 13 to 32 are not asked for: tag 29 does not exist, 13 to 16 hang elsewhere
     # the field window but the bar's rows 90-127; the graphic over the middle falls in two when the views change places
     assert d["layouts"] == {"reef_split": [502, 1], "reef_split_swapped": [502, 2]}
 
@@ -55,7 +59,7 @@ def test_2025():
 def test_2024():
     d = season(2024)
     assert (d["name"], d["auto"], d["teleop"], d["size"], d["tags"]) == ("CRESCENDO", 15, 135, [16.541, 8.211], 16)
-    assert d["layouts"] == {"stage_split": [540, 1]} and d["boxes"] == 0
+    assert d["layouts"] == {"stage_split": [540, 1]} and d["boxes"] == 0 and d["walls"] == [[], []]
     assert d["stages"] == [["precheck", "overlay", "calibration", "detect", "track"], ["track"], ["overlay", "detect", "track"]]      # ends with the tracks
 
 

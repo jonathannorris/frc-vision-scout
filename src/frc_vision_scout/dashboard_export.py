@@ -1000,6 +1000,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         from .seasons.y2026 import standstill as SS
 
         ovd, osum = SS.apply(ovd, src.get("overlay_summary.json") or {}, src["bar_mended.json"])
+        ovd = ovd if fm.empty else {k: fm.hold_list(v) for k, v in ovd.items()}      # the mended values end at a cut: the frames in it hold them
         src = {**src, "overlay_summary.json": osum}
     overlay_steps = {k: steps(v) for k, v in ovd.items() if k in cols}
 

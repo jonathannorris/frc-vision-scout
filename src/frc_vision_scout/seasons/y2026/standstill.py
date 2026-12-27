@@ -272,7 +272,7 @@ def write(folder, ov, changes: list, stretches: list[dict], balls: dict, to_vide
     f = ov.index.to_numpy()
     r = np.zeros(len(f), bool)
     for s in stretches:
-        r |= (f >= s["from"]) & (f <= s["last"])
+        r |= (f >= s.get("since", s["from"])) & (f <= s["last"])          # also the moment between two joined stretches: the fuel is mended there, too
     for c in COLUMNS:
         if c not in ov:
             continue

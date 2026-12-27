@@ -4,7 +4,7 @@ Frame: origin at the blue ALLIANCE WALL's right-hand corner as seen from the blu
 stations, +x toward the red alliance wall, +y to the left (seen from blue), z up.
 
 Every season's field.py gives FIELD_LENGTH, FIELD_WIDTH, CENTER_X, CENTER_Y, GUARDRAIL_H, TAG_SIZE, TAGS (id -> x, y, z, yaw and, for a tag
-that leans, pitch), SOURCES, elements(), zone_bounds(), SOLIDS, LOW, HIDES_TO and landmark(); 2026's has the hub, bumps, trenches, towers, depots and
+that leans, pitch), WALL_TAGS, SOURCES, elements(), zone_bounds(), SOLIDS, LOW, HIDES_TO and landmark(); 2026's has the hub, bumps, trenches, towers, depots and
 outposts as well, which only the scoring stages and the site's field drawing use.
 """
 from __future__ import annotations

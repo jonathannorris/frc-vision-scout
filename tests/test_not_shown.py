@@ -136,6 +136,39 @@ def test_missing_from_the_recording():
     assert NS._lost({"events": {"teleop_start": 230}, "clock_gaps": [{"frame": 235, "clock": [15.0, 128.0], "missing_s": 27.0}]}) == {"auto": 15.0, "shift1": 10.0, "shift2": 2.0}
 
 
+def test_the_second_shown_before_a_gap_is_not_missing():
+    """Both cases made with clock_gap.find on a drawn clock: 5 of the transition's 10 s and 12 of a shift's 25 s are missing, not 6 and 13."""
+    gap = {"frame": 270, "clock": [138.0, 132.0], "missing_s": 5.0}
+    assert NS.wholly(_bare(ALL, clock_gaps=[gap])) == [] and NS.partly(_bare(ALL, clock_gaps=[gap])) == {"shift1": 5.0}
+    gap = {"frame": 650, "clock": [98.0, 85.0], "missing_s": 12.0}
+    assert NS.wholly(_bare(ALL, clock_gaps=[gap])) == [] and NS.partly(_bare(ALL, clock_gaps=[gap])) == {"shift3": 12.0}
+
+
+def _fuel(monkeypatch, tmp_path, shifts, **more):
+    """apply() on a match that lacks parts: R1's running fuel afterwards"""
+    m, fr = _match(monkeypatch, tmp_path)
+    n = m["events"]["match_end"]
+    m.update(shift_changes=[{"frame": f, "shift": k} for k, f in shifts], **more)
+    fr["fuel"] = {**fr["fuel"], "R1": [[f, f // 10] for f in range(MS, n, 5)]}
+    a, b, gone = NS.apply(m, fr)
+    return gone, b["fuel"]["R1"], n
+
+
+def test_running_fuel_ends_at_the_gap_that_took_the_part(monkeypatch, tmp_path):
+    TSH = [(1, TS), (2, TS + 10), (4, TS + 35), (5, TS + 60), (6, TS + 85)]      # one frame a second; shift 3 has no frame
+    gaps = [{"frame": TS + 4, "clock": [138.0, 135.0], "missing_s": 3.0}, {"frame": TS + 35, "clock": [106.0, 80.0], "missing_s": 25.0}]
+    gone, fuel, _ = _fuel(monkeypatch, tmp_path, TSH, clock_gaps=gaps)
+    assert gone == ["shift3"] and fuel[-1] == [TS + 35, None] and fuel[-2][0] > TS + 28      # not at the short gap before it
+
+
+def test_a_video_that_ends_before_the_end_game(monkeypatch, tmp_path):
+    """an export from before clock_gaps: only match_window.bar says how much of the end is missing"""
+    m, _ = _match(monkeypatch, tmp_path / "a")
+    win = {**m["match_window"], "bar": {**(m["match_window"].get("bar") or {}), "clock_vs_video_s": 40.0}}
+    gone, fuel, n = _fuel(monkeypatch, tmp_path / "b", [(1, TS), (2, TS + 10), (3, TS + 35)], match_window=win)
+    assert gone == ["shift6"] and fuel[-1] == [n, None] and fuel[-2][1] is not None
+
+
 def _dark(mid, periods, fuel=50, auto=6, tele=44):
     r = _meta(mid, True, passes=4)
     for x in r["tables"]["scouting_summary"]:

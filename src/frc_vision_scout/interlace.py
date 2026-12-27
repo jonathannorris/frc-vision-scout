@@ -6,7 +6,7 @@ throughout, and the field camera, not the alliance views, of McMaster, Waterloo 
 
 video._iter_raw and video.read_frame pass every frame through undo() when parts(match) names rows. A part is a camera picture of the broadcast layout: the field
 camera, or the two alliance views below it. Whether a part is woven is measured once per match on the video itself (view_balls.row_comb over PAIRS pairs of
-frames, median over COMB) and kept in work/<match>/interlace.json with the video's name and size. A match without woven parts gets its frames untouched: the
+frames, median over COMB) and kept in work/<match>/interlace.json with the video's name and size and the rows measured: a corrected layout is measured again. A match without woven parts gets its frames untouched: the
 same array, so every output stays byte for byte the same. FRC_DEINTERLACE=0 switches it off.
 
 undo() is the method of ffmpeg's bwdif filter (first half picture, one frame out for one in): the even rows stay as they are; an odd row is wanted at their instant
@@ -85,17 +85,25 @@ def measure(match_id: str) -> dict[str, float | None]:
     return out
 
 
-@lru_cache(maxsize=8)
-def _known(match_id: str, video: str, size: int) -> tuple[tuple[int, int], ...]:
-    from .config import WORK_DIR
-    from .layout import match_spec
+def _same(d: dict, video: str, size: int, rows: dict) -> bool:
+    """whether a kept measurement is of this file and these rows (one from before 27 Dec 2026 does not say the rows, and is taken)"""
+    return (d["video"], d["bytes"]) == (video, size) and d.get("rows", _plain(rows)) == _plain(rows)
 
-    f = WORK_DIR / match_id / "interlace.json"
+
+def _plain(rows: dict) -> dict:
+    return {p: [list(a), list(b)] for p, (a, b) in rows.items()}
+
+
+@lru_cache(maxsize=8)
+def _known(match_id: str, video: str, size: int, parts_: tuple) -> tuple[tuple[int, int], ...]:
+    from .config import WORK_DIR
+
+    f, rows = WORK_DIR / match_id / "interlace.json", dict(parts_)
     try:
         d = json.loads(f.read_text())
-        assert (d["video"], d["bytes"]) == (video, size)
+        assert _same(d, video, size, rows)
     except (OSError, ValueError, KeyError, AssertionError):
-        d = {"video": video, "bytes": size, "comb": measure(match_id)}
+        d = {"video": video, "bytes": size, "rows": _plain(rows), "comb": measure(match_id)}
         d["woven"] = [p for p, c in d["comb"].items() if c is not None and c > COMB]
         if d["woven"]:
             print(f"{match_id}: interlaced picture ({', '.join(d['woven'])}), undone in every frame", flush=True)
@@ -106,19 +114,19 @@ def _known(match_id: str, video: str, size: int) -> tuple[tuple[int, int], ...]:
             os.replace(t, f)
         except OSError:
             pass                    # a folder that cannot be written: measured again next time
-    rows = layout_parts(match_spec(match_id))
     return tuple(rows[p][0] for p in d["woven"] if p in rows)
 
 
 def parts(match_id: str) -> tuple[tuple[int, int], ...]:
     """Rows (y0, y1) of the file's frames that are woven from two instants; () for nearly every match."""
     from .config import video_path
+    from .layout import match_spec
 
     if not enabled():
         return ()
     p = video_path(match_id)
     try:
-        return _known(match_id, p.name, p.stat().st_size)
+        return _known(match_id, p.name, p.stat().st_size, tuple(layout_parts(match_spec(match_id)).items()))
     except OSError:                 # no video: whoever reads it will say so
         return ()
 
@@ -129,6 +137,7 @@ PLAIN = 0.8                # a comb under this is a normal picture's without a d
 def plain(match_id: str, part: str = "field") -> bool:
     """Has parts() measured this part of the match's video, and was it a normal picture without a doubt?"""
     from .config import WORK_DIR, video_path
+    from .layout import match_spec
 
     if not enabled():
         return False
@@ -136,7 +145,7 @@ def plain(match_id: str, part: str = "field") -> bool:
     try:
         d, p = json.loads((WORK_DIR / match_id / "interlace.json").read_text()), video_path(match_id)
         c = d["comb"].get(part)
-        return (d["video"], d["bytes"]) == (p.name, p.stat().st_size) and c is not None and c < PLAIN
+        return _same(d, p.name, p.stat().st_size, layout_parts(match_spec(match_id))) and c is not None and c < PLAIN
     except (OSError, ValueError, KeyError):
         return False
 

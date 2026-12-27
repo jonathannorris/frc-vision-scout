@@ -25,6 +25,27 @@ def test_the_field_picture_jumps_and_the_lower_half_shows_other_cameras():
     assert C.compare(a, b, 540)["warning"] == "the lower half shows other cameras at the end" and C.compare(a, b, None)["warning"] is None
 
 
+def test_a_lower_half_that_goes_black():
+    a, b = picture(1), picture(1)
+    b[540:] = 0
+    assert C.compare(a, b, 540)["warning"] == "the lower half shows no picture at the end" and C.compare(a, b, 540)["lower_same"] is None
+    assert C.compare(b, b, 540)["warning"] is None
+
+
+def test_a_video_that_lacks_the_end_is_not_looked_at(monkeypatch, tmp_path):
+    import json
+
+    from frc_vision_scout import config, layout, video
+
+    (tmp_path / "2026x_qm1").mkdir()
+    (tmp_path / "2026x_qm1" / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 0, "match_end": 4920}}))
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(config, "use_match", lambda m: 30.0)
+    monkeypatch.setattr(video, "iter_frames_selected", lambda m, f: [(i, np.dstack([picture(1)] * 3)) for i in f if i < 4000])      # match_end was reckoned from the clock
+    r = C.look("2026x_qm1")
+    assert r["warning"] is None and "lacks the last seconds" in r["note"]
+
+
 def test_the_match_list_says_it():
     from frc_vision_scout import batch as B
 

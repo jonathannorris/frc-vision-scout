@@ -137,3 +137,13 @@ def test_a_clock_that_skips_the_first_teleop_value():
     f138 = t.index(138.0)
     assert ev["match_start"] == 60 and ev["auto_end"] == t.index(0.0) and ev["teleop_start"] == f138 - 60 and ev["match_end"] == f138 + 138 * n
     assert "not read" in ev["clock_only_note"]
+
+
+def test_a_video_that_starts_in_auto_and_lost_0_19_of_teleop_too():
+    """the bar gone for the last 20 s: with no 0:19 anywhere the match had no start, though auto's countdown was read from 0:12 on"""
+    ov, _, _, _ = B.build()
+    ov = ov[ov.frame >= 230].assign(frame=lambda d: d.frame - 230, shift_num=np.nan).reset_index(drop=True)      # 0:12 comes up at frame 240 of the match
+    whole = OV.derive_phases(ov)[1]
+    ov.loc[ov.timer_s == 19, "timer_s"] = np.nan
+    e = OV.derive_phases(ov)[1]
+    assert e["match_start"] == whole["match_start"] == -230 and "video starts during auto" in e["match_start_note"] and e["teleop_start"] == whole["teleop_start"]
