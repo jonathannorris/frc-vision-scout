@@ -134,6 +134,20 @@ def test_the_export_reads_the_same_bar(tmp_path):
     assert osum["final"] == 1 and [c["frame"] for c in osum["shift_changes"]] == [c["frame"] for c in changes]
 
 
+def test_the_export_shows_no_step_back_between_two_stretches(tmp_path):
+    """the clock moves for a moment, the fuel perhaps not: one catch-up over both stretches, so the frames between them are mended as well (2026onham_qm33: 94, then 68)"""
+    a, b, c = TS + 900, TS + 1200, TS + 1500
+    shots = np.arange(TS + 400, TS + 1050, 10)
+    o, ch = _bar(shots, [(a, c)])
+    o.loc[b:c - 1, "timer_s"] = np.r_[100, np.full(c - b - 1, 99)].repeat([30] + [1] * (c - b - 1))[:c - b].astype(float)      # 1:40 for a second, then 1:39 held
+    s = SS.find(o.timer_s, EV, F)
+    assert len(s) == 2 and s[1]["since"] == s[0]["from"] == a
+    m, changes = SS.mend(o, ch, EV, F, s)
+    SS.write(tmp_path, m, changes, [x | {"last": x["to"]} for x in s], {"red": 1, "blue": 0}, lambda f: f)
+    got, _ = SS.apply({"red_fuel": [int(v) for v in o.red_fuel]}, {}, json.loads((tmp_path / SS.FILE).read_text()))
+    assert np.diff(got["red_fuel"]).min() >= 0 and got["red_fuel"] == [int(v) for v in m.red_fuel]
+
+
 def test_switch(monkeypatch):
     monkeypatch.delenv("FRC_BAR_STANDSTILL", raising=False)
     assert SS.enabled()
