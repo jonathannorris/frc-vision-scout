@@ -4,6 +4,7 @@ Used by shots.py; streams the video (a rolling buffer of 2*H+1 binary masks, ~15
 
 Per frame t (top half of the broadcast, the fixed field camera):
   Y_t      = yellow mask (fuel hue 19-34 in OpenCV units; the orange shirts are hue 7-11), opened 2x2
+             (each 2x2 opening moves the mask 1 px right and down: see CENTRE_ENV)
   BG_t     = pixels yellow in >= BG_MIN of the 2H+1 frames t-H..t+H (temporal majority = static yellow:
              floor balls at rest, the yellow wall logo, the floor tape)
   M_t      = Y_t AND NOT dil(BG_t)
@@ -18,6 +19,7 @@ Linking: triplets of smoothly moving blobs in consecutive frames, chained, with 
 """
 from __future__ import annotations
 
+import contextlib
 from collections import deque
 
 import cv2
@@ -212,9 +214,44 @@ def above_window_rows(match_id: str) -> int:
     return above_rows(match_spec(match_id))
 
 
+# The two 2x2 openings move every blob right and down (found 26 Dec 2026). OpenCV takes the anchor (1, 1) of an even kernel for the erosion and
+# for the dilation, so one opening gives the right shape one pixel too far along both axes; the yellow mask is opened once (the background is made
+# of the same moved masks) and the moving yellow once more: 2 px in u and 2 px in v. shots_gpu.py does the same on purpose. The alliance views'
+# search (view_balls.py, balls.blood) opens 3x3 and moves nothing.
+# FRC_SHOTS_BLOB_CENTRE=1 (off by default) takes the 2 px off again. It is done here, on what detect_blobs hands out, whichever way the blobs were found (OpenCV,
+# card, score-bar pass, detector's pass, kept file): the linker and the fits, in Python and in Blood, get the same corrected positions, and
+# the stored files keep the positions as found, so kept sightings serve both settings without the video. Number, area, width and height
+# of the blobs stay. A blob cut by the picture's edge is moved by 1 px only along that axis and comes out 1 px too far the other way.
+CENTRE_ENV = "FRC_SHOTS_BLOB_CENTRE"
+_opened_px = 2.0   # both axes
+
+
+def centre_enabled() -> bool:
+    import os
+
+    v = os.environ.get(CENTRE_ENV, "").strip().lower()
+    if v in ("", "0", "off", "false", "no"):
+        return False
+    if v in ("1", "on", "true", "yes"):
+        return True
+    raise ValueError(f"{CENTRE_ENV}={v!r}: use 1/on or 0/off")
+
+
 def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
-    """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming). With FRC_KEEP_SIGHTINGS=1 they are
-    also written to KEPT_FILE; a match whose video is gone is read from there."""
+    """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming), at the pixels where the fuel is with FRC_SHOTS_BLOB_CENTRE=1,
+    else 2 px right of and below it."""
+    found = _found_blobs(match_id, f_start, f_stop, progress)
+    if not centre_enabled():
+        yield from found
+        return
+    with contextlib.closing(found):       # a caller that stops early ends the search's threads, as "yield from" does
+        for f, bl in found:
+            yield f, [(u - _opened_px, v - _opened_px, a, w, h) for u, v, a, w, h in bl]
+
+
+def _found_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
+    """detect_blobs with the positions as found. With FRC_KEEP_SIGHTINGS=1 they are also written to KEPT_FILE; a match whose video is gone is read
+    from there."""
     got = load_kept(match_id, f_start, f_stop) if keep_enabled() or _video_gone(match_id) else None
     if got is not None:
         print(f"  blobs: kept ones ({KEPT_FILE})", flush=True)

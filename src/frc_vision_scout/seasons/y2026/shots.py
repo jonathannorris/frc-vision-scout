@@ -988,6 +988,8 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
         stats["blob_area_max"] = int(amax)
     if _sd.area_auto():        # FRC_SHOTS_AREA_MAX unset / auto (experiments 69-70): what the camera fit decided
         stats["blob_area_auto"] = _sd.auto_area_info(match_id)
+    if _sd.centre_enabled():   # FRC_SHOTS_BLOB_CENTRE: positions without the 2 px of the openings
+        stats["blob_centre"] = True
     seam = seam_mode(match_id)
     if seam != "off":   # FRC_SHOTS_SEAM_MERGE (experiment 72)
         stats["seam_merge"] = seam
