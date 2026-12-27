@@ -101,6 +101,20 @@ def test_a_kept_answer_of_another_file_is_not_used(match, tmp_path):
     assert interlace.parts(name) == (FIELD, VIEWS)
 
 
+def test_a_corrected_layout_is_measured_again(match, tmp_path):
+    """interlace.json measured on the split layout's rows says nothing about another layout's; the rows undone follow the layout in the same process, too"""
+    name, _ = match([woven(i) for i in range(40)])
+    assert interlace.parts(name) == (FIELD, VIEWS)
+    out = tmp_path / "out" / name
+    out.mkdir(parents=True, exist_ok=True)
+    f = tmp_path / "work" / name / "interlace.json"
+    d = json.loads(f.read_text())
+    f.write_text(json.dumps({**d, "woven": [], "comb": dict.fromkeys(d["comb"], 0.5)}))      # as if the wrong rows had looked normal
+    (out / "match.json").write_text(json.dumps({"broadcast": {"field_y0": 160, "bar": "small_top", "bar_swap": True, "end_views": False}}))
+    assert interlace.parts(name) == ((0, 704), (704, 1080)) and not interlace.plain(name)
+    assert json.loads(f.read_text())["rows"]["field"][0] == [0, 704]
+
+
 def test_a_picture_known_to_be_normal_is_not_measured_again(match, tmp_path, monkeypatch):
     from frc_vision_scout.seasons.y2026 import view_balls as V
 
