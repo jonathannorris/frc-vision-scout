@@ -197,3 +197,79 @@ def test_doubted_reads_are_votes_only():
     assert _cls2(T, d + [_read(70, 2.0, 11)], _votes())["R1"] == "h"
     assert _cls2(T, [{**_read(50, 2.0, 12), "doubt": 1}, _read(60, 2.0, 11)], _votes())["R1"] == "h"   # and contradict nothing
     assert set(IC.grade(T, d, None, joins={}).query("slot == 'R1'").cls) == {"b"}   # rules 1 as before
+
+
+# ------------------------------------------------------------------ lone reads (FRC_IDENTITY_LONE_READ, 26 Dec 2026)
+def _pics(slot, frames, team, other=0.3, own=0.8):
+    """One picture of a red robot at each frame that looks like team (11, 12 or 13)."""
+    s = {t: own if t == team else other for t in (11, 12, 13)}
+    return pd.DataFrame([dict(frame=f, slot=slot, s0=s[11], s1=s[12], s2=s[13], t0=11, t1=12, t2=13) for f in frames], columns=IC.PIC_COLS)
+
+
+def _lone(reads, pics, n=1200, M=None):
+    G = IC.grade(_tracks(n), reads, M, joins={}, votes=pd.DataFrame(columns=IC.VOTE_COLS), pics=pics)
+    return G[G.slot == "R1"].set_index("frame").cls
+
+
+def test_lone_read_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("FRC_IDENTITY_LONE_READ", raising=False)
+    assert not IC.lone_reads()
+    monkeypatch.setenv("FRC_IDENTITY_LONE_READ", "1")
+    assert IC.lone_reads()
+    monkeypatch.setenv("FRC_IDENTITY_LONE_READ", "maybe")
+    try:
+        IC.lone_reads()
+        raise AssertionError("a typing mistake must not pass")
+    except ValueError:
+        pass
+    c = _lone([_read(50, 2.0, 11), _read(60, 2.0, 11), _read(600, 2.0, 12)], None)
+    assert c[60] == "b" and set(c[61:]) == {"g"}      # today: one contrary read, no read of its own after it
+
+
+def test_lone_read_between_pictures_of_the_team_counts_for_nothing():
+    r = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(600, 2.0, 12)]
+    assert set(_lone(r, _pics("R1", range(5, 1200, 30), 11))) == {"b"}
+    assert set(_lone(r + [_read(615, 2.0, 12)], _pics("R1", range(5, 1200, 30), 11))) == {"b"}      # half a second later: the same look
+
+
+def test_lone_read_far_from_the_pictures_costs_the_time_between_them():
+    r = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(600, 2.0, 12), _read(1000, 2.0, 11), _read(1100, 2.0, 11)]
+    c = _lone(r, _pics("R1", [*range(5, 500, 30), *range(700, 1200, 30)], 11))
+    assert c[485] == "b" and set(c[486:699]) == {"g"} and c[700] == "b"
+
+
+def test_exchange_shown_by_one_read_stays_unknown():
+    r = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(600, 2.0, 12)]
+    P = pd.concat([_pics("R1", range(5, 500, 30), 11), _pics("R1", range(515, 1200, 30), 12)])
+    c = _lone(r, P)
+    assert c[485] == "b" and set(c[486:]) == {"g"}
+    # two pictures of the team by chance do not end the doubt, nor three with an undecided one among them; three in a row do
+    for lead, ends in (((1, 1), False), ((1, 1, 0, 1), False), ((1, 1, 1), True)):
+        f = [815 + 30 * i for i in range(len(lead))]
+        c = _lone(r, pd.concat([P[~P.frame.isin(f)]] + [_pics("R1", [x], 11, other=0.3 if k else 0.75) for x, k in zip(f, lead)]))
+        assert set(c[486:815]) == {"g"} and (c[815] != "g") == ends and c[1000] == "g"
+
+
+def test_pictures_of_another_robot_are_in_doubt_on_a_stretch_with_a_contrary_read():
+    r = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(1000, 2.0, 12)]
+    P = pd.concat([_pics("R1", [*range(5, 300, 30), *range(515, 1200, 30)], 11), _pics("R1", range(305, 500, 30), 12)])
+    c = _lone(r, P)      # the read itself counts for nothing; the pictures at 305-485 do
+    assert c[275] == "b" and set(c[276:514]) == {"g"} and set(c[515:]) == {"b"}
+    assert set(_lone(r[:2], P)) == {"b"}      # no contrary read: as before
+
+
+def test_two_voices_and_no_pictures_are_as_before():
+    r = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(600, 2.0, 12), _read(640, 2.0, 12)]
+    assert _lone(r, _pics("R1", range(5, 1200, 30), 11)).equals(_lone(r, None))
+    r = [_read(50, 2.0, 11), _read(300, 2.0, 12), _read(700, 2.0, 11), _read(900, 2.0, 13)]
+    assert _lone(r, _pics("R1", [], 11)).equals(_lone(r, None))
+    assert _lone(r, _pics("R1", range(5, 1200, 30), 11, other=0.75)).equals(_lone(r, None))      # nobody leads clearly
+
+
+def test_attach_pictures_by_place_and_only_where_the_matcher_answered():
+    T = _tracks(100)
+    C = pd.DataFrame([dict(slot="R2", frame=f, gate_pass=f != 40, score0=.7, score1=.2, score2=.1) for f in (10, 40, 70, 80)])
+    D = pd.DataFrame([dict(slot="R2", frame=f, x_m=x, y_m=4.0, team=t) for f, x, t in ((10, 2.1, 11), (40, 2.0, 11), (70, 2.0, np.nan), (80, 4.0, 11))])
+    P = IC.attach_pictures(T, D, C, {"red": [11, 12, 13], "blue": [21, 22, 23]})
+    assert P[["frame", "slot", "t0", "s0"]].values.tolist() == [[10, "R1", 11, .7]]      # 40 failed the gate, 70 no answer, 80 nobody near
+    assert IC.attach_pictures(T, None, C, None).empty and IC.attach_pictures(T, D, C.drop(columns="score0"), {"red": [11, 12, 13]}).empty

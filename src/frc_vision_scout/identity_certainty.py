@@ -63,6 +63,12 @@ Joins that an alliance view kept in sight (track_joint.held) or that are smooth 
 Boxes of the other alliance's colour (other_colour) put the name in doubt (g) while they last, and so does T's number
 read twice or more on another robot (read_elsewhere). Where no camera saw the robot for over a second the place is a
 guess, so the name there is e (long_gaps).
+
+LONE READS (26 Dec 2026, FRC_IDENTITY_LONE_READ=1; off by default). Where the robot had no read of T of its own near a wrong number, one such number still
+made the whole stretch unknown, although the matcher's pictures showed T all along (2026ontor_qm38: 62 s for one read on a strip without a number). With
+the setting on, a lone read of another team is weighed against those pictures (lone_conflicts): between two that show T within 1.5 s on either side it
+counts for nothing, else only the time between them is g. Reads in two voices or more (LONE_SEP_F apart) work as before. On a stretch with a contrary read,
+pictures that show another robot three times in a row are g too, up to the next sign of T on either side.
 """
 from __future__ import annotations
 
@@ -96,6 +102,17 @@ def rules() -> int:
     if v not in ("1", "2", "3"):
         raise ValueError(f"FRC_IDENTITY_CERTAINTY_RULES must be 1, 2 or 3, not {v!r}")
     return int(v)
+
+
+def lone_reads() -> bool:
+    """FRC_IDENTITY_LONE_READ: 1, true, yes or on = one read of another team is weighed against the matcher's pictures (picture_support); unset, empty,
+    0, off, false or no = as before."""
+    v = os.environ.get("FRC_IDENTITY_LONE_READ", "").strip().lower()
+    if v in ("", "0", "off", "false", "no"):
+        return False
+    if v in ("1", "true", "yes", "on"):
+        return True
+    raise ValueError(f"FRC_IDENTITY_LONE_READ={v!r}: must be on (1, true, yes, on) or off (0, off, false, no; the default)")
 
 
 def enabled() -> bool:
@@ -431,53 +448,157 @@ def _cls(rt, rf, mt, mf, ms, t):
     return ""
 
 
-def local_conflicts(T: pd.DataFrame, reads: pd.DataFrame) -> pd.DataFrame:
+LONE_SEP_F, LONE_LEAD, LONE_ROW, LONE_NEAR_F = 30, 0.1, 3, 45
+PIC_COLS = ["frame", "slot", "s0", "s1", "s2", "t0", "t1", "t2"]
+
+
+def attach_pictures(T: pd.DataFrame, D: pd.DataFrame | None, C: pd.DataFrame | None, teams: dict | None) -> pd.DataFrame:
+    """The matcher's pictures one by one: every crop that passed the gate and whose second has an answer (decide.csv: none where a team has no usable
+    photo), on the robot it belongs to (as attach_matcher), with its likeness s0..s2 to the alliance's three teams t0..t2. The answers themselves hold for
+    a whole piece, so they cannot tell that the robot changed inside it; the pictures can."""
+    if D is None or C is None or not teams or not {"gate_pass", "score0", "score1", "score2"} <= set(C):
+        return pd.DataFrame(columns=PIC_COLS)
+    q = C[C.gate_pass][["slot", "frame", "score0", "score1", "score2"]].merge(D[D.team.notna()][["slot", "frame", "x_m", "y_m"]], on=["slot", "frame"])
+    by = {f: g for f, g in T[T.x_m.notna()].groupby("frame")}
+    rows = []
+    for r in q.itertuples():
+        g = by.get(int(r.frame))
+        if g is None:
+            continue
+        g = g[g.slot.str[0] == str(r.slot)[0]]
+        if g.empty:
+            continue
+        d = np.hypot(g.x_m.to_numpy() - r.x_m, g.y_m.to_numpy() - r.y_m)
+        i = int(np.argmin(d))
+        if d[i] <= MATCH_M:
+            rows.append((int(r.frame), g.slot.iloc[i], r.score0, r.score1, r.score2, *(int(t) for t in teams["red" if str(r.slot)[0] == "R" else "blue"])))
+    return pd.DataFrame(rows, columns=PIC_COLS)
+
+
+def picture_support(pics: pd.DataFrame, slot: str, t: int) -> tuple[np.ndarray, np.ndarray]:
+    """Frames of the robot's pictures that show team t, and of those that show another robot: LONE_ROW in a row that are more like t than like either
+    partner by LONE_LEAD, or less by as much. A picture without such a lead ends a run for t (a partner that looks much like t gives a lead only now and
+    then: 8 and 841 in 2026cancmp_qm24) and is passed over in a run against it."""
+    g = pics[pics.slot == slot].sort_values("frame")
+    if g.empty:
+        return np.zeros(0, int), np.zeros(0, int)
+    s, own = g[["s0", "s1", "s2"]].to_numpy(float), g[["t0", "t1", "t2"]].to_numpy(int) == t
+    lead, fr = np.where(own, s, -9).max(1) - np.where(own, -9, s).max(1), g.frame.to_numpy(int)
+
+    def rows(ok, fr):
+        e, keep = np.flatnonzero(np.diff(np.r_[0, ok.astype(int), 0])), np.zeros(len(fr), bool)
+        for a, b in zip(e[::2], e[1::2]):
+            keep[a:b] = b - a >= LONE_ROW
+        return fr[keep]
+
+    clear = np.abs(lead) >= LONE_LEAD
+    return rows(lead >= LONE_LEAD, fr), rows(lead[clear] < 0, fr[clear])
+
+
+def voices(frames) -> int:
+    """How many witnesses reads at these frames are: pictures less than LONE_SEP_F apart are one look at the same thing."""
+    n, last = 0, None
+    for f in sorted(int(f) for f in frames):
+        if last is None or f - last >= LONE_SEP_F:
+            n, last = n + 1, f
+    return n
+
+
+def local_conflicts(T: pd.DataFrame, reads: pd.DataFrame, pics: pd.DataFrame | None = None, aside: set | None = None,
+                    doubt: set | None = None) -> pd.DataFrame:
     """Rules 3: a segment holding reads of its team T and of another is cut at the last read of T before and the first
     after each run of the others; seg is numbered anew. T: segments' rows (sorted by slot, frame); reads: attach_reads'
-    rows on them, without those next to a partner."""
+    rows on them, without those next to a partner. pics (attach_pictures; None = without them): lone_conflicts; the reads that
+    count for nothing go into aside as (slot, frame, team), the frames at which the pictures show another robot into doubt as (slot, frame)."""
     T = T.copy()
     seg = T.seg.to_numpy().astype(np.int64) * 1000
     fr, team = T.frame.to_numpy(), T.team.to_numpy()
     by = {k: g for k, g in reads.groupby(["slot", "seg"])}
+    support = {}
     for k, idx in T.groupby(["slot", "seg"]).indices.items():
         r = by.get(k)
         if r is None or pd.isna(team[idx[0]]):
             continue
-        mine = np.sort(r.frame[r.ev_team == int(team[idx[0]])].to_numpy(int))
-        other = np.unique(r.frame[r.ev_team != int(team[idx[0]])].to_numpy(int))
-        if not len(mine) or not len(other):
+        t = int(team[idx[0]])
+        mine = np.sort(r.frame[r.ev_team == t].to_numpy(int))
+        other = np.unique(r.frame[r.ev_team != t].to_numpy(int))
+        if not len(other) or (pics is None and not len(mine)):
             continue
         cuts = set()
-        for f in other:
-            a, b = np.searchsorted(mine, f), np.searchsorted(mine, f, side="right")
-            if a > 0:
-                cuts.add(int(mine[a - 1]) + 1)
-            if b < len(mine):
-                cuts.add(int(mine[b]))
+        if pics is not None:
+            if k[0] not in support:
+                support[k[0]] = picture_support(pics, k[0], t)
+            a, b = int(fr[idx[0]]), int(fr[idx[-1]])
+            seen, against = (p[(p >= a) & (p <= b)] for p in support[k[0]])
+            cuts, off = lone_conflicts(r, t, seen)
+            if doubt is not None and len(against):   # from the last sign of t before such pictures to the first one after
+                sure = np.unique(np.r_[mine, seen])
+                for i in np.unique(np.searchsorted(sure, against)):
+                    doubt.update((k[0], f) for f in range(int(sure[i - 1]) + 1 if i > 0 else a, int(sure[i]) if i < len(sure) else b + 1))
+            if aside is not None:
+                aside.update((k[0], f, o) for f, o in off)
+        else:
+            for f in other:
+                a, b = np.searchsorted(mine, f), np.searchsorted(mine, f, side="right")
+                if a > 0:
+                    cuts.add(int(mine[a - 1]) + 1)
+                if b < len(mine):
+                    cuts.add(int(mine[b]))
         seg[idx] += np.searchsorted(sorted(cuts), fr[idx], side="right")
     T["seg"] = seg
     return T
 
 
+def lone_conflicts(r: pd.DataFrame, t: int, seen: np.ndarray) -> tuple[set, list]:
+    """The reads of other teams on one segment (r: its reads, t: its team), weighed against the matcher's pictures of t (seen: picture_support's frames
+    for t inside the segment). Returns the cuts and (frame, team) of the reads that count for nothing. A run of contrary reads lies between two reads of t.
+    One voice for each team it names (voices) is a lone read:
+      - pictures of t within LONE_NEAR_F on both sides: a misread, it counts for nothing;
+      - otherwise the time from the last picture (or read) of t before it to the first one after it is in doubt, no more.
+    Two voices or more for the same team: from the last read of t before to the first after, as without the pictures. After a real exchange the pictures
+    show the other team, so nothing ends the doubt."""
+    mine, o = np.sort(r.frame[r.ev_team == t].to_numpy(int)), r[r.ev_team != t]
+    cuts, aside = set(), []
+    for k, x in o.groupby(np.searchsorted(mine, o.frame.to_numpy(int))):
+        a, b = int(x.frame.min()), int(x.frame.max())
+        after = np.searchsorted(mine, b, side="right")
+        lo, hi = ([int(mine[k - 1])] if k > 0 else []), ([int(mine[after])] if after < len(mine) else [])
+        if max(voices(g) for _, g in x.groupby("ev_team").frame) < 2:
+            p, q = seen[seen < a], seen[seen > b]
+            if len(p) and len(q) and a - p[-1] <= LONE_NEAR_F and q[0] - b <= LONE_NEAR_F:
+                aside += list(zip(x.frame.astype(int), x.ev_team.astype(int)))
+                continue
+            lo += [int(p[-1])] if len(p) else []
+            hi += [int(q[0])] if len(q) else []
+        if lo:
+            cuts.add(max(lo) + 1)
+        if hi:
+            cuts.add(min(hi))
+    return cuts, aside
+
+
 def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.DataFrame | None = None,
           joins: dict | None = None, fills: dict | None = None, mode: str = "segment",
-          tau: float = TAU, votes: pd.DataFrame | None = None, doubt: set | None = None) -> pd.DataFrame:
+          tau: float = TAU, votes: pd.DataFrame | None = None, doubt: set | None = None,
+          pics: pd.DataFrame | None = None) -> pd.DataFrame:
     """votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
     Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
-    graded alone). fills: slot -> "v" or "z" for slots named by the vote fill."""
+    graded alone). pics: attach_pictures' rows = weigh lone reads of other teams (rules 3, FRC_IDENTITY_LONE_READ). fills: slot -> "v" or "z" for slots named by the vote fill."""
     unseen = long_gaps(T[T.x_m.notna()]) if votes is not None and rules() == 3 else set()
     T = T[T.x_m.notna()][["frame", "slot", "team", "alliance", "x_m", "y_m", "u_px", "v_px", "status"]].copy()
     T = segments(T, joins if joins is not None else fallback_joins(T))
     ok = T[~T.near][["slot", "frame", "seg"]]
-    r2 = votes is not None
+    r2, aside = votes is not None, set()
     if r2:
         reads = [r for r in reads or [] if not r.get("doubt")]   # doubted reads are among the votes
     if r2 and rules() == 3:
         q = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
         doubt = (doubt or set()) | read_elsewhere(T, q)
-        T = local_conflicts(T, q)
+        T = local_conflicts(T, q, pics, aside, doubt)
         ok = T[~T.near][["slot", "frame", "seg"]]
     R = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
+    if aside:
+        R = R[[k not in aside for k in zip(R.slot, R.frame, R.ev_team)]]
     M = attach_matcher(T, D, C, tau).merge(ok, on=["slot", "frame"])
     V = votes.merge(ok, on=["slot", "frame"]) if r2 else None
     Vg = {k: g for k, g in V.groupby(["slot", "seg"])} if r2 else {}
@@ -615,7 +736,11 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         D = fm.drop_rows(D) if D is not None else None
         C = fm.drop_rows(C) if C is not None else None
         V = fm.drop_rows(V) if V is not None else None
-    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V,
+    pics = None
+    if rules() == 3 and lone_reads():
+        cp = md / "crops.csv.gz"
+        pics = attach_pictures(T, D, pd.read_csv(cp) if C is not None else None, cfg.load_match_info(match_id)["teams"])
+    return {"T": T, "reads": reads, "pics": pics, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V,
             "doubt": other_colour(T, _detections(od)) if rules() == 3 else None}
 
 
@@ -626,7 +751,7 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
     name. And the meta summary per robot."""
     I = load_inputs(match_id, od)
     G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"],
-              doubt=I["doubt"])
+              doubt=I["doubt"], pics=I["pics"])
     b = set(bar())
     state = STATE2 if I["votes"] is not None else STATE
     tracks, summ = {}, {}
@@ -645,7 +770,7 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
                    "by_class_s": {k: round(named.count(k) / fps, 1) for k in CLASSES if k in named}}
         if not I["fm"].empty:   # shown during a cut: the class of the frame before it (the frozen picture's)
             tracks[s] = {k: I["fm"].hold_string(v, tf0) for k, v in tracks[s].items()}
-    meta = {"rule": "identity_certainty.py (experiment 71)" if I["votes"] is None else
+    meta = {**({"lone_read": True} if I["pics"] is not None else {}), "rule": "identity_certainty.py (experiment 71)" if I["votes"] is None else
             f"identity_certainty.py rules {rules()} (experiments 71, 87{' and 100' if rules() == 3 else ''})", "bar": "".join(sorted(b)), "variant": variant(),
             "joins": "identity_joins.json" if I["joins"] is not None else "fallback (first detected frame after a coast)",
             "matcher_decision": I["D"] is not None,
