@@ -158,7 +158,7 @@ def iter_frames_selected(
     spec = match_spec(match_id)
     raw = _iter_raw(match_id, 1, lo, hi, want=want)
     if seen is not None and offload("place"):
-        raw = prefetch(raw, PLACE_AHEAD)
+        raw = prefetch(raw, PLACE_AHEAD, "decoding the video (processor time of its thread)")
     with closing(raw):                    # the reader stops early: the decoder's thread ends now, not when somebody tidies up
         for idx, frame in raw:
             fr = frame if spec.standard else normalise(frame, spec, side_views)

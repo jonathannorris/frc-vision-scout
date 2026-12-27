@@ -238,6 +238,19 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
   it does not wait for the event's end.
 - If the daemon is killed, `... season_queue --root <root> unlock` gives back its GPU lock (never someone else's). The unit does this itself.
 
+## Where the time went
+
+`python -m frc_vision_scout.timing <event> --root <root>` shows an event's stages and their parts, its real time with the pauses, and what the queue did around the matches
+([pipeline.md](pipeline.md#where-the-time-goes) explains the numbers). `--compare` puts another event, folder or saved file beside it.
+
+- When an entry is finished its summary is written to `<root>/timing/<entry>.json`, before its folders are packed, and the table goes into `logs/queue.log`. The file is never removed: it is how
+  a later run is compared with this one (when an entry is run again, the older file gets the time it was finished into its name). The command reads it when the folders are gone.
+- `queue.spent` in it is the daemon's own time, in seconds and how often: `step: ...` (each kind of step, the start of its processes and the loading of the networks included),
+  `paused: game` (`pause`, `lock`, `load`, `disk`, `nas`), `pause between GPU holds`, `standing still, the PC strained`, `copying the inputs`, `writing to the disk`,
+  `waiting for the score bars` and `waiting for the detector beside`. These follow one another; `whole_s` is the entry's time while the daemon ran, and what is missing
+  between the two is small work of the daemon. `beside: ...` ran at the same time and is not part of it. While an entry runs its numbers are in `state.json` under `timing`.
+- `logs/queue.log` has one line per finished match: its work, its real time, the biggest stages and how long it waited.
+
 ## Settings worth knowing
 
 - **At a change of event the card does not wait.** Matches whose score bar and camera fit are ready are detected at once; the other score bars are

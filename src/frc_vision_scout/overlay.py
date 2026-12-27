@@ -34,6 +34,7 @@ import pandas as pd
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import bar_video
 from . import config as cfg
+from . import timing as TM
 from .seasons import game
 from .video import iter_frames
 
@@ -647,6 +648,7 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
 
 # ----------------------------------------------------------------------------- main pipeline
+@TM.part("reading the bar, with its video")
 def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -> pd.DataFrame:
     cfg.use_match(match_id)
     clf = GlyphClassifier()
@@ -695,6 +697,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
         if n_cv > 0:
             cv2.setNumThreads(n_prev)
     elapsed = time.time() - t0
+    TM.mark("clock, phases and files")
     df = pd.DataFrame(rows)
     df["t"] = df["frame"] / cfg.FPS
     df = clean(df)
@@ -738,7 +741,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
         from .seasons.y2026 import results_screen
 
         if "fuel" in game.STAGES and results_screen.enabled():      # the fuel that still counts after the bar has stopped
-            screen = results_screen.run(match_id, ev.get("match_end"))
+            with TM.part("results screen"):
+                screen = results_screen.run(match_id, ev.get("match_end"))
             if verbose:
                 print("results screen:", screen.get("why") or {al: screen[al]["auto_fuel"] + screen[al]["teleop_fuel"] for al in ("red", "blue")}, flush=True)
     if verbose:

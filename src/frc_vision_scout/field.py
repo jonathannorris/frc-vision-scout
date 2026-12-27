@@ -41,6 +41,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from . import field_geometry as G
+from . import timing as TM
 from .config import DEFAULT_MATCH_ID, FIELD_VIEW, FRAME_W, out_dir
 
 FIELD_LENGTH, FIELD_WIDTH = G.FIELD_LENGTH, G.FIELD_WIDTH
@@ -1185,6 +1186,7 @@ def match_period(match_id: str) -> tuple[int, int] | None:
     return max(0, int(ev["match_start"])), int(ev["match_end"])
 
 
+@TM.part("reading the video, looking for the tags")
 def reuse_measure(match_id: str, step: int = 30) -> dict:
     """The part of the reuse check that reads THIS match's video (one pass): per hub AprilTag the centres detected
     on every `step`-th field frame, and the median image for the image-shift test. Independent of the source
@@ -1218,6 +1220,7 @@ def reuse_measure(match_id: str, step: int = 30) -> dict:
                 in_match.append(f.copy())
             k += 1
         n += 1
+    TM.mark("median picture")
     if in_match:
         med = np.median(np.array(in_match), axis=0).astype(np.uint8)
         src = f"match time: {len(in_match)} frames from analysis frames {per[0]}-{per[1]}"
@@ -1308,6 +1311,7 @@ def ensure_calibration(match_id: str) -> bool:
 
 
 # ============================================================================ CLI
+@TM.part("solving the camera")
 def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
     od = out_dir(match_id)
     meta, pts_all, lines_all = load_landmarks(match_id, landmarks)
@@ -1330,13 +1334,16 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
     summ["n_fit_point_landmarks"] = len(pts2)
     summ["n_fit_line_samples"] = int(sum(prob.nl))
     rows = rows + checks
+    TM.mark("drawing the check pictures")
     ref = cv2.imread(str(od / meta.get("reference_image", "reference_field.png")))
     full = np.zeros((1080, FRAME_W, 3), np.uint8)
     full[:ref.shape[0], :ref.shape[1]] = ref
     img, _ = render_overlay(cam, ref, rows, od / "calibration_overlay.png")
     render_topdown(cam, full, od / "calibration_topdown.png", rows)
     render_diagram(od / "field_diagram.png")
+    TM.mark("does the camera stand still (reads the video)")
     stab = stability_check(match_id, cam)
+    TM.mark("checks and files of the fit")
     cal = dict(
         match_id=match_id,
         coordinate_system="WPILib blue origin (m): origin = blue alliance wall, blue drivers' right-hand corner "

@@ -1812,6 +1812,7 @@ uv run python -m frc_vision_scout.batch prepare 2026onham --quals-only    # matc
 uv run python -m frc_vision_scout.batch run 2026onham --quals-only        # all stages; re-run to resume or retry
 uv run python -m frc_vision_scout.batch run 2026onham --identity          # with automatic team identification
 uv run python -m frc_vision_scout.batch status 2026onham                  # verdicts and timings
+uv run python -m frc_vision_scout.timing 2026onham                        # where the time went
 uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by "<who checked the fit>"
 ```
 
@@ -1848,9 +1849,9 @@ flowchart TD
   `--force` re-run on purpose; `--dry-run` lists what would run. Re-running skips stages recorded ok, retries
   failed ones and re-runs everything downstream of a re-run stage.
 - `--workers N` CPU processes (default 3; tracking needs up to about 1 GB each). Use `--workers 1` on a laptop.
-- Per match: `data/out/<match>/status.json` (stage status, seconds, traceback tail, metrics) and
+- Per match: `data/out/<match>/status.json` (stage status, [seconds and where they went](#where-the-time-goes), traceback tail, metrics) and
   `data/work/<match>/batch/log.txt`. Per event in `data/work/batch/events/<event>/`: `status.jsonl`, `status.csv`,
-  `cameras.json` (matches sharing a camera position), `videos.csv`, `batch.log`.
+  `cameras.json` (matches sharing a camera position), `timing.json`, `videos.csv`, `batch.log`.
 - Verdicts: `ok_no_identity`, `ok`, `ok_auto_identity`, `needs_identity_check`, `needs_calibration_review`,
   `needs_calibration`, `layout_unsupported`, `no_bar`, `failed:<stage>`, `interrupted:<stage>` (re-run to resume),
   `incomplete:<stage>`. `needs_calibration` means the match has no usable camera fit and nothing after it ran: no
@@ -1880,6 +1881,65 @@ The single GPU process (detect, then identify, one match at a time) was busy 96.
 were idle 53% of it, so it sets the pace; matches waited a mean 831 s for it after their first stages. Peak
 memory of the batch was 8.4 GB. The first all-events run (4 to 6 Dec, no end-view reads, original shots code) ran
 at about 80 to 90 s per match as throughput.
+
+### Where the time goes
+
+Every stage says where its time went, without a switch (`timing.py`, since 27 Dec 2026). One command reads it; it needs only the `status.json` files:
+
+```sh
+uv run python -m frc_vision_scout.timing 2026onham                        # an event: stages, their parts, and its real time
+uv run python -m frc_vision_scout.timing 2026onham_qm5                    # a match, or several
+uv run python -m frc_vision_scout.timing --root ~/some-run                # another folder: <match>/status.json in it, in out/ or in data/out/
+uv run python -m frc_vision_scout.timing 2026onham --compare ~/other-run  # side by side: another folder, event, match or a saved timing .json
+#   --json, --csv, --all (every small part and every setting)
+```
+
+The batch itself logs one line per match when it is done with it, and a table of its matches at the end. Each event's summary is saved as
+`data/work/batch/events/<event>/timing.json`, by the season queue as `<root>/timing/<entry>.json` ([season-queue.md](season-queue.md)); it stays when the matches'
+folders are packed, and the command finds it there.
+
+An event made before the times were kept (Vermont, 26 Dec 2026, on the home PC; the smaller stages left out here):
+
+```
+2026vtbur: 85 matches, 85 finished; 2.5 h of work, 1.8 min a match
+real time 5.8 h, from 2026-12-26 14:41:52 to 2026-12-26 20:27:40 UTC: 14.7 matches an hour (43.1 without the pauses over 10 minutes, 118.2 min)
+a stage ran for 97.8 min of it, 1.55 at once on average, two or more for 41.6 min; none ran for 4.1 h
+pauses over a minute: 5, the longest 2.4 h from 12-26 17:40, 83.5 min from 12-26 15:18, 7.3 min from 12-26 16:48, 6.1 min from 12-26 20:09
+
+seconds a match                                   mean  median  slowest match    share  waited     cpu     MB
+overlay                                           17.6    17.5     25.4 qm7        16%
+    (no parts noted)
+detect                                            54.0    53.0     97.7 qm53       45%
+    (no parts noted)
+match                                             12.5    10.0     34.2 qm5        12%
+    network                                        6.6     6.8     13.1 qm11       53%
+    waiting for pictures                           3.4     1.1     26.1 qm36       27%
+    choosing the pictures                          1.1     0.5     11.6 qm7         9%
+    loading the matcher                            0.5     0.0      5.7 sf3m1       4%
+    1 smaller part                                 0.1
+    other                                          0.9     0.4      6.3 qm41        7%
+fuel                                               3.1     2.9      5.3 qm61        3%
+    (no parts noted)
+taken over from an earlier run, not counted: calibration 85
+85 of 85 matches were made before the times were kept: few parts, no waiting, no processor time, starts reckoned from the ends
+```
+
+Newer files fill the empty columns and name the parts of every stage.
+
+- **A stage's record** in `status.json` keeps `seconds` and `at` and has `timing` besides: `start` and `end` (UTC, with thousandths), `wall_s`, `cpu_s` (the processor
+  seconds of its process and of the child processes that have ended, those also alone as `cpu_children_s`: ffmpeg, forked helpers), `peak_mb` (the highest memory of the process up to
+  then, so in a process that does several stages it never falls), `parts`, `other_s`, and for the first stage of a task `waited_s` (it was ready, but no worker, no card or no decision was
+  free) and `begin_s` (until its process had begun).
+- **`parts`** are wall seconds that follow one another: together with `other_s` they are the stage's `wall_s`. What ran in another thread at the same time is
+  in `beside` and never part of the sum; "processor time of its thread" there says how busy a helper was, not how long it lived. `passes` counts the same time once more, by pass of the tracker.
+  The older numbers (`detect.result.seconds_split`, `match.result`, `timing_s`) are still there.
+- **`timing` of the match**, beside `stages`: `earlier` (the time of every try that was replaced: failed, stopped, or done again; its parts are not kept), `tasks` (work that is no stage: the
+  tracker pass between the two halves of the reading, the photo store, the robots check, the alliance views' own pass, the search for fuel ahead of its stage), `setups` (code
+  version, workers, threads, the `FRC_` settings without folders and keys, a checksum of the small reader's file) and `bookkeeping_s` (the main process writing status files).
+- **Two halves of one reading** (`FRC_BATCH_PRETRACK_CPU`): `wall_s` is the two together, `pieces` says when each ran; the tracker pass between them is a task.
+- **In code**: `with TM.part("reading the video"):`, or `TM.mark("solver")` to rename what is open from here on. Not in a loop over frames: add up there and hand the sum to `TM.add`.
+- A worker that is killed cannot say anything: its stage gets the time since it began, with a `note`. What it had finished before in the same task is done again, and is in that time.
+- Nothing of this is in the site's files, and no result depends on it.
 
 ### Batch speed switches
 

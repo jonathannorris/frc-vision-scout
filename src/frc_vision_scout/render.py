@@ -81,6 +81,7 @@ import pandas as pd
 
 from .config import DEFAULT_MATCH_ID, FIELD_VIEW, out_dir
 from . import config as cfg
+from . import timing as TM
 from .field import FIELD_LENGTH, FIELD_WIDTH, draw_field
 from .overlay import load_overlay, load_summary
 from .track_report import SPEED_DEADBAND
@@ -1423,6 +1424,7 @@ def outputs(match_id: str, video: bool = True) -> list[Path]:
     return [od / n for n in names]
 
 
+@TM.part("tracks and score bar")
 def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int | None = None,
         end: int | None = None, video: bool = True, preview: float | None = None, names: bool = True) -> dict:
     cfg.use_match(match_id)
@@ -1438,8 +1440,11 @@ def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int
         ov = load_overlay(match_id)
         win = match_window(tr, ev, start, end)
         title = f"{match_id}: frames {win.frame.min()}-{win.frame.max()}   (tracks: {tpath.name})"
+        TM.mark("picture of the paths")
         plot_paths(win, ev, teams, od / "paths.png", title)
+        TM.mark("heat maps")
         plot_heatmaps(win, teams, od / "heatmaps.png", title)
+        TM.mark("picture of the zones")
         plot_zones(win, ov, teams, od / "zones.png", title)
         res["figures"] = [str(p) for p in outputs(match_id, video=False)]
         print(f"figures written in {time.time() - t0:.0f}s: paths.png heatmaps.png zones.png", flush=True)

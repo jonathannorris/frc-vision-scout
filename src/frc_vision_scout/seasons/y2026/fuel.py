@@ -118,6 +118,7 @@ from scipy.stats import gamma as gamma_dist
 
 from ...config import DEFAULT_MATCH_ID, out_dir
 from ... import config as cfg
+from ... import timing as TM
 from . import fuel_lost as LOST
 from . import fuel_range as FR
 from . import results_screen as RS
@@ -1411,6 +1412,7 @@ def official_fuel(match_id: str) -> dict | None:
     return cfg.load_match_info(match_id).get("official")
 
 
+@TM.part("split: inputs")
 def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: bool = True) -> dict:
     cfg.use_match(match_id)
     from ...overlay import require_events
@@ -1419,6 +1421,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     t0 = time.time()
     od = out_dir(match_id)
     inp = load_inputs(match_id)
+    TM.mark("split: delay and efficiency")
     C0 = contributions(inp, Config(eff="none", r2b3="real", cand="split"))
     kparams, kinfo = fit_kernel(inp, C0)
     K = gamma_kernel(*kparams)
@@ -1429,7 +1432,9 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     est = est or Config()
     cv = cross_validate_eff(inp, kparams, est)
     scen = scenario_set(est)
+    TM.mark("split: the estimate and its alternatives")
     results = {k: attribute(inp, c, kparams) for k, c in scen.items()}
+    TM.mark("split: ranges, tables and report")
     rb = range_bounds(inp, results["est"])
     rf, af, pp = robot_tables(inp, results, med_lag, rb)
     tl, atl = timelines(inp, results, rb)
@@ -1599,17 +1604,20 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     if validate:
         from .fuel_validate import validate_all
 
-        rep["validation"] = validate_all(inp, results, kparams)
+        with TM.part("split: checks"):
+            rep["validation"] = validate_all(inp, results, kparams)
         for s, txt in rep["validation"].get("notes", {}).items():
             NOTES[s] = txt
     rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith(("sc_", "_range"))])
     ss = scouting_summary(inp, rf, _limits_split(inp, results["est"]))
+    TM.mark("picture of the fuel")
     from .fuel_plot import plot_fuel
 
     plot_fuel(inp, tl, atl, rf, od / "fuel.png")   # in match time (a stall's cut frames are left out)
     fm = inp.extra.get("fm")
     if fm is not None and not fm.empty:   # broadcast stalls: every file written in video frames
         rf_out, tl, atl, rep = to_video_frames(fm, rf_out, tl, atl, rep)
+    TM.mark("writing the files")
     rf_out.to_csv(od / "robot_fuel.csv", index=False)
     af.drop(columns=["check_sum_ok"]).to_csv(od / "alliance_fuel.csv", index=False)
     tl.to_csv(od / "fuel_timeline.csv", index=False)

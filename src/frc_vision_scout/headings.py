@@ -57,6 +57,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import timing as TM
+
 ENV = "FRC_HEADINGS"
 LOOKS_FILE, CSV_FILE, REPORT_FILE = "looks.npz", "headings.csv", "headings.json"
 FIRST_WEIGHTS, WEIGHTS = "headings_d12.pt", "headings_r102.pt"
@@ -978,7 +980,8 @@ def run_extra(match_id: str) -> bool:
             if not weights_there():
                 raise FileNotFoundError(weights_path().name)
             c = os.environ.get("FRC_HEADINGS_CROPS")       # stored pictures, for a match whose video is gone
-            look(match_id, crops=Path(c) if c and (Path(c) / f"{match_id}{CROPS_SUFFIX}").exists() else None)
+            with TM.part("headings: looking at the robots"):
+                look(match_id, crops=Path(c) if c and (Path(c) / f"{match_id}{CROPS_SUFFIX}").exists() else None)
         track(match_id)
     except Exception as e:  # noqa: BLE001 - an optional extra must not stop a match, nor leave an older result behind
         for f in (CSV_FILE, REPORT_FILE):
