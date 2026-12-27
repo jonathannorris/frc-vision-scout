@@ -139,7 +139,7 @@ def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
         print(f"[{stage}] skipped: outputs exist ({', '.join(p.name for p in outs)}); use --force to re-run",
               flush=True)
         return False
-    check_inputs(stage, match_id, kw.get("tracks"))
+    check_inputs(stage, match_id, kw.get("tracks"), video=not kw.get("no_video", False))
     print(f"[{stage}] running for {match_id} ...", flush=True)
     t0 = time.time()
     if stage == "overlay":

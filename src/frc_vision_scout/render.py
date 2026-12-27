@@ -1237,6 +1237,14 @@ def match_window(tr: pd.DataFrame, ev: dict, start: int | None, end: int | None)
     return tr[(tr["frame"] >= lo) & (tr["frame"] < hi)]
 
 
+def match_time(tr: pd.DataFrame, match_id: str) -> pd.DataFrame:
+    """without the frames cut from match time (a frozen or replayed broadcast, stalls.py): nobody drove in them. The heat maps and zone times count rows"""
+    from . import stalls
+
+    fm = stalls.frame_map(match_id)
+    return tr if fm.empty else tr[~fm.in_cut(tr["frame"].to_numpy())]
+
+
 def robot_stats(g: pd.DataFrame) -> dict:
     """Distance = smoothed speed integrated above SPEED_DEADBAND (the same definition as robot_summary.csv,
     so the numbers agree over the same frames); detected % = share of frames with a matched detection."""
@@ -1442,6 +1450,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int
         title = f"{match_id}: frames {win.frame.min()}-{win.frame.max()}   (tracks: {tpath.name})"
         TM.mark("picture of the paths")
         plot_paths(win, ev, teams, od / "paths.png", title)
+        win = match_time(win, match_id)
         TM.mark("heat maps")
         plot_heatmaps(win, teams, od / "heatmaps.png", title)
         TM.mark("picture of the zones")
