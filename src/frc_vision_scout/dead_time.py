@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .defence import FT_M, GAP_S, SLOTS, STALL_S, DefenceCache, _runs
 
-RULE = 1                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 2                 # raise it when the rule changes: every cached result is then worked out again
 WIN_S, WIN_MIN_DET, STILL_FT = 1.0, 0.6, 0.5
 MERGE_GAP_S, MERGE_FT = 1.0, 1.0
 DEAD_MIN_S = 3.0
@@ -83,6 +83,8 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
         b = steps[i + 1][0] if i + 1 < len(steps) else f0 + n
         if v is not None and v >= 0 and b > f0:
             clock[max(0, a - f0):b - f0] = v
+    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
+        auto[max(0, a - f0):max(0, b - f0)] = teleop[max(0, a - f0):max(0, b - f0)] = False      # first: the clock is held over a cut, and its last second must not look like a stall
     out_of = np.zeros(n, bool)
     for ph in (auto, teleop):
         v = np.where(ph, clock, np.nan)
@@ -90,8 +92,6 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
         for a, b in zip(edge[:-1], edge[1:]):
             if (b - a) / fps > STALL_S:   # a run of one value; an unread clock (nan) never makes a run
                 out_of[a:b] = True
-    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
-        out_of[max(0, a - f0):max(0, b - f0)] = True
     auto, teleop = auto & ~out_of, teleop & ~out_of
     match = auto | teleop
     late = teleop & np.where(np.isfinite(clock), clock <= ENDGAME_S, (ev["match_end"] - f) / fps <= ENDGAME_S)

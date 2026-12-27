@@ -52,6 +52,13 @@ def test_a_frozen_clock_and_cut_frames_do_not_count():
     assert _dead([(600, 900)], cuts=[[590, 910]])["dead_s"] == 0
 
 
+def test_the_clock_held_over_a_cut_is_no_stall_beside_it():
+    """The export holds the clock through a cut (99 from 595 to 685 here): the second it stood at 99 is match time on both sides of the cut."""
+    clock = [(390 + 30 * i, 140 - i) for i in range(7)] + [(600, 99)] + [(690 + 30 * i, 98 - i) for i in range(37)]
+    got = _dead([(480, 900)], timer=clock, cuts=[[615, 675]])["dead_s"]
+    assert got == _dead([(480, 900)], cuts=[[615, 675]])["dead_s"] > 11      # as with a clock nobody can read; it was a second less
+
+
 def test_stopped_to_the_end_counts_whole_also_where_it_is_not_seen():
     st = "d" * 1500 + "c" * 90 + "d" * (N - 1590)
     assert _dead([(1200, N)], status=st)["dead_s"] == pytest.approx(20, abs=0.6)
