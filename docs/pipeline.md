@@ -1930,12 +1930,17 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   the file of that name holds the fuel the counter uses.
 - **Short last batches filled up** (`FRC_DETECT_FILL=1`, off by default). A match ends with up to four batches of an odd size (field picture, alliance views, those at half size,
   end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
-  answers for the repeats are dropped. Off, because a batch of another size may be computed by another kernel: the last digit of a confidence can differ.
+  answers for the repeats are dropped. It does not belong to the changes that keep every byte: a batch of another size may be computed by another kernel, the last digits
+  of the numbers differ, and where two boxes of one robot are as good as equal the other one, with its own key point, can be the one that stays. So it stays off.
 - **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards, off by default; experiment 106, 26 Dec 2026). PyTorch sends the network to the
   card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.84 to 1.57 ms a picture at 448 rows (1.38
   with `--mode balanced`). On 128 real pictures all 541 boxes of confidence 0.3 and more were found again, half of them within 0.02 px and 99 % within 0.5 px; a few
   move by more, where two cells give nearly the same confidence for one robot and the other one wins. The box decoding stays in PyTorch, FP32, and so do both guards
-  against wrong numbers of the card. A program holds for one weights file, picture size, card and MIGraphX version, all in its name. It is made beforehand, 14 seconds
+  against wrong numbers of the card. A program holds for one weights file, picture size, card (with its features) and MIGraphX version (in full). Each is a folder of its own:
+  `program.mxr`, and `build.json` with what it was made from and the program's checksum. Both are compared before it is loaded, with the weights the detector has in memory, not
+  those that lie on the disk by then; after loading, its steps (no hipBLASLt, no rocBLAS), sizes and types are looked at before it gets any memory. A program that does not pass
+  is refused: one line in the log, `compiled_refused` in `status.json`, and PyTorch does that size. Programs made before 27 Dec 2026 (single `.mxr` files) are not looked at any
+  more and have to be made again. Two builders at once do not meet: each works in a folder of its own, which is renamed at the end. It is made beforehand, 14 seconds
   each at 448 rows (`--mode balanced` tries many kernels on the card: 9 minutes):
 
       pip install --no-deps --target <folder>/lib --index-url https://stable.repo.amd.com/rocm/migraphx/whl-next/ migraphx==2.17.0+rocm10.0.0 migraphx-libs==2.17.0+rocm10.0.0
@@ -1944,6 +1949,7 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 
   The MIGraphX version must fit the ROCm that PyTorch brings. Whatever is missing takes the PyTorch network and is said once in the log; `status.json` lists the sizes
   that ran compiled (`compiled_sizes`). `FRC_DETECT_HEAD_HALF=1` is the smaller step without MIGraphX: the pose head's convolutions in FP16 as well, 3.17 ms.
+  Neither switch keeps every byte (other last digits, and now and then the other one of two equal boxes or its key point): both stay off unless somebody asks for them.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are
@@ -1977,7 +1983,8 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
 - **A video that gives out during the match fails the stage** (`detect.check_read`, 26 Dec 2026). To OpenCV a damaged or cut-off file, or a disk that went away, is just the
   end of the video, and the rest of the match counted as empty. The stage now fails when more than 30 frames are missing up to the buzzer (without a score bar: up to the
-  end the file itself gives, 30 frames or 1 %). Frames missing after the buzzer are only said in the log. Of 390 finished matches none had a single frame missing.
+  end the file itself gives, 30 frames or 1 %). The length the file gives counts for nothing against the score bar (27 Dec 2026; a damaged file can say 0), and a pass without a
+  single picture always fails. A buzzer that was only reckoned, because the bar left the picture first, counts up to the bar's last reading. Frames missing after the buzzer are only said in the log. Of 390 finished matches none had a single frame missing.
 - **A card that miscalculates without an error is caught** (`detect.py`, 26 Dec 2026). In 2026miken_qm29 the card gave one robot no position in one
   picture; with that, no double box was removed in the whole batch of 16. Asked again it gave the right numbers, and the kernel log was empty. A batch
   with numbers that are none is now computed again (`batches_again` in status.json), and the stage fails when that does not help. Ten batches of every

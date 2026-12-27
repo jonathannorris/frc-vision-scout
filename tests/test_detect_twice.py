@@ -1,5 +1,7 @@
 """The detector's two guards against a card that miscalculates without an error (2026miken_qm29, 26 Dec 2026): a batch with numbers that are none is
 computed again, and ten batches of every match are given to the network twice and must come out the same. No video, no network."""
+import json
+
 import numpy as np
 import pytest
 
@@ -126,3 +128,36 @@ def test_the_files_own_count_may_be_a_little_off(monkeypatch, tmp_path):
     assert detect.run("m", det=_Det(), prefetch=False).exists()
     _ends_at(monkeypatch, tmp_path, 64, events=None)                          # --stop: only what was asked for
     assert detect.run("m", det=_Det(), prefetch=False, stop=64).exists()
+
+
+@pytest.mark.parametrize("says", [0, 3000])
+def test_a_file_that_gives_a_wrong_length_does_not_hide_the_missing_match(monkeypatch, tmp_path, says):
+    """Astra's case of 27 Dec 2026: the score bar was read up to frame 5000, the file now says it has no frames, or 3000."""
+    _ends_at(monkeypatch, tmp_path, says, says=says, events=(10, 5000))
+    with pytest.raises(RuntimeError, match="missing up to the end of the match"):
+        detect.run("m", det=_Det(), prefetch=False)
+    assert not (tmp_path / "detections.csv").exists()
+    if says:                                                                   # --stop: only what was asked for, but that
+        assert detect.run("m", det=_Det(), prefetch=False, stop=1000).exists()
+        with pytest.raises(RuntimeError, match="999 missing up to its end|1000 missing up to its end"):
+            detect.run("m", det=_Det(), prefetch=False, stop=4000)
+
+
+def test_no_picture_at_all_fails_without_a_score_bar_too(monkeypatch, tmp_path):
+    _ends_at(monkeypatch, tmp_path, 0, says=0, events=None)
+    with pytest.raises(RuntimeError, match="the video ends early"):
+        detect.run("m", det=_Det(), prefetch=False)
+    assert not (tmp_path / "detections.csv").exists()
+
+
+@pytest.mark.parametrize("n, fine", [(900, True), (600, False)])
+def test_a_recording_that_ends_before_the_reckoned_buzzer(monkeypatch, tmp_path, n, fine):
+    """The bar left at 0:10 and match_end is only reckoned: 1200 at 30 frames a second. The bar itself was read up to frame 900."""
+    _ends_at(monkeypatch, tmp_path, n, says=n)
+    (tmp_path / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 10, "match_end": 1200}, "events_t": {"match_end": 40.0},
+                                                               "match_end_note": "score bar leaves the video at timer 0:10; match_end extrapolated from the last timer change"}))
+    if fine:
+        assert detect.run("m", det=_Det(), prefetch=False).exists()
+        return
+    with pytest.raises(RuntimeError, match="301 missing up to the end of the match"):
+        detect.run("m", det=_Det(), prefetch=False)

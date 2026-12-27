@@ -38,8 +38,10 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
-                                    never meets a new size (fast path; default off: the last digit of a confidence may differ)
-    FRC_DETECT_HEAD_HALF on: the pose head's convolutions in FP16 too, only its decoding in FP32 (fast path with FP16; default off: other last digits)
+                                    never meets a new size (fast path; default off, and not for a run that must give the same bytes: other last digits, and with them now
+                                    and then another one of two equal boxes, or its key point)
+    FRC_DETECT_HEAD_HALF on: the pose head's convolutions in FP16 too, only its decoding in FP32 (fast path with FP16; default off, and not for a run that must give
+                                    the same bytes: other last digits, and with them now and then another one of two equal boxes, or its key point)
     FRC_DETECT_COMPILED  a folder with compiled programs of the network for AMD cards (detect_compiled.py; fast path with FP16). Default: none, the network runs in
                                     PyTorch; also for every picture size the folder has no program for
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
@@ -54,6 +56,7 @@ import json
 import math
 import os
 import random
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -250,6 +253,10 @@ class YoloRobotDetector:
             cudnn = _env_flag("FRC_DETECT_CUDNN")
         if cudnn is not None:
             torch.backends.cudnn.enabled = bool(cudnn)
+        from . import detect_compiled
+
+        where = detect_compiled.folder()
+        sha = detect_compiled.digest(weights) if where is not None and Path(weights).exists() else None      # before the weights are read: a file replaced meanwhile is noticed
         self.model = YOLO(str(weights))
         self.conf, self.imgsz, self.iou, self.band = conf, imgsz, iou, band
         self.device = resolve_device(device if device is not None else os.environ.get("FRC_DETECT_DEVICE"))
@@ -287,10 +294,8 @@ class YoloRobotDetector:
                     m.model[-1].float()
                     m.model[-1].register_forward_pre_hook(lambda _m, args: ([t.float() for t in args[0]],))
             self.net, self.weights = m, Path(weights)
-            from . import detect_compiled
-
-            if (where := detect_compiled.folder()) is not None and self.half:
-                self.compiled = detect_compiled.Compiled(self, where)
+            if where is not None and self.half:
+                self.compiled = detect_compiled.Compiled(self, where, sha)
         self.settings = dict(device=self.device, fast_path=self.fast, half=self.half,
                              cudnn_enabled=bool(torch.backends.cudnn.enabled), torch=torch.__version__,
                              # not asked on CPU/MPS: on ROCm the query alone opens /dev/kfd (GPU kept untouched)
@@ -454,16 +459,31 @@ def match_events(match_id: str) -> dict:
     return (json.loads(p.read_text()).get("events") or {}) if p.exists() else {}
 
 
-def check_read(match_id: str, end: int, last: int, n_total: int) -> None:
-    """Raises when the video gave out before the match was over: end = the frame after the last one read, last = where reading was to stop. A damaged or cut-off file (or
-    a disk that went away) looks to OpenCV like the end of the video, and the rest of the match would count as empty. What is missing only after the buzzer is said:
-    nothing uses it. Without a score bar the file's own count is all there is to go by, with more room for it."""
-    want, buzzer = min(last, n_total), match_events(match_id).get("match_end")
-    need = want if buzzer is None else min(want, int(buzzer) + 1)
+def bar_until(match_id: str) -> int | None:
+    """The frame up to which the score bar was read, or reckoned to go on: the buzzer, or the last change of its clock when the bar was gone before 0:00 and match_end is only
+    reckoned from there (the recording may end sooner)."""
+    p = out_dir(match_id) / "overlay_summary.json"
+    d = json.loads(p.read_text()) if p.exists() else {}
+    end = (d.get("events") or {}).get("match_end")
+    if end is None:
+        return None
+    left, t = re.search(r"at timer 0:(\d+); match_end extrapolated", d.get("match_end_note") or ""), (d.get("events_t") or {}).get("match_end")
+    return int(end) if left is None or not t else int(end - int(left[1]) * end / t)
+
+
+def check_read(match_id: str, first: int, end: int, last: int, n_total: int, stop: int | None = None) -> None:
+    """Raises when the video gave out before the match was over: [first, end) = the frames read, last = where reading was to stop, stop = --stop. A damaged or cut-off file (or
+    a disk that went away) looks to OpenCV like the end of the video, and the rest of the match would count as empty. The file's own length (n_total) counts for nothing against
+    the score bar: it can be damaged too (0, or too short), and the bar was read from these frames. What is missing only after the buzzer is said: nothing uses it. Without a
+    score bar the file's own count is all there is to go by, with more room for it."""
+    if stop is not None and stop <= first:
+        return
+    want, buzzer = min(last, n_total), bar_until(match_id)
+    need = want if buzzer is None else min(buzzer + 1, stop if stop is not None else buzzer + 1)
     room = ENDS_EARLY if buzzer is not None else max(ENDS_EARLY, want // 100)
-    if need - end > room:
-        raise RuntimeError(f"the video ends early: no picture after frame {end - 1}, {need - end} missing up to "
-                           f"{'the end of the match' if need < want else 'its end'} (frame {need - 1}; the file says {n_total} frames)")
+    if end <= first or need - end > room:
+        what = "the end of the match" if buzzer is not None and need == buzzer + 1 else "its end"
+        raise RuntimeError(f"the video ends early: no picture after frame {end - 1}, {max(0, need - end)} missing up to {what} (frame {need - 1}; the file says {n_total} frames)")
     if want - end > ENDS_EARLY:
         print(f"{match_id}: the video ends {want - end} frames earlier than its file says, after the match", flush=True)
 
@@ -570,7 +590,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
                 flush()
             if i % 500 == 0:
                 print(f"frame {i}/{n_total}  {time.time() - t0:.0f}s", flush=True)
-        check_read(match_id, end, last, n_total)
+        check_read(match_id, first, end, last, n_total, stop)
         if buf_f:
             flush()
     elif method == "classical":
@@ -598,6 +618,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     if method == "yolo":
         if getattr(det, "compiled", None) is not None:
             LAST_RUN["compiled"] = [f"{h}x{w}" for h, w in sorted(det.compiled.used)]
+            LAST_RUN["compiled_refused"] = dict(det.compiled.refused)
         LAST_RUN.update(batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again, spent={k: round(v, 2) for k, v in spent.items()})
     LAST_RUN.update(match=match_id, frames=n_read, seconds=round(sec, 2),
                     ms_per_frame=round(1000 * sec / n_read, 2) if n_read else None)
