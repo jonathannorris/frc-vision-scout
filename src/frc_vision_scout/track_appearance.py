@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from .config import out_dir, work_dir
+from .config import out_dir, video_path, work_dir
 from . import config as cfg
 from .detect import load_detections
 from .video import iter_frames, iter_frames_selected
@@ -111,7 +111,10 @@ def features_of(frames, raw: pd.DataFrame) -> tuple[list, list]:
 
 def save_features(match_id: str, keys: list, feats: list, f_lo: int, f_hi: int) -> tuple[np.ndarray, np.ndarray]:
     K, F = np.array(keys, np.int64), np.array(feats, np.float32)
-    np.savez_compressed(work_dir(match_id, "track") / "appearance.npz", keys=K, feat=F, range=np.array([f_lo, f_hi]), version=FEATURE_VERSION)
+    p = work_dir(match_id, "track") / "appearance.npz"
+    tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")      # whole or not at all: an older file stays until the new one is ready
+    np.savez_compressed(tmp, keys=K, feat=F, range=np.array([f_lo, f_hi]), version=FEATURE_VERSION)
+    tmp.replace(p)
     return K, F
 
 
@@ -119,8 +122,19 @@ def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: in
     """Features for prepared detections d (keyed by d.det_id). A cache is reused when it covers f_lo..f_hi with the
     current feature version and was not decoded from before frame 0 (cache_misnumbered)."""
     path = work_dir(match_id, "track") / "appearance.npz"
+
+    def compute():
+        raw = load_detections(match_id)
+        raw = raw[(raw.conf >= APP_CONF) & (raw.frame >= f_lo) & (raw.frame <= f_hi)]
+        raw = raw[(raw.frame - f_lo) % APP_STEP == 0]
+        if len(raw) and not video_path(match_id).exists():      # reading on would give no frame, and save an empty file over the one there is
+            raise RuntimeError(f"{match_id}: no video, and the kept colours of the robots ({path}) are missing or do not fit the detections or frames")
+        print(f"appearance: decoding frames {f_lo}..{f_hi} for {len(raw)} detections", flush=True)
+        return save_features(match_id, *features_of(iter_frames(match_id, step=APP_STEP, start=f_lo, stop=f_hi + 1), raw), f_lo, f_hi)
+
     if path.exists():
-        z = np.load(path)
+        with np.load(path) as f:
+            z = dict(f)
         keys, F = z["keys"], z["feat"]
         if ("range" not in z or z["range"][0] > f_lo or z["range"][1] < f_hi
                 or "version" not in z or int(z["version"]) != FEATURE_VERSION):
@@ -131,23 +145,20 @@ def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: in
             keys = None
     else:
         keys = None
-    if keys is None:
-        raw = load_detections(match_id)
-        raw = raw[(raw.conf >= APP_CONF) & (raw.frame >= f_lo) & (raw.frame <= f_hi)]
-        raw = raw[(raw.frame - f_lo) % APP_STEP == 0]
-        print(f"appearance: decoding frames {f_lo}..{f_hi} for {len(raw)} detections", flush=True)
-        keys, F = save_features(match_id, *features_of(iter_frames(match_id, step=APP_STEP, start=f_lo, stop=f_hi + 1), raw), f_lo, f_hi)
+    kept = keys is not None
+    if not kept:
+        keys, F = compute()
     lut = {tuple(k): n for n, k in enumerate(keys.tolist())}
     # the cache is keyed by (frame, bumper point): if detections.csv was regenerated (e.g. new detector
     # weights) most keys no longer match, so recompute instead of silently running without appearance
     s = d[(d.conf >= APP_CONF) & ((d.frame - f_lo) % APP_STEP == 0)]
-    if len(s) and path.exists() and keys is not None and len(keys):
+    if len(s) and kept and len(keys):
         hit = sum((int(r.frame), int(round(r.bx * 10)), int(round(r.by * 10))) in lut
                   for r in s[["frame", "bx", "by"]].itertuples(index=False))
         if hit < 0.8 * len(s):
             print(f"appearance cache matches {hit}/{len(s)} detections (stale): recomputing", flush=True)
-            path.unlink()
-            return load_or_compute_features(match_id, d, f_lo, f_hi)
+            keys, F = compute()
+            lut = {tuple(k): n for n, k in enumerate(keys.tolist())}
     feats = {}
     for r in d[["det_id", "frame", "bx", "by"]].itertuples(index=False):
         n = lut.get((int(r.frame), int(round(r.bx * 10)), int(round(r.by * 10))))
