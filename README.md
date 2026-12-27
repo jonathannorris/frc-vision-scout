@@ -80,7 +80,7 @@ EPA ratings, worked out from the official results with Statbotics' method.
 
 ## Where to see it
 
-- **Live site:** [frcscout.app](https://frcscout.app) (the older address `frc.jonathannorris.ca` redirects there).
+- **Live site:** [frcscout.app](https://frcscout.app).
   Events, match tables, team pages, rankings, and a match page that plays the broadcast's YouTube video beside a 3D or
   2D field view of the tracked robots.
 - **The data:** [frcscout.app/data](https://frcscout.app/data): spreadsheets, a ZIP of every event's match files, and a short script that fetches them.
@@ -99,43 +99,57 @@ Each match video goes through the same stages; a batch runner takes a whole even
 
 ```mermaid
 flowchart TD
-  v["Broadcast video"] --> sb["Score bar"]
+  v["Broadcast video"] --> sb["Score bar and results screen"]
   v --> cal["Camera fit"]
-  cal --> det["Robot detector"]
-  v --> av["Alliance views"]
-  det --> nm["Team names: bumper reader + visual matcher"]
-  av --> nm
+  cal --> one
+  subgraph one["One reading of the video"]
+    det["Robot detector"]
+    av["Alliance views"]
+    ms["Search for moving fuel"]
+  end
+  one -- "bumper pictures" --> nm["Team names: bumper reader + visual matcher"]
   nm --> trk["Tracker"]
-  det --> trk
-  av --> trk
-  trk --> sh["Flight finder"]
+  one -- "places" --> trk
+  trk --> sh["Scoring counter and flight finder"]
+  ms --> sh
   sh --> fu["Fuel split"]
   sb --> fu
   fu --> ex["Name grades and export"]
   ex --> site["Static site on Cloudflare"]
 ```
 
-- **Score bar**: template matching of each character against templates cut from the broadcast itself.
+- **Score bar**: template matching of each character against templates cut from the broadcast itself. The results screen after the
+  match gives the official fuel count.
 - **Camera fit**: a fisheye camera model fitted to the hub's printed tags and the field lines, so pixels map to
-  field positions.
+  field positions. Every new fit is checked at the alliance walls, in inches on the floor.
 - **Robot detector**: a YOLO11s pose model trained here on frames from nine venues, on hard moments labelled by Claude
   agents and on simulated matches (version 4, 22 Dec 2026). It finds each robot, its alliance colour and the centre of
   its bumper. Broadcasts with the Houston championship's layout use weights of their own.
+- **One reading of the video**: the season queue takes the alliance views, the bumper pictures, the search for fuel and the robots' angles from the
+  detector's own pass. A plain batch run reads the video once for each stage and needs the pass over the alliance views started by hand.
 - **Alliance views**: the two low corner cameras under the field view in Ontario broadcasts. They give bumper close-ups
-  and, since 22 Dec 2026, count as measurements of place beside the field camera. The season queue runs the pass over
-  them itself; before a plain batch run it has to be started by hand. The smaller side views of the Houston and
-  California broadcasts are read for names and lost robots.
+  and count as measurements of place beside the field camera. The smaller side views of broadcasts with
+  Houston's layout are read for names and lost robots.
 - **Bumper reader**: a small network trained here, or without its file a published text-recognition model (TrOCR) with an
-  adapter. It only chooses among the six teams the schedule lists for the match.
+  adapter. It only chooses among the teams the schedule lists for the match. Several weak reads that agree count as one.
 - **Visual matcher**: an image model fine-tuned here that names a robot by its looks, from photos of it in other matches.
-  The two are combined; where a team has no photo yet, the reader works alone.
-- **Tracker**: joins detections into six tracks, or fewer when a team did not show up, with the names as constraints on
+  The two are combined. A robot whose team has no photo yet is named by its number alone; its partners still get both.
+- **Tracker**: joins detections into six tracks, or fewer when a team did not show up, with the names as evidence for
   which track is which team.
 - **Flight finder**: fits moving yellow blobs as fuel in flight, sent by a robot, thrown by a human player or leaving a hub. A
-  scoring counter does the same in a closer picture: the alliance views in Ontario, the field camera in Houston and
-  California. Its counts are what the fuel split uses.
+  scoring counter does the same in a closer picture: the alliance views in Ontario and at Chesapeake, the field camera in Houston's
+  layout. Its counts are what the fuel split uses. Events with one distant camera have no such count.
 - **Fuel split**: shares each counter increase among the alliance's robots by their scoring attempts in the window before
-  it.
+  it. Fuel no attempt explains goes to a human player whose throw was seen, or to nobody.
+- **What was not shown**: a black picture, missing seconds or a late start are found or entered, and what happened then is given as
+  not known, never as 0.
+
+Field, clock, score bar and scoring of the 2026 game live in a folder of their own, so that the next game can be added beside them
+([docs/seasons.md](docs/seasons.md)). The slowest loops are written in [Blood](https://blood-lang.org), with the Python code as reference.
+
+**Ready, but switched off** until a comparison over whole events is done: a new number reader ("look-and-read"), a rule for a single read
+that contradicts all others, and the robot detector as a compiled program for AMD cards. No match in the table below was made with them
+([docs/architecture.md](docs/architecture.md#ready-but-switched-off)).
 
 More: [docs/architecture.md](docs/architecture.md) for the system end to end, [docs/identity.md](docs/identity.md)
 for the identity work, [docs/season-queue.md](docs/season-queue.md) for running whole events in the background.
@@ -195,7 +209,8 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
-  screen layout has detector weights of its own.
+  screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
+  small number reader, all other events with the large one.
 - **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
   broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
   robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
@@ -310,11 +325,10 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
   on rented machines, for about 22 US dollars ([docs/vast-rematch.md](docs/vast-rematch.md)).
-- **Time:** with four matches side by side on a rented graphics card a match takes 107 s, for about one US cent. One match alone
-  took 216 to 257 s, and 111 s where there is only one camera. The slowest loops of the tracker, the flight finder and the scoring
-  counter have since been rewritten in [Blood](https://blood-lang.org), with the same results: these steps and the fuel split
-  together take 15 to 50 s where they took 41 to 86 s. For a match alone that is an estimated 205 s in Ontario and 200 to 215 s in
-  Houston; side by side it saves only a few seconds. The target is about one match length, roughly 160 s.
+- **Time:** the target is one match length, about 160 s a match, and whole events are well under it. In a test on a one-camera event the home PC
+  detected and named 124 matches an hour (25 Dec 2026; score bars and camera fits come on top). On a rented graphics card a match took
+  107 s, for about one US cent, with four side by side and the older, larger number reader. One match alone takes longer
+  ([docs/architecture.md](docs/architecture.md#processing-time)).
 
 What the re-match changed, in numbers, and what each part measured in its own test:
 [docs/architecture.md](docs/architecture.md#what-the-re-match-brought).
@@ -333,13 +347,13 @@ Honest limits:
   hardest event the older way found 13 where an AI count has 312. A new pass counter finds about half of those, but in one whole
   match about a quarter of what it counted were no passes.
 - **Where attempts are not or badly counted**: not at all at Cabarrus, UNC Asheville, Hemlock, Consumers Energy, DTE Energy Foundation, Aptiv, Kentwood, Apollo, the Mid-Atlantic District Championship and the Indiana State Championship, whose broadcasts have no alliance views, nor in 23
-  matches at Durham, ten at Humber and one at Half Moon Bay, nor for blue in Chesapeake's qualifications 16, 90, 99 and 105; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
+  matches at Durham, ten at Humber, one at Half Moon Bay and one in Northern California, nor for blue in Chesapeake's qualifications 16, 90, 99 and 105; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
   scored while hardly any attempt was counted, the ranges are wider: 9 of 1,236 alliances at nine Ontario events.
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
   it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
-  video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 6.0% of the official
-  count goes to no robot: human players get 4.4%, 1.4% has no source, and 0.2% is not read. At Cabarrus it is 25%, mostly given to human players.
-  In 1,107 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
+  video has no such screen. 95.6% of the alliance totals are exactly the official count (26 Dec 2026), before the results screen was read 30%. 6.2% of the official
+  count goes to no robot (26 Dec 2026): human players get 4.9%, 1.2% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
+  In 1,004 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
   there, often by 2 to 3 each; the match and team pages say so.
   One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
 - **Time defended** (new) comes from the same rule as close defence, which was checked on 24 stretches of video; the time
@@ -372,7 +386,8 @@ review videos.
 
 | Path | What it holds |
 |---|---|
-| [`src/frc_vision_scout/`](src/frc_vision_scout/) | The pipeline package: `overlay*` score bar, `field*` calibration, `detect*` detector, `identity*` team names (reader, matcher, grades), `view*` alliance views, `track*` tracker, `stalls` broadcast freezes, `shots*` fuel flights, `fuel*` fuel split, `render` review outputs, `dashboard_*` export, `batch` event runner, `season_queue` background queue, `tba` and `statbotics` clients, `cli` |
+| [`src/frc_vision_scout/`](src/frc_vision_scout/) | The pipeline package: `overlay*` score bar, `field*` calibration, `detect*` detector, `identity*` team names (reader, matcher, grades), `view*` alliance views, `track*` tracker, `stalls` broadcast freezes, `not_shown` and `distance_seen` what the video did not show, `one_pass` and `kept_crops` one reading of the video, `native*` the parts in Blood, `render` review outputs, `dashboard_*` export, `batch` event runner, `season_queue` background queue, `tba` and `statbotics` clients, `epa` ratings, `cli` |
+| [`src/frc_vision_scout/seasons/`](src/frc_vision_scout/seasons/) | What belongs to one year's game: field, clock and layouts of 2024, 2025 and 2026, and 2026's scoring (`shots*` fuel flights, `view_*` scoring counter, `fuel*` fuel split, `results_screen`) ([docs/seasons.md](docs/seasons.md)) |
 | [`dashboard/`](dashboard/) | The static website (HTML, CSS, JavaScript, no build step) and a local server, `server.py` |
 | [`hosting/`](hosting/) | Cloudflare Worker, site build, data sync with its privacy check, the script that brings an event in from the batch machine, and the one that counts the site for the docs |
 | [`experiments/replay3d/`](experiments/replay3d/) | The three.js 3D replay, developed here and copied into `dashboard/js/replay3d/` |
@@ -381,6 +396,8 @@ review videos.
 | [`experiments/split_check/`](experiments/split_check/) | Judges the fuel split between partners against official fuel counts, with the rating's noise taken out |
 | [`experiments/orientation/`](experiments/orientation/) | The robot heading study |
 | [`experiments/robot_types/`](experiments/robot_types/) | What kind of scoring mechanism each robot has, read from match video, for the 3D replay |
+| [`experiments/new_game_detector/`](experiments/new_game_detector/) | Teaching the robot detector a new game from a few labelled pictures |
+| [`experiments/pc_rematch/`](experiments/pc_rematch/), [`experiments/vast_rematch/`](experiments/vast_rematch/) | Whole events on the home PC and on rented machines: setup, checks before an event goes out |
 | [`experiments/review/`](experiments/review/) | A page on which a person marks blind picture cases |
 | [`docs/`](docs/) | These docs, the [season queue](docs/season-queue.md), and the architecture explainer's source page |
 | [`tests/`](tests/) | Tests for the pipeline (Python) and the site (`node --test`) |
@@ -407,7 +424,7 @@ node --test tests/dashboard/*.mjs tests/hosting/*.mjs            # the website, 
 The website also runs with public data only: `python3 dashboard/get_data.py` fetches one event, then `python3 dashboard/server.py`.
 
 The scripts in `experiments/pc_rematch/`, `experiments/vast_rematch/` and parts of `experiments/synthetic/` are made for the author's own
-computers (`steammachine` is the home PC) and rented machines. They are here as a record, not as tools for others.
+computers and rented machines. They are here as a record, not as tools for others.
 
 Each step needs inputs that are not in the repository (next section). The full reference (per-match inputs, the
 calibration steps, environment switches, output files, batch verdicts) is [docs/pipeline.md](docs/pipeline.md).
@@ -435,7 +452,9 @@ existing TBA cache, but schedules and results cannot be fetched.
 - [docs/architecture.md](docs/architecture.md): stages, models, machines, site, hosting, 3D replay, lessons.
 - [docs/pipeline.md](docs/pipeline.md): running reference.
 - [docs/identity.md](docs/identity.md): robot identity, what is live and what is experiment.
+- [docs/headings.md](docs/headings.md): which way each robot points.
 - [docs/season-queue.md](docs/season-queue.md): whole events as a background job.
+- [docs/vast-rematch.md](docs/vast-rematch.md): whole events on rented machines.
 - [docs/seasons.md](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
 ## License
