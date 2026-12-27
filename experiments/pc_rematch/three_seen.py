@@ -4,9 +4,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path.home() / "frc-rematch/code_first/src")); from frc_vision_scout import field
 E = sys.argv[1]; C = float(sys.argv[2]) if sys.argv[2][0] in "0." else .45
 for a in [x for x in sys.argv[2:] if ":" in x]:
-    q, c = a.split(":"); O = Path("data/out") / f"{E}_{q}"; d = pd.read_csv(O / "detections.csv"); s = json.loads((O / "overlay_summary.json").read_text())["events"]["match_start"]
+    q, c = a.split(":"); O = Path("data/out") / f"{E}_{q}"; d = pd.read_csv(O / "detections.csv"); S = json.loads((O / "overlay_summary.json").read_text()); s = S["events"]["match_start"]; hz = S["events"]["match_end"] / S["events_t"]["match_end"]
     cam = field.Camera.from_dict(json.loads((O / "calibration.json").read_text())["camera"]); g = np.array([[x, y, .1] for x in np.arange(0, 16.6, .5) for y in np.arange(0, 8.1, .5)]); u = cam.project(g)
-    d = d[(d.alliance == c) & (d.conf >= C) & (d.frame >= s) & (d.frame <= s + 160 * 30)]; P = []
+    d = d[(d.alliance == c) & (d.conf >= C) & (d.frame >= s) & (d.frame <= s + 160 * hz)]; P = []
     for f, h in d.groupby("frame"):
         if len(h) < 3: continue
         K = []
@@ -17,7 +17,7 @@ for a in [x for x in sys.argv[2:] if ":" in x]:
         if len(K) >= 3: P.append((f, [(*map(float, k[0]), round(k[1], 2)) for k in K], [k[2] for k in K], min(k[1] for k in K)))
     R = []
     for f, p, b, w in P:
-        t = (f - s) / 30
+        t = (f - s) / hz
         if not R or t - R[-1][1] > 1: R.append([t, t, 1, p, f, b, w])
         else:
             R[-1][1] = t; R[-1][2] += 1
@@ -28,7 +28,8 @@ for a in [x for x in sys.argv[2:] if ":" in x]:
     Path(o).mkdir(parents=True, exist_ok=True); y0 = (json.loads((O / "match.json").read_text()).get("broadcast") or {}).get("field_y0") or 0; B = Path.home() / "nas/Backup"; T = []
     V = next(x for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for x in (B / r).glob(E + " -*")); v = cv2.VideoCapture(str(next(z for z in V.glob(O.name + ".*") if z.suffix in (".mp4", ".webm", ".mkv")))); st = max(1, round(v.get(5) / 30))
     for r in R[:3]:
-        v.set(1, int(r[4]) * st); im = v.read()[1]
+        v.set(1, int(r[4]) * st); ok, im = v.read()
+        if not ok: print("no picture of frame", r[4]); continue
         for b in r[5]: cv2.rectangle(im, (int(b[0]) - 4, int(b[1] + y0) - 4), (int(b[2]) + 4, int(b[3] + y0) + 4), (255, 0, 255), 2)
-        im = im[y0 + 140:y0 + 560]; cv2.putText(im, f"{q} {c} {(r[4] - s) / 30:.1f} s, {r[2]} frames", (8, 30), 0, .9, (0, 255, 255), 2); T.append(im)
+        im = im[y0 + 140:y0 + 560]; cv2.putText(im, f"{q} {c} {(r[4] - s) / hz:.1f} s, {r[2]} frames", (8, 30), 0, .9, (0, 255, 255), 2); T.append(im)
     if T: cv2.imwrite(f"{o}/{q}_{c}.jpg", np.vstack(T), [1, 88])
