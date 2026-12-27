@@ -1931,6 +1931,18 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **Short last batches filled up** (`FRC_DETECT_FILL=1`, off by default). A match ends with up to four batches of an odd size (field picture, alliance views, those at half size,
   end views), and the card prepares its kernels anew for every size it has not met. With the switch the last picture is repeated up to the usual size and the
   answers for the repeats are dropped. Off, because a batch of another size may be computed by another kernel: the last digit of a confidence can differ.
+- **The network as a compiled program** (`detect_compiled.py`, `FRC_DETECT_COMPILED=<folder>`, AMD cards, off by default; experiment 106, 26 Dec 2026). PyTorch sends the network to the
+  card kernel by kernel. MIGraphX compiles the same weights, FP16, into one program: on the RX 9070 XT the whole step fell from 3.83 to 1.38 ms a picture at 448 rows,
+  with 541 of 541 boxes of confidence 0.3 and more found again (half of them within 0.02 px, 99 % within 0.5 px; a few by more, where two cells give nearly the
+  same confidence for one robot and the other one wins). The box decoding stays in PyTorch, FP32, and so do both guards against wrong numbers of the card.
+  A program holds for one weights file, picture size, card and MIGraphX version, all in its name, and is made beforehand, about 9 minutes each:
+
+      pip install --no-deps --target <folder>/lib --index-url https://stable.repo.amd.com/rocm/migraphx/whl-next/ migraphx==2.17.0+rocm10.0.0 migraphx-libs==2.17.0+rocm10.0.0
+      pip install --no-deps --target <folder>/lib onnx onnxscript onnx-ir ml-dtypes protobuf
+      python -m frc_vision_scout.detect_compiled --folder <folder> --weights data/work/models/robot_pose.pt
+
+  The MIGraphX version must fit the ROCm that PyTorch brings. Whatever is missing takes the PyTorch network and is said once in the log; `status.json` lists the sizes
+  that ran compiled (`compiled_sizes`). `FRC_DETECT_HEAD_HALF=1` is the smaller step without MIGraphX: the pose head's convolutions in FP16 as well, 3.17 ms.
 - **The bumper reader's crops from the same pass** (`kept_crops.py`, `FRC_KEEP_CROPS=1` with `FRC_ONE_PASS=1`; experiment 106, off by default;
   the home PC's queue switches it on). The detector's pass keeps the crops of the field view and does the end views' boxes, crops and cameras, so the
   reader need not go through the video again while the card waits. They lie in `data/work/<match>/identity/kept_crops.pkl` (about 100 to 130 MB) and are
