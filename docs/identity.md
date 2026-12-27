@@ -1019,6 +1019,33 @@ rendered ones. This reader is still from before. Every check in this section was
 **Limits.** "Confirmed" is the pipeline's own grade, and more reads raise it by themselves. No number here was confirmed by a person. The replay keeps the photo matcher's answers of the season run,
 whose photos came from the big reader. The times were taken before the medians were left out, which does not change the work.
 
+### The look-and-read network (27 Dec 2026)
+
+A second small network for the same setting (`"kind": "look"` in the weights file; `identity_small._look`). It says for each digit in turn where it looks and what it reads there, and
+where the number ends; a digit is read only from the place it looks at, 45 of the strip's 192 pixels. So it can be shown where a read comes from, and it learns a robot's looks less easily. It has 2.0
+million parameters and takes no longer: the reading step takes 1.0 s a match on the home PC, against 1.3 s.
+
+**Training.** 454,744 strips of 706 matches, with the names the pipeline gave them, and 29,945 strips rendered in Blender with random numbers, slanted and joined digits among them. Nothing painted
+or pasted, by the owner's decision (see Training pictures above). The strips of robots whose number the picture contradicts are left out. Three- to five-digit numbers that no training strip shows are read right in 82, 67 and 83 %.
+
+**A read needs three things:** a lead of 7 over the alliance's other two numbers, a probability above e^-9 (`FLOOR`, so that the least bad of three does not win on an empty strip), and no better number in the
+other alliance (`FRC_IDENTITY_OTHER`, above).
+
+**Whole matches**, replayed; share of the time robots are seen. "Today" is the reader before it exactly as the season run used it: without the check of the other alliance and without the rule for lone reads. "New" has both.
+
+| | 120 matches, today | new | 48 fresh matches of 16 events, today | new |
+|---|---|---|---|---|
+| Confirmed | 92.2 % | 93.4 % | 91.5 % | 92.9 % |
+| Probable | 5.6 % | 4.9 % | 5.9 % | 4.7 % |
+| Unknown | 2.2 % | 1.7 % | 2.7 % | 2.4 % |
+| Confirmed under a wrong name, of the moments read by eye | 2 of 1,930 | 2 of 1,947 | not looked at | |
+| Robots more than a point better / worse | | 217 / 46 | | 91 / 12 |
+
+On the 48, the two readers never confirm two different names in the 1,093,166 boxes that both confirm. The gain is 1.2 points (95 % range 0.9 to 1.5) and 1.4 (0.9 to 2.2). About a third of it comes from the rule for lone reads.
+
+**Limits.** The names used as truth are the pipeline's own or were read by Claude agents, not by a person. The 48 matches were used to judge four versions of the network, so they no longer choose between versions fairly. A
+further training with 42,531 rendered strips brought nothing more. Weights: `look3.pt` (sha256 90999ea5) on the NAS, `FRC Match Tracker Data/exp106_small_reader_20261225/night_20261227/`; training scripts beside it.
+
 ## A team without a photo (24 Dec 2026)
 
 The same-robot matcher compares a robot with photos of the alliance's three teams. Photos come from bumper numbers the reader has accepted. A team whose number is
