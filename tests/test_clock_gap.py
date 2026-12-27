@@ -37,6 +37,24 @@ def test_a_whole_match_has_none():
     assert CG.find(pd.Series(v), ev, F) == []
 
 
+@pytest.mark.parametrize("held", [2.9, 6.2])
+def test_an_auto_that_ran_long_is_no_gap(held):
+    """2026new_qm18 and qm35: the field's clock stood in auto and its 20 s took 22.9 and 26.2 s. Nothing is missing where 0:00 turns to 2:20."""
+    t, ev = _clock()
+    v, n = t.to_numpy().copy(), int(held * F)
+    v[ev["auto_end"]:ev["teleop_start"]] = 140
+    v = np.r_[v[:MS + 300], np.full(n, v[MS + 300]), v[MS + 300:]]
+    assert CG.find(pd.Series(v), {k: x + n if x > MS else x for k, x in ev.items()}, F) == []
+
+
+def test_a_gap_over_the_end_of_auto_is_found():
+    a, b = MS + 400, TS + 300                               # from 0:07 to 2:10
+    t, ev = _clock((a, b))
+    ev = {**ev, "auto_end": a, "teleop_start": a}           # as overlay.derive_phases has them: neither is in the recording
+    g = CG.find(t, ev, F)
+    assert [x["frame"] for x in g] == [a] and g[0]["missing_s"] == pytest.approx((b - a) / F - 3, abs=1)      # the pause is not known
+
+
 @pytest.mark.parametrize("a, s", [(TS + 1000, 40), (TS + 1007, 4), (TS + 2000, 25)])
 def test_missing_seconds_are_found(a, s):
     t, ev = _clock((a, a + s * F))
