@@ -716,6 +716,43 @@ def test_retrim_brings_published_v1_matches_to_the_rule_from_untrimmed_copies():
     _with_old_export(check)
 
 
+def test_install_leaves_the_published_match_when_the_staged_one_is_known_to_be_bad(capsys):
+    """a staged v1 match that lost its late fuel, and one without a match window, do not replace a good published match"""
+    def check(tmp, meta, frames, mk):
+        mk(MW, "_dash_dir", lambda: tmp / "dash")
+        good_m, good_f, _ = MW.match_trim(*_drain(meta, frames))
+        good_m = {**good_m, "id": "qm1"}
+        v1m, v1f = _as_v1(good_m, good_f)
+        none = MW.not_applied({**meta, "id": "qm1", "events": {**meta["events"], "match_end": None}}, "no match_end")
+        pub = tmp / "dash" / "qm1"
+        for i, (m, f) in enumerate(((v1m, v1f), (none, frames))):
+            for d, x, y in ((pub, good_m, good_f), (tmp / f"staged{i}" / "qm1", m, f)):
+                d.mkdir(parents=True, exist_ok=True)
+                E.write_json(d / "meta.json", x)
+                E.write_json(d / "frames.json", y)
+            before = (pub / "meta.json").read_bytes(), (pub / "frames.json").read_bytes()
+            assert MW.main(["install", "--from", str(tmp / f"staged{i}"), "--no-index"]) == 1
+            assert before == ((pub / "meta.json").read_bytes(), (pub / "frames.json").read_bytes())
+            assert "skipped qm1: " + ("trimmed under" if i == 0 else "") in capsys.readouterr().out
+        import shutil
+        shutil.rmtree(pub)                                   # nothing published: a match without a window may go in, a damaged one not
+        assert MW.main(["install", "--from", str(tmp / "staged0"), "--no-index"]) == 1 and not pub.exists()
+        assert MW.main(["install", "--from", str(tmp / "staged1"), "--no-index"]) == 0 and pub.exists()
+    _with_old_export(check)
+
+
+def test_retrim_does_not_write_over_its_source_or_the_site(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(MW, "_dash_dir", lambda: tmp_path / "dash")
+    (tmp_path / "pre").mkdir(), (tmp_path / "dash").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "pre")
+    for to, why in (("pre", "untrimmed copies"), ("link", "untrimmed copies"), ("dash", "leave --to out")):
+        try:
+            MW.main(["retrim", "--pretrim", str(tmp_path / "pre"), "--to", str(tmp_path / to)])
+            raise AssertionError(to)
+        except SystemExit:
+            assert why in capsys.readouterr().err
+
+
 def test_a_robot_without_known_fuel_still_ends_with_the_match():
     """The bar fell back (2026oncmp1_qm1): the rows hold no fuel to cut, but no period may end after the buzzer."""
     row = dict(slot="R1", team=1000, alliance="red", start_frame=MS, end_frame=N, fuel_est=None, fuel_low=None, fuel_high=None, fuel_not_known=True)
