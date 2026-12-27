@@ -68,7 +68,7 @@ of it, with its own certainty.
 ## The model file
 
 `data/work/models/headings/headings_r102.pt` (`FRC_HEADINGS_WEIGHTS` for another place), 4,406,283 bytes, sha256
-`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository. Where the file is missing, the pipeline says so and the match has no angle; `python -m frc_vision_scout.headings` stops.
+`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository but [on Hugging Face](models.md). Where the file is missing, the pipeline says so and the match has no angle; `python -m frc_vision_scout.headings` stops.
 Two networks of 545,512 weights (field picture, alliance views), trained on eight simulated match files and on pictures of 102 real
 teams from 66 matches (Niagara, Cabarrus, Pinnacles, Half Moon Bay). The real pictures were labelled by the other looks at the same
 robot, first with the older network, then again with networks that had not seen that event.

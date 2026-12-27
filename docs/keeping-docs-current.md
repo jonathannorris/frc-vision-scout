@@ -26,6 +26,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | How robots are named | [identity.md](identity.md) | nowhere |
 | Which version made which events, and every count of the site | `site_versions.json` and the exported data | README and architecture page, by the script |
 | How well each stage measures | table in [architecture.md](architecture.md) | page `MODELS`; README, "Honest limits" |
+| Where the models can be downloaded, and their licences | [models.md](models.md) | README; the Hugging Face page |
 | Background queue, new venues | [season-queue.md](season-queue.md) | skills `add-event`, `process-match` |
 | Runs on rented machines, quality check | [vast-rematch.md](vast-rematch.md) | nowhere |
 | The website's pages and data files | [dashboard/README.md](../dashboard/README.md) | skill `dashboard-dev` |
@@ -36,7 +37,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | Change | Update |
 |---|---|
 | **A default** | pipeline.md, with the setting that brings the old behaviour back; the switch table in `process-match`; identity.md if it is about names; a `RUNS` entry |
-| **A model** | pipeline.md ("Detector", or identity.md for the reader and matcher); page: `MODELS`, the pipeline diagram ("YOLO pose, v4") and the stage cards; the table in architecture.md; README, "How it works". Say what the site's matches were made with: they stay old until they are run again |
+| **A model** | pipeline.md ("Detector", or identity.md for the reader and matcher); page: `MODELS`, the pipeline diagram ("YOLO pose, v4") and the stage cards; the table in architecture.md; README, "How it works"; [models.md](models.md) and the Hugging Face page. Say what the site's matches were made with: they stay old until they are run again |
 | **A screen layout** | pipeline.md, "The broadcast frame"; the layout table in architecture.md; `add-event`; the page's score-bar card |
 | **An event published or run again** | the steps below |
 | **The site's look** | the note under the README's pictures (or new pictures); dashboard/README.md |
