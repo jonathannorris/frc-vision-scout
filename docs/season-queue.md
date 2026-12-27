@@ -187,8 +187,9 @@ results, about a third faster.
 `"beside": true` puts a second process on the card while a group is named: the detector's pass of the matches that come next (with `"overlap"` only). An entry with
 `"one_camera": true` (no alliance views, so no match waits for another's view fit) then goes group by group, each detected while the one before is named; behind any
 entry the next one is detected in advance. It starts with `beside_start_mb` of memory available, is stopped first when less than `beside_min_mb` are left (after four
-times in an hour it stays off) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. A busy processor is no reason: side jobs are what stands still then
+times within an hour it stays off until the first of them is an hour old) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. A busy processor is no reason: side jobs are what stands still then
 (`experiments/pc_rematch/side_keeper.py`), and every stop throws away the match being detected. Its output is in `logs/steps_beside.log`.
+`"nice"` (10) is the priority of the queue's steps, `"beside_nice"` (12) that of the second process: where both want the processor, the smaller number goes first.
 
 With nothing left to detect, the second process reads the bumper numbers of the next group (`"beside_read"`: from so many waiting matches on, 0 switches it off). The reading takes
 nothing but the detections; matcher, names and tracks follow in playing order as before. Only for `"one_camera": true`: with alliance views the reading needs a tracker pass in the

@@ -8,6 +8,7 @@ import types
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from frc_vision_scout import batch, batch_matcher, detect, headings, one_pass, shots_detect, track_appearance, video
 
@@ -148,14 +149,27 @@ def test_a_part_that_fails_is_left_out_and_a_full_card_is_not(monkeypatch):
     assert good.n == 5 and bad.n == 3 and bad.dropped
     out = t.finish()
     assert out["views"] == "ok" and out["colours"].startswith("left to its own stage: ValueError")
+    import threading
+
     full = Part("views", RuntimeError("CUDA out of memory"))
-    t.parts, t.out = [good, full], {}
+    t.parts, t.out, t.owner = [good, full], {}, threading.current_thread()
     try:
         for i in range(5):
             t.add(i, None)
         raise AssertionError("a full card has to stop the pass")
     except RuntimeError as e:
         assert "out of memory" in str(e) and good.dropped and full.dropped and not t.parts
+    good.dropped, t.parts, t.out, t.after = False, [good, Part("colours", RuntimeError("CUDA out of memory"))], {}, one_pass.Behind()
+    t.parts[1].flushed = lambda *a: t.parts[1].add(2, None)      # in the helper: it cannot wait for itself, the owner gets the error and ends the pass
+    good.flushed = lambda *a: None
+    t.flushed([0], [None], [])
+    try:
+        t.finish()
+        raise AssertionError("a full card has to stop the pass")
+    except RuntimeError as e:
+        assert "out of memory" in str(e) and not good.dropped
+    t.drop()
+    assert good.dropped and not t.parts
 
 
 def test_one_pass_is_the_queues_switch(monkeypatch):
@@ -270,15 +284,139 @@ def test_the_helper_holds_cut_outs_and_no_more_than_its_bound(monkeypatch):
     go.set()
     t.join(10)
     assert w.results() == list(range(8))
+
+
+def test_the_first_error_of_a_helper_ends_its_work():
+    """Astra's case of 27 Dec 2026: every failed job kept its frame until the end of the match. Now the first error reaches the next give(), what waits is not begun, and one
+    frame at most is kept."""
+    import threading
+    import weakref
+
+    from frc_vision_scout import one_pass as OP
+
+    class Frame:
+        pass
+
+    w, go, done, alive, given = OP.Behind(8), threading.Event(), [], [], 0
+
+    def job(i, fr):
+        go.wait(10)
+        if i >= 3:
+            raise ValueError(f"frame {i}")
+        done.append(i)
+
+    try:
+        for i in range(120):
+            fr = Frame()
+            alive.append(weakref.ref(fr))
+            if i == 7:
+                go.set()
+            w.give(job, i, fr)
+            given += 1
+            del fr
+            if i > 7:
+                w.jobs[-1].result(10)          # the helper is faster than the video
+        raise AssertionError("no error")
+    except ValueError as e:
+        assert str(e) == "frame 3" and given <= 9
+    assert done == [0, 1, 2]
+    w.pool.shutdown()
+    assert sum(r() is not None for r in alive) <= 2      # the one it failed with, and the one that was refused (this function's own)
+    for again in (w.results, lambda: w.give(int)):
+        try:
+            again()
+            raise AssertionError("no error")
+        except ValueError as e:
+            assert str(e) == "frame 3"
+
+
+def test_an_error_after_the_last_frame_comes_out_at_the_end():
+    from frc_vision_scout import one_pass as OP
+
     w = OP.Behind()
-    w.give(lambda: 1 / 0)                   # an error gives its place back and comes out at the end
-    for _ in range(6):
-        w.give(int)
+    w.give(lambda: 1 / 0)
     try:
         w.results()
         raise AssertionError("no error")
     except ZeroDivisionError:
         pass
+
+
+def test_a_helper_that_drops_itself_does_not_wait_for_itself():
+    from frc_vision_scout import one_pass as OP
+
+    w = OP.Behind()
+    w.give(w.drop)
+    w.jobs[0].result(10)
+    w.drop()
+    assert w.error is None
+
+
+@pytest.mark.parametrize("who", ["after", "files", "tags", "side views", "end views", "colours", "fuel 0", "fuel 1"])
+def test_opencvs_settings_come_back_after_the_last_helper_has_ended(monkeypatch, who):
+    """A pass that ends early while one of its helpers is in the middle of a call; one at a time, so that no other wait hides a missing one."""
+    import threading
+    import time
+
+    import cv2
+
+    from frc_vision_scout import identity_endview as EV, kept_crops as KC, one_pass as OP, side_views as SV, view_tags as VT, views as V
+
+    monkeypatch.delenv("FRC_DETECT_OFFLOAD", raising=False)
+    now, at_work, seen = [6], threading.Event(), []
+    monkeypatch.setattr(cv2, "getNumThreads", lambda: now[0])      # a stand-in: on a Mac the real one does not follow the setting
+    monkeypatch.setattr(cv2, "setNumThreads", lambda n: now.__setitem__(0, n))
+
+    def slow(*a, **k):
+        at_work.set()
+        for _ in range(10):
+            time.sleep(.01)
+            seen.append(now[0])
+
+    monkeypatch.setattr(VT, "scan", slow)
+    monkeypatch.setattr(SV.TagReader, "_read", staticmethod(slow))
+    t = object.__new__(OP.Taps)
+    t.m, t.out, t.after, t.files, t.search = "m", {}, OP.Behind(), OP.Behind(), VT.Search()
+    views, crops, colours, fuel = (object.__new__(c) for c in (OP.Views, KC.Crops, OP.Colours, OP.Fuel))
+    views.vp, views.tap, crops.ev = object.__new__(V.ViewPass), None, object.__new__(EV.EndViews)
+    views.vp.tags, crops.ev.tags, colours.work, fuel.behind = SV.TagReader(), SV.TagReader(), OP.Behind(), [OP.Behind(), OP.Behind()]
+    t.parts = [views, crops, colours, fuel]
+    t._hold_cv(1)
+    picture = np.zeros((1080, 1920, 3), np.uint8)
+    {"after": lambda: t.after.give(slow), "files": lambda: t.files.give(slow), "tags": lambda: t.search.add(3, (0, 0, 4, 4), picture),
+     "side views": lambda: views.vp.tags.add(3, picture), "end views": lambda: crops.ev.tags.add(3, picture), "colours": lambda: colours.work.give(slow),
+     "fuel 0": lambda: fuel.behind[0].give(slow), "fuel 1": lambda: fuel.behind[1].give(slow)}[who]()
+    assert at_work.wait(10)
+    t.drop()
+    assert now == [6]
+    time.sleep(.15)
+    assert len(seen) >= 10 and set(seen) == {1}
+
+
+def test_a_search_for_tags_that_failed_once_is_not_quietly_done_again(monkeypatch):
+    from frc_vision_scout import view_tags as VT
+
+    for v in ("", "off"):
+        monkeypatch.setenv("FRC_DETECT_OFFLOAD", v)
+        calls = []
+
+        def scan(*a, **k):
+            calls.append(1)
+            if len(calls) == 1:
+                raise MemoryError("once")
+            return {"reads": [], "squares": []}
+
+        monkeypatch.setattr(VT, "scan", scan)
+        s = VT.Search()
+        pic = s.add(3, (0, 0, 4, 4), np.zeros((8, 8, 3), np.uint8))
+        for _ in range(2):                      # the tracker's cameras and the reader's
+            try:
+                pic.look()
+                raise AssertionError("no error")
+            except MemoryError as e:
+                assert str(e) == "once"
+        assert calls == [1] and s.add(4, (0, 0, 4, 4), np.zeros((8, 8, 3), np.uint8)).look() == {"reads": [], "squares": []}
+        s.drop()
 
 
 def test_the_parts_hand_on_no_view_of_a_frame(monkeypatch, tmp_path):
@@ -371,21 +509,33 @@ def test_finish_keeps_the_card_in_one_thread(monkeypatch):
 
 def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch):
     """seen() of a part that has it gets every frame as broadcast and in place; a search that fails is left to its own stage, the others go on."""
+    import threading
+    import time
+
     from frc_vision_scout.seasons.y2026 import view_launches as VL
 
     got = []
 
     class Found:
-        def __init__(self, bad=None):
-            self.bad = bad
+        def __init__(self, bad=None, raw=False):
+            self.bad, self.raw, self.lists, self.at, self.asked = bad, raw, ([], []), ({}, {}), 0
 
-        def add(self, i, raw, fr):
-            if i == self.bad:
+        def add(self, i, raw, fr, to=0):
+            self.at[to][threading.current_thread()] = self.asked = i
+            if self.bad is not None and i >= self.bad:
                 raise ValueError("no")
-            got.append((i, int(raw[0, 0, 0]), int(fr[0, 0, 0])))
+            self.lists[to].append((i, int((raw if self.raw else fr)[0, 0, 0])))
+
+        def feeds(self):
+            return [self.add, lambda *a: self.add(*a, to=1)]
 
         def finish(self):
-            got.append("kept")
+            got.extend([*self.lists, "kept"])
+            me, (a, b) = threading.current_thread(), self.at
+            if offload:                         # neither helps itself
+                assert set(a) == {me} and not b
+            else:                               # each search has a thread of its own
+                assert len(a) == len(b) == 1 and set(a) != set(b) and me not in {*a, *b}
 
     monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: True)
     monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
@@ -396,17 +546,37 @@ def test_the_search_for_fuel_rides_along_and_its_failure_is_its_own(monkeypatch)
     for offload in ("", "off"):
         monkeypatch.setenv("FRC_DETECT_OFFLOAD", offload)
         got.clear()
-        monkeypatch.setattr(VL, "sightings", lambda m: Found())
-        t = one_pass.Taps("m", None)
-        for i, f in _frames(30):
-            t.seen(i, f, f + 1)
-        assert t.finish()["fuel"] == "ok" and got == [(i, i, i + 1) for i in range(30)] + ["kept"]
-        monkeypatch.setattr(VL, "sightings", lambda m: Found(bad=7))
+        for raw in (True, False):              # the picture as broadcast, or in place; in the split layout two searches get it, each in order
+            got.clear()
+            monkeypatch.setattr(VL, "sightings", lambda m, raw=raw: Found(raw=raw))
+            t = one_pass.Taps("m", None)
+            for i, f in _frames(30):
+                t.seen(i, f, f + 1)
+            want = [(i, i + (not raw)) for i in range(30)]
+            assert t.finish()["fuel"] == "ok" and got == [want, [] if offload else want, "kept"]
+        got.clear()
+        found = Found(bad=7)
+        monkeypatch.setattr(VL, "sightings", lambda m: found)
         t = one_pass.Taps("m", None)
         for i, f in _frames(30):
             t.seen(i, f, f)
-        assert "ValueError: no" in t.finish()["fuel"] and got[-1] != "kept"
+            time.sleep(.002)
+        assert "fuel" in t.out and found.asked == 7      # the first failure ends it, long before the last frame
+        assert "ValueError: no" in t.finish()["fuel"] and not got
         t.drop()
+
+
+def test_little_memory_keeps_the_short_queue(monkeypatch):
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    found = types.SimpleNamespace(raw=False, feeds=lambda: [lambda *a: None], add=None)
+    monkeypatch.setattr(VL, "sightings", lambda m: found)
+    monkeypatch.delenv("FRC_DETECT_OFFLOAD", raising=False)
+    for free, want in ((None, 40), (12.0, 40), (3.5, 8)):
+        monkeypatch.setattr(one_pass, "memory_free", lambda free=free: free)
+        f = one_pass.Fuel("m")
+        assert f.behind[0].room._value == want
+        f.drop()
 
 
 def test_the_search_rides_along_only_with_the_kernels(monkeypatch):
@@ -420,3 +590,126 @@ def test_the_search_rides_along_only_with_the_kernels(monkeypatch):
     assert one_pass.fuel_wanted("m")
     monkeypatch.setenv("FRC_ONE_PASS_FUEL", "0")
     assert not one_pass.fuel_wanted("m")
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_search_that_fails_never_leaves_the_pass_waiting(monkeypatch, late):
+    """An error while frames still come, and one after the last frame was taken (end() used to wait for ever); the first error is kept, end() may be called again."""
+    import threading
+
+    def broken(frames, *a, **k):
+        for n, (i, _) in enumerate(frames):
+            if not late and n == 3:
+                raise ValueError("early")
+            yield i, []
+        raise ValueError("late")
+
+    monkeypatch.setattr(shots_detect, "_blobs_from_frames", broken)
+    monkeypatch.setattr(shots_detect, "area_max", lambda m=None: 360)
+    col = shots_detect.BlobCollector("m", threads=2)
+    f = np.zeros((540, 8, 3), np.uint8)
+
+    def feed():
+        for i in range(200):               # more than the queue holds
+            col.give(i, f)
+        col.end()
+        col.end()
+        for i in range(200):               # what comes too late is not kept, and nobody waits for it
+            col.give(i, f)
+
+    t = threading.Thread(target=feed, daemon=True)
+    t.start()
+    t.join(20)
+    assert not t.is_alive() and not col.th.is_alive()
+    assert [str(e) for e in col.err] == ["late" if late else "early"]
+
+
+def test_opencvs_threads_are_set_once_by_the_pass(monkeypatch):
+    """Before the first helper starts, never again until drop(); the collector on its own holds OpenCV to one thread and gives it back."""
+    import cv2
+
+    from frc_vision_scout.seasons.y2026 import shots
+
+    before, calls, real = cv2.getNumThreads(), [], cv2.setNumThreads
+    monkeypatch.setattr(cv2, "setNumThreads", lambda n: (calls.append(n), real(n))[1])
+    monkeypatch.setattr(shots_detect, "area_max", lambda m=None: 360)
+    fr = [(i, f[:540]) for i, f in _frames(40)]
+    try:
+        col = shots_detect.BlobCollector("m", threads=2)
+        assert calls == [1]
+        for i, f in fr:
+            col.give(i, f)
+        want = col.end()
+        assert calls == [1, before] and any(b is not None for _, b in want)
+        calls.clear()
+        monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: False)
+        monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
+        monkeypatch.setattr(one_pass, "Views", lambda *a: calls.append("a part starts") or 1 / 0)
+        monkeypatch.setattr(one_pass, "Colours", lambda *a: 1 / 0)
+        monkeypatch.setattr(shots_detect, "above_window_rows", lambda m: 0)
+        monkeypatch.setattr(shots, "stream_window", lambda m: (10, 30))
+        kept = []
+        monkeypatch.setattr(shots_detect, "save_kept", lambda m, a, b, items: kept.extend(items))
+        monkeypatch.setenv("FRC_KEEP_SIGHTINGS", "1")
+        monkeypatch.delenv("FRC_KEEP_CROPS", raising=False)
+        monkeypatch.setenv(one_pass.CV_ENV, "3")
+        t = one_pass.Taps("m", None)
+        t.flushed([i for i, _ in fr], [f for _, f in fr], [])
+        assert t.finish()["balls"] == "ok" and calls == [3, "a part starts"]
+        t.drop()
+        t.drop()
+        assert calls == [3, "a part starts", before] and cv2.getNumThreads() == before
+        assert kept == [(i, b) for i, b in want if 10 <= i < 30] and len(kept) > 10
+    finally:
+        real(before)
+
+
+def test_more_opencv_threads_only_for_an_enlarged_video(monkeypatch):
+    import cv2
+
+    monkeypatch.setattr(one_pass.cfg, "video_path", lambda m: m)
+    monkeypatch.setattr(video, "video_info", lambda p: {"native_size": [1280, 720]} if p == "small" else {})
+    monkeypatch.delenv(one_pass.CV_ENV, raising=False)
+    assert one_pass.cv_threads("m") == 1 and one_pass.cv_threads("small") == min(4, cv2.getNumThreads())
+    monkeypatch.setenv(one_pass.CV_ENV, "6")
+    assert one_pass.cv_threads("m") == 6
+
+
+def test_the_pass_says_where_its_time_went(tmp_path, monkeypatch):
+    import time
+
+    class Part:
+        name = "views"
+
+        def add(self, i, fr):
+            time.sleep(.001)
+
+        def flushed(self, idx, frames, rows):
+            time.sleep(.05)
+
+        def finish(self):
+            time.sleep(.02)
+            return "ok"
+
+        def spent(self):
+            return {"network": {"views": 1.234, "views_half": 0.0}, "waited": 0.5, "finish": {"views_headings": 0.25}}
+
+    _summary(tmp_path, monkeypatch, start=0, end=20)
+    monkeypatch.setattr(detect, "AROUND", 10)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 60})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (0, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", _selected)
+    other = types.SimpleNamespace(name="colours", add=Part().add, flushed=Part().flushed, finish=Part().finish)      # a part that keeps no time
+    t = one_pass.Taps.__new__(one_pass.Taps)
+    t.m, t.parts, t.out, t.after = "m", [Part(), other], {}, one_pass.Behind(1)
+    t0 = time.perf_counter()
+    detect.run("m", det=_Det(), taps=t)
+    t.finish()
+    t.drop()
+    whole, own, more = time.perf_counter() - t0, detect.LAST_RUN["spent"], t.split
+    assert set(own) == {"decoder_wait", "network_field", "hand_on", "table"} and set(more) == {"add", "network_views", "helper_wait", "finish"}
+    assert more["network_views"] == {"views": 1.23, "views_half": 0.0} and more["helper_wait"]["views"] == .5
+    assert more["add"] >= .06 and more["helper_wait"]["after"] >= .04 and own["hand_on"] >= more["helper_wait"]["after"] - .02
+    assert set(more["finish"]) == {"waiting", "views", "views_headings", "colours", "all"} and more["finish"]["all"] >= more["finish"]["waiting"] >= .04
+    assert sum(own.values()) + more["add"] + more["finish"]["all"] <= whole + .06
+    json.dumps({**own, **more})

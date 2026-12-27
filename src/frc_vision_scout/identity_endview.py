@@ -147,7 +147,11 @@ class EndViews:
     """Boxes, crops and cameras of the end views from the match's frames, given in order with add(); finish() returns
     (end_df, end_crops, pose, timing). Fed by detect_and_pose, or by the robot detector's own pass (kept_crops.py)."""
 
-    def __init__(self, match_id: str, s0: int, e0: int, det=None):
+    def __init__(self, match_id: str, s0: int, e0: int, det=None, search=None):
+        """search: the pass's view_tags.Search, else one of its own."""
+        from .view_tags import Search
+
+        self.search = search if search is not None else Search()
         self.match_id, self.s0, self.e0 = match_id, s0, e0
         self.geo = geo = geometry(match_id)
         self.det = det if det is not None else detector(match_id) if geo["side"] else detector()
@@ -159,12 +163,15 @@ class EndViews:
         self.needed = self.want | set(range(s0, e0 + 1, STEP))
         self.frames = {v: [] for v in geo["views"]}
         self.rows, self.crops, self.buf_i, self.buf_f = [], [], [], []
+        self.network_s = 0.0
 
     def _flush(self):
         from .detect import NAMES
 
         geo, SPLIT_, HIDDEN, row0 = self.geo, self.geo["split"], self.geo["hidden"], self.geo["rows"][0]
+        t = time.perf_counter()
         res = self.det._detect_batch_fast(self.buf_f)
+        self.network_s += time.perf_counter() - t
         for (fi, full), arr in zip(self.buf_i, res):
             for r in arr:
                 x0, y0, x1, y1, cf, cl, kx, ky = [float(x) for x in r]
@@ -193,8 +200,8 @@ class EndViews:
         if fi in self.want and geo["side"]:
             self.tags.add(fi, fr)
         elif fi in self.want:
-            for v, (x0, y0, x1, y1) in geo["views"].items():
-                self.frames[v].append(fr[y0:y1, x0:x1].copy())
+            for v, rect in geo["views"].items():
+                self.frames[v].append(self.search.add(fi, rect, fr))
         if fi < self.s0 or fi > self.e0 or (fi - self.s0) % STEP:
             return
         row0, row1 = geo["rows"]
@@ -238,7 +245,7 @@ class EndViews:
 
     def drop(self) -> None:
         if self.tags is not None:
-            self.tags.pool.shutdown(wait=False, cancel_futures=True)
+            self.tags.pool.shutdown(wait=True, cancel_futures=True)      # one_pass.Behind.drop
 
 
 def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None = None):

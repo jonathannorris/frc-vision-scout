@@ -94,6 +94,7 @@ DEFAULTS = {
     # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
     "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 1,
+    "nice": 10, "beside_nice": 12,           # priority of the steps and of that second process: the smaller number goes first where both want the processor
     "crops_max": 60,          # with FRC_KEEP_CROPS=1 under "env": matches whose crops (80 to 130 MB) may lie between detection and reading; past that no group is detected beside the names until enough are read, and one whose turn has come is detected without keeping them
     "bars_beside": True,      # an event whose camera fits are done: its score bars are read beside the detections (bars_start()) instead of bars_group at a time before them
     "pack_beside": True,      # the pack of a finished entry with "keep_folders" is made beside the next entry (pack_poll()) instead of before it
@@ -566,7 +567,7 @@ class Queue:
         start_at = path.stat().st_size
         t0 = time.time()
         self.save(step=name, step_started=now())
-        nice = ["nice", "-n", "10"]
+        nice = ["nice", "-n", str(int(self.cfg["nice"]))]
         self.child = subprocess.Popen(nice + args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                       env=self.env(gpu, extra), cwd=self.root, start_new_session=True)
         frozen, frozen_s, why, code, hot = None, 0.0, None, None, 0
@@ -702,7 +703,8 @@ class Queue:
         return None
 
     def beside_poll(self) -> None:
-        """Called every second or so while a group is named."""
+        """Called every second or so while a group is named. Four stops for memory within an hour: none is started until the first of them is an hour old."""
+        self.two_short = [t for t in self.two_short if time.time() - t < 3600]
         if self.two is None:
             if (self.two_on and self.cfg["beside"] and time.time() > self.two_wait and len(self.two_short) < 4
                     and mem_available_gb() * 1024 > self.cfg["beside_start_mb"]):
@@ -712,7 +714,7 @@ class Queue:
             return self.beside_done()
         mb = mem_available_gb() * 1024
         if mb < self.cfg["beside_min_mb"]:
-            self.two_short = [t for t in self.two_short if time.time() - t < 3600] + [time.time()]
+            self.two_short.append(time.time())
             self.two_wait = time.time() + 240
             self.beside_end(f"{mb:.0f} MB of memory available")
         elif (c := card_temp_c()) > self.cfg["beside_max_card_c"]:
@@ -733,7 +735,7 @@ class Queue:
         extra = {"FRC_IDENTITY_END_PRETRACK": "always"} if kind == "identify" else {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0", **self.crops_env(len(ms))}     # the reader's settings as in both()
         env, mode = self.as_entry(ev, lambda: self.env(True, extra)), ["--identity-mode", "reader"] if kind == "identify" else []
         self.save(open_beside={"boot": boot_id(), "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}})
-        p = subprocess.Popen(["nice", "-n", "12", *self.batch("run", "--identity", *mode, "--until", kind, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
+        p = subprocess.Popen(["nice", "-n", str(int(self.cfg["beside_nice"])), *self.batch("run", "--identity", *mode, "--until", kind, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
                              stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, cwd=self.root, start_new_session=True)
         self.two = {"p": p, "ev": ev, "ms": ms, "kind": kind, "at": path.stat().st_size, "t0": time.time(), "fh": fh}
         self.log(f"beside: {'read' if kind == 'identify' else kind} {ms[0]}..{len(ms)}")

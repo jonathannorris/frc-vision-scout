@@ -1,6 +1,7 @@
 """Kept results (FRC_KEEP_SIGHTINGS, docs/vast-rematch.md): the shots stage's ball sightings are stored whole and read back the same, also without the video;
 the frame rate of a match whose video is gone comes from its status.json."""
 import json
+import threading
 from fractions import Fraction
 
 import pytest
@@ -238,6 +239,33 @@ def test_frames_that_another_reads_give_the_same_files(drawn, monkeypatch, raw):
         s.add(i, f if raw else None, None if raw else f)
     s.finish()
     assert {f.name: _content(f) for f in shots.glob("*_sightings.npz")} == want
+    for f in shots.glob("*_sightings.npz"):
+        f.unlink()
+    s = VB.Sightings(M, 200, 500, area, raw)                      # each part in a thread of its own, one well ahead of the other
+    feeds = s.feeds()
+    assert len(feeds) == (1 if raw else 2)
+
+    def feed(k):
+        for i in range(16, 690):
+            f = _frame(i)
+            feeds[k](i, f if raw else None, None if raw else f)
+        done.append(k)
+
+    done: list = []
+    threads = [threading.Thread(target=feed, args=(k,)) for k in range(len(feeds))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    assert len(done) == len(feeds)
+    s.finish()
+    assert {f.name: _content(f) for f in shots.glob("*_sightings.npz")} == want
+    if not raw:                                                    # one of the two did not get to the end of the match
+        s = VB.Sightings(M, 200, 500, area, raw)
+        for i in range(16, 690):
+            s.feeds()[0](i, None, _frame(i))
+        with pytest.raises(ValueError):
+            s.finish()
     s = VB.Sightings(M, 200, 500, area, raw)                      # not all of the match, or not from its beginning
     for i in range(16, 480):
         s.add(i, _frame(i), _frame(i))
@@ -258,3 +286,43 @@ def test_what_is_kept_is_not_looked_for_again(drawn, monkeypatch):
     assert batch.balls_early(M, 2)
     VL.find_balls(M)
     assert not batch.balls_early(M, 2)
+
+
+def test_the_field_picture_is_left_out_when_nobody_reads_it(drawn, monkeypatch):
+    """FRC_KEEP_FIELD_SIGHTINGS=0: the views' file is the same, nothing reads the video again for the other one, and passes still get theirs."""
+    from frc_vision_scout import batch, layout, views
+    from frc_vision_scout.seasons.y2026 import view_balls as VB, view_launches as VL
+
+    root, reads = drawn
+    shots = root / "work" / M / "shots"
+    monkeypatch.delenv("FRC_VIEW_PASSES", raising=False)
+    monkeypatch.setattr(VL, "_match_frames", lambda m: (0, 639))
+    monkeypatch.setattr(layout, "match_spec", lambda m: layout.STANDARD)
+    monkeypatch.setattr(views, "match_views", lambda m: {})
+    monkeypatch.setenv("FRC_VIEW_LAUNCHES_WORKERS", "1")
+
+    def tapped():
+        s = VL.sightings(M)
+        for i in range(700):
+            s.add(i, None, _frame(i))
+        s.finish()
+        got = {f.name: f.read_bytes() for f in shots.glob("*_sightings.npz")}
+        return got
+
+    both = tapped()
+    assert set(both) == {VB.KEPT_FILE, VB.KEPT_FIELD} and not batch.balls_early(M, 2)
+    for f in shots.glob("*_sightings.npz"):
+        f.unlink()
+    monkeypatch.setenv(VB.FIELD_ENV, "0")
+    alone = tapped()
+    assert set(alone) == {VB.KEPT_FILE} and _content(shots / VB.KEPT_FILE) and alone[VB.KEPT_FILE] == both[VB.KEPT_FILE]
+    assert not batch.balls_early(M, 2)                            # nothing left to do
+    VB.search(M, 0, 639)
+    assert not reads and not (shots / VB.KEPT_FIELD).exists()      # and the counter does not go to the video either
+    (shots / VB.KEPT_FILE).unlink()
+    VL.find_balls(M)
+    assert len(reads) == 1 and {f.name for f in shots.glob("*_sightings.npz")} == {VB.KEPT_FILE}
+    monkeypatch.setenv("FRC_VIEW_PASSES", "1")
+    assert batch.balls_early(M, 2)
+    VB.search(M, 0, 639)
+    assert len(reads) == 2 and (shots / VB.KEPT_FIELD).read_bytes() == both[VB.KEPT_FIELD]

@@ -22,6 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config as cfg
+from .parallel import offload
 
 ENV = "FRC_ONE_PASS"
 
@@ -39,19 +40,57 @@ def fuel_wanted(m: str) -> bool:
     return os.environ.get("FRC_ONE_PASS_FUEL", "").strip().lower() not in ("0", "off", "false", "no") and native.enabled() and balls_early(m, 2)
 
 
+CV_ENV = "FRC_PASS_CV_THREADS"
+
+
+def cv_threads(m: str) -> int:
+    """How many threads OpenCV may use for one call while the pass searches for moving fuel in threads of its own (Balls): one, as that search spends twice the
+    processor time otherwise; four for a video that is enlarged (720p), which one thread does not keep up with. OpenCV lets one call at a time have
+    them. FRC_PASS_CV_THREADS=N: N. The pictures do not depend on it."""
+    import cv2
+
+    from .video import video_info
+
+    if v := os.environ.get(CV_ENV, "").strip():
+        return max(1, int(v))
+    return min(4, cv2.getNumThreads()) if "native_size" in video_info(cfg.video_path(m)) else 1
+
+
 class Behind:
     """One helper thread behind the detector. At most WAIT batches (or `wait`) wait for it; then give() waits, and the detector with it. What is given must own
-    its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory."""
+    its pixels: a cut-out that is only a view keeps its whole frame (6 MB) in memory. After the first job that fails nothing more is worked on, and the next give(), else results(),
+    raises its error: an error keeps the pictures it happened with, so they must not add up over a match."""
 
     WAIT = 32
 
     def __init__(self, wait: int | None = None):
-        self.pool, self.jobs, self.room = ThreadPoolExecutor(1), [], threading.Semaphore(wait or self.WAIT)
+        self.pool, self.jobs, self.room = ThreadPoolExecutor(1, initializer=self._here), [], threading.Semaphore(wait or self.WAIT)
+        self.error, self.thread = None, None
+        self.waited = 0.0             # seconds give() had to wait
+
+    def _here(self):
+        self.thread = threading.current_thread()
+
+    def _do(self, fn, *a):
+        if self.error is None:
+            try:
+                return fn(*a)
+            except BaseException as e:  # noqa: BLE001 - raised by give() or results()
+                self.error = e
+        return None
+
+    def _check(self):
+        if self.error is not None:
+            raise self.error
 
     def give(self, fn, *a):
+        self._check()
+        t = time.perf_counter()
         self.room.acquire()
+        self.waited += time.perf_counter() - t
         try:
-            j = self.pool.submit(fn, *a)
+            self._check()             # it failed while this one waited
+            j = self.pool.submit(self._do, fn, *a)
         except BaseException:
             self.room.release()
             raise
@@ -59,17 +98,19 @@ class Behind:
         self.jobs.append(j)
 
     def results(self) -> list:
-        try:
-            return [j.result() for j in self.jobs]
-        finally:
-            self.pool.shutdown()
+        self.pool.shutdown()          # waits for all of them
+        self._check()
+        return [j.result() for j in self.jobs]
 
     def drop(self):
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        """Nothing more is begun, and the job at work is waited for (not by itself): what it uses, OpenCV's settings too, may be changed after this."""
+        self.pool.shutdown(wait=threading.current_thread() is not self.thread, cancel_futures=True)
 
 
 class Inline:
     """Behind's stand-in: the work is done at once, in the thread that gives it (parallel.offload)."""
+
+    waited = 0.0
 
     def __init__(self):
         self.got = []
@@ -84,9 +125,16 @@ class Inline:
         pass
 
 
-def helper(part: str, wait: int | None = None):
-    from .parallel import offload
+def memory_free() -> float | None:
+    """GB of memory the computer could still give (Linux; None: not known)."""
+    try:
+        with open("/proc/meminfo") as f:
+            return next(int(x.split()[1]) for x in f if x.startswith("MemAvailable:")) / 2**20
+    except (OSError, StopIteration, ValueError):
+        return None
 
+
+def helper(part: str, wait: int | None = None):
     return Behind(wait) if offload(part) else Inline()
 
 
@@ -95,7 +143,7 @@ class Views:
 
     name = "views"
 
-    def __init__(self, m: str, det, looker=None):
+    def __init__(self, m: str, det, looker=None, search=None):
         from . import headings as H, views as V
         from .overlay import require_events
 
@@ -105,7 +153,7 @@ class Views:
         a, b = int(ev["match_start"]), int(ev["match_end"])
         self.first, self.last = V.window(a, b)
         if self.lay is not None:
-            self.vp = V.ViewPass(det, self.lay, (self.first, self.last), (a, b), det.default_batch())
+            self.vp = V.ViewPass(det, self.lay, (self.first, self.last), (a, b), det.default_batch(), search)
         if looker is not None:
             self.tap = H.LiveTap(m, self.lay, looker)
 
@@ -125,12 +173,20 @@ class Views:
         out = {}
         if self.vp is not None:
             out = self.vp.finish(out_dir(self.m))
+        t = time.perf_counter()
         if self.tap is not None:
             self.tap.finish(self.vp)
+        self.headings_s = time.perf_counter() - t
         print(f"{self.m}: alliance views {out or 'none in this layout'}, headings {'yes' if self.tap else 'off'}, in the detector's pass", flush=True)
         return "ok" if self.vp is not None else "layout has none"
 
+    def spent(self) -> dict:
+        return {"network": dict(self.vp.spent) if self.vp is not None else {}, "waited": self.tap.work.waited if self.tap is not None else 0.0,
+                "finish": {"views_headings": self.headings_s}}
+
     def drop(self):
+        if self.vp is not None:
+            self.vp.drop()
         if self.tap is not None:
             self.tap.drop()
 
@@ -168,6 +224,9 @@ class Colours:
         save_features(self.m, [k for g in got for k in g[0]], [f for g in got for f in g[1]], self.lo, self.hi)
         return "ok"
 
+    def spent(self) -> dict:
+        return {"waited": self.work.waited}
+
     def drop(self):
         self.work.drop()
 
@@ -184,7 +243,7 @@ class Balls:
         self.m = m
         self.first, self.stop = stream_window(m)
         self.lo, self.hi = max(0, self.first - SD.H), self.stop + SD.H
-        self.col = SD.BlobCollector(m)
+        self.col = SD.BlobCollector(m, hold_cv=False)          # Taps has set OpenCV's threads
 
     def add(self, i, fr):
         pass
@@ -204,25 +263,34 @@ class Balls:
         SD.save_kept(self.m, self.first, self.stop, items)
         return "ok"
 
+    def spent(self) -> dict:
+        return {"waited": self.col.waited}
+
     def drop(self):
         self.col.end()
 
 
 class Fuel:
     """The scoring counter's search for fuel in flight (view_launches.find_balls), which would read the video again. It wants every frame as it is decoded,
-    also as broadcast, so it is fed from the decoder's thread (seen()) and works in a helper of its own, at most WAIT frames behind; then the decoder waits,
-    and after the 40 frames decoded ahead the detector with it."""
+    also as broadcast, so it is fed as they come (seen()) and works in a helper of its own, in the split layout one for each of its two pictures, at most
+    WAIT frames behind; then the frames wait, and after the 40 kept ahead the detector with it."""
 
     name = "fuel"
-    WAIT = 8
+    WAIT, WAIT_LITTLE = 40, 8      # frames, 6 MB each: 250 MB at most, 200 more than before
+    ROOM = 4.0                     # GB of memory free at the start of a match, less: WAIT_LITTLE
 
     def __init__(self, m: str):
         from .seasons.y2026 import view_launches as VL
 
-        self.found, self.behind = VL.sightings(m), helper("fuel", self.WAIT)
+        self.found = VL.sightings(m)
+        self.feeds = self.found.feeds() if offload("finders") else [self.found.add]
+        free = memory_free()
+        self.behind = [helper("fuel", self.WAIT if free is None or free >= self.ROOM else self.WAIT_LITTLE) for _ in self.feeds]
 
     def seen(self, i, raw, fr):
-        self.behind.give(self.found.add, i, raw, fr)
+        one = raw if self.found.raw else fr      # only the picture it looks at waits: the other one would double the memory
+        for b, f in zip(self.behind, self.feeds):
+            b.give(f, i, one, one)
 
     def add(self, i, fr):
         pass
@@ -231,39 +299,67 @@ class Fuel:
         pass
 
     def finish(self):
-        self.behind.results()
+        for b in self.behind:
+            b.results()
         self.found.finish()
         return "ok"
 
+    def spent(self) -> dict:
+        return {"waited": sum(b.waited for b in self.behind)}
+
     def drop(self):
-        self.behind.drop()
+        for b in self.behind:
+            b.drop()
 
 
 class Taps:
-    """What detect.run feeds: every part, each on its own feet. seen() runs in the decoder's thread, add() in the detector's; flushed() in one helper thread behind it, at most
+    """What detect.run feeds: every part, each on its own feet. seen() runs in the thread that reads the video, add() in the detector's; flushed() in one helper thread behind it, at most
     WAIT batches of frames (100 MB each) late, so a part must not share what its two methods change."""
 
     WAIT = 2
     ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
     lock = threading.Lock()
+    owner = after = files = None      # the thread that made it; the helpers of flushed() and finish()
+    search = None                     # view_tags.Search: the alliance cameras' tags, looked for once for all parts
+    cv_was = None                     # OpenCV's threads before the pass, when it has changed them
+    added = 0.0                       # seconds in add(), the views' network calls in it included
+    ends: dict = {}                   # seconds of finish(): each part's, "waiting" for what is still under way before them, "all"
+    split: dict = {}                  # _split() of a pass that got to its end
 
     def __init__(self, m: str, det, looker=None):
         from .seasons.y2026 import shots_detect as SD
+        from .view_tags import Search
 
         cfg.use_match(m)
-        self.m, self.parts, self.out = m, [], {}
+        self.m, self.parts, self.out, self.search = m, [], {}, Search()
+        self.owner = threading.current_thread()
+        balls = SD.keep_enabled() and not SD.above_window_rows(m)
+        if balls:                               # before any helper works: the setting holds for the whole process and must not change beside other calls
+            self._try("OpenCV's threads", lambda: self._hold_cv(cv_threads(m)))
         self.after = helper("after", self.WAIT)
-        make = [("views", lambda: Views(m, det, looker)), ("colours", lambda: Colours(m))]
-        if SD.keep_enabled() and not SD.above_window_rows(m):
+        make = [("views", lambda: Views(m, det, looker, self.search)), ("colours", lambda: Colours(m))]
+        if balls:
             make.append(("balls", lambda: Balls(m)))
         from . import kept_crops
 
         if fuel_wanted(m):
             make.append(("fuel", lambda: Fuel(m)))
         if kept_crops.enabled():
-            make += [("crops", lambda: kept_crops.Crops(m, det)), ("looks", lambda: kept_crops.Looks(m))]
+            make += [("crops", lambda: kept_crops.Crops(m, det, self.search)), ("looks", lambda: kept_crops.Looks(m))]
         for name, f in make:
             self._try(name, lambda f=f: self.parts.append(f()))
+
+    def _hold_cv(self, n: int | None) -> None:
+        """OpenCV's threads for the pass; None: as they were."""
+        import cv2
+
+        if n is not None:
+            self.cv_was = cv2.getNumThreads()
+        elif self.cv_was is None:
+            return
+        else:
+            n, self.cv_was = self.cv_was, None
+        cv2.setNumThreads(n)
 
     def _try(self, name, fn, part=None):
         from . import gpu_share
@@ -278,7 +374,8 @@ class Taps:
                     self.parts.remove(part)
                 getattr(part, "drop", lambda: None)()
             if gpu_share.full(e):
-                self.drop()
+                if threading.current_thread() is self.owner:      # a helper cannot wait for itself: its error reaches the owner, who drops the pass (batch.task_detect)
+                    self.drop()
                 raise
             self.out[name] = f"left to its own stage: {type(e).__name__}: {e}"[:300]
             print(f"{self.m}: one pass: {name} {self.out[name]}", flush=True)
@@ -289,8 +386,10 @@ class Taps:
                 self._try(p.name, lambda p=p: p.seen(i, raw, fr), p)
 
     def add(self, i, fr):
+        t = time.perf_counter()
         for p in list(self.parts):
             self._try(p.name, lambda p=p: p.add(i, fr), p)
+        self.added += time.perf_counter() - t
 
     def flushed(self, idx, frames, rows):
         self.after.give(self._flushed, idx, frames, rows)
@@ -301,19 +400,43 @@ class Taps:
 
     def finish(self) -> dict:
         """After detections.csv is written."""
+        t0, self.ends = time.perf_counter(), {}
+
+        def end(p):
+            t = time.perf_counter()
+            try:
+                return self._try(p.name, p.finish, p)
+            finally:
+                self.ends[p.name] = time.perf_counter() - t
+
         self.after.results()
+        self.ends["waiting"] = time.perf_counter() - t0
         parts = list(self.parts)
-        files = helper("finish")                # the parts that only write, one after the other beside those that use the card
+        files = self.files = helper("finish")   # the parts that only write, one after the other beside those that use the card
         for p in parts:
             if p.name not in self.ON_CARD:
-                files.give(lambda p=p: (p, self._try(p.name, p.finish, p)))
-        got = {p.name: self._try(p.name, p.finish, p) for p in parts if p.name in self.ON_CARD}
+                files.give(lambda p=p: (p, end(p)))
+        got = {p.name: end(p) for p in parts if p.name in self.ON_CARD}
         got.update({p.name: r for p, r in files.results()})
         self.out.update({p.name: got[p.name] for p in parts if got[p.name] is not None})
+        self.ends["all"] = time.perf_counter() - t0
+        self.split = self._split()
         return self.out
 
+    def _split(self) -> dict:
+        """Where the time went, in seconds, for status.json. A part that was given up is not in it."""
+        own = {p.name: p.spent() for p in self.parts if hasattr(p, "spent")}
+        r = lambda d: {k: round(v, 2) for k, v in d.items()}      # noqa: E731
+        return {"add": round(self.added, 2), "network_views": r({k: v for s in own.values() for k, v in s.get("network", {}).items()}),
+                "helper_wait": r({"after": self.after.waited, **{n: s["waited"] for n, s in own.items() if "waited" in s}}),
+                "finish": r({**self.ends, **{k: v for s in own.values() for k, v in s.get("finish", {}).items()}})}
+
     def drop(self):
-        self.after.drop()
+        """Every helper has ended when OpenCV's threads are set back: the setting must not change beside a call. For the thread that made the pass."""
+        for h in (self.after, self.files, self.search):
+            if h is not None:
+                h.drop()
         for p in self.parts:
             getattr(p, "drop", lambda: None)()
         self.parts = []
+        self._hold_cv(None)

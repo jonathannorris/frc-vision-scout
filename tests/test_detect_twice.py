@@ -1,5 +1,7 @@
 """The detector's two guards against a card that miscalculates without an error (2026miken_qm29, 26 Dec 2026): a batch with numbers that are none is
 computed again, and ten batches of every match are given to the network twice and must come out the same. No video, no network."""
+import json
+
 import numpy as np
 import pytest
 
@@ -70,3 +72,92 @@ def test_the_second_answer_is_compared_and_not_written(video, monkeypatch):
     with pytest.raises(ArithmeticError, match=f"m, frames {f} to {f + 15}"):
         detect.run("m", det=_Det(wrong=[f]), prefetch=False)
     assert not p.exists()
+
+
+def test_a_short_batch_is_filled_up_only_on_request(monkeypatch):
+    seen = []
+
+    def bare():
+        d = detect.YoloRobotDetector.__new__(detect.YoloRobotDetector)
+        d.fast = True
+        d._batch_once = lambda crops: (seen.append(list(crops)), ([np.full((1, 8), c, np.float32) for c in crops], True))[1]
+        return d
+
+    monkeypatch.delenv("FRC_DETECT_FILL", raising=False)
+    monkeypatch.delenv("FRC_DETECT_BATCH", raising=False)
+    want = bare()._detect_batch_fast([1, 2, 3])
+    assert seen.pop() == [1, 2, 3]
+    monkeypatch.setenv("FRC_DETECT_FILL", "1")
+    crops = [1, 2, 3]
+    got = bare()._detect_batch_fast(crops)
+    assert seen.pop() == [1, 2] + [3] * 14 and crops == [1, 2, 3]
+    assert len(got) == 3 and all(np.array_equal(a, b) for a, b in zip(got, want))
+    assert len(bare()._detect_batch_fast(list(range(16)))) == 16 and len(seen.pop()) == 16
+    monkeypatch.setenv("FRC_DETECT_BATCH", "8")            # the end views always collect 16
+    assert len(bare()._detect_batch_fast(list(range(9)))) == 9 and len(seen.pop()) == 16
+
+
+def _ends_at(monkeypatch, tmp_path, n, says=100, events=(10, 60)):
+    monkeypatch.setattr(detect, "out_dir", lambda m: tmp_path)
+    monkeypatch.setattr(detect, "AROUND", 30)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": says})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (92, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, **k: ((i, np.full((2, 2, 3), i % 256, np.uint8)) for i in want if i < n))
+    if events:
+        (tmp_path / "overlay_summary.json").write_text('{"events": {"match_start": %d, "match_end": %d}}' % events)
+
+
+@pytest.mark.parametrize("n, fine", [(100, True), (62, True), (31, True), (30, False), (0, False)])
+def test_a_video_that_gives_out_during_the_match_fails(monkeypatch, tmp_path, n, fine):
+    _ends_at(monkeypatch, tmp_path, n)
+    if fine:                                               # up to 30 frames may be missing at the buzzer (frame 60), any number after it
+        assert detect.run("m", det=_Det(), prefetch=False).exists()
+        return
+    with pytest.raises(RuntimeError, match=f"the video ends early: no picture after frame {n - 1}, {61 - n} missing up to the end of the match"):
+        detect.run("m", det=_Det(), prefetch=False)
+    assert not (tmp_path / "detections.csv").exists()
+
+
+def test_the_files_own_count_may_be_a_little_off(monkeypatch, tmp_path):
+    _ends_at(monkeypatch, tmp_path, 4000, says=4035, events=None)            # no score bar: one per cent
+    assert detect.run("m", det=_Det(), prefetch=False).exists()
+    _ends_at(monkeypatch, tmp_path, 3900, says=4035, events=None)
+    with pytest.raises(RuntimeError, match="135 missing up to its end"):
+        detect.run("m", det=_Det(), prefetch=False)
+    _ends_at(monkeypatch, tmp_path, 60, says=60)                              # a file that says itself that it ends at the buzzer
+    assert detect.run("m", det=_Det(), prefetch=False).exists()
+    _ends_at(monkeypatch, tmp_path, 64, events=None)                          # --stop: only what was asked for
+    assert detect.run("m", det=_Det(), prefetch=False, stop=64).exists()
+
+
+@pytest.mark.parametrize("says", [0, 3000])
+def test_a_file_that_gives_a_wrong_length_does_not_hide_the_missing_match(monkeypatch, tmp_path, says):
+    """Astra's case of 27 Dec 2026: the score bar was read up to frame 5000, the file now says it has no frames, or 3000."""
+    _ends_at(monkeypatch, tmp_path, says, says=says, events=(10, 5000))
+    with pytest.raises(RuntimeError, match="missing up to the end of the match"):
+        detect.run("m", det=_Det(), prefetch=False)
+    assert not (tmp_path / "detections.csv").exists()
+    if says:                                                                   # --stop: only what was asked for, but that
+        assert detect.run("m", det=_Det(), prefetch=False, stop=1000).exists()
+        with pytest.raises(RuntimeError, match="999 missing up to its end|1000 missing up to its end"):
+            detect.run("m", det=_Det(), prefetch=False, stop=4000)
+
+
+def test_no_picture_at_all_fails_without_a_score_bar_too(monkeypatch, tmp_path):
+    _ends_at(monkeypatch, tmp_path, 0, says=0, events=None)
+    with pytest.raises(RuntimeError, match="the video ends early"):
+        detect.run("m", det=_Det(), prefetch=False)
+    assert not (tmp_path / "detections.csv").exists()
+
+
+@pytest.mark.parametrize("n, fine", [(900, True), (600, False)])
+def test_a_recording_that_ends_before_the_reckoned_buzzer(monkeypatch, tmp_path, n, fine):
+    """The bar left at 0:10 and match_end is only reckoned: 1200 at 30 frames a second. The bar itself was read up to frame 900."""
+    _ends_at(monkeypatch, tmp_path, n, says=n)
+    (tmp_path / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 10, "match_end": 1200}, "events_t": {"match_end": 40.0},
+                                                               "match_end_note": "score bar leaves the video at timer 0:10; match_end extrapolated from the last timer change"}))
+    if fine:
+        assert detect.run("m", det=_Det(), prefetch=False).exists()
+        return
+    with pytest.raises(RuntimeError, match="301 missing up to the end of the match"):
+        detect.run("m", det=_Det(), prefetch=False)
