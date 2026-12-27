@@ -60,12 +60,14 @@ def geometry(match_id: str) -> dict:
     side views), side: cmp2026's side views (side_views.py), whose cameras move, else the split layout's end views, open: end
     views with the bar along the top of the frame instead of over them (layout.open_end_views)."""
     from . import side_views as SV
-    from .layout import SIDE_VIEW_ROWS, STANDARD, match_spec, open_end_views, over_views
+    from .layout import STANDARD, match_spec, open_end_views, over_views
 
     spec = match_spec(match_id)
     if spec != STANDARD and not spec.end_views:
-        return {"views": SV.RECTS, "rows": SIDE_VIEW_ROWS, "pad": 8, "split": (SV.RECTS["blue"][2], SV.RECTS["red"][0]),
-                "hidden": None, "side": True, "open": False}
+        at = SV.place_of(spec) or SV.USUAL
+        right = "red" if at.left == "blue" else "blue"
+        return {"views": at.rects, "rows": at.band, "pad": 8, "split": (at.rects[at.left][2], at.rects[right][0]),
+                "hidden": None, "side": True, "open": False, "place": at}
     free = open_end_views(spec)
     return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": next(iter(over_views(spec)), None) if free else OVERLAY,
             "side": False, "open": free}
@@ -155,7 +157,7 @@ class EndViews:
         if geo["side"]:
             from . import side_views as SV
 
-            self.want, self.tags = set(SV.tag_frames(s0, e0, cfg.FPS)), SV.TagReader()
+            self.want, self.tags = set(SV.tag_frames(s0, e0, cfg.FPS)), SV.TagReader(geo["place"])
         self.needed = self.want | set(range(s0, e0 + 1, STEP))
         self.frames = {v: [] for v in geo["views"]}
         self.rows, self.crops, self.buf_i, self.buf_f = [], [], [], []
@@ -176,7 +178,8 @@ class EndViews:
                 cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
                 if HIDDEN is not None and HIDDEN[0] <= cx <= HIDDEN[2] and cy >= HIDDEN[1]:
                     continue
-                view = ("blue" if geo["side"] else "red") if cx < SPLIT_[0] else ("red" if geo["side"] else "blue")
+                left = geo["place"].left if geo["side"] else "red"
+                view = left if cx < SPLIT_[0] else "blue" if left == "red" else "red"
                 bx = float(np.clip(kx, x0, x1)) if kx > 0 else cx
                 by = float(np.clip(ky, y0, y1)) if kx > 0 else y1 - 0.3 * (x1 - x0)
                 w, h = x1 - x0, y1 - y0
@@ -222,9 +225,10 @@ class EndViews:
             keep, name = SV.sift(df_ev, pose)
             HIDDEN = self.tags.banner()
             cx = (df_ev.x0 + df_ev.x1) / 2
-            keep &= ~((cx >= HIDDEN[0]) & (cx <= HIDDEN[2]) & ((df_ev.y0 + df_ev.y1) / 2 >= HIDDEN[1])).to_numpy()
+            if HIDDEN is not None:
+                keep &= ~((cx >= HIDDEN[0]) & (cx <= HIDDEN[2]) & ((df_ev.y0 + df_ev.y1) / 2 >= HIDDEN[1])).to_numpy()
             for p in pose.values():
-                p["banner"] = list(HIDDEN)
+                p["banner"] = list(HIDDEN) if HIDDEN else None
             df_ev = df_ev.assign(view=name)[keep].reset_index(drop=True)
             crops = [c for c, k in zip(crops, keep) if k]
         else:
@@ -387,7 +391,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
     partner  at least PARTNER_COVER of the width of the window that read it best lies under another robot of the same
              alliance, so the number may be the neighbour's. The other robot is a box of the view (d), or a tracked robot
              (tr) projected into it, as wide as a robot is at that distance;
-    graphic  at least GRAPHIC_COVER of that window lies under the sponsor's mark drawn over the red view;
+    graphic  at least GRAPHIC_COVER of that window lies under the sponsor's mark drawn over the right view (none where no name is drawn either);
     lone     it contradicts the name the tracks (tr: the field camera alone) have for the robot, and no second crop within
              LONE_FRAMES reads the same number on it.
     crop: each row's index in d."""
@@ -396,6 +400,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
     from .layout import SIDE_VIEW_MARK as MK
 
     out = np.full(len(sc), "", object)
+    marked = not any("banner" in p and p["banner"] is None for p in pose.values())
     six = [int(t) for t in teams["red"] + teams["blue"]]
     A = S - medians(S, items, short)
     at: dict = {}
@@ -417,7 +422,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
         b = a + wf * 1.1 * w
         top, bot = r.y0 + 0.45 * h, r.y1 + 0.08 * h
         under = max(0.0, min(b, MK[2]) - max(a, MK[0])) * max(0.0, min(bot, MK[3]) - max(top, MK[1]))
-        if under >= GRAPHIC_COVER * (b - a) * (bot - top):
+        if marked and under >= GRAPHIC_COVER * (b - a) * (bot - top):
             out[n] = "graphic"
             continue
         cover = 0.0

@@ -55,6 +55,7 @@ from .seasons import AFTER_TRACK
 POLL_S = 2.0
 GRACE_S = 4.0
 GAP_LOOK_S = 10          # s of a match missing from its recording: more is named in the log and the status, as check_event.py does at the end of an event
+SIDE_ASK = 'side views not measured (give the entry "side_place", or FRC_SIDE_VIEWS=off in its "env"; docs/season-queue.md)'
 OWNER = "frc-season-queue"
 GAME_PATTERN = r"[S]teamLaunch|[r]eaper.*AppId"      # as the PC's runbook and the other jobs use it
 GPU_KERNEL_RE = re.compile(r"amdgpu.*(GPU reset|ring \S+ timeout|MES.*failed to respond|VRAM is lost|GPU hang|"
@@ -282,6 +283,13 @@ def path_there(path: str, timeout: float = 20) -> bool:
 
 
 # ============================================================================ the queue
+def usual_screen(broadcast: dict | None) -> bool:
+    """A match.json "broadcast" that is layout cmp2026 as it stands, without a place of its own for the side views."""
+    from .layout import COMPOSITES, spec_from
+
+    return bool(broadcast) and spec_from(broadcast) == COMPOSITES["cmp2026"]
+
+
 class Queue:
     def __init__(self, root: Path):
         self.root = Path(root).expanduser().resolve()
@@ -693,7 +701,7 @@ class Queue:
         for e in self.cfg["events"][names.index(self.rid(self.ev)) + 1:] if self.rid(self.ev) in names else []:
             if self.rid(e) in self.state["events_done"]:
                 continue
-            if self.gate(e) or self.fits_open(e) or e["event"] == self.ev["event"] or free_gb(self.root) < self.cfg["min_free_gb"] + 3.0:
+            if self.gate(e) or self.fits_open(e) or self.side_open(e) or e["event"] == self.ev["event"] or free_gb(self.root) < self.cfg["min_free_gb"] + 3.0:
                 return None                           # never past an entry that has to wait: the order of the list stays
             if self.rid(e) not in self.state["begun"]:
                 self.as_entry(e, lambda: (self.begin(e), self.seed(e)))
@@ -871,6 +879,7 @@ class Queue:
                     and (not cameras or k in ("teams_schedule", "calibration"))}
             write_json(d / "status.json", {"match": m, "event_key": ev["event"], "stages": keep, "info": info,
                                            "seeded_from": str(s), "seeded_at": now()})   # last: marks the copy complete
+        self.side_places(ev)
 
     def detected(self, ev: dict, only: list[str] | None = None) -> None:
         while True:
@@ -893,6 +902,15 @@ class Queue:
         if bad:
             raise Yield("another detector")
 
+    def side_known(self, ev: dict, ms: list[str]) -> None:
+        """The same question as side_open() for matches whose layout was only recognised here: the queue pauses instead of detecting them."""
+        self.side_places(ev)
+        if bad := self.side_open(ev, ms):
+            if not (self.root / "PAUSE").exists():
+                (self.root / "PAUSE").write_text(f"{self.rid(ev)}: {SIDE_ASK} ({', '.join(bad[:3])} ...)\n")
+                self.log(f"{self.rid(ev)}: {SIDE_ASK} ({len(bad)} matches), pausing")
+            raise Yield("side views not measured")
+
     def fresh(self, ev: dict, only: list[str] | None = None) -> None:
         """Matches without seeded inputs: the batch's own prepare, score bar, camera fit and detection. only: just these."""
         def todo(*st):
@@ -913,6 +931,7 @@ class Queue:
             while [m for m in todo("detect") if self.ok(m, "overlay", "calibration")]:
                 self.same_detector()
                 ms = [m for m in todo("detect") if self.ok(m, "overlay", "calibration")][:self.cfg["detect_group"]]
+                self.side_known(ev, ms)
                 self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0", **self.crops_env(len(ms))}, ("detect",))
                 if once:
                     break
@@ -1378,6 +1397,33 @@ class Queue:
                 out.append(m)
         return out
 
+    def side_open(self, ev: dict, only: list[str] | None = None) -> list[str]:
+        """Matches still to be detected on Houston's screen of which nobody has said where the two side views' pictures have their centre. That row
+        differs from event to event (840 to 1100), and the layout alone stands for Central Valley's (1002), so an event is not read with it unasked. One of:
+        "side_place" in the entry or in the matches' match.json (layout.SidePlace, measured), or FRC_SIDE_VIEWS=off in the entry's "env"."""
+        if str({**self.cfg["env"], **(ev.get("env") or {})}.get("FRC_SIDE_VIEWS", "")).strip().lower() in ("0", "off", "false", "no") or ev.get("side_place"):
+            return []
+        out = []
+        for m in self.matches(ev) if only is None else only:
+            here = self.out / m / "match.json"
+            if self.left_out(m) or self.staged(m, ev) or self.ok(m, "detect"):
+                continue
+            if not here.exists():
+                if not ev.get("seed_from") or ev.get("seed_until", "detect") == "detect":      # recognised later, or detected before
+                    continue
+                here = Path(ev["seed_from"]).expanduser() / m / "match.json"
+            if usual_screen((read_json(here) or {}).get("broadcast")):
+                out.append(m)
+        return out
+
+    def side_places(self, ev: dict) -> None:
+        """The entry's "side_place" into the match.json of its matches on Houston's screen that have none, before they are detected."""
+        for m in self.matches(ev) if ev.get("side_place") else []:
+            p = self.out / m / "match.json"
+            d = read_json(p) or {}
+            if usual_screen(d.get("broadcast")) and not self.left_out(m) and not self.ok(m, "detect"):
+                write_json(p, {**d, "broadcast": {**d["broadcast"], "side_place": ev["side_place"]}})
+
     def gate(self, ev: dict) -> str | None:
         """Why this entry may not start yet. "hold": "<file>" in the entry: it alone waits for that file in the queue's folder, the others
         go on. cfg "hold" keeps everything listed behind its "after" entry back until the "go" file
@@ -1421,24 +1467,27 @@ class Queue:
             todo = [e for e in self.cfg["events"] if self.rid(e) not in self.state["events_done"]]
             if not todo:
                 return None
-            wait, held, did = {}, None, False
+            wait, side, held, did = {}, {}, None, False
             for e in todo:
-                g, n = self.gate(e), len(self.fits_open(e))
+                g, n, v = self.gate(e), len(self.fits_open(e)), len(self.side_open(e))
                 if g:
                     held = held or (self.rid(e), g)
-                    did = not n and self.ahead(e)     # when its turn comes in the list, before anything behind it
+                    did = not n and not v and self.ahead(e)     # when its turn comes in the list, before anything behind it
                     if did:
                         break
                     continue
-                if not n:
+                if not n and not v:
                     return e
-                wait[self.rid(e)] = n
+                wait.update({self.rid(e): n} if n else {})
+                side.update({self.rid(e): v} if v else {})
             if did:
                 continue
             why = [f"{held[0]} waits {held[1]}"] if held else []
             if wait:
                 why.append("camera fits to look at: " + ", ".join(f"{k} {n}" for k, n in wait.items()))
-            key = (held and held[0], tuple(wait.items()))
+            if side:
+                why.append(f"{SIDE_ASK}: " + ", ".join(f"{k} {n}" for k, n in side.items()))
+            key = (held and held[0], tuple(wait.items()), tuple(side.items()))
             if key != said:
                 self.log("waiting: " + "; ".join(why))
                 said = key

@@ -1,0 +1,171 @@
+"""Side views of layouts other than cmp2026 (layout.SidePlace, broadcast.side_place): their rows, their centre and whose view is the left one come from the match's layout. No video is read.
+Run: python -m pytest tests (or the repository's no-pytest runner)."""
+import json
+
+import numpy as np
+import pytest
+
+from frc_vision_scout import layout as L, side_views as SV, views as V
+from frc_vision_scout.view_tags import object_points
+
+CMP = L.COMPOSITES["cmp2026"]
+USUAL = {"field_y0": 160, "bar": "small_top", "bar_swap": True, "end_views": False}
+RED_LEFT = {**USUAL, "bar_swap": False, "side_place": {"rows": [752, 1080], "centre": 1002, "swap": True}}
+LOWER = {**USUAL, "field_y0": 192, "side_place": {"rows": [784, 1080], "centre": 1034}}
+LARGE_BAR = {"field_y0": 256, "bar": "large_full_top", "bar_swap": True, "end_views": False, "field_rows": [256, 701], "side_place": {"rows": [752, 1080], "centre": 825}}
+HIGHER = {"field_y0": 2, "bar": "large", "end_views": False, "field_rows": [2, 356], "side_place": {"rows": [376, 825], "centre": 650, "swap": True, "name_box": False}}
+OWN_CENTRE = {**USUAL, "side_place": {"rows": [752, 1080], "centre": 840}}          # cmp2026, but the views show another part of the cameras' pictures
+TWO_CENTRES = {**USUAL, "side_place": {"rows": [752, 1080], "centre": {"blue": 920, "red": 840}}}
+NEW = (OWN_CENTRE, TWO_CENTRES, RED_LEFT, LOWER, LARGE_BAR, HIGHER)
+
+
+def _noise():
+    return np.random.default_rng(91).integers(1, 255, (1080, 1920, 3), np.uint8)
+
+
+def _match(monkeypatch, tmp_path, broadcast):
+    from frc_vision_scout import config
+
+    monkeypatch.delenv(SV.ENV, raising=False)
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
+    (tmp_path / "m").mkdir(exist_ok=True)
+    (tmp_path / "m" / "match.json").write_text(json.dumps({"broadcast": broadcast}))
+
+
+def test_the_usual_screen_keeps_its_place(monkeypatch, tmp_path):
+    assert SV.place_of(CMP) is SV.USUAL and L.side_band(CMP, L.USUAL_SIDE_PLACE) == L.SIDE_VIEW_ROWS and L.side_shift(L.USUAL_SIDE_PLACE) == 0
+    assert SV.USUAL.rects == {"blue": (0, 752, 935, 1080), "red": (990, 752, 1920, 1080)} and SV.USUAL.band == L.SIDE_VIEW_ROWS
+    assert "side_place" not in CMP.as_dict() and L.spec_from(CMP.as_dict()) == CMP
+    _match(monkeypatch, tmp_path, CMP.as_dict())
+    lay = V.match_views("m")
+    assert lay["views"] == SV.RECTS and lay["band"] == (704, 1080) and lay["masks"] == [L.SIDE_VIEW_BANNER] and lay["name"] == "cmp2026"
+
+
+def test_a_layout_without_a_measured_place_is_not_read(monkeypatch, tmp_path):
+    for b in NEW:
+        plain = {k: v for k, v in b.items() if k != "side_place"}
+        if L.spec_from(plain) == CMP:
+            continue
+        _match(monkeypatch, tmp_path, plain)
+        assert not L.has_end_views("m") and V.match_views("m") is None, plain
+        f = _noise()
+        assert np.array_equal(L.normalise(f, L.spec_from(plain)), L.normalise(f, L.spec_from(plain), side_views=True))
+    _match(monkeypatch, tmp_path, {**RED_LEFT, "side_views": False})          # switched off for the match
+    assert not L.has_end_views("m") and V.match_views("m") is None
+
+
+def test_the_place_is_written_and_read_back():
+    for b in NEW:
+        s = L.spec_from(b)
+        assert L.spec_from(json.loads(json.dumps(s.as_dict()))) == s and s != CMP
+    s = L.spec_from(TWO_CENTRES)
+    assert (s.side_place.blue, s.side_place.red) == (920, 840) and s.as_dict()["side_place"]["centre"] == {"blue": 920, "red": 840}
+    assert L.spec_from(OWN_CENTRE).as_dict()["side_place"]["centre"] == 840 and SV.place_of(s).centre == {"blue": 920.0, "red": 840.0}
+    with pytest.raises(ValueError):
+        L.spec_from({**RED_LEFT, "side_place": {"rows": [752, 1100], "centre": 1002}})
+
+
+def test_views_come_as_broadcast_clear_of_the_field(monkeypatch, tmp_path):
+    f = _noise()
+    for b in NEW:
+        _match(monkeypatch, tmp_path, b)
+        s, lay = L.spec_from(b), V.match_views("m")
+        assert L.has_end_views("m")
+        out, plain, dy = L.normalise(f, s, side_views=True), L.normalise(f, s), 1080 - s.side_place.bottom
+        for v, (x0, y0, x1, y1) in lay["views"].items():
+            assert np.array_equal(out[y0:y1, x0:x1], f[y0 - dy:y1 - dy, x0:x1]), (b, v)
+            assert y1 == 1080 and (x0 == 0) == (v == ("red" if s.side_place.swap else "blue"))
+        assert np.array_equal(out[:L.FIELD_ROWS], plain[:L.FIELD_ROWS])       # the field picture: the same
+        assert lay["band"][0] >= L.FIELD_ROWS and lay["band"][1] == 1080 and bool(lay["masks"]) == s.side_place.name_box
+        from frc_vision_scout.identity_endview import geometry
+        g = geometry("m")
+        assert g["side"] and g["views"] == lay["views"] and g["rows"] == lay["band"] and g["split"] == (935, 990)
+
+
+def test_only_the_side_cameras_differ_on_the_usual_screen_with_its_own_centre(monkeypatch, tmp_path):
+    from frc_vision_scout import detect
+    from frc_vision_scout.seasons.y2026 import view_balls as VB, view_passes as PS
+
+    s, f = L.spec_from(OWN_CENTRE), _noise()
+    assert L.is_cmp2026(s) and L.is_cmp2026(CMP) and not any(L.is_cmp2026(L.spec_from(b)) for b in NEW[2:])
+    assert all(np.array_equal(L.normalise(f, s, q), L.normalise(f, CMP, q)) for q in (False, True)) and VB.field_area(s) == VB.field_area(CMP)
+    at = SV.place_of(s)
+    assert at.centre == {"blue": 840, "red": 840} and (at.rects, at.half, at.band, at.name_box, at.left) == (SV.RECTS, SV.HALF, (704, 1080), True, "blue")
+    for b, name in ((OWN_CENTRE, "cmp2026"), (CMP.as_dict(), "cmp2026"), (RED_LEFT, None)):
+        _match(monkeypatch, tmp_path, b)
+        assert detect.layout_name("m") == name
+        (tmp_path / "m" / "calibration.json").write_text("{}")
+        assert PS.possible("m") == (name is None)
+
+
+def test_the_field_camera_ends_above_the_views():
+    assert L.camera_rows(L.spec_from(RED_LEFT)) == L.camera_rows(CMP) == (0, 704)
+    assert L.camera_rows(L.spec_from(LOWER)) == (0, 736)
+    assert L.camera_rows(L.spec_from(LARGE_BAR))[1] <= 701 and L.camera_rows(L.spec_from(HIGHER)) == (2, 356)
+
+
+# ---------------------------------------------------------------------------- cameras
+def _camera(at, view, pos, look):
+    import cv2
+
+    x0, y0 = at.rects[view][:2]
+    z = np.subtract(look, pos) / np.linalg.norm(np.subtract(look, pos))
+    x = np.cross(z, [0, 0, 1.0])
+    x /= np.linalg.norm(x)
+    R = np.array([x, np.cross(z, x), z])
+    K = [[SV.FOCAL, 0, at.half[view] - x0], [0, SV.FOCAL, at.centre[view] - y0], [0, 0, 1.0]]
+    return {"ok": True, "K": K, "dist": [SV.K1, SV.K2, 0, 0, 0], "rvec": cv2.Rodrigues(R)[0].ravel().tolist(), "tvec": (-R @ np.array(pos, float)).tolist(), "rect": list(at.rects[view])}
+
+
+def test_the_camera_is_placed_with_the_layouts_own_centre():
+    from frc_vision_scout.identity_endview import project
+
+    where = {"blue": ((0.7, -0.2, 0.57), (4.6, 3.6, -0.1), (18, 25, 26, 27)), "red": ((15.84, 8.27, 0.57), (11.94, 4.47, -0.1), (2, 9, 10, 11))}
+    for b in NEW:
+        at = SV.place_of(L.spec_from(b))
+        for view, (pos, look, tags) in where.items():
+            cam, r = _camera(at, view, pos, look), np.random.default_rng(3)
+            q = {t: project(cam, object_points(t))[0] + r.normal(0, 0.2, (4, 2)) for t in tags}
+            c = SV.solve(q, view, at)
+            assert c["ok"] and np.linalg.norm(np.subtract(c["camera_xyz_m"], pos)) < 0.12, (b, view, c)
+            placed = SV.place({view: [(f, q) for f in range(0, 200, 45)]}, None, at)[view]
+            assert placed["ok"] and placed["rect"] == list(at.rects[view])
+
+
+def test_a_layout_that_draws_no_name_has_no_box_and_no_mark(monkeypatch):
+    import pandas as pd
+
+    from frc_vision_scout import identity as I
+    from frc_vision_scout.identity_endview import side_checks
+
+    at = SV.place_of(L.spec_from(HIGHER))
+    assert SV.TagReader(at).banner() is None and SV.TagReader().banner() == L.SIDE_VIEW_BANNER
+    left = sorted((n for n in I._WINDOW_XW if I._WINDOW_XW[n][1] < 0.6), key=lambda n: I._WINDOW_XW[n][0])[0]
+    x0 = float(L.SIDE_VIEW_MARK[0]) - 10
+    d = pd.DataFrame([dict(view="blue", alliance="blue", conf=0.8, x0=x0, x1=x0 + 140, y0=940.0, y1=1040.0, bx=x0 + 70, by=1010.0, frame=0)])
+    sc = d.assign(pred=5, margin=12.0, slot="B1", slot_team=5, assign="ok")
+    tr = pd.DataFrame([dict(frame=0, slot="B1", team=5, alliance="blue", x_m=3.0, y_m=3.0, status="detected", u_px=0.0, v_px=0.0, det_conf=0.9, x0=0.0, y0=0.0, x1=1.0, y1=1.0)])
+    cam = {**_camera(at, "blue", (0.7, -0.2, 0.57), (4.6, 3.6, -0.1)), "f0": 0, "f1": 9}
+    got = [side_checks(sc, np.arange(1), d, np.zeros((1, 6)), [(0, left)], {"red": [1, 2, 3], "blue": [4, 5, 6]}, {"blue": {**cam, "banner": q}}, tr)[0] for q in (None, [394, 978, 1526, 1068])]
+    assert got == ["", "graphic"]
+
+
+def test_the_launch_counter_keeps_to_the_field_camera(monkeypatch, tmp_path):
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    for b in NEW:
+        _match(monkeypatch, tmp_path, b)
+        s = L.spec_from(b)
+        assert VL._field_only("m", s) and VL.one_camera(s) == (b in (OWN_CENTRE, TWO_CENTRES))
+    _match(monkeypatch, tmp_path, None)
+    assert not VL._field_only("m", L.STANDARD) and VL._field_only("m", CMP)
+
+
+def test_the_parts_looked_at_for_weaving():
+    from frc_vision_scout.interlace import layout_parts
+
+    assert layout_parts(CMP) == {"field": ((0, 704), (176, 700)), "views": ((704, 1080), (754, 980))}
+    odd = L.spec_from({**RED_LEFT, "side_place": {"rows": [784, 1080], "centre": 1034}})          # the usual window with lower views
+    assert layout_parts(odd)["views"] == ((736, 1080), (786, 980))
+    assert layout_parts(L.spec_from(LOWER)) == {"field": ((0, 736), (176, 732)), "views": ((736, 1080), (786, 980))}
+    assert layout_parts(L.spec_from(HIGHER)) == {"field": ((0, 356), (2, 352)), "views": ((356, 825), (406, 821))}

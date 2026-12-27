@@ -43,7 +43,7 @@ rows that hold it, the rest of the window is blacked out. Their bars are known o
     them, so everything that reads alliance views works as in Ontario; below them the view is black, and the event's name lies over them (VIEWS_BANNER).
 
 Such a layout is told by its bar AND by the coloured strip that borders the field picture (STRIPS), so another event with the same bar over a whole picture is not taken for it. A new
-one of this kind is one line in COMPOSITES and one in STRIPS. Its side views are not used (side_views false).
+one of this kind is one line in COMPOSITES and one in STRIPS. Its side views are not used (side_views false) unless match.json says where they are drawn ("side_place", SidePlace).
 
 normalise() turns a frame of such a layout into a canonical frame: rows 0-539 are the field window, every score-bar
 element (fuel counters, scores, timer, shift, team numbers, hub arrows, the colour patches bar_visible tests) is resized
@@ -62,7 +62,8 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 
@@ -147,6 +148,21 @@ def _swapped(geo: dict) -> dict:
     return out
 
 
+class SidePlace(NamedTuple):
+    """Where a layout draws the two side views (side_views.py). cmp2026's place is USUAL_SIDE_PLACE; any other layout names its own in match.json,
+    broadcast.side_place {"rows": [752, 1080], "centre": 1002, "swap": false, "name_box": true}, once its rows and its centre row have been measured
+    on its videos ("centre" can also be {"blue": 920, "red": 840}: two cameras, two cuts) (experiments/pc_rematch/side_row.py). The lens is the same everywhere."""
+    top: int                   # frame rows of the views' pictures
+    bottom: int
+    blue: int                  # frame row of the picture's centre in the blue alliance's view and in the red one's; it can lie outside the rows shown
+    red: int
+    swap: bool = False         # the red alliance's view is the left one
+    name_box: bool = True      # the event's name is drawn over both views
+
+    def as_dict(self) -> dict:
+        return {"rows": [self.top, self.bottom], "centre": self.blue if self.blue == self.red else {"blue": self.blue, "red": self.red}, "swap": self.swap, "name_box": self.name_box}
+
+
 @dataclass(frozen=True)
 class Spec:
     field_y0: int = 0
@@ -158,6 +174,7 @@ class Spec:
     views_y0: int = 0            # split layout: first row of the alliance views' picture, when the field picture covers rows below 540 (2025)
     views_swap: bool = False     # ... the blue alliance's view is the left one
     views_rows: tuple[int, int] | None = None      # the split layout's alliance views, their upper part, drawn in these frame rows instead of below the field
+    side_place: SidePlace | None = None     # where another layout than cmp2026 draws side views of its kind (None: it has none, or their rows were never measured: they are not read)
     later: tuple[int, int, bool] | None = None     # the broadcast changes during the match: (first analysis frame, rows the field picture has to go down again, alliance views still shown)
 
     @property
@@ -169,6 +186,7 @@ class Spec:
                 **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {}),
                 **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {}),
                 **({"views_rows": list(self.views_rows)} if self.views_rows else {}),
+                **({"side_place": self.side_place.as_dict()} if self.side_place else {}),
                 **({"later": dict(zip(("from_frame", "field_dy", "views"), self.later))} if self.later else {})}
 
 
@@ -196,8 +214,14 @@ def spec_from(d: dict | None) -> Spec:
         vr = (int(vr[0]), int(vr[1]))
         if not 0 <= vr[0] < vr[1] <= 1080 or vr[1] - vr[0] > 1080 - FIELD_ROWS:
             raise ValueError(f"broadcast.views_rows {vr}: expected at most {1080 - FIELD_ROWS} rows of the frame")
+    sp = d.get("side_place")
+    if sp is not None:
+        c = sp["centre"] if isinstance(sp["centre"], dict) else dict.fromkeys(("blue", "red"), sp["centre"])
+        sp = SidePlace(int(sp["rows"][0]), int(sp["rows"][1]), int(c["blue"]), int(c["red"]), bool(sp.get("swap", False)), bool(sp.get("name_box", True)))
+        if not 0 <= sp.top < sp.bottom <= 1080:
+            raise ValueError(f"broadcast.side_place rows {sp.top}, {sp.bottom}: expected rows of the frame")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
-                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr,
+                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr, side_place=sp,
                 views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)), views_rows=vr,
                 later=(int(la["from_frame"]), int(la.get("field_dy", 0)), bool(la.get("views", True))) if la else None)
 
@@ -266,7 +290,7 @@ def has_end_views(match_id: str) -> bool:
     from . import side_views as SV
 
     s = match_spec(match_id)
-    return s.end_views or (s == COMPOSITES[SV.LAYOUT] and SV.enabled())
+    return s.end_views or (side_place(s) is not None and SV.enabled())
 
 
 def source_geometry(spec: Spec) -> dict | None:
@@ -284,13 +308,36 @@ def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
     return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
 
 
+USUAL_SIDE_PLACE = SidePlace(752, 1080, 1002, 1002)
 SIDE_VIEW_ROWS = (704, 1080)    # cmp2026: the rows that hold the two side views (below the stone strip's top row)
 # the event's name is drawn over both side views, at every event in a box of its own size: Houston's divisions columns
 # 510-1409 and rows 982-1056, Half Moon Bay and Central Valley 623-1297 and 1012-1064, Pinnacles 398-1521 and 1012-1064.
 # side_views_banner measures it; this box covers all of them and is used when it cannot be measured.
 SIDE_VIEW_BANNER = (394, 978, 1526, 1068)
-SIDE_VIEW_MARK = (1680, 1010, 1855, 1070)    # the sponsor's mark over the red side view, half transparent, the same everywhere
+SIDE_VIEW_MARK = (1680, 1010, 1855, 1070)    # the sponsor's mark over the right-hand side view, half transparent: the same place at 13 events looked at, none in New England
 BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
+
+
+def side_place(spec: Spec) -> SidePlace | None:
+    """Where the layout draws its side views; None when it has none that can be read."""
+    return USUAL_SIDE_PLACE if spec == COMPOSITES["cmp2026"] else spec.side_place if spec.side_views else None
+
+
+def is_cmp2026(spec: Spec) -> bool:
+    """The Houston and California screen, also where its side views show another part of their cameras' pictures (the centre row
+    differs from event to event) and match.json says so in broadcast.side_place."""
+    return (replace(spec, side_place=None) if spec.side_place else spec) == COMPOSITES["cmp2026"]
+
+
+def side_band(spec: Spec, pl: SidePlace) -> tuple[int, int]:
+    """Frame rows given to the detector: the views with the 48 rows above them (the stone strip in cmp2026), as far as they are not the field's picture."""
+    a = pl.top - (USUAL_SIDE_PLACE.top - SIDE_VIEW_ROWS[0])
+    return max(a, spec.field_rows[1] if spec.field_rows else 0, 0), pl.bottom
+
+
+def side_shift(pl: SidePlace) -> int:
+    """Rows the views go down in the canonical frame (normalise with side_views): views that end higher up are moved to its lower edge, clear of the field's rows."""
+    return 1080 - pl.bottom
 
 
 def side_views_banner(frames) -> tuple[int, int, int, int] | None:
@@ -360,9 +407,10 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
             cx0, cy0, cx1, cy1 = CANON[k]
             sx0, sy0, sx1, sy1 = geo[k]
             out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
-    if side_views and spec == COMPOSITES["cmp2026"]:
-        a, b = SIDE_VIEW_ROWS
-        out[a:b] = frame[a:b]
+    pl = side_place(spec) if side_views else None
+    if pl is not None:
+        a, b = side_band(spec, pl)
+        out[a + side_shift(pl):b + side_shift(pl)] = frame[a:b]
     elif side_views and open_end_views(spec):
         a, b = END_VIEW_ROWS
         out[a:b] = frame[a:b]
@@ -393,6 +441,8 @@ def camera_rows(spec: Spec) -> tuple[int, int]:
     field window is a part of it: above and below lie the rest of the flights and of the floor."""
     if spec == COMPOSITES["cmp2026"]:
         return 0, SIDE_VIEW_ROWS[0]
+    if spec.side_place and not spec.field_rows:          # the same kind of screen
+        return 0, side_band(spec, spec.side_place)[0]
     if spec.field_rows:                                  # a strip between other pictures
         a, b = spec.field_rows
     elif spec.end_views:                                 # the split layout: the alliance views lie below

@@ -625,6 +625,41 @@ the crops, 12 s for reading them. Reading only one crop per robot and second los
 `FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
 is not touched.
 
+#### Side views elsewhere (`broadcast.side_place` in `match.json`)
+
+Other events draw the same two cameras at other rows, with red on the left, or cut another part out of their pictures. The
+lens is the same everywhere it was measured. `match.json` can say where they are:
+
+    "broadcast": {..., "side_views": true,
+                  "side_place": {"rows": [752, 1080], "centre": 840, "swap": false, "name_box": true}}
+
+`rows` are the views' rows in the frame, `centre` is the frame row of the cameras' picture centre (one number, or `{"blue": 920, "red": 840}`: at Daly the two views are cut differently), `swap` puts red on the left
+and `name_box` says whether the event's name is drawn over them. Without `side_place` nothing changes: `cmp2026` is read as
+above, every other layout's side views are ignored. Nothing sets it automatically: measure an event first with
+`experiments/pc_rematch/side_row.py` (no graphics card). It measures in two ways that do not share an error: `tags` before the first
+match (which row lets the known lens fit the tags in 24 videos best) and `field` after the first ten (which row puts the
+views' robots where the field camera itself saw them). The event takes the middle of the two, per side. If they are more than 40 rows apart, or only one
+way can measure a side, the event runs without side views (`FRC_SIDE_VIEWS=off`) and the first ten matches are run again.
+Single views scatter by 20 to 40 rows, so never go by one match. 40 rows move a robot by about half a foot, 100 by 1 to 2.
+
+The centre row differs from event to event, also on the usual screen, because each production cuts the cameras' pictures in its
+own way. 1002 was measured at Central Valley. Measured since (27 Dec 2026): Houston 820 to 940, Half Moon Bay and Pinnacles
+about 1060, New England about 840 (Hartford, UNH, Waterbury, Granite State, Greater Boston). Blue and red can differ: over 30 matches each at
+Daly, Archimedes and Johnson blue lies 20 to 40 rows higher than red by the tags and 80 by the field camera.
+Read with 1002, New England's views put robots 1 to 2 ft off in
+the median, over 4 ft far from the camera, and a quarter of the cameras is refused (4 of 16 looked at). So measure every event
+with side views before its run; the season queue does not start one that has no answer
+([season-queue.md](season-queue.md#a-new-venue)). The published runs of Houston and California used 1002.
+
+The sponsor's mark that hides numbers (`layout.SIDE_VIEW_MARK`) was looked at in 18 events on 27 Dec 2026, one match each: at 13 it lies
+at the same place over the right-hand view, whichever alliance that is and whatever the centre row; the four New England events have the name box but no mark, so
+a few reads under that spot are left out there for nothing; `2026ausc` (views higher up) has neither.
+An event that draws the mark elsewhere would need a field of its own.
+
+On the usual screen `side_place` changes only the side cameras (`layout.is_cmp2026`): detector weights and the count of
+attempts stay those of `cmp2026`. In a layout with another bar or field window, side views help the names and the tracker;
+attempts are not counted.
+
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, on by default)
 
 The broadcast's two alliance views (the low corner cameras shown under the field view) often show a robot that the

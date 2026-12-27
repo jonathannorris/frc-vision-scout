@@ -36,10 +36,13 @@ def enabled() -> bool:
 
 def layout_parts(spec) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
     """{part: (its rows in the file's frame, the rows measured: no title, no score bar)}."""
-    from .layout import COMPOSITES, FIELD_ROWS, SIDE_VIEW_ROWS
+    from .layout import COMPOSITES, FIELD_ROWS, SIDE_VIEW_ROWS, side_band
 
     if spec.standard:
         return {"field": ((0, FIELD_ROWS), (60, FIELD_ROWS)), "views": ((FIELD_ROWS, 1080), (FIELD_ROWS + 20, 905))}
+    if spec.side_place:
+        (y, b), top = side_band(spec, spec.side_place), spec.field_rows[0] if spec.field_rows else 176
+        return {"field": ((0, y), (top, y - 4)), "views": ((y, b), (y + 50, min(980, b - 4)))}
     if spec.field_y0 == COMPOSITES["cmp2026"].field_y0 and spec.side_views:
         y = SIDE_VIEW_ROWS[0]
         return {"field": ((0, y), (176, y - 4)), "views": ((y, 1080), (y + 50, 980))}

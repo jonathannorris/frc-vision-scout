@@ -655,6 +655,7 @@ def test_ready_matches_go_to_the_card_before_more_score_bars():
     q.cfg, q.ev, q.out = {**SQ.DEFAULTS, "bars_group": 1, "bars_beside": False, "env": {}}, {}, Path("/nowhere")
     q.matches, q.left_out, q.ok = lambda ev: list(done), lambda m: False, lambda m, *st: set(st) <= done[m]
     q.wait_clear = q.same_detector = lambda: None
+    q.side_known = lambda ev, ms: None
     q.cpu_args, q.batch = lambda: [], lambda *a: list(a)
     q.step = lambda name, args, *a, **k: (seen.append(("bar", args[-1])), done[args[-1]].add("overlay"))
     q.gpu_batch = lambda name, ms, *a, **k: [(seen.append(("card", m)), done[m].add("detect")) for m in ms]
@@ -775,6 +776,75 @@ def test_event_waits_until_its_camera_fits_are_looked_at(tmp_path):
     assert "| 0 of 2 | Waiting, cameras being set up |" in (tmp_path / "QUEUE.md").read_text()
     (new / "2026new_qm2/calibration_batch.json").write_text(json.dumps({"needs_review": False, "approved": True}))
     assert p.wait(WAIT_S) == 0 and (root / "staged/2026new/2026new_qm2/meta.json").exists()
+
+
+def _houston(tmp_path, place=None, ms=("2026new_qm1", "2026new_qm2")):
+    """An event on Houston's screen with camera fits and no detections."""
+    from frc_vision_scout.layout import COMPOSITES
+
+    new = tmp_path / "new"
+    for m in ms:
+        (new / m).mkdir(parents=True)
+        for f in SQ.SEED_FILES:
+            (new / m / f).write_text("{}")
+        (new / m / "match.json").write_text(json.dumps({"id": m, "broadcast": {**COMPOSITES["cmp2026"].as_dict(), **({"side_place": place} if place else {})}}))
+        (new / m / "status.json").write_text(json.dumps({"stages": {s: {"status": "ok"} for s in SQ.SEED_STAGES[:3]}}))
+    return {"event": "2026new", "matches": list(ms), "seed_from": str(new), "seed_until": "calibration"}, new
+
+
+PLACE = {"rows": [752, 1080], "centre": {"blue": 920, "red": 840}}
+
+
+def test_an_event_waits_until_its_side_views_are_measured(tmp_path):
+    root = setup(tmp_path)
+    e, new = _houston(tmp_path)
+    c = json.loads((root / "queue.json").read_text())
+    c["events"].insert(0, e)
+    (root / "queue.json").write_text(json.dumps(c))
+    p, log = start(root), root / "logs/queue.log"
+    until(lambda: log.exists() and "side views not measured" in log.read_text(), WAIT_S)              # the other event went first
+    assert "): 2026new 2" in log.read_text() and not [x for x in did(root) if "2026new" in x] and not (root / "PAUSE").exists()
+    assert all((root / "staged/2026test" / m).exists() for m in MS)
+    p.terminate()
+    p.wait(WAIT_S)
+    c["events"][0]["side_place"] = PLACE                                                             # measured: written into every match before it is detected
+    (root / "queue.json").write_text(json.dumps(c))
+    assert start(root).wait(WAIT_S) == 0 and (root / "staged/2026new/2026new_qm2/meta.json").exists()
+    for m in e["matches"]:
+        assert json.loads((root / "data/out" / m / "match.json").read_text())["broadcast"]["side_place"] == PLACE
+        assert "side_place" not in json.loads((new / m / "match.json").read_text())["broadcast"]      # the seed stays as it was
+
+
+def test_which_matches_ask_for_their_side_views(tmp_path):
+    root = setup(tmp_path)
+    q = SQ.Queue(root)
+    e, new = _houston(tmp_path)
+    assert q.side_open(e) == e["matches"]
+    assert not q.side_open({**e, "side_place": PLACE}) and not q.side_open({**e, "env": {"FRC_SIDE_VIEWS": "off"}})
+    assert q.side_open({**e, "env": {"FRC_SIDE_VIEWS": "on"}}) == e["matches"]
+    assert not q.side_open({**e, "seed_until": "detect"})                                            # a second pass over matches detected before
+    assert not q.side_open({"event": "2026test", "matches": MS, "seed_from": str(tmp_path / "seed"), "seed_until": "calibration"})      # another screen
+    j = json.loads((new / "2026new_qm1/match.json").read_text())
+    (new / "2026new_qm1/match.json").write_text(json.dumps({**j, "broadcast": {**j["broadcast"], "side_place": PLACE}}))
+    assert q.side_open(e) == ["2026new_qm2"]
+    (new / "2026new_qm2/match.json").write_text(json.dumps({**j, "broadcast": {**j["broadcast"], "side_views": False}}))                # the views are switched off in the broadcast
+    assert q.side_open(e) == []
+    # recognised only when the queue looked at the video itself: nothing is detected, the queue pauses and says why
+    late = {"event": "2026new", "matches": ["2026new_qm1"]}
+    (q.out / "2026new_qm1").mkdir(parents=True)
+    (q.out / "2026new_qm1/match.json").write_text(json.dumps(j))
+    (q.out / "2026new_qm1/status.json").write_text(json.dumps({"stages": {}}))
+    try:
+        q.side_known(late, ["2026new_qm1"])
+        raise AssertionError("detected with a row nobody measured")
+    except SQ.Yield:
+        assert "side views not measured" in (root / "PAUSE").read_text() and "2026new" in (root / "PAUSE").read_text()
+    q.side_known({**late, "side_place": PLACE}, ["2026new_qm1"])
+    assert json.loads((q.out / "2026new_qm1/match.json").read_text())["broadcast"]["side_place"] == PLACE
+    (q.out / "2026new_qm1/match.json").write_text(json.dumps(j))
+    (q.out / "2026new_qm1/status.json").write_text(json.dumps({"stages": {"detect": {"status": "ok"}}}))
+    q.side_known(late, ["2026new_qm1"])                                                              # finished ones stay as they are
+    assert json.loads((q.out / "2026new_qm1/match.json").read_text()) == j
 
 
 def test_packs_are_copied_and_compared(tmp_path):
