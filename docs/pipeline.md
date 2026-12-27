@@ -1900,6 +1900,20 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
   from 6.5 to 1.4 s a match on the Mac. On the PC, 2026cascmp, two runs each (the old code beside the naming stream: one): detection alone 41.9 -> 33.8 s a match; beside the
   naming stream 76 -> 60 s, that stream 247 -> 239 s for three matches; peak memory of the whole PC no higher; same files, but for the last digit of a few
   confidences, in which two runs of the old code differ as well.
+- **Where the pass spends its time** (26 Dec 2026): `detect.result.seconds_split` in `status.json`, beside `seconds_network_and_decode`, in seconds.
+
+  | Key | What |
+  |---|---|
+  | `decoder_wait` | the detector's thread waits for the next frame (without decoding ahead: the decoding itself) |
+  | `network_field` | the network on the field picture, the batches looked at twice included |
+  | `add` | what the parts do with each frame at once, their network calls included |
+  | `network_views` | the network on the alliance views, `views`, `views_half` and `end_views`: part of `add`, their last short batches part of `finish` |
+  | `hand_on` | handing a batch to the helpers |
+  | `helper_wait` | who waited because a helper was behind: `after` holds up the detector (part of `hand_on`), `fuel` the decoder, `colours`, `looks`, `balls` and `views` (headings) the helper `after` |
+  | `table` | writing `detections.csv` |
+  | `finish` | the end of the pass: `waiting` for the helpers, then each part, and `all` together. `views` (`views_headings` in it) and `crops` follow one another, the others run beside them |
+
+  `decoder_wait`, `network_field`, `add`, `hand_on`, `table` and `finish.all` follow one another and add up to nearly the whole.
 - **OpenCV's threads during the pass** (`one_pass.cv_threads`, 26 Dec 2026). The search for moving fuel in the field picture works in threads of its own and holds
   OpenCV to one thread a call, but that setting holds for the whole process: also for the enlarging of a 720p video, which then takes about 8 ms a frame on one core.
   The pass now sets it once, before its helpers start, and puts it back at the end: one thread as before, four for a video that is enlarged.

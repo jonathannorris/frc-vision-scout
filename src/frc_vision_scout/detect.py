@@ -467,6 +467,20 @@ def table(rows: list[dict]) -> pd.DataFrame:
     return df
 
 
+def _timed(it, spent: dict, what: str):
+    """The items of `it`; the seconds waited for them are added to spent[what]."""
+    it = iter(it)
+    while True:
+        t = time.perf_counter()
+        try:
+            x = next(it)
+        except StopIteration:
+            return
+        finally:
+            spent[what] += time.perf_counter() - t
+        yield x
+
+
 LAST_RUN: dict = {}   # frames read and timing of the last run() in this process (read by batch.task_detect)
 
 
@@ -482,7 +496,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     n_total = match_video_info(match_id)["frames"]
     rows = []
     other = other_camera_frames(match_id)
-    n_read = 0
+    n_read, spent = 0, dict.fromkeys(("decoder_wait", "network_field", "hand_on", "table"), 0.0)      # seconds of this thread
     if method == "yolo":
         if det is None:
             det = YoloRobotDetector(weights or weights_for(match_id), conf=conf, band=detect_band(match_id))
@@ -495,15 +509,18 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         buf_i, buf_f = [], []
 
         def flush():
-            n = len(rows)
+            n, t = len(rows), time.perf_counter()
             got = det.detect_batch(buf_f)
             if buf_i[0] in twice and det.detect_batch(buf_f) != got:
                 raise ArithmeticError(f"the detector gives other numbers for the same pictures: {match_id}, frames {buf_i[0]} to {buf_i[-1]}")
+            spent["network_field"] += time.perf_counter() - t
             for i, ds in zip(buf_i, got):
                 for d in () if i in other else ds:
                     rows.append(dict(frame=i, **d))
             if taps is not None:
+                t = time.perf_counter()
                 taps.flushed(list(buf_i), list(buf_f), rows[n:])
+                spent["hand_on"] += time.perf_counter() - t
             buf_i.clear()
             buf_f.clear()
 
@@ -512,7 +529,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None,
                                       seen=getattr(taps, "seen", None))
         end = first
-        for i, fr in (_prefetched(frames) if prefetch else frames):
+        for i, fr in _timed(_prefetched(frames) if prefetch else frames, spent, "decoder_wait"):
             n_read, end = n_read + 1, i + 1
             if taps is not None:
                 taps.add(i, fr)
@@ -540,13 +557,15 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
                 rows.append(dict(frame=i, **d))
     else:
         raise ValueError(method)
+    t = time.perf_counter()
     df = table(rows)
     out = out_csv or out_dir(match_id) / "detections.csv"
     df.to_csv(out, index=False)
+    spent["table"] = time.perf_counter() - t
     sec = time.time() - t0
     LAST_RUN.clear()
     if method == "yolo":
-        LAST_RUN.update(batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again)
+        LAST_RUN.update(batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again, spent={k: round(v, 2) for k, v in spent.items()})
     LAST_RUN.update(match=match_id, frames=n_read, seconds=round(sec, 2),
                     ms_per_frame=round(1000 * sec / n_read, 2) if n_read else None)
     print(f"{len(df)} detections, {df.frame.nunique() if len(df) else 0} frames with detections, "

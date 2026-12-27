@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -148,6 +149,7 @@ class ViewPass:
         self.rows: list = []
         self.buf_i, self.buf_f = [], []
         self.frames_read = 0
+        self.spent = {"views": 0.0, "views_half": 0.0}      # seconds in the network, for one_pass.Taps.spent
 
     def _band(self, fr: np.ndarray) -> np.ndarray:
         b0, b1 = self.lay["band"]
@@ -182,8 +184,12 @@ class ViewPass:
         if not self.buf_f:
             return
         b0 = self.lay["band"][0]
+        t0 = time.perf_counter()
         full = self.det.detect_crops(self.buf_f, b0)
+        t1 = time.perf_counter()
         half = detect_half(self.det, self.buf_f, b0) if self.half else [[]] * len(full)
+        self.spent["views"] += t1 - t0
+        self.spent["views_half"] += time.perf_counter() - t1
         for i, ds, hs in zip(self.buf_i, full, half):
             for d in ds + [{**h, "half": 1} for h in new_boxes(ds, hs)]:
                 if d["conf"] < STORE_CONF:
@@ -829,8 +835,6 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
     """The view pass alone, for a match whose detections.csv already exists (its own decode of the match period; with
     FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views.
     With a looker (headings.looker_or_none(), None with FRC_HEADINGS=0 or without the weights file) the robots are also looked at for their headings, in this decode."""
-    import time
-
     from .config import out_dir
     from .detect import YoloRobotDetector, weights_for
     from .overlay import require_events

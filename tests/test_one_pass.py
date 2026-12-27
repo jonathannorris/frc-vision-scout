@@ -504,3 +504,43 @@ def test_more_opencv_threads_only_for_an_enlarged_video(monkeypatch):
     assert one_pass.cv_threads("m") == 1 and one_pass.cv_threads("small") == min(4, cv2.getNumThreads())
     monkeypatch.setenv(one_pass.CV_ENV, "6")
     assert one_pass.cv_threads("m") == 6
+
+
+def test_the_pass_says_where_its_time_went(tmp_path, monkeypatch):
+    import time
+
+    class Part:
+        name = "views"
+
+        def add(self, i, fr):
+            time.sleep(.001)
+
+        def flushed(self, idx, frames, rows):
+            time.sleep(.05)
+
+        def finish(self):
+            time.sleep(.02)
+            return "ok"
+
+        def spent(self):
+            return {"network": {"views": 1.234, "views_half": 0.0}, "waited": 0.5, "finish": {"views_headings": 0.25}}
+
+    _summary(tmp_path, monkeypatch, start=0, end=20)
+    monkeypatch.setattr(detect, "AROUND", 10)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 60})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (0, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", _selected)
+    other = types.SimpleNamespace(name="colours", add=Part().add, flushed=Part().flushed, finish=Part().finish)      # a part that keeps no time
+    t = one_pass.Taps.__new__(one_pass.Taps)
+    t.m, t.parts, t.out, t.after = "m", [Part(), other], {}, one_pass.Behind(1)
+    t0 = time.perf_counter()
+    detect.run("m", det=_Det(), taps=t)
+    t.finish()
+    t.drop()
+    whole, own, more = time.perf_counter() - t0, detect.LAST_RUN["spent"], t.split
+    assert set(own) == {"decoder_wait", "network_field", "hand_on", "table"} and set(more) == {"add", "network_views", "helper_wait", "finish"}
+    assert more["network_views"] == {"views": 1.23, "views_half": 0.0} and more["helper_wait"]["views"] == .5
+    assert more["add"] >= .06 and more["helper_wait"]["after"] >= .04 and own["hand_on"] >= more["helper_wait"]["after"] - .02
+    assert set(more["finish"]) == {"waiting", "views", "views_headings", "colours", "all"} and more["finish"]["all"] >= more["finish"]["waiting"] >= .04
+    assert sum(own.values()) + more["add"] + more["finish"]["all"] <= whole + .06
+    json.dumps({**own, **more})

@@ -163,12 +163,15 @@ class EndViews:
         self.needed = self.want | set(range(s0, e0 + 1, STEP))
         self.frames = {v: [] for v in geo["views"]}
         self.rows, self.crops, self.buf_i, self.buf_f = [], [], [], []
+        self.network_s = 0.0
 
     def _flush(self):
         from .detect import NAMES
 
         geo, SPLIT_, HIDDEN, row0 = self.geo, self.geo["split"], self.geo["hidden"], self.geo["rows"][0]
+        t = time.perf_counter()
         res = self.det._detect_batch_fast(self.buf_f)
+        self.network_s += time.perf_counter() - t
         for (fi, full), arr in zip(self.buf_i, res):
             for r in arr:
                 x0, y0, x1, y1, cf, cl, kx, ky = [float(x) for x in r]

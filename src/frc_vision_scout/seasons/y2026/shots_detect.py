@@ -18,6 +18,7 @@ Linking: triplets of smoothly moving blobs in consecutive frames, chained, with 
 """
 from __future__ import annotations
 
+import time
 from collections import deque
 
 import cv2
@@ -732,7 +733,7 @@ class BlobCollector:
         self.END = object()
         self.items: list = []
         self.err: list = []
-        self.ended = False
+        self.ended, self.waited = False, 0.0      # waited: seconds give() had to wait
         th = MASK_THREADS if (threads is None and _fast_enabled("mpool")) else (threads or 0)
         self.n_cv = cv2.getNumThreads() if hold_cv and th > 1 else None
         if self.n_cv is not None:
@@ -760,7 +761,9 @@ class BlobCollector:
 
     def give(self, i: int, fr) -> None:
         if not self.ended:            # nobody reads the queue any more
-            self.q.put((i, fr[:TOP].copy()))
+            x, t = (i, fr[:TOP].copy()), time.perf_counter()
+            self.q.put(x)
+            self.waited += time.perf_counter() - t
 
     def tee(self, frames):
         for i, fr in frames:

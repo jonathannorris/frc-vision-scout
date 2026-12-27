@@ -63,9 +63,12 @@ class Behind:
 
     def __init__(self, wait: int | None = None):
         self.pool, self.jobs, self.room = ThreadPoolExecutor(1), [], threading.Semaphore(wait or self.WAIT)
+        self.waited = 0.0             # seconds give() had to wait
 
     def give(self, fn, *a):
+        t = time.perf_counter()
         self.room.acquire()
+        self.waited += time.perf_counter() - t
         try:
             j = self.pool.submit(fn, *a)
         except BaseException:
@@ -86,6 +89,8 @@ class Behind:
 
 class Inline:
     """Behind's stand-in: the work is done at once, in the thread that gives it (parallel.offload)."""
+
+    waited = 0.0
 
     def __init__(self):
         self.got = []
@@ -141,10 +146,16 @@ class Views:
         out = {}
         if self.vp is not None:
             out = self.vp.finish(out_dir(self.m))
+        t = time.perf_counter()
         if self.tap is not None:
             self.tap.finish(self.vp)
+        self.headings_s = time.perf_counter() - t
         print(f"{self.m}: alliance views {out or 'none in this layout'}, headings {'yes' if self.tap else 'off'}, in the detector's pass", flush=True)
         return "ok" if self.vp is not None else "layout has none"
+
+    def spent(self) -> dict:
+        return {"network": dict(self.vp.spent) if self.vp is not None else {}, "waited": self.tap.work.waited if self.tap is not None else 0.0,
+                "finish": {"views_headings": self.headings_s}}
 
     def drop(self):
         if self.tap is not None:
@@ -184,6 +195,9 @@ class Colours:
         save_features(self.m, [k for g in got for k in g[0]], [f for g in got for f in g[1]], self.lo, self.hi)
         return "ok"
 
+    def spent(self) -> dict:
+        return {"waited": self.work.waited}
+
     def drop(self):
         self.work.drop()
 
@@ -220,6 +234,9 @@ class Balls:
         SD.save_kept(self.m, self.first, self.stop, items)
         return "ok"
 
+    def spent(self) -> dict:
+        return {"waited": self.col.waited}
+
     def drop(self):
         self.col.end()
 
@@ -251,6 +268,9 @@ class Fuel:
         self.found.finish()
         return "ok"
 
+    def spent(self) -> dict:
+        return {"waited": self.behind.waited}
+
     def drop(self):
         self.behind.drop()
 
@@ -264,6 +284,9 @@ class Taps:
     lock = threading.Lock()
     search = None                     # view_tags.Search: the alliance cameras' tags, looked for once for all parts
     cv_was = None                     # OpenCV's threads before the pass, when it has changed them
+    added = 0.0                       # seconds in add(), the views' network calls in it included
+    ends: dict = {}                   # seconds of finish(): each part's, "waiting" for what is still under way before them, "all"
+    split: dict = {}                  # _split() of a pass that got to its end
 
     def __init__(self, m: str, det, looker=None):
         from .seasons.y2026 import shots_detect as SD
@@ -323,8 +346,10 @@ class Taps:
                 self._try(p.name, lambda p=p: p.seen(i, raw, fr), p)
 
     def add(self, i, fr):
+        t = time.perf_counter()
         for p in list(self.parts):
             self._try(p.name, lambda p=p: p.add(i, fr), p)
+        self.added += time.perf_counter() - t
 
     def flushed(self, idx, frames, rows):
         self.after.give(self._flushed, idx, frames, rows)
@@ -335,16 +360,36 @@ class Taps:
 
     def finish(self) -> dict:
         """After detections.csv is written."""
+        t0, self.ends = time.perf_counter(), {}
+
+        def end(p):
+            t = time.perf_counter()
+            try:
+                return self._try(p.name, p.finish, p)
+            finally:
+                self.ends[p.name] = time.perf_counter() - t
+
         self.after.results()
+        self.ends["waiting"] = time.perf_counter() - t0
         parts = list(self.parts)
         files = helper("finish")                # the parts that only write, one after the other beside those that use the card
         for p in parts:
             if p.name not in self.ON_CARD:
-                files.give(lambda p=p: (p, self._try(p.name, p.finish, p)))
-        got = {p.name: self._try(p.name, p.finish, p) for p in parts if p.name in self.ON_CARD}
+                files.give(lambda p=p: (p, end(p)))
+        got = {p.name: end(p) for p in parts if p.name in self.ON_CARD}
         got.update({p.name: r for p, r in files.results()})
         self.out.update({p.name: got[p.name] for p in parts if got[p.name] is not None})
+        self.ends["all"] = time.perf_counter() - t0
+        self.split = self._split()
         return self.out
+
+    def _split(self) -> dict:
+        """Where the time went, in seconds, for status.json. A part that was given up is not in it."""
+        own = {p.name: p.spent() for p in self.parts if hasattr(p, "spent")}
+        r = lambda d: {k: round(v, 2) for k, v in d.items()}      # noqa: E731
+        return {"add": round(self.added, 2), "network_views": r({k: v for s in own.values() for k, v in s.get("network", {}).items()}),
+                "helper_wait": r({"after": self.after.waited, **{n: s["waited"] for n, s in own.items() if "waited" in s}}),
+                "finish": r({**self.ends, **{k: v for s in own.values() for k, v in s.get("finish", {}).items()}})}
 
     def drop(self):
         self.after.drop()
