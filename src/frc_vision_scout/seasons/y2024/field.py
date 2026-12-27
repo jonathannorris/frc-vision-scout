@@ -24,6 +24,7 @@ TAGS = {                                       # [WPILIB]
     13: (11.220196, 4.105148, 1.320800, 180), 14: (5.320792, 4.105148, 1.320800, 0), 15: (4.641342, 4.498340, 1.320800, 120),
     16: (4.641342, 3.713226, 1.320800, 240),
 }
+WALL_TAGS: dict = {}                           # no tags hang in pairs on the alliance walls: field.check_walls has nothing to judge
 WING = 231.2 * IN                              # [MANUAL]
 STAGE_BLUE = (float(np.mean([TAGS[t][0] for t in (14, 15, 16)])), CENTER_Y)                   # [TAGS] middle of the core
 STAGE_RED = (float(np.mean([TAGS[t][0] for t in (11, 12, 13)])), CENTER_Y)

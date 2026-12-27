@@ -13,7 +13,7 @@ import numpy as np
 
 from . import field_geometry as G
 
-PAIRS = ((13, 14), (15, 16), (29, 30), (31, 32))
+PAIRS = tuple(v[i:i + 2] for v in G.WALL_TAGS.values() for i in (0, 2))      # 2026: (13, 14), (15, 16), (29, 30), (31, 32)
 RADIUS_PX = (60, 110, 170)   # how far from the camera's own place a plate is looked for; the next one only when nothing was found
 THRESHOLDS = (90, 105, 120, 135, 150, 170, 190, 210)   # brightness: dim halls and bright ones
 AREA_PX = (90, 2500)    # of the plate in the 1920 px wide picture

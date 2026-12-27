@@ -684,7 +684,7 @@ COMPOSITE_LIMITS = dict(abs_log_aspect=0.06)
 # here, used in the fit or not: by what the miss means on the floor at the foot of that wall.
 WALL_MISS_MAX_IN = 6.0      # refused above this ...
 WALL_MISS_LOOK_IN = 4.0     # ... and named for a look above this
-WALL_TAGS = {"red": (13, 14, 15, 16), "blue": (29, 30, 31, 32)}
+WALL_TAGS = G.WALL_TAGS         # the season's: {} where the tags on the alliance walls have not been measured, and nothing is judged
 
 
 def wall_tag_points(pts: list[dict]) -> dict[int, tuple[float, float]]:

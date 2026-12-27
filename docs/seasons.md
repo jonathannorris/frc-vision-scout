@@ -36,6 +36,7 @@ src/frc_vision_scout/
 | `VIEW_CAMERAS` | `__init__.py` | measured alliance-view cameras of this season, or `None` | `view_camera_library.json` |
 | `STAGES` | `__init__.py` | what runs after the tracker, in order. Empty: a run ends with the tracks | shots, fuel, figures, export |
 | `FIELD_LENGTH`, `FIELD_WIDTH`, `GUARDRAIL_H`, `TAG_SIZE`, `TAGS` | `field.py` | size of the field, places of the AprilTags | from WPILib's JSON |
+| `WALL_TAGS` | `field.py` | the tags on the two alliance walls, by alliance, in pairs: the check of a camera fit at the edges of the picture (`field.check_walls`) | `{}` where there are none; nothing is judged then |
 | `elements()`, `LOW`, `HIDES_TO` | `field.py` | what stands on the field, and what of it hides the floor behind | hubs, bumps, trenches, towers, depots |
 | `SOLIDS` | `field.py` | where a robot's centre cannot be | the two hubs |
 | `SPANS`, `NO_LINE` | `field.py` | which parts of the guardrail and which floor lines are there | all |
