@@ -72,6 +72,7 @@ otherwise. All switches are in `docs/pipeline.md`.
 | Switch | Effect |
 |---|---|
 | `FRC_NAS_DIR` | Read-only video archive (`<event_key> - <name>/<match_key>.<ext>`); nothing is written there |
+| `FRC_SHARE_DIR` | The NAS share the batch searches for `FRC <year> Match Videos` when `FRC_NAS_DIR` is unset; default `~/nas/Backup` |
 | `FRC_OUT_DIR`, `FRC_WORK_DIR`, `FRC_DASH_DIR` | Stage a trial without touching `data/out` or `data/dashboard` |
 | `FRC_SEASON` | Unset: 2026. `2024` and `2025` follow and name robots without scoring (`docs/seasons.md`) |
 

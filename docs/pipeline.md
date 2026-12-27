@@ -1821,7 +1821,8 @@ uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by 
 ```
 
 (`uv run frc-vision-scout batch ...` is the same.) Videos are read in place from the NAS archive
-(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`). The batch writes nothing
+(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`, else
+`FRC <year> Match Videos` in the share `FRC_SHARE_DIR`, default `~/nas/Backup`). The batch writes nothing
 to the NAS; the [season queue](season-queue.md), which runs these stages in the background, stores a compared archive of each
 finished event there.
 Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no

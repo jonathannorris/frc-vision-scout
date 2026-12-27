@@ -12,6 +12,7 @@ No key, token or password is ever sent: the machine gets files from here and fet
 """
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -22,7 +23,7 @@ from pathlib import Path
 
 KEY = str(Path.home() / ".ssh/vast_ed25519")
 IMAGE = "pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime"      # on most hosts already; the venv brings its own torch
-NAS = Path("/Volumes/Backup/FRC 2026 Match Videos")
+NAS = Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC 2026 Match Videos"
 QUERY = ("num_gpus=1 verified=true rentable=true reliability>0.97 direct_port_count>=1 inet_down>=500 cuda_max_good>=13.2 "
          "disk_space>=60 gpu_ram>=15 cpu_ram>=30")
 

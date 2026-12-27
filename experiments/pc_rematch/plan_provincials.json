@@ -1,6 +1,6 @@
 {
  "env": {
-  "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_empty",
+  "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_empty",
   "FRC_GPU_SHARED": 1,
   "FRC_READ_AHEAD": 2
  },
@@ -15,7 +15,7 @@
    "keep_folders": true,
    "hold": "GO_after_2026onnob",
    "env": {
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_2026onnob"
    }
   },
   {
@@ -24,7 +24,7 @@
    "keep_folders": true,
    "hold": "GO_after_2026onnob",
    "env": {
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_2026onnob"
    }
   },
   {
@@ -33,7 +33,7 @@
    "keep_folders": true,
    "hold": "GO_after_2026onnob",
    "env": {
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_2026onnob"
    }
   },
   {
@@ -51,9 +51,9 @@
    "run": "2026onosh-more",
    "keep_folders": true,
    "overlap_group": 10,
-   "library_from": "/home/deck/frc-rematch/durham/library_match",
+   "library_from": "~/frc-rematch/durham/library_match",
    "env": {
-    "FRC_VIEWS_CAMERA_POOL": "/home/deck/frc-rematch/durham/pool"
+    "FRC_VIEWS_CAMERA_POOL": "~/frc-rematch/durham/pool"
    },
    "note": "the 24 Durham matches that were not on the site; with the photos and alliance cameras of this run's other 37"
   },
@@ -64,7 +64,7 @@
    "hold": "GO_photos",
    "env": {
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_season"
    },
    "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
   },
@@ -75,7 +75,7 @@
    "overlap_group": 3,
    "env": {
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_NAS_DIR": "/home/deck/nas/Backup/FRC Match Tracker Data/videos_r2_2026"
+    "FRC_NAS_DIR": "~/nas/Backup/FRC Match Tracker Data/videos_r2_2026"
    },
    "note": "trial: qm43 in 1080p, qm10 and qm30 in 720p (the best YouTube has for 57 of the 60): do the detector and the bumper reader manage?"
   },
@@ -86,7 +86,7 @@
    "hold": "GO_photos",
    "env": {
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_season"
    },
    "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
   },
@@ -97,7 +97,7 @@
    "hold": "GO_after_2026casac",
    "env": {
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026casac"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_2026casac"
    },
    "note": "new event, not on the site; a week after Sacramento: waits for its photos (photos.sh adds those in stores/)"
   },
@@ -106,7 +106,7 @@
    "run": "2026ontor-more",
    "keep_folders": true,
    "overlap_group": 3,
-   "library_from": "/home/deck/frc-rematch/ontor3/library_match",
+   "library_from": "~/frc-rematch/ontor3/library_match",
    "env": {
     "FRC_MATCHER_WHOLE_EVENT": 1
    },
@@ -119,7 +119,7 @@
    "hold": "GO_after_2026caclv",
    "env": {
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026caclv"
+    "FRC_MATCHER_BASE_LIBRARY": "~/frc-rematch/models/base_run_2026caclv"
    },
    "note": "new event, not on the site; with the photos of Half Moon Bay, Cabarrus, Sacramento (stores/) and Central Valley"
   }

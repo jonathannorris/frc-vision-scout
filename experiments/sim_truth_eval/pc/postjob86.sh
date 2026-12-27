@@ -3,7 +3,7 @@
 # the tracker, strict) -> shots -> fuel -> figures -> export -> trim for all twelve, two matches at a time.
 # 2. views-off run: a copy of the main run's folders, tracker only, alliance views off (FRC_VIEWS_TRACKER=0), for the
 # on/off comparison. 3. a what-if run with the TRUE view cameras. Waits while the PC's load is 10 or more.
-X=/home/deck/exp86_sim_truth_eval; cd $X
+X=$HOME/exp86_sim_truth_eval; cd $X
 log() { echo "$(date +%T) $*" >> $X/logs/jobs.log; }
 calm() { while [ "$(cut -d. -f1 /proc/loadavg)" -ge 10 ]; do sleep 30; done; }
 ALL=$(cat scripts/all12.txt)   # batch takes its match list separated by spaces

@@ -27,7 +27,7 @@ started again when the reason is gone. Nothing is lost but the stage that was ru
 (status.json) and a stage that was cut off counts as not done there, whatever files it left. The queue uses its own share of the
 processor whatever other jobs do; only a strained PC (strained(): load, memory, heat) freezes a CPU step (SIGSTOP) until it is over. Low disk space or a missing NAS pauses between steps.
 
-GPU lock. A folder (default /home/deck/frc-cmp-lock) other jobs also use. Taken only for GPU steps, at most hold_max_s
+GPU lock. A folder (default ~/frc-cmp-lock) other jobs also use. Taken only for GPU steps, at most hold_max_s
 at a time, at least gpu_pause_s apart. It appears with its owner file already inside (rename without replace), and is
 only ever removed when that file names this queue.
 
@@ -80,7 +80,7 @@ DEFAULTS = {
     "events": [],             # [{"event": "2026onwel", "matches": [...] or absent = every NAS video, "seed_from": dir}]
     "env": {},                # environment of every step
     "python": sys.executable,
-    "lock": "/home/deck/frc-cmp-lock",
+    "lock": str(Path.home() / "frc-cmp-lock"),
     "game_pattern": GAME_PATTERN,
     "need_path": None,        # a path that must exist (the NAS video tree); missing = pause
     "min_free_gb": 30.0,

@@ -221,7 +221,8 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 ## Add a finished event from the batch PC
 
 The all-events batch runs on the SteamOS PC and writes its exports to that PC's `data/dashboard`. To bring an event
-to this Mac and publish it (only after the batch session says the event is finished):
+to this Mac and publish it (only after the batch session says the event is finished; `FVS_PC` names the PC as in the ssh
+settings, default `frc-pc`, and `FVS_PC_WAKE` a script that wakes it):
 
 ```sh
 .venv/bin/python hosting/add_event.py 2026onwel 2026oncmp   # copy from the PC, event files, index
@@ -253,7 +254,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
   recovered Durham and Humber matches:
   `add_event.py 2026onosh 2026ontor --from-dir ".../runs/durham/dashboard" ".../runs/humber/dashboard" --only <25 ids>`.
 - `add_event.py` copies only `<event>_<match>/frames.json` and `meta.json` (rsync over ssh, read only on the PC,
-  about 2 MB a match), wakes the PC if it is asleep, and never matches another event's folders (`2026oncmp` does not
+  about 2 MB a match), wakes the PC with the script `FVS_PC_WAKE` if it is asleep, and never matches another event's folders (`2026oncmp` does not
   pick up `2026oncmp1_*`).
 - It then writes `data/dashboard/tba/<event>.json` on the Mac with the project's own Blue Alliance client (the key
   stays in `.tba_key` here; the PC has none, so its copy of that file has no teams, rankings or ratings) and rebuilds

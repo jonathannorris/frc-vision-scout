@@ -44,7 +44,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 - **The clip.** `2026onnob_sf7m1` (Playoff 7 at North Bay), team 610, frames 4604 to 4903.
   `python3 dashboard/landing_clip.py [--video]` writes `img/landing/clip.json` (boxes, steadied boxes, positions, the
   red alliance's fuel, the match record) and, with `--video`, `clip.mp4` and two stills from the source video on the
-  NAS; run `landing_bake.py` after it, and again after that match is re-run. `js/landing.js` draws the boxes for the
+  NAS (share `FRC_SHARE_DIR`, default `~/nas/Backup`); run `landing_bake.py` after it, and again after that match is re-run. `js/landing.js` draws the boxes for the
   frame on screen. It fetches the clip whole and plays it from memory (`blob:`), because the host (Workers static
   assets) answers a request for part of a file with the whole file, which some versions of Safari refuse to play. With reduced
   motion or data saving nothing is downloaded until Play is pressed. `*.mp4` is git-ignored: `clip.mp4` was added with
