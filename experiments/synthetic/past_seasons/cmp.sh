@@ -1,6 +1,6 @@
 #!/bin/bash
 # cmp.sh DIR MATCH JOB YEARFINISH FIRST marks response : finish the test stills and put them beside the real frames
-set -u; D=$SYNTH_WORK/$1; S=$(cd "$(dirname "$0")/.." && pwd); P=$S/../../.venv/bin/python; rm -rf $D/out/$3; mkdir -p $D/out/$3
+set -u; D=${SYNTH_WORK:?work folder of the simulated matches}/${1:?DIR}; J=${3:?JOB}; S=$(cd "$(dirname "$0")/.." && pwd); P=$S/../../.venv/bin/python; rm -rf "$D/out/$J"; mkdir -p "$D/out/$J"
 $P $S/$4 --job $D/job/$3 --tag test --marks $D/ref/marks --out $D/out/$3 --response $6 ${@:7} | wc -l
 $P - $D $2 $3 $5 <<'P2'
 import sys,cv2,numpy as np,glob
