@@ -18,6 +18,7 @@ import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf } from "./route.js";
+import { cueRows } from "./scrollcue.js";
 import { EventView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
 import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
@@ -262,6 +263,7 @@ class App {
     $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s);
     $("robotsNote").textContent = compareNote(meta, this.robotsFigs);
     $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
+    cueRows($("robotOne"));
     this.robotShown = s;
     for (const b of $("robotsMaps").querySelectorAll("[data-slot]")) { b.classList.toggle("on", b.dataset.slot === s); b.setAttribute("aria-pressed", String(b.dataset.slot === s)); }
     this.drawRobotMap();

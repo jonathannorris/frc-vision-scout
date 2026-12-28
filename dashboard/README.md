@@ -113,8 +113,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   in a grid, from 1000 px on two columns of them; phones: red over blue, with the match name on the left;
   no sideways scrolling. (Until 22 Dec 2026 the rows also had "Fuel, video", the score bar's fuel: removed as unneeded.)
   Above the list: *Every score*, a bar for every match, red up and blue down, the winner bright (touch or point to read a
-  match), and *Playoffs*, the double elimination bracket (`BRACKET` in `js/eventcharts.js`: which match feeds which; it scrolls
-  sideways on a phone). The alliance numbers come from round 1's fixed pairings, because the TBA file here has no alliance
+  match), and *Playoffs*, the double elimination bracket (`BRACKET` in `js/eventcharts.js`: which match feeds which; where it does not
+  fit it scrolls sideways, with a faded edge and buttons to each round). The alliance numbers come from round 1's fixed pairings, because the TBA file here has no alliance
   list. An event with finals only lists its matches instead.
   Yellow dots at a qualification score (also on team pages) are bonus ranking points: the total less 3 for a win or 1 for a
   tie. The event file does not say which bonuses they were; the match page does.
@@ -122,7 +122,13 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   Matches = official results; Scouting = this project's video tracking (yellow marks what to look at, grey-blue is the rest: `--scout`, `--bar`, `--bar-po` in style.css); Rankings = official ranks and ratings
   worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in
   `tests/dashboard/event_charts.test.mjs`. No request beyond `season.json` and `season_matches.json`.
-- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto
+- **Rows that scroll sideways** (`js/scrollcue.js`, 27 Dec 2026): a row of choices (`.ec-seg`) or another scroller fades at the edge that has more.
+  Call `cueRows(root)` after drawing rows of choices, and again after a redraw; `cueEdges(el)` for one other scroller. Rows of four choices
+  or fewer wrap onto a second line instead (style.css alone).
+- **The event a visitor came from** (27 Dec 2026): team links on an event's page carry `?event=<key>` (`inEvent` in `js/pages.js`). The team page opens
+  Scouting and Autos with that event chosen, keeps it in the links of its tabs, and writes another choice into the address without a history entry
+  (`setAddress` in `js/route.js`); `?event=all` is the season. Without it, or with an event the team has no tracked match at, the newest is chosen.
+- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average with its unit, a band over the middle half, with a key above; fuel, auto
   fuel, passes, distance or stopped time; a measure no match here has is left out), *As the event went on* (first against second half of
   a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Where they spend the match* (own zone,
   middle with the bumps, opponents' zone; press a zone to order by it), *How much defence is
@@ -158,7 +164,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **Team page** (`js/teampage.js`, 22 Dec 2026): three tabs, one source of numbers each, as on the event page. It replaced
   Matches, Compare matches and Auto routines; `/team/<n>/compare` opens Scouting.
   - **Scouting** (default, our video): the team in a few sentences (`js/teamsummary.js`, 23 Dec 2026), written by fixed rules from the
-    numbers below, each linked to its place on the page: the season first, then the chosen event's usual auto start and favourite
+    numbers below, each linked to its place on the page: with fewer than 8 tracked matches, that first; two or more matches it did not play; the season, then the chosen event's usual auto start and favourite
     place in teleop (the most time for its size). Never what is not measured: loading, climbing, how well it defends. Then *Where it plays* (23 Dec 2026, `js/heat.js`), for one event or the season: teleop as a heat
     map, added up in the browser from the paths in `meta.json` (own wall left; out of sight for over 2 seconds is left out),
     beside all its autos as paths; *Match by match*, a bar per tracked match in groups by event with each event's average
@@ -171,7 +177,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.
-  - **Matches** (official): season record and EPA, then per event the rank, playoff result, EPA (or OPR for fuel) and every
+  - **Matches** (official): season record and EPA, buttons to each event, then per event, the newest first, the rank, playoff result, EPA (or OPR for fuel) and every
     match with the team outlined, its W or L and the bonus ranking points. A team with no tracked match has this tab only.
 
 ## Training data: robot photos (`/training`)
@@ -525,7 +531,9 @@ before, most were missed). Until a counter is good enough, no page highlights, s
 (`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
 
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,
-passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), a small heat map of each (`mapsHtml`; press one to pick it), then the picked one, at first the one with the most
+passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), under each
+alliance its total with the fuel no robot in the rows has (human player, not known, a robot left out: `allianceTotal`), the check against the
+official count (one sentence when both agree), a small heat map of each (`mapsHtml`; press one to pick it), then the picked one, at first the one with the most
 fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (time
 spent, or its path), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game
@@ -894,6 +902,7 @@ dashboard/js/eventcharts.js           the pictures on an event's page (scores, p
 dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
+dashboard/js/scrollcue.js             the faded edge of rows that scroll sideways
 dashboard/js/touch.js                 timeline pointer handling (mouse and touch), tap-to-show tooltips
 dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,
                                       shared with Auto), field map, timeline, live cards

@@ -9,7 +9,9 @@ import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.
 import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, notShown, quality } from "./autoview.js";
 import { teleopHeat, drawTeamHeat, GAP_S } from "./heat.js";
-import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE } from "./pages.js";
+import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE, ESTIMATES } from "./pages.js";
+import { setAddress } from "./route.js";
+import { cueRows, cueEdges } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
 import { seasonWords, eventWords } from "./teamsummary.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
@@ -222,6 +224,8 @@ function numbersTable(evs) {
 // ------------------------------------------------------------------ autos
 // the event shown first: the newest with a fair number of matches, else the one with the most
 export function firstEvent(evs, enough = 6) { return ([...evs].reverse().find((e) => e.games.length >= enough) || [...evs].sort((a, b) => b.games.length - a.games.length)[0]).ek; }
+// the event the address asks for (?event=<key>, or "all"): only one the team has tracked matches at, else null
+export const askedEvent = (search, has) => { const ek = new URLSearchParams(search).get("event"); return has.some((e) => e.ek === ek) || (ek === "all" && has.length > 1) ? ek : null; };
 const DEEP = 11; // metres of field shown from the own wall: autos seldom go further
 // the autos of the shown matches by where the robot started, the most used first (left out where the broadcast did not show the start)
 export function byStart(autos) {
@@ -245,7 +249,10 @@ export class TeamView {
     if (this.app.view !== "team" || this.app.team !== team) return;
     const evs = teamEvents(this.app, team, figs);
     this.draw = null;
-    if (team !== this.team) { this.team = team; this.open = false; this.ek = null; }
+    const asked = askedEvent(location.search, evs.filter((e) => e.games.length));
+    if (team !== this.team || (asked && asked !== this.ek)) this.open = false;
+    this.team = team; this.ek = asked; this.segAt = 0;
+    this.keepEvent();
     if (!evs.length) { el.innerHTML = `<p class="dim">No matches for team ${esc(team)} on this site. ${tbaTeamLink(team, null, { text: "The Blue Alliance" })}</p>`; return; }
     if (tab === "matches") this.matches(el, team, evs, season, figs);
     else if (tab === "auto") await this.autos(el, team, evs);
@@ -257,8 +264,8 @@ export class TeamView {
     if (!games.length || !st) { el.innerHTML = `<p class="dim">No numbers from video for this team yet. Its results are under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>`; return; }
     const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} it may not have played or was out of sight` : ""].filter(Boolean).join(" and ");
-    el.innerHTML = `<p class="ec-src scout">From our video tracking, ${int(games.length)} matches. Numbers for one robot are estimates.</p>
-      <div class="tp-sum"><p>${seasonWords(team, s, standing(season, team), this.defence(evs), typicalDefence(season), this.wasDefended(evs), typicalDefended(season))}</p><p id="tpSumEv"></p></div>
+    el.innerHTML = `<p class="ec-src scout"><span>From our video tracking, ${int(games.length)} ${games.length === 1 ? "match" : "matches"}. ${ESTIMATES}</span></p>
+      <div class="tp-sum"><p>${seasonWords(team, s, standing(season, team), this.defence(evs), typicalDefence(season), this.wasDefended(evs), typicalDefended(season), { n: games.length, missed: s.dnp || 0 })}</p><p id="tpSumEv"></p></div>
       <section id="tpMaps"></section>
       <h2 id="tpMatch">Match by match</h2>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
@@ -288,7 +295,7 @@ export class TeamView {
       e.preventDefault(); e.stopPropagation(); // stays on the page, without a "#" in its address
       if (b.dataset.metric) draw(b.dataset.metric);
       if (b.dataset.jump === "tpAgainst" && $("tpGroup")) compare((this.group = "all"));
-      to.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      to.scrollIntoView({ block: "start", behavior: C.glide() });
     };
     const compare = (id) => {
       const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks, numbers), few = new Set(list.map((m) => m.of)).size > 1;
@@ -298,6 +305,7 @@ export class TeamView {
     if ($("tpStand")) $("tpStand").onclick = (e) => { const r = e.target.closest(".r"); for (const x of $("tpStand").querySelectorAll(".r")) x.classList.toggle("open", x === r && !x.classList.contains("open")); };
     if ($("tpGroup")) $("tpGroup").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) compare((this.group = b.dataset.g)); };
     if (groups.length) compare(this.group);
+    cueRows(el);
   }
 
   wasDefended(evs) { const g = evs.flatMap((e) => e.games).filter((x) => fin(x.defd_s)); return { d: g.filter(C.wasDefended).length, n: g.length }; }
@@ -310,10 +318,21 @@ export class TeamView {
     return has.length > 1 ? `<div class="ec-seg" id="tpEv" role="group" aria-label="Event">${has.map((e) => b(e.ek, e.name)).join("")}${b("all", "All")}</div>` : "";
   }
   bindEventSeg(change) {
-    const s = $("tpEv"), on = s.querySelector(".on");
-    s.scrollLeft = on.offsetLeft - (s.clientWidth - on.offsetWidth) / 2;
-    s.onclick = (e) => { const b = e.target.closest("[data-e]"); if (b && b.dataset.e !== this.ek) { this.ek = b.dataset.e; change(); } };
+    const s = $("tpEv");
+    s.scrollLeft = this.segAt; // drawn again by a choice: where it was
+    cueRows(s.parentElement);
+    s.onclick = (e) => {
+      const b = e.target.closest("[data-e]");
+      if (!b || b.dataset.e === this.ek) return;
+      this.ek = b.dataset.e; this.segAt = s.scrollLeft;
+      setAddress(location.pathname + this.query()); this.keepEvent();
+      change();
+      $("tpEv").querySelector(".on").focus({ preventScroll: true });
+    };
   }
+  // the chosen event in the address, and in the links to the team's other tabs
+  query() { return this.ek ? `?event=${encodeURIComponent(this.ek)}` : ""; }
+  keepEvent() { for (const a of $("teamHead").querySelectorAll(".subtabs a")) a.href = a.pathname + this.query(); }
 
   // where it plays: teleop as a heat map, the autos as paths, added up over the chosen event's matches
   async maps(box, team, evs) {
@@ -325,8 +344,8 @@ export class TeamView {
     if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
-    $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored, grey where it passed. <a href="/team/${encodeURIComponent(team)}/auto">See every auto</a>` : "Not tracked in these matches.";
-    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}`, field, { starts: byStart(autos), autos: autos.filter((a) => !notShown(a.r)).length, heat });
+    $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored, grey where it passed. <a href="/team/${encodeURIComponent(team)}/auto${this.query()}">See every auto</a>` : "Not tracked in these matches.";
+    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}`, field, { starts: byStart(autos), autos: autos.filter((a) => !notShown(a.r)).length, heat, query: this.query() });
     this.draw = () => { drawTeamHeat(box.querySelector("[data-map=teleop]"), field, heat); drawAutos(box.querySelector("[data-map=auto]"), field, autos, "own"); };
     this.draw();
   }
@@ -349,7 +368,7 @@ export class TeamView {
         <div class="tp-starts">${starts.map((s, i) => `<figure><div class="fld"><canvas data-s="${i}" role="img" aria-label="${s.list.length} auto paths starting at: ${esc(s.name)}"></canvas></div><figcaption><b>${esc(s.name)}</b><span>${s.list.length} of ${known} autos${s.fuel === null ? "" : `, <b>${num(s.fuel)}</b> fuel on average`}</span></figcaption></figure>`).join("")}</div>
         <p class="tp-key"><span class="st">Start</span><span class="sc">Scoring</span><span class="ps">Passing</span><span class="pa">Path</span><span class="hi">Path not seen, estimated</span></p>
         <h2>Every auto</h2>
-        <div class="tp-grid">${list.map((a, i) => `<a href="/match/${encodeURIComponent(a.id)}/auto"><div class="fld"><canvas data-a="${i}"></canvas></div><span class="cp"><b>${esc(a.label)}</b><span>${a.fuel === null ? "" : `${a.fuel} fuel`}</span></span>${ek === "all" ? `<small>${esc(a.ev)}</small>` : ""}${quality(a.r) === "uncertain" ? `<small>mostly hidden from the camera</small>` : ""}</a>`).join("")}</div>
+        <div class="tp-grid">${list.map((a, i) => `<a href="/match/${encodeURIComponent(a.id)}/auto?team=${encodeURIComponent(team)}"><div class="fld"><canvas data-a="${i}"></canvas></div><span class="cp"><b>${esc(a.label)}</b><span>${a.fuel === null ? "" : `${a.fuel} fuel`}</span></span>${ek === "all" ? `<small>${esc(a.ev)}</small>` : ""}${quality(a.r) === "uncertain" ? `<small>mostly hidden from the camera</small>` : ""}</a>`).join("")}</div>
         ${list.length < autos.length ? `<button type="button" class="ec-more" id="tpMore">Show all ${autos.length} autos</button>` : ""}
         <p class="note small">The robot's own wall is on the left and the outpost at the bottom, whichever alliance it was on. ${throwsWords(autos, this.app.matchById)}</p>`;
       if ($("tpMore")) $("tpMore").onclick = () => { this.open = true; paint(); };
@@ -362,17 +381,23 @@ export class TeamView {
   matches(el, team, evs, season, figs) {
     let W = 0, L = 0, T = 0;
     for (const e of evs) for (const r of e.rows) if (r.o && played(r.o)) { const a = ["red", "blue"].find((x) => r.o[x].teams.includes(+team) || r.o[x].surrogates.includes(+team)); if (!a) continue; if (r.o.winner === a) W++; else if (r.o.winner) L++; else T++; }
-    const rows = evs.flatMap((e) => e.rows), can = hasCounts(rows, figs), fuel = can && this.count === "fuel";
+    const newest = [...evs].reverse(), rows = evs.flatMap((e) => e.rows), can = hasCounts(rows, figs), fuel = can && this.count === "fuel";
     const sb = season && season.teams[team] && season.teams[team].season.sb, yr = Object.keys(TBA.events)[0] || null, sbLink = `<a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a>`;
     el.innerHTML = `<p class="ec-src rate">${fuel ? "Official results, with our own fuel count beside them." : "From official results, not from our video."}</p>
       <p class="ec-lead">${W + L + T ? `<b>${W}–${L}${T ? `–${T}` : ""}</b> over the season. ` : ""}${sb && fin(sb.epa) ? `Its <b>EPA</b> is <b>${fx(sb.epa)}</b>: ${ownEpa(season) ? `the points it adds to its alliance's score, worked out the way ${sbLink} does it.` : `the points ${sbLink} says it adds to its alliance's score.`}${fin(sb.rank_w) ? ` That is ${C.nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? ` and ${C.nth(sb.rank_d)} of ${sb.of_d} in its district` : ""}.` : ""} ` : ""}See it on ${tbaTeamLink(team, yr, { text: "The Blue Alliance" })}.</p>
       ${can ? countSeg(fuel ? "fuel" : "score") : ""}${fuel ? countKey(rows, figs) : ""}
-      ${evs.map((e) => {
+      ${newest.length > 1 ? `<div class="jumps tp-jumps" role="group" aria-label="Go to an event">${newest.map((e) => `<button type="button" class="ec-more" data-to="tpEv-${esc(e.ek)}">${esc(e.name)}</button>`).join("")}</div>` : ""}
+      ${newest.map((e) => {
         const ev = TBA.events[e.ek], rk = ev && ev.rankings && ev.rankings.teams && ev.rankings.teams[team], est = season && season.teams[team] && season.teams[team].events[e.ek], opr = official(team, e.ek).opr, h = Math.ceil(e.rows.length / 2);
         const facts = [rk ? `Rank <b>${rk.rank}</b> of ${ev.rankings.count}, ${rk.wins}–${rk.losses}${rk.ties ? `–${rk.ties}` : ""} in qualifications` : "", playoffResult(e, team), est && est.sb && fin(est.sb.epa) ? `EPA <b>${fx(est.sb.epa)}</b>` : fin(opr) ? `OPR for fuel <b>${fx(opr)}</b>` : ""].filter(Boolean);
-        return `<section class="t-event"><h2><a href="/event/${encodeURIComponent(e.ek)}">${esc(e.name)}</a></h2><p class="t-facts">${facts.join(". ")}${facts.length ? "." : ""}</p>
+        return `<section class="t-event" id="tpEv-${esc(e.ek)}"><h2 tabindex="-1"><a href="/event/${encodeURIComponent(e.ek)}">${esc(e.name)}</a></h2><p class="t-facts">${facts.join(". ")}${facts.length ? "." : ""}</p>
           ${e.rows.length ? `<div class="ec-two">${[e.rows.slice(0, h), e.rows.slice(h)].filter((l) => l.length).map((l) => matchTable(l, { ek: e.ek, figs, team, fuel })).join("")}</div>` : `<p class="dim">No matches listed.</p>`}</section>`; }).join("")}
       <p class="ec-dots tp-dots">${fuel ? "" : `<span class="rps"><i class="on"></i></span> A yellow dot is a bonus ranking point. `}Greyed matches have no replay here.</p>`;
     if (can) el.querySelector("[data-seg=count]").onclick = (x) => { const b = x.target.closest("[data-c]"); if (b) { this.count = b.dataset.c; this.matches(el, team, evs, season, figs); } };
+    cueRows(el);
+    const jumps = el.querySelector(".tp-jumps");
+    if (!jumps) return;
+    cueEdges(jumps);
+    jumps.onclick = (x) => { const b = x.target.closest("[data-to]"), to = b && $(b.dataset.to); if (to) { to.scrollIntoView({ block: "start", behavior: C.glide() }); to.querySelector("h2").focus({ preventScroll: true }); } };
   }
 }

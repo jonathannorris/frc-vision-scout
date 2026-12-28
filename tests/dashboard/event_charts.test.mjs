@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as C from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
-import { bonusRp } from "../../dashboard/js/pages.js";
+import { bonusRp, inEvent } from "../../dashboard/js/pages.js";
 
 const row = (id, red, blue, rs, bs, tracked = true) => {
   const [, comp_level, set, n] = /^(qm|sf|f)(\d+)(?:m(\d+))?$/.exec(id), qm = comp_level === "qm";
@@ -39,6 +39,13 @@ test("playoffs: finals only have no bracket, and a final that is not over has no
   assert.match(C.championHtml(two), /101<\/a>, .*102<\/a> and .*103<\/a><\/b> won the event, beating .* by 2 matches to 0/);
 });
 
+test("team links on an event's page name the event; other links stay", () => {
+  assert.equal(inEvent('<a class="t" href="/team/610">610</a><a href="/match/x">m</a><a href="https://x.org/team/610">s</a>', "2026onnob"), '<a class="t" href="/team/610?event=2026onnob">610</a><a href="/match/x">m</a><a href="https://x.org/team/610">s</a>');
+});
+test("each robot's chart says the unit of its average, for every choice", () => {
+  for (const [id, unit] of [["fuel", "fuel"], ["auto", "fuel"], ["att", "attempts"], ["pass_own", "passes"], ["def_s", "seconds"], ["dist_m", "ft"]])
+    assert.match(C.stripsHtml(C.strips(new Map([["1", [{ [id]: 3, label: "Qual 1" }]]]), id), id, 9).replace(/<[^>]+>/g, ""), new RegExp(`average, ${unit}\\b`));
+});
 test("bonus ranking points: the total less the win or tie", () => {
   const o = (winner, red, blue) => ({ winner, red: { rp: red }, blue: { rp: blue } });
   assert.deepEqual([bonusRp(o("red", 5, 1), "red"), bonusRp(o("red", 5, 1), "blue"), bonusRp(o("", 1, 2), "blue"), bonusRp(o("red", null, null), "red")], [2, 1, 1, null]);

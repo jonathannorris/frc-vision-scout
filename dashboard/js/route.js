@@ -34,6 +34,9 @@ export function go(path, { replace = false } = {}) {
   return onRoute();
 }
 
+// another address for the page as it stands (a choice made on it): no history entry, and nothing is built again
+export function setAddress(path) { history.replaceState(null, "", path); shown = here(); }
+
 // `show` is called for every address: following a link inside the app, Back and Forward
 export function startRouting(show) {
   onRoute = show;
