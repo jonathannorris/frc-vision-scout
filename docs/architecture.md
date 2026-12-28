@@ -50,6 +50,7 @@ Other layouts are recognised and redrawn into this one before any stage reads a 
 | Houston championship composite | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley and Greater Pittsburgh | Field camera on the other side of the field, blue on the left, detector weights of its own; its two side views are Ontario's alliance cameras, but cut lower down and moved during matches, so each steady stretch gets a camera of its own. How they are cut differs from event to event, so it has to be measured for each event |
 | Houston's screen from the other side, with raised side views | Haliç, Avrasya and Ankara | Small score bar on top, red on the left, detector version 4. Each side view looks down on one half of the field from a corner; they are not used yet, so no scoring attempts are counted. The results screen is in Turkish |
 | Field camera under a large bar, alliance views below it | UNH | Blue on the left, detector version 4. The two alliance views show the bumpers at their own height; they are used for names and places, but scoring attempts are not counted |
+| Field camera with a small bar, set 32 rows lower than Houston's | Hartford | Blue on the left, detector version 4. The alliance views begin lower too and show the bumpers at their own height; they are used for names and places, but scoring attempts are not counted |
 | Alliance views above the field | Chesapeake | The same two cameras as in Ontario, cut to their upper part. They are put back where Ontario has them |
 | One field camera under a tall score bar | Cabarrus, UNC Asheville, Mid-Atlantic, Indiana, Apollo and four Michigan divisions | No alliance views are used, so no scoring attempts are counted. Some show the field in fewer rows |
 
@@ -297,7 +298,7 @@ what the video tracking saw of each robot; official ranks beside EPA ratings); a
 team pages with each team's matches across the season; and a season ranking table that puts the tracker's
 per-match averages (fuel with range, auto and teleop fuel, scoring attempts, passes, dead time, distance, top speed,
 zone time) beside official ranks and EPA ratings (Statbotics' method, worked out here from the official results by `frc_vision_scout.epa`; on 11 Ontario events within about 0.01 points of Statbotics' own). A team needs at least three tracked matches to be
-ranked. Team numbers named by software carry a small grey "A".
+ranked. Its folded "All scouting numbers" count for each team the matches named by software (a small grey "A") and the ones whose alliance is flagged for a check of the names.
 
 On matches with name grades a confirmed name is a filled label, a probable one an outlined label, and an unknown one shows
 only the slot (R1 to B3). A robot undetected for more than a second is not drawn as if its place were known. These rules
@@ -461,7 +462,7 @@ As of 28 Dec 2026:
 - **One set of methods, then small steps:** all 2,037 matches of 23 events were computed again on 23 Dec 2026
   ([how and what it cost](vast-rematch.md#time-and-cost)). Only hand entries and checked camera fits were kept. Twenty-seven events and 27 more matches from Durham and Humber
   were added by 28 Dec. Methods went on changing, and a match keeps the version that made it: the first events were read whole with the large number reader, later
-  ones with the short reading, and DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood with the small one. Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH and Ankara were read by the look-and-read network of 27 Dec.
+  ones with the short reading, and DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood with the small one. Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH, Hartford and Ankara were read by the look-and-read network of 27 Dec.
 - **Archimedes was made again** on 26 Dec 2026, with a better camera model and a narrower mask for the score bar: 7% more scoring attempts, and fuel per team nearer to the
   official ratings. The other Houston divisions are to follow, so until then they are not all made the same way.
 - **Named twice:** the first 12 matches of an event, and nearly every match in which a team had no photo yet, were named again with the photos of

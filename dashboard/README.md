@@ -328,14 +328,14 @@ file and leaves other files in the folder alone.
 Season robot types (a designed export, never by hand):
 
 ```sh
-python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 4,525)
+python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 4,613)
 uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
 `src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
-`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (103 kB, 1,528 teams on 28 Dec 2026) with a temporary file and a
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (110 kB, 1,562 teams on 28 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
 unchanged source keeps its version and URL. Run both after every added event: a team without an entry is drawn tall.
 
@@ -572,10 +572,9 @@ no page (not in any analysed match, i.e. not in `index.json` `teams`) keeps its 
 team's page keeps a small labelled "The Blue Alliance" / "TBA" link.
 
 **Team identities**: wherever a robot is named, the page shows its team number, not R1-R3 / B1-B3. Labels on the
-map, timeline, buttons and tooltips show the number alone, with no "?" for any team. In headings and tables, a team
-that was not entered by hand (automatic bumper read from `identity.json`, `frc-vision-scout track --auto-identity`;
-elimination; vote fill; or an alliance the identity flag marks for a check) gets a small grey "A" whose tooltip says
-how it was named. A slot with no team shows the slot label in italics with
+map, timeline, buttons, headings and tables show the number alone, with no "?" for any team. How a slot was named, and
+whether and why its alliance is flagged for a check, is in the data but not shown on the match page; `idMark` in `js/data.js` (a small grey "A" with
+that text) is used there only for a slot without a team that may not have played. The table "All scouting numbers" counts both for each team. A slot with no team shows the slot label in italics with
 "team unknown"; the page never guesses a team. The exporter copies `identity.json`'s per-slot confident reads
 (`robots[slot].identity_reads`) and per-alliance flag (`identity_check`) into `meta.json`.
 
