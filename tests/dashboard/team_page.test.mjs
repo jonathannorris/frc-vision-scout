@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { tabOf, askedEvent, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
+import { tabOf, askedEvent, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, metasOf, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
 import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
@@ -65,6 +65,13 @@ test("a team's events: its matches in order, tracked ones with numbers and resul
   assert.deepEqual([playoffResult(evs[0], "9"), playoffResult(evs[1], "9")], ["Won the event", ""]);
   assert.equal(playoffResult(teamEvents(app, "1", null)[0], "1"), "Finalist");
   TBA.events = {};
+});
+
+test("a match file of a newer export with another team in the slot is not this team's", async () => {
+  const teams = { "2026a_qm71": "9", "2026a_qm72": "4" }, before = globalThis.fetch;
+  globalThis.fetch = async (url) => { const id = url.split("/")[2]; return teams[id] ? { ok: true, json: async () => ({ id, robots: { R1: { team: teams[id] } } }) } : { ok: false, status: 503 }; };
+  const got = await metasOf(["2026a_qm71", "2026a_qm72", "2026a_qm73"].map((id) => ({ id, slot: "R1" })), "9"); globalThis.fetch = before;
+  assert.deepEqual(got.map((m) => m && m.id), ["2026a_qm71", null, null]);
 });
 
 test("human player's throws no camera shows: counted for the team's own alliance only, no words without any", () => {

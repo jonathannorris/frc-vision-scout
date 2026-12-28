@@ -105,7 +105,7 @@ const WINNER = { red: "Red", blue: "Blue" };
 
 // ------------------------------------------------------------------ the pages: each gives the text, or null for a page that does not exist
 // x: { site, index (text), read(name, version) -> text or null, asset(path) -> text or null }
-const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && await x.read(p.file, p.version); return s ? compact(s) : null; };
+const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && compact(await x.read(p.file, p.version) || "{}"); return s && (/"version":"([^"]*)"/.exec(s.slice(0, 200)) || [])[1] === p.version ? s : null; }; // not another build's (home.js, ofIndex)
 const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
 const eventFile = async (x, ek, e) => { const s = e && e.file && await x.read(e.file, generated(x)); return s ? JSON.parse(s) : null; };
 
@@ -212,7 +212,7 @@ async function match(x, id) {
   if (!at) return null;
   const m = at.v, info = indexEvents(x.index)[ek] || {}, [file, f, ev] = await Promise.all([x.read(`${id}/meta.json`, m.exported_at), seasonFile(x, "season_matches"), eventFile(x, ek, info)]);
   if (!file) return null;
-  const meta = JSON.parse(file), figs = figuresOf(f, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
+  const meta = JSON.parse(file), figs = figuresOf(meta.exported_at === m.exported_at ? f : null, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
   const extra = [["Tower", "tower_points"], ["Fouls", "foul_points"], ["Adjustment", "adjust_points"]].filter(([, k]) => T && (T.red[k] || T.blue[k]));
   const parts = T ? PARTS.filter(([, k]) => fin((T.red.hub || {})[k]) && fin((T.blue.hub || {})[k])) : [], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((o) => /_sf\d/.test(o.key));
   const counts = isReplayed(meta) ? [] : matchCounts(meta), first = firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);

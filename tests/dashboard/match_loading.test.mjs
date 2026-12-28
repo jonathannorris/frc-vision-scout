@@ -37,13 +37,15 @@ const made = (id, x, fuel, team) => {
   const f = files(id), m = f["meta.json"], fr = f["frames.json"];
   fr.tracks.R1.x = [x, x + 1, x + 2]; fr.fuel = { R1: [[0, null], [10, [0, 0, 0]], [11, [fuel, fuel, fuel]], [12, null]] };
   for (const s of SLOTS) fr.fuel[s] ||= [[0, null]];
-  m.robots.R1 = { team, path: { f0: 10, step: 2, x: [x, x + 2], y: [1, 3], status: "dd" } }; m.tables = { scouting_summary: [{ slot: "R1", total_fuel_est: fuel }] };
+  m.robots.R1 = { team, path: { f0: 10, step: 2, x: [x, x + 2], y: [1, 3], status: "dd" } }; m.tables = { scouting_summary: SLOTS.map((s) => ({ slot: s, total_fuel_est: s === "R1" ? fuel : null })) };
   return f;
 };
 test("two files of one export agree; other tracks, other fuel or another match do not", () => {
   const a = made("2026x_qm1", 1, 9, "610"), is = (b) => sameExport(a["meta.json"], b["frames.json"]);
   assert.ok(is(a)); assert.ok(is(made("2026x_qm1", 1.004, 9, "610")));   // the paths are rounded
   assert.ok(!is(made("2026x_qm1", 5, 9, "610"))); assert.ok(!is(made("2026x_qm1", 1, 12, "610"))); assert.ok(!is(made("2026x_qm2", 1, 9, "610")));
+  const off = (change) => { const b = made("2026x_qm1", 1, 9, "610"); change(b["frames.json"]); return is(b); };
+  assert.ok(!off((f) => { f.tracks.R1.y[0] = 5; })); assert.ok(!off((f) => { f.fuel.R1 = [[0, null]]; }));   // only the y differs; the fuel is held back in one
 });
 test("a match updated since the page was opened: never the old names over the new tracks", async () => {
   const id = "2026x_qm50", old = made(id, 1, 9, "610"), now = made(id, 5, 12, "1114");

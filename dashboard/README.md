@@ -388,9 +388,7 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 - `season.json` and `season_matches.json` (the list pages' aggregates) are rebuilt by the exporter every time it
   writes `index.json`. To rebuild them alone: `uv run python -m frc_vision_scout.dashboard_season` (`--check` prints the
   summary and writes nothing). Their versions in `index.json` change only at the next export (or `write_index()`):
-  until then the page uses the old `?v=` (harmless locally, where `server.py` ignores it; on a host that caches by
-  URL, re-export before publishing), and asks for `season_matches.json` without a version while `index.json` has no
-  `season_matches` entry.
+  until then the page shows none of their numbers, as it takes only the version the index names (`ofIndex` in `js/home.js`).
 - `server.py` is standard-library only (Python >= 3.9), listens on 127.0.0.1 only, `--port N` to change the
   port. `.claude/launch.json` (project folder) has a `frc-dashboard` entry for the same command.
 - YouTube mode works in any current browser, phones included. The local file (AV1 WebM) needs
@@ -840,6 +838,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 - Data URLs: `js/data.js` asks for match and event files as `...json?v=<export time>` (from `index.json`), so the
   hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query. The bucket keeps only the newest export, so a page opened before an
   update could get the two files of a match from two exports: `matchFiles` compares them (`sameExport`: paths and fuel totals) and asks again.
+  The same goes for `season.json` and `season_matches.json`, whose numbers are found by slot: of another version than the open page's index they are
+  not used (`ofIndex`), and the page has no such numbers until it is loaded again. A team's page leaves out a `meta.json` that has another team in the slot.
   `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
   for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
   the file's content (not a time), so an unchanged aggregate keeps its URL. Without that entry the page has no season

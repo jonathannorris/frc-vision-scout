@@ -13,6 +13,9 @@ export const int = (v) => (fin(v) ? Math.round(+v).toLocaleString("en-US") : "â€
 export const pct = (v) => (fin(v) ? `${Math.round(+v * 100)}%` : "â€“");
 export const plural = (n, w, ws = `${w}s`) => `${int(n)} ${n === 1 ? w : ws}`;
 
+// The bucket has only the newest file, whatever version is asked for (hosting/src/worker.js). In a page opened before the last update, whose index
+// names the teams of then, a newer file could put a robot's numbers beside another team: it is not used
+const ofIndex = (d, entry) => { if (d.version !== entry.version) throw new Error("the site's data has been updated, load the page again"); return d; };
 let seasonCache = null;
 // season.json?v=<content hash from index.json>, so the hosted cache never serves an old aggregate. An index without
 // the entry has no season numbers: the build failed, or they were held back (hosting/sync.py --hold-unchecked). What the bucket still has
@@ -20,7 +23,7 @@ let seasonCache = null;
 export async function loadSeason(index) {
   if (!seasonCache) {
     if (!index.season) throw new Error("not in this version of the site's data");
-    seasonCache = loadJSON(`/data/${index.season.file}`, index.season.version);
+    seasonCache = loadJSON(`/data/${index.season.file}`, index.season.version).then((d) => ofIndex(d, index.season));
     seasonCache.catch(() => { seasonCache = null; });
   }
   return seasonCache;
@@ -34,9 +37,12 @@ export async function loadFigures(index) {
   if (!index.season_matches) return null;
   if (!figCache) {
     figCache = loadJSON(`/data/${index.season_matches.file}`, index.season_matches.version).then((d) => {
+      ofIndex(d, index.season_matches);
       const F = d.fields || [], S = d.slots || [];
-      // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null
-      d.get = (id, slot) => {
+      const made = new Map(index.matches.map((m) => [m.id, m.exported_at]));
+      // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null. exported: of the meta.json they are shown with; null for another export's
+      d.get = (id, slot, exported) => {
+        if (exported && exported !== made.get(id)) return null;
         const m = d.matches && d.matches[id], i = S.indexOf(slot);
         if (!m || i < 0 || !m.s || !m.s[i]) return null;
         return Object.fromEntries(F.map((k, j) => [k, m.s[i][j]]));
