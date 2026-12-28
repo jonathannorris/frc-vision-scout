@@ -158,3 +158,15 @@ def test_a_video_that_starts_within_the_first_second_of_the_match():
         e = OV.derive_phases(ov)[1]
         assert (e["match_start"], e["teleop_start"], e["match_end"]) == (-cut, TS - cut, ev["match_end"] - cut), (cut, e)
         assert cut == 0 or "video starts during auto" in e["match_start_note"]
+
+
+def test_a_bar_that_stood_still_skips_no_match_time():
+    """1:40 for five seconds, then 1:35: the graphic held, nothing is missing. 1:40 for its second, then 1:35: some are"""
+    for held, want in ((5, []), (1, [5])):
+        t = np.repeat([102.0, 101.0, 100.0, 95.0, 94.0], [int(n * FPS) for n in (1, 1, held, 1, 1)])
+        got = OV.video_gaps(pd.DataFrame({"frame": np.arange(len(t)), "timer_s": t}), {"teleop_start": 0})
+        assert [round(g["missing_s"]) for g in got] == want
+
+
+def test_every_team_number_can_be_read():
+    assert [OV.parse("team", s) for s in ("8", "27", "10252", "", "123456")] == [(8,), (27,), (10252,), None, None]
