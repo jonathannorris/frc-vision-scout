@@ -1760,6 +1760,13 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   exist. Slots still unnamed after elimination get a vote fill from confident crops (margin at least 4).
   `identities.json` methods: `bumper_read` (manual), `auto_read`, `elimination`, `fill`. `identity.json` lists per
   slot how it was named and per alliance whether it needs a check (`needs_check` with reasons).
+  The reason `conflicting_reads` means that clear reads of one other team lie on a slot at moments at least 0.6 s apart
+  with no read of its own team in between (`track_identity.longest_conflict`; `auto_conflict_longest` per slot). Until
+  28 December 2026 two such reads anywhere in the match were enough. With about 250 reads for each robot, as in events
+  with side views, that flagged every second match, mostly for single reads that landed on the robot beside it. On 690
+  matches of eight events the new rule flags 68 slots instead of 236. Of 16 slots a Claude agent found to sit on another
+  robot for about a second or more, it keeps 15. A limit on the share of conflicting reads does worse: above 2% it flags 76 slots
+  and keeps 11, because a short wrong name is a small share in a match with many reads.
 - Appearance cost with automatic identity (`FRC_IDENTITY_APP`, default `q95`): a team without reads gets a fixed
   colour distance at the 95th percentile of read tracklets' distances to their own team (it was the 75th, which let
   an unread team take another robot's track for 11 s in `2026onham_qm22`).
