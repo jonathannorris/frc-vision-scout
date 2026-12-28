@@ -242,12 +242,13 @@ The target is one match length, about 160 s a match. Whole events are well under
 - **Now, on the home PC** (RX 9070 XT, Ryzen 7 9800X3D, 16 GB): the 85 matches of the NE District UVM Event took 43.4 minutes on 27 Dec 2026, 31 s a match, from the
   video to the files of the site, with the small number reader and the compiled detector. Its broadcast has only the field camera. Most events (33 of the 43 on
   the site) also show two alliance cameras; those are used too: the 78 matches of the ONT District University of Waterloo Event took 70 minutes, 54 s a match, with the
-  cameras' fits reused. The cameras are not the whole difference: run by itself, such an event also overlaps its steps less. Finding the
-  robots in the next matches runs beside the naming of the last ones.
+  cameras' fits reused. The cameras are not the whole difference: run by itself, such an event also overlaps its steps less. At the UVM
+  Event, finding the robots in the next matches runs beside the naming of the last ones.
 - **On a Mac mini** (M4, 16 GB): 340 s a match on six matches of the same event, one at a time. PyTorch on Apple's graphics, the detector not compiled, the
   matcher with 64 pictures at a time so that the memory holds. The pipeline is tuned for the PC, not for the Mac.
 - **Then and now:** the same five Waterloo matches, one after the other on the home PC, took 178 s a match with the pipeline of the morning of 23 Dec 2026 and take 54 s now, 3.3 times
-  faster. Most of it is our own number reader and faster code. Seconds of work a match, then and now (steps overlap, so they add up to more than the time a match): number reader
+  faster. New are the small number reader (the largest step by far), the compiled detector, faster code and newer AMD software (ROCm 10.2, PyTorch 2.16); the test does not split the gain
+  between them. The robot detector and the photo matcher were ours before too, so it is not a comparison with and without our own models. Five matches only, camera fits reused in both. Seconds of work a match, then and now (steps overlap, so they add up to more than the time a match): number reader
   81 and 1.2, finding robots and fuel 48 and 31, checking the video and the score bar 22 and 9, fuel 17 and 6.5, tracker 14 and 9, scoring attempts 8.4 and 2.3, photo matcher 7 and 6,
   pictures and files 4 and 4.5.
 
