@@ -332,7 +332,8 @@ replayed boxes match at the clock's own delay and clearly worse a few frames bes
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
-match frames. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
+match frames. Robots' names do not come from the cut frames either: no weak read, no matcher picture and no picture
+for the event's photo store is taken there. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
@@ -631,7 +632,8 @@ view pass use them with these rules:
 6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
    quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
-   follows on the robot within 2 s.
+   follows on the robot within 2 s. A crop marked `partner` or `graphic` does not count as a weak vote in the certainty
+   grades either.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
@@ -1783,7 +1785,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Defaults of the batch runner and of the single-match command: `identity.PIPELINE_DEFAULTS` in
   `src/frc_vision_scout/identity.py` holds them, and `identity.apply_pipeline_defaults()` puts each one into the
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
-  `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
+  `cli.main` calls it for `frc-vision-scout identify` and for `run` and `track` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
   `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`, `FRC_IDENTITY_WEAK=1`. To keep an old value, set the variable explicitly
   (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`
