@@ -2,7 +2,7 @@
 that hub (on the far side from the camera), each as three pictures: before, behind, after. Prints how many drives there were."""
 import csv, json, sys, cv2, numpy as np
 from pathlib import Path
-sys.path.insert(0, str(Path.home() / "frc-rematch/code_first/src")); from frc_vision_scout import field
+sys.path.insert(0, str(Path.home() / "frc-rematch/code_first/src")); from frc_vision_scout import field, video
 E, out = sys.argv[1], Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True); V = next(d for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for d in (Path.home() / "nas/Backup" / r).glob(E + " -*")); HX = {"red": 11.916, "blue": 4.625}
 for a in sys.argv[3:]:
     q, c = a.split(":"); m = f"{E}_{q}"; O = Path("data/out") / m; mj = json.loads((O / "match.json").read_text()); y0 = (mj.get("broadcast") or {}).get("field_y0") or 0
@@ -22,10 +22,10 @@ for a in sys.argv[3:]:
             elif not inl: side, last, mid = 0, None, None
             elif side: mid = min([z for z in (mid, (f, y, abs(x - hx))) if z], key=lambda z: z[2])
     D.sort(key=lambda d: d[3]); pick = [D[int(i)] for i in np.unique(np.linspace(0, len(D) - 1, min(4, len(D))).round())] if D else []
-    v = cv2.VideoCapture(str(next(z for z in V.glob(m + ".*") if z.suffix in (".mp4", ".webm", ".mkv")))); st = max(1, round(v.get(5) / 30))
+    v = video.open_video(next(z for z in V.glob(m + ".*") if z.suffix in (".mp4", ".webm", ".mkv"))); st = max(1, round(v.get(5) / 30)); hz = v.get(5) / st
     def cut(f, t):
         v.set(1, max(0, f) * st); ok, im = v.read(); im = im[y0 + y1:y0 + y2, x1:x2]; k = 780 / im.shape[1]; im = cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC); cv2.putText(im, t, (8, 26), 0, .8, (0, 255, 255), 2); return im
-    n = a0 // 30; W = [cut(a0 - 30 * i, f"{i} s before the start") for i in np.unique(np.linspace(n, 0, 6).astype(int))[::-1]]
-    for i, (f0, f1, f2, y, s) in enumerate(pick): W += [cut(f0, f"drive {i+1}: before, {(f0-a0)/30:.0f} s"), cut(f1, "behind the hub"), cut(f2, "after")]
+    n = int(a0 / hz); W = [cut(round(a0 - hz * i), f"{i} s before the start") for i in np.unique(np.linspace(n, 0, 6).astype(int))[::-1]]
+    for i, (f0, f1, f2, y, s) in enumerate(pick): W += [cut(f0, f"drive {i+1}: before, {(f0-a0)/hz:.0f} s"), cut(f1, "behind the hub"), cut(f2, "after")]
     h = min(w.shape[0] for w in W); W = [w[:h] for w in W]; W += [np.zeros_like(W[0])] * (-len(W) % 3); b = np.zeros((50, 2340, 3), np.uint8); cv2.putText(b, f"{q}  {c}  teams {mj['teams'][c]}", (10, 36), 0, 1.1, (0, 255, 255), 2)
     cv2.imwrite(str(out / f"{q}_{c}.jpg"), np.vstack([b] + [np.hstack(W[i:i + 3]) for i in range(0, len(W), 3)]), [1, 90]); print(a, "drives behind the hub", len(D), "at y", [round(d[3], 1) for d in D][:12], "seconds before the start", n)

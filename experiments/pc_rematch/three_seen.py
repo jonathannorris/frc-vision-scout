@@ -1,7 +1,7 @@
 """three_seen.py <event> <qm:colour> ...: on the PC, in ~/frc-rematch: moments with three robots of one colour detected at once, at places on the field at least 1 m apart (a sign that nobody was absent). out=<folder>: the pictures of the longest such moments, the three boxes drawn."""
 import sys, json, cv2, numpy as np, pandas as pd
 from pathlib import Path
-sys.path.insert(0, str(Path.home() / "frc-rematch/code_first/src")); from frc_vision_scout import field
+sys.path.insert(0, str(Path.home() / "frc-rematch/code_first/src")); from frc_vision_scout import field, video
 E = sys.argv[1]; C = float(sys.argv[2]) if sys.argv[2][0] in "0." else .45
 for a in [x for x in sys.argv[2:] if ":" in x]:
     q, c = a.split(":"); O = Path("data/out") / f"{E}_{q}"; d = pd.read_csv(O / "detections.csv"); S = json.loads((O / "overlay_summary.json").read_text()); s = S["events"]["match_start"]; hz = S["events"]["match_end"] / S["events_t"]["match_end"]
@@ -26,7 +26,7 @@ for a in [x for x in sys.argv[2:] if ":" in x]:
     o = next((x[4:] for x in sys.argv if x.startswith("out=")), None)
     if not o: continue
     Path(o).mkdir(parents=True, exist_ok=True); y0 = (json.loads((O / "match.json").read_text()).get("broadcast") or {}).get("field_y0") or 0; B = Path.home() / "nas/Backup"; T = []
-    V = next(x for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for x in (B / r).glob(E + " -*")); v = cv2.VideoCapture(str(next(z for z in V.glob(O.name + ".*") if z.suffix in (".mp4", ".webm", ".mkv")))); st = max(1, round(v.get(5) / 30))
+    V = next(x for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for x in (B / r).glob(E + " -*")); v = video.open_video(next(z for z in V.glob(O.name + ".*") if z.suffix in (".mp4", ".webm", ".mkv"))); st = max(1, round(v.get(5) / 30))
     for r in R[:3]:
         v.set(1, int(r[4]) * st); ok, im = v.read()
         if not ok: print("no picture of frame", r[4]); continue
