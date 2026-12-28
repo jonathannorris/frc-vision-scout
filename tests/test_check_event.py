@@ -1,9 +1,11 @@
 """check_event.periods: the balls' bookkeeping of a re-matched match, period by period."""
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "experiments" / "vast_rematch"))
 import check_event as C  # noqa: E402
+import together as T  # noqa: E402
 
 
 def _meta(fuel=30, shots=40, low=False, robots=30, unattributed=5, bar=40, source="alliance_view"):
@@ -66,3 +68,12 @@ def test_an_impossible_number_of_attempts_is_a_fault():
     assert C.per_fuel(match(60)) == {"red": 1.5} and C.per_fuel(match(None)) == {}
     assert C.attempts_odd([C.per_fuel(match(60))] * 8) is None and C.attempts_odd([C.per_fuel(match(136))] * 8).startswith("3.40 attempts per fuel")
     assert C.attempts_odd([C.per_fuel(match(136))] * 3) is None        # too few to judge an event by
+
+
+def test_notes_of_the_pipeline_itself_are_not_missed(tmp_path):
+    fr = {"tracks": {"R1": {"x": []}}, "launches": {"fields": []}}
+    for name, row in (("site", {"fuel_est": 3, "range_method": "x", "_lost_teleop": None}), ("new", {"fuel_est": 3})):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "meta.json").write_text(json.dumps({"tables": {"robot_fuel": [row]}}))
+        (tmp_path / name / "frames.json").write_text(json.dumps(fr))
+    assert T.lacking(tmp_path / "site", tmp_path / "new") == ["meta.json: tables.robot_fuel.range_method"]
