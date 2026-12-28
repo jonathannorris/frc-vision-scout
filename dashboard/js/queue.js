@@ -19,7 +19,7 @@ export const STAGE = {
   waiting: { word: "In line", say: "" },
   hold: { word: "On hold", say: "It is on hold and has no place in line for now" },
   unusable: { word: "Video can't be used", say: "Its video does not show the field well enough to follow the robots, so it can't be processed" },
-  novideo: { word: "No video", say: "We know of no match videos of it, so it can't be processed" },
+  novideo: { word: "No video", say: "We know of no match videos of it, or only a few, so it can't be processed" },
 };
 export const WEAK = "Hard to follow on video: it may come late or be incomplete.";
 export const isWorking = (e) => STEPS.includes(e.stage), isInLine = (e) => LINE.includes(e.stage), isAside = (e) => ASIDE.includes(e.stage);
