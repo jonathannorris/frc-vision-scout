@@ -99,6 +99,11 @@ def test_a_kept_answer_of_another_file_is_not_used(match, tmp_path):
     f.parent.mkdir(parents=True)
     f.write_text(json.dumps({"video": "other.mp4", "bytes": 1, "comb": {}, "woven": []}))
     assert interlace.parts(name) == (FIELD, VIEWS)
+    d = json.loads(f.read_text())
+    del d["rows"]                                              # from before 27 Dec 2026: of which rows it was is not known
+    f.write_text(json.dumps({**d, "woven": []}))
+    interlace._known.cache_clear()
+    assert interlace.parts(name) == (FIELD, VIEWS)
 
 
 def test_a_corrected_layout_is_measured_again(match, tmp_path):

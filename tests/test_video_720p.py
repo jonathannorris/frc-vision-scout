@@ -1,6 +1,7 @@
 """A 1280x720 video is read as 1920x1080 frames, through every way a frame is read; a 1920x1080 one is left exactly as it is."""
 import cv2
 import numpy as np
+import pytest
 
 from frc_vision_scout import video as V
 
@@ -35,6 +36,15 @@ def test_other_sizes(tmp_path):
     assert isinstance(V.open_video(full), cv2.VideoCapture) and "native_size" not in V.video_info(full)
     assert V.video_info(small)["width"] == 640 and V.video_info(odd)["width"] == 960      # the precheck refuses these, as before
     assert not V.open_video(tmp_path / "none.mp4").isOpened()
+
+
+def test_a_video_that_is_gone_stops_the_reader(tmp_path, monkeypatch):
+    """its frames are not "none": the views' pass and the results screen, run again after the video was archived, would write empty results over the good ones"""
+    monkeypatch.setattr(V, "video_path", lambda m: tmp_path / "x_qm1.webm")
+    monkeypatch.setattr(V, "video_frame_step", lambda m: 1)
+    for read in (V.iter_frames("x_qm1"), V.iter_frames_selected("x_qm1", [3])):
+        with pytest.raises(RuntimeError, match="x_qm1.webm"):
+            next(read)
 
 
 def test_a_reader_that_stops_early_closes_the_file(tmp_path, monkeypatch):

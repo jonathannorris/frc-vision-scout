@@ -686,8 +686,7 @@ def view_boxes(v_frames, obs: list[tuple]) -> list[tuple]:
     (frame, view, x0, y0, x1, y1). A frame with an observation takes its box; a frame between two observations (fill:
     at most VIEW_STEP frames apart) takes the box interpolated linearly between them when both are in the same view,
     else the nearer one's (the earlier on a tie); a frame with an observation on one side only takes that one.
-    A v frame with no observation at all (should not happen) gets None. Boxes in canonical-frame pixels, which are the
-    broadcast video's own 1920x1080 pixels in the alliance views (layout.normalise moves only the field window)."""
+    A v frame with no observation at all (should not happen) gets None. Boxes in the pixels obs has them in."""
     ob = sorted((int(f), v, float(a), float(b), float(c), float(d)) for f, v, a, b, c, d in obs)
     fr = np.array([o[0] for o in ob], int)
     out = []

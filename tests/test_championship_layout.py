@@ -3,6 +3,7 @@ at the top, blue on the left, field window rows 160-699), its recognition by the
 other long side of the field (y < the field centre) in the calibration search, the robots check, the detector band and
 the tracker's hub constraint. Cameras on the usual side must give exactly what they gave before. No video is read.
 Run: python -m pytest tests (or the repository's no-pytest runner)."""
+import json
 from pathlib import Path
 
 import cv2
@@ -387,6 +388,36 @@ def test_batch_retries_a_refused_first_fit_without_fold_only_for_composites(monk
     assert calls == ["rectilinear", "rectilinear_nofold"]
     assert [a["fit"] for a in r["stages"]["calibration"]["attempts"]] == [
         "first fit (camera position search)", batch.NOFOLD_TRY]
+
+
+def test_a_fit_stopped_before_its_checks_is_no_hand_fit(monkeypatch, tmp_path):
+    """calibration.json is there before the batch's record of it (it looks at the video in between): without any record it would count as a hand fit, trusted
+    and copied to other matches"""
+    import contextlib
+    from frc_vision_scout import config as cfg, layout_change
+
+    m = "2026onham_qm1"
+    od = tmp_path / m
+    od.mkdir()
+
+    def fitted(_m):
+        c = {"camera": {"camera_position_m": [8.0, -9.0, 4.0], "fx": 1500.0}, "fit_summary": {"all": {}}}
+        (od / "calibration.json").write_text(json.dumps(c))
+        return c
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(batch, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(FL, "build_auto", lambda *a, **k: None)
+    monkeypatch.setattr(field, "run", fitted)
+    monkeypatch.setattr(batch, "match_log", lambda m, what: contextlib.nullcontext())
+    monkeypatch.setattr(layout_change, "look", lambda m: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        batch.task_autocal(m)
+    assert batch.calibration_meta(m)["trusted"] is False
+    monkeypatch.setattr(field, "run", lambda m: (_ for _ in ()).throw(field.CalibrationRefused("refused for the test")))
+    (od / "calibration.json").unlink()
+    batch.task_autocal(m)
+    assert not (od / "calibration_batch.json").exists()          # a hand fit made afterwards is one
 
 
 def test_composite_playoff_bar_without_team_numbers_is_not_a_disagreement(monkeypatch):

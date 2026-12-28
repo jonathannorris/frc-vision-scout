@@ -313,7 +313,7 @@ def parse(kind: str, s: str | None):
         m = re.fullmatch(r"(\d)/(\d):?(\d\d)", s)
         return (int(m[1]), int(m[2]), int(m[3])) if m else None
     if kind == "team":
-        return (int(s),) if re.fullmatch(r"\d{2,5}", s) else None
+        return (int(s),) if re.fullmatch(r"\d{1,5}", s) else None
     return None
 
 
@@ -725,9 +725,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     extra = ["bar", "red_arrow_score", "blue_arrow_score"]
     out = df[COLUMNS + raw_cols + extra]
     part = "" if step == 1 else f"_step{step}"      # a sampled read goes to files of its own: every later stage takes overlay.csv for one row per frame
-    tmp = od / f".overlay{part}.csv.tmp"
-    out.assign(t=out["t"].map("{:.4f}".format)).to_csv(tmp, index=False, float_format="%.4g")      # t in full: later stages take the frame rate from it
-    tmp.replace(od / f"overlay{part}.csv")
+    cfg.write_atomic(od / f"overlay{part}.csv", out.assign(t=out["t"].map("{:.4f}".format)).to_csv(index=False, float_format="%.4g"))      # t in full: later stages take the frame rate from it
 
     summary = build_summary(df, ev, team_reads, step, elapsed)
     if by_clock is not None:   # key only present when no shift was read
@@ -813,25 +811,25 @@ def recheck_end(folder) -> dict | None:
         if isinstance(summ.get("frames_in_match"), int):
             summ["frames_in_match"] -= old - new["match_end"]
     for p, text in ((pc, "".join(lines)), (ps, json.dumps(summ, indent=2))):      # the summary last: it marks the pair as done
-        tmp = p.with_name(f".{p.name}.tmp")
-        with open(tmp, "w", newline="") as fh:
-            fh.write(text)
-        tmp.replace(p)
+        cfg.write_atomic(p, text)
     return {"from": old, "to": new["match_end"], "note": note}
 
 
 def video_gaps(df: pd.DataFrame, ev: dict) -> list[dict]:
     """Places where the recording skips match time: between two consecutive readable in-match timer values the
-    clock drops by more than the video time elapsed + 1.5 s (e.g. 0:11 -> 0:00 in one frame). Teleop only (the
+    clock drops by more than the video time elapsed + 1.5 s (e.g. 0:11 -> 0:00 in one frame). What a reading stood longer than its second is video time too:
+    a bar that held while the match went on (standstill.py) skips nothing. Teleop only (the
     auto -> teleop jump 0:00 -> 2:20 is normal); each gap is reported with the missing seconds."""
     if ev.get("teleop_start") is None:
         return []
     d = df[(df["frame"] >= ev["teleop_start"]) & df["timer_s"].notna()]
     f, t = d["frame"].to_numpy(), d["timer_s"].to_numpy(float)
-    out = []
+    out, since = [], 0                                       # since: where the reading before began
     for i in range(1, len(d)):
-        dt_video = (f[i] - f[i - 1]) / cfg.FPS
-        drop = t[i - 1] - t[i]
+        if t[i] == t[i - 1]:
+            continue
+        dt_video = max((f[i] - f[i - 1]) / cfg.FPS, (f[i] - f[since]) / cfg.FPS - 1)
+        drop, since = t[i - 1] - t[i], i
         if drop > dt_video + 1.5:
             out.append({"frame": int(f[i]), "timer_before_s": float(t[i - 1]), "timer_after_s": float(t[i]),
                         "missing_s": round(drop - dt_video, 1)})
