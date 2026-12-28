@@ -204,6 +204,8 @@ export function save(name, text) {
 }
 const columns = (title, cols) => `<details class="dt-cols"><summary>${title}</summary><dl>${cols.map(([k, what]) => `<div><dt>${k}</dt><dd>${esc(what)}</dd></div>`).join("")}</dl></details>`;
 const get = (kind) => `<span>Download </span>${kind}`;
+// every simulated match below, the finals of 2025 and 2024 included, on YouTube; a new one has to be added to the playlist by hand
+export const SIM_PLAYLIST = "https://www.youtube.com/playlist?list=PLYYrXBvykxxo";
 // the simulated matches (img/landing/sim.json, dashboard/sim_matches.py): the video, its exact data, and the real match it follows
 // a match of an earlier season (sim_past.json) has no score and no page here: its real match is on The Blue Alliance
 export function simItem(r, event, label) {
@@ -237,6 +239,7 @@ export class DataView {
 
       ${simList.length ? `${title("Simulated matches")}
       <p>${simList.length} matches drawn in Blender to test our software. The robots follow a real match, but the scoring is made up, so don't scout from these. The data is exact, because the video was drawn from it.</p>
+      <p><a class="dt-get" href="${SIM_PLAYLIST}" target="_blank" rel="noopener">Watch the playlist on YouTube</a></p>
       <ul class="dt-list dt-sims">${simList.join("")}</ul>
       <details class="dt-cols"><summary>What is in a simulated match's data</summary><dl>
         <div><dt>positions.csv</dt><dd>Every robot in every video frame: where it is, its speed and heading, how much of it the camera shows, and its box in the video. The oldest two matches have no boxes.</dd></div>

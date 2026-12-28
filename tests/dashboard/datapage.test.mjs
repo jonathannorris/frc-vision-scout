@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { simItem, slug, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
+import { SIM_PLAYLIST, simItem, slug, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
 import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
 
 const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
@@ -110,4 +110,9 @@ test("how long a match takes: whole events add up, and then against now is the 3
   assert.equal((178 / 54).toFixed(1), "3.3");
   const sum = (k) => THEN_NOW.reduce((a, r) => a + r[k], 0);
   assert.ok(sum(1) > 178 && sum(2) > 54, "steps overlap: they add up to more than the time a match");
+});
+
+test("the simulated matches link to their YouTube playlist", () => {
+  assert.match(SIM_PLAYLIST, /^https:\/\/www\.youtube\.com\/playlist\?list=PL[\w-]+$/);
+  assert.ok(readFileSync(new URL("../../dashboard/js/datapage.js", import.meta.url), "utf8").includes('href="${SIM_PLAYLIST}"'));
 });
