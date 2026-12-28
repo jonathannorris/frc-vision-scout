@@ -10,7 +10,7 @@ python3 hosting/site_counts.py            # print them: about 10 seconds, read o
 python3 hosting/site_counts.py --write    # also put them into the docs: about 80 seconds
 ```
 
-`--write` fills three marked parts: the table and list in the README ("Status and limits"), and the facts line and four "Where
+`--write` fills four marked parts: the totals at the top of the README, the table and list in it ("Status and limits"), and the facts line and four "Where
 things stand" entries of the architecture page. Do not edit between the markers, and do not type a count of the site
 anywhere else: point to the README's table. It counts the exported data on the Mac, so run it when that data is live.
 
