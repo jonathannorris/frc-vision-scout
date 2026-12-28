@@ -88,6 +88,12 @@ def test_a_failed_upload_is_one_line_and_exit_1(run, monkeypatch):
     monkeypatch.setattr(pq.sync, "r2_put", lambda *a: sys.exit("error: upload failed:\nmore\nlines"))
     assert run(queue(164))[0] == 1
 
+    def no_wrangler(*a):
+        raise FileNotFoundError(2, "No such file or directory", "npx")
+    monkeypatch.setattr(pq.sync, "r2_get", no_wrangler)
+    code, out = run(queue(164))
+    assert code == 1 and "PATH" in out
+
 
 def test_results_files_for_queued_events(tmp_path):
     cache, dash = tmp_path / "cache", tmp_path / "dash"
