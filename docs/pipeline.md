@@ -40,7 +40,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | full-frame camera (`small` or `large` bar) | some matches of Durham and Humber, Kentwood | at the bottom | none |
 | `cmp2026` | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City | small, at the top, blue on the left | two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default) below the field |
 | `cmp2026_full` | single matches of the same events | the same | switched off |
-| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it, and a robot cut off at the last of them counts as cut |
+| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it, and a robot cut off at the last of them counts as cut. Until 27 Dec 2026 the bumper reader left out everything below the event's name in them (83 to 92% of the robot boxes there), so matches read before that have hardly any numbers from these views |
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
@@ -519,7 +519,8 @@ Three rules of the stitching threw away robots the detector sees plainly (experi
    number on a shirt at the rail, read on the robot in front of it, made that robot's whole piece unusable, because T was
    seen elsewhere at that moment. Now another robot of the alliance may take the piece at a cost (`track_milp.Relax`).
    Reads count by weight (`track_joint.weigh_reads`): a clear read 1, a doubted one 0.25, a label that rests on doubted
-   reads alone 0.05 however often the shirt was read. A read that is overruled stays evidence against the name, so the
+   reads alone 0.05 however often the shirt was read. The matcher's label (1) stays until a team has at least that weight in
+   reads. A read that is overruled stays evidence against the name, so the
    grade falls to unknown there until something else supports the name.
    One case stays a ban: a team read three or more times on one piece at places over 80 px apart in the picture. That
    number moves along with the robot, so it is the robot's own; a shirt at the rail stays where it is. Without this,
@@ -636,7 +637,16 @@ view pass use them with these rules:
    quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
    follows on the robot within 2 s. A crop marked `partner` or `graphic` does not count as a weak vote in the certainty
-   grades either.
+   grades either; those two are looked for from the votes' margin (4) up, `lone` from 5.
+   A crop marked `lone` stays a weak vote: it is the robot's own crop as far as anyone can tell, and to leave it out because it
+   disagrees would make the name look surer than it is.
+   The other check of lone reads (`FRC_IDENTITY_LONE`, [identity.md](identity.md#weak-reads-that-agree-experiment-111-24-dec-2026)) takes back a read of
+   any camera. A read of an alliance or side view says so with `"view"` in `auto_reads.json`; in files from before 27 Dec 2026, which do not
+   have it, the read is found by its frame, number and gap.
+   A number that the field camera and a side view read on one robot in the same frame is two reads: two pictures, each read by itself. Tried on
+   26 Dec 2026 as one read: in four events 28 of 2,112 robots fell from confirmed to probable for a few seconds; Claude looked at 20 of
+   them, and the name was right in all 20. With the alliance views in the tracker it is one (`identity_certainty.attach_reads`): there the
+   same crop comes twice, once through the identify stage and once through the tracker's view piece.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
@@ -772,7 +782,8 @@ only, `c` estimated, empty when absent. `view_positions.csv` lists every view ob
 
 Readers that need to know `pos_state`: anything that treats coasted frames as "not seen" must count `v` frames as
 seen. The review video (`render.py`: `pos_coasted`, `not_seen_mask`), the site's match page, its 3D view and the overlay
-videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The
+videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The paths
+in `meta.json` (team heat maps) and the auto page have one code for both cameras: `path.status` is `d` for seen, `c` for estimated. The
 statistics (distance, zones, season totals) still go by the tracked position, seen or not.
 
 ### All views as equal witnesses (`FRC_VIEWS_JOINT`, on with `FRC_VIEWS_TRACKER` since 22 Dec 2026)

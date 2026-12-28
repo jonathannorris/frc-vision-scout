@@ -286,7 +286,7 @@ def load_inputs(match_id: str) -> Inputs:
         a = arrow[al]
         offs = np.flatnonzero(a[:-1] & ~a[1:]) + 1
         for i in offs:
-            seg = inc[al][i:i + TAIL_MAX]
+            seg = inc[al][i:i + TAIL_MAX][~np.logical_or.accumulate(a[i:i + TAIL_MAX])]      # up to where it turns on again
             nz = np.flatnonzero(seg > 0)
             if len(nz):
                 tails.append(int(nz.max()))
@@ -1462,7 +1462,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         counting=dict(tail_frames=inp.tail, tail_s=round(inp.tail / cfg.FPS, 2),
                       definition="the hub counts at counter frame c when its arrow is on, or turned off at most "
                                  "tail frames before c (tail = longest delay of a counter increase after an arrow "
-                                 "turned off, measured on this match); the bar stops at match end + BAR_SLACK"),
+                                 "turned off and before it is on again, measured on this match); the bar stops at match end + BAR_SLACK"),
         low_precision_slots=inp.lowprec,
         kernel=dict(fit=kinfo["fit"], median_lag_frames=med_lag, checks=checks),
         efficiency=dict(cv=cv),

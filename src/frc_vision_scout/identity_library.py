@@ -310,7 +310,7 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
                 continue
             rows.append(dict(crop=r.Index, team=int(t), source="matcher", slot0=r.slot, frame=int(r.frame)))
     rows = fm.reads_kept(rows)      # none from a broadcast stall: the box is the last one before it, the picture may be a replay
-    rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
+    rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m), fm)
     return _write_photos(m, store, C, e, rows, pos, per_match, {"source": "read" if reader_ran else "matcher",
                                                                 **({"number_guard": guard} if guard else {}), **(extra or {})})
 
@@ -362,16 +362,18 @@ GUARD_MARGIN = 3.0     # best team's score over the second's
 GUARD_KEEP = 5         # a team with fewer photos than this keeps the refused ones, marked
 
 
-def number_guard(rows: list[dict], C: pd.DataFrame, scores: Path, have: dict | None = None) -> tuple[list[dict], dict | None]:
+def number_guard(rows: list[dict], C: pd.DataFrame, scores: Path, have: dict | None = None, fm=None) -> tuple[list[dict], dict | None]:
     """(rows without the crops the number reader saw as another team, record). scores: the match's auto_read_scores.csv (every scored box). Used before
     the photos are spread over the match, so another crop of the team takes the place. have: team -> its photos in the store: a team that would stay
-    below GUARD_KEEP keeps the refused ones, marked "reads_as" (the other team). Without the file or a read near a crop nothing is refused."""
+    below GUARD_KEEP keeps the refused ones, marked "reads_as" (the other team). Without the file or a read near a crop nothing is refused.
+    fm: the match's stalls.FrameMap: what was read in a broadcast stall refuses nothing."""
     if not number_guard_on() or not rows or not Path(scores).exists():
         return rows, None
     from .identity_weak import effective
 
     S = pd.read_csv(scores, usecols=lambda c: c in ("frame", "x0", "y0", "x1", "y1", "pred", "margin", "counts_as"))
     S = effective(S)
+    S = fm.drop_rows(S) if fm is not None else S
     S = S[S.margin.notna() & S.pred.notna()] if {"margin", "pred"} <= set(S) else S.iloc[:0]
     at = {int(f): g for f, g in S.groupby("frame")}
     good, bad = [], []
@@ -419,7 +421,7 @@ def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_di
     T, fm = pd.read_csv(od / "tracks.csv", low_memory=False), frame_map(m, od)
     rows = fm.reads_kept(photos_from_reads(C, T, json.loads((od / "identities.json").read_text()),
                                            fm.reads_kept(json.loads((od / "auto_reads.json").read_text()).get("reads", []))))
-    rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
+    rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m), fm)
     pos = T[["slot", "frame", "x_m", "y_m"]].drop_duplicates(["slot", "frame"]).set_index(["slot", "frame"])[["x_m", "y_m"]]
     return _write_photos(m, store, C, e, rows, pos, per_match,
                          {"source": "read", "reader_ran": True, "seeded_from": str(od), **({"number_guard": guard} if guard else {}), **(extra or {})})
@@ -440,7 +442,7 @@ def add_weak_photos(m: str, store: Store, per_match: int = 10) -> dict:
     rows = [r for r in fm.reads_kept(photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False), json.loads((od / "identities.json").read_text()),
                                                        fm.reads_kept(json.loads((od / "auto_reads.json").read_text()).get("reads", []))))
             if r["source"] == "weak" and r["team"] not in have]
-    rows, _ = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
+    rows, _ = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m), fm)
     if not rows:
         return {"photos": 0}
     pos = pd.read_csv(pass_tracks_path(m, "track_noreads"), low_memory=False, usecols=["frame", "slot", "x_m", "y_m"]).set_index(["slot", "frame"])

@@ -20,9 +20,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .defence import FT_M, GAP_S, SLOTS, STALL_S, DefenceCache, _runs
+from .defence import FT_M, GAP_S, SLOTS, STALL_S, DefenceCache, _runs, cut_frames
 
-RULE = 3                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 4                 # raise it when the rule changes: every cached result is then worked out again
 WIN_S, WIN_MIN_DET, STILL_FT = 1.0, 0.6, 0.5
 MERGE_GAP_S, MERGE_FT = 1.0, 1.0
 DEAD_MIN_S = 3.0
@@ -83,8 +83,8 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
         b = steps[i + 1][0] if i + 1 < len(steps) else f0 + n
         if v is not None and v >= 0 and b > f0:
             clock[max(0, a - f0):b - f0] = v
-    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
-        auto[max(0, a - f0):max(0, b - f0)] = teleop[max(0, a - f0):max(0, b - f0)] = False      # first: the clock is held over a cut, and its last second must not look like a stall
+    keep = ~cut_frames(meta, f)
+    auto, teleop = auto & keep, teleop & keep      # first: the clock is held over a cut, and its last second must not look like a stall
     out_of = np.zeros(n, bool)
     for ph in (auto, teleop):
         v = np.where(ph, clock, np.nan)
@@ -95,6 +95,9 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
     auto, teleop = auto & ~out_of, teleop & ~out_of
     match = auto | teleop
     late = teleop & np.where(np.isfinite(clock), clock <= ENDGAME_S, (ev["match_end"] - f) / fps <= ENDGAME_S)
+    # from here on without the frames of a cut: the positions are held over them, which is no standing still
+    whole_n, n, at = n, int(keep.sum()), np.cumsum(keep) - 1       # at: video frame - f0 -> place in what is left
+    f, auto, teleop, match, late = f[keep], auto[keep], teleop[keep], match[keep], late[keep]
     la = frames.get("launches") or {}
     F, own = la.get("fields") or [], {s: [] for s in SLOTS}
     for r in la.get("rows") or []:
@@ -106,11 +109,11 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
     for k, s in enumerate(SLOTS):
         t = tracks.get(s) or {}
         st = t.get("status") or ""
-        if len(st) != n:
+        if len(st) != whole_n:
             continue
-        x, y = np.array(t["x"], float), np.array(t["y"], float)
+        x, y = np.array(t["x"], float)[keep], np.array(t["y"], float)[keep]
         pos = t.get("pos_state")
-        c = np.frombuffer((pos if isinstance(pos, str) and len(pos) == n else st).encode(), "S1")
+        c = np.frombuffer((pos if isinstance(pos, str) and len(pos) == whole_n else st).encode(), "S1")[keep]
         det = ((c == b"d") | (c == b"v")) & np.isfinite(x) & np.isfinite(y)      # v: an alliance camera saw it
         usable = det.copy()
         for a, b in _runs(~det):
@@ -123,9 +126,10 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
                 S[a:b] = True
         lf = np.array(sorted(own[s]), int)
         busy, pad = np.zeros(n, bool), int(round(LAUNCH_PAD_S * fps))
-        for i in lf - f0:
+        places = at[np.clip(lf - f0, 0, whole_n - 1)]
+        for i in places:
             busy[max(0, i - pad):max(0, i + pad + 1)] = True
-        for a, b in zip(lf[:-1] - f0, lf[1:] - f0):
+        for a, b in zip(places[:-1], places[1:]):
             if 0 < b - a <= LAUNCH_GAP_S * fps:
                 busy[max(0, a):max(0, b + 1)] = True
         with np.errstate(invalid="ignore"):

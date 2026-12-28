@@ -194,3 +194,54 @@ def test_the_grid_meets_the_view_pass(tmp_path, monkeypatch):
     assert ((T.frame - lo) % V.VIEW_STEP == 0).all()
     with pytest.raises(ValueError):
         H.boxes("m", 5)
+
+
+def test_the_pictures_of_a_broadcast_stall_say_nothing(tmp_path, monkeypatch):
+    """The track stands still through a replay while the replay shows the robot turned: the seconds before and after keep their own angle."""
+    import json
+
+    from frc_vision_scout import config as cfg, stalls as ST
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(cfg, "WORK_DIR", tmp_path / "work")
+    fr = np.arange(0, 240, 6)
+    turned = (fr >= 90) & (fr < 180)
+    p = np.zeros((len(fr), 120), np.uint8)
+    p[np.arange(len(fr)), np.where(turned, 15, 0)] = 255                       # 45 degrees in the replay, else 0
+    H.looks_path("m").parent.mkdir(parents=True)
+    n = len(fr)
+    np.savez(H.looks_path("m"), p=p, meta=json.dumps({"start": 0, "end": 240, "step": 6, "weights": "w", "sha256": ""}), frame=fr, cam=np.zeros(n, int), al=np.zeros(n, int),
+             x=np.full(n, 4.0), y=np.full(n, 4.0), az=np.zeros(n), ppm=np.full(n, 90.0), conf=np.ones(n))
+    pd.DataFrame({"frame": np.arange(240), "t": np.arange(240) / 30, "slot": "R1", "team": 1, "alliance": "red", "x_m": 4.0, "y_m": 4.0}).to_csv(cfg.out_dir("m") / "tracks.csv", index=False)
+
+    def track(cuts, unseen=()):
+        monkeypatch.setattr(ST, "frame_map", lambda m, od=None: ST.FrameMap(cuts, unseen))
+        D, rep = H.track("m", write=False)
+        return D, rep["looks_on_a_robot"]
+
+    D, on = track([(90, 180)])
+    assert on == 25 and D.frame.tolist() == [f for f in fr if not 90 <= f < 180]
+    off = np.abs((D.angle + 45) % 90 - 45)
+    assert off.max() < 1.5
+    D, _ = track([], [(90, 180)])                                              # a frozen picture kept as match time: no angle where only it was seen
+    assert D.frame[(D.frame >= 90 + 30) & (D.frame < 180 - 30)].empty and (np.abs((D.angle + 45) % 90 - 45) < 1.5).all()
+
+
+def test_a_robot_cut_off_where_the_picture_of_a_view_ends_is_not_looked_at(tmp_path, monkeypatch):
+    """Chesapeake shows the upper 335 rows of the alliance views, black below: what ends at row 875 has its bumper cut away."""
+    from frc_vision_scout import config as cfg, layout as L, views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 400, "auto_end": 900, "teleop_start": 990, "match_end": 1000}}))
+    (d / "calibration.json").write_text(json.dumps({"camera": dict(rvec=[0, 2.38, -2.03], tvec=[8.5, 1.24, 25.9], fx=2022, fy=2035, cx=934, cy=143, k=[.0995, 1.19, .163])}))
+    pd.DataFrame(columns=V.COLUMNS).to_csv(d / "detections.csv", index=False)
+    cam = dict(ok=True, rms_px=1.0, K=[[672, 0, 478], [0, 672, 270], [0, 0, 1]], dist=[-0.364, 0.094, 0, 0, 0],
+               rvec=[0.4916, 1.9402, -1.8412], tvec=[9.16, 0.7027, 15.6947], camera_xyz_m=[16.07, 8.49, 0.73])
+    (d / V.CAMERAS_FILE).write_text(json.dumps({"layout": "split", "views": {}, "cameras": {"red": cam, "blue": {"ok": False}}}))
+    pd.DataFrame([dict(frame=k, view="red", x0=400., y0=y - 110, x1=560., y1=y, alliance="red", conf=.9, bx=480., by=y - 15) for k, y in ((403, 860.), (409, 875.), (415, 888.))],
+                 columns=V.COLUMNS).to_csv(d / V.DETECTIONS_FILE, index=False)
+    for spec, want in ((L.COMPOSITES["large_low_views"], [860.]), (L.Spec(bar="large_top"), [860., 875., 888.])):
+        (d / "match.json").write_text(json.dumps({"broadcast": spec.as_dict()}))
+        assert H.boxes("m", 6)[0].y1.tolist() == want

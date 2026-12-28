@@ -208,6 +208,15 @@ def test_automatic_reads_beside_hand_reads_that_differ_or_a_doubted_label():
     assert out == {0: 1, 1: 2} and w[1] == J.DOUBT_MAX            # it kept a whole read's weight of 1; piece 2 became team 1's
 
 
+def test_a_hint_does_not_undo_the_matchers_label():
+    d, tr = pieces([(0, 99, 4, 6, 3, 1.0)])
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    weigh = lambda more: J.weigh_reads([], tr, d, teams, {0: 1}, {0: "matcher"}, {}, more)[:3]      # noqa: E731
+    assert weigh([(0, 10, 2, False)]) == ({0: 1}, {0: "matcher"}, {0: 1.0})          # it was team 2 with weight 0.05
+    assert weigh([(0, 10, 1, False)]) == ({0: 1}, {0: "matcher"}, {0: 1.0})          # and the same team seen once more made it weaker
+    assert weigh([(0, f, 2, False) for f in range(6)]) == ({0: 2}, {0: "auto"}, {0: 3.0})
+
+
 def test_doubted_reads_alone_stay_weak_in_every_camera():
     d, tr = pieces([(0, 99, 4, 6, 3, 1.0)])
     teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}

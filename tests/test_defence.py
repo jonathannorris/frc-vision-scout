@@ -102,6 +102,18 @@ def test_a_broadcast_stall_is_not_match_time():
     assert r == {"def_s": 30.0, "defd_s": 0.0, "usable": 1.0}
 
 
+def test_positions_held_over_a_cut_make_nobody_stopped_or_unseen():
+    """The tracks hold the last place through a cut; those 14 s with the match around them were 15 s at one place, and a short gap beside it a long one."""
+    m, f = _match(CLOSE, cuts=[[400, 820]])
+    for t in f["tracks"].values():
+        for k in "xy":
+            t[k][300:720] = [t[k][299]] * 420
+    assert close_defence(m, f, NEUTRAL)["R1"]["def_s"] == 26.0
+    for t in f["tracks"].values():
+        t["status"] = "d" * 285 + "c" * 435 + "d" * (N - 720)
+    assert close_defence(m, f, NEUTRAL)["R1"] == {"def_s": 26.0, "defd_s": 0.0, "usable": 1.0}
+
+
 def test_gaps_up_to_two_seconds_are_bridged_longer_ones_are_not():
     gap = lambda n: "d" * 300 + "c" * n + "d" * (N - 300 - n)  # noqa: E731
     assert _def(CLOSE, status={"R1": gap(60)})["R1"] == 40.0

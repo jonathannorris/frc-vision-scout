@@ -207,7 +207,7 @@ def looks(od: Path, frame: np.ndarray, al: np.ndarray, cam: np.ndarray, xy: np.n
 
 def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
     """auto_read_scores.csv and auto_reads.json with the crops on such boxes answered for the colour that counts; the other rows stay as they are."""
-    from .identity import DEFAULTS, READS_FILE, SCORES_FILE, mark_other_alliance, mark_unlikely, reads_from_scores
+    from .identity import DEFAULTS, DOUBT_DARK, DOUBT_STRIP, READS_FILE, SCORES_FILE, mark_other_alliance, mark_unlikely, reads_from_scores
     from .identity_weak import apply as weak_reads, replace
 
     weak_reads(match_id, "0", lone_top=0.0)      # what the weak reads did to the files goes back first; the track stage does it again
@@ -215,6 +215,7 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
     at = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)): r for r in crops.itertuples()}
     st = doc.get("settings") or {}
     bar, turned, out = float(st.get("field_read_margin", st.get("read_margin", DEFAULTS["read_margin"]))), [], sc.copy()
+    same = []      # does the crop get the colour back that its strip was measured for?
     for i, r in enumerate(sc.itertuples()):
         c = at.get((int(r.frame), round(r.x0, 1), round(r.y0, 1)))
         if c is None or c.alliance == r.alliance:
@@ -224,8 +225,9 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
         o = np.argsort(-s)
         new = {"alliance": c.alliance, "pred": T[o[0]], "second": T[o[1]], "margin": round(float(s[o[0]] - s[o[1]]), 3),
                **{f"cand{k + 1}_score": round(float(s[k]), 3) for k in range(3)}}
-        if "doubt" in sc:         # the bumper's colour is what was wrong: no measure of whether the number is on a bumper
-            new |= {"strip": np.nan, "dark": np.nan, "doubt": 0}
+        same.append(c.alliance == c.read_as)
+        if "doubt" in sc:         # the bumper's colour is what was wrong: what was measured in the other one says nothing about this one
+            new["doubt"] = int(same[-1] and r.strip < DOUBT_STRIP and r.dark >= DOUBT_DARK)
         for a, b in new.items():
             out.loc[out.index[i], a] = b
         turned.append(i)
@@ -235,7 +237,7 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
             T = mark_unlikely(T, teams, float(doc["floor"]))
             out.loc[T.index, ["margin", "unlikely"]] = T[["margin", "unlikely"]]
         if "other" in sc:      # only where the reading had it (small reader): the same check as for every other crop, now against the alliance the box had before
-            T = mark_other_alliance(T, teams)
+            T = mark_other_alliance(T.assign(strip=T.strip.where(same)) if "strip" in T else T, teams)
             out.loc[T.index, ["margin", "other"]] = T[["margin", "other"]]
         gone = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)) for r in T.itertuples()}
         reads = [r for r in doc["reads"] if r.get("source") != "automatic" or "view" in r or (int(r["frame"]), *r["box"][:2]) not in gone]
@@ -249,13 +251,13 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
 
 
 def stored_crops(match_id: str) -> pd.DataFrame:
-    """The reader's crops with their scores of all six numbers (identity.summarise on window_scores.npz)."""
+    """The reader's crops with their scores of all six numbers (identity.summarise on window_scores.npz); read_as: the colour the box had when it was read."""
     from .config import out_dir, work_dir
     from .identity import READS_FILE, summarise
 
     z = np.load(work_dir(match_id, "identity") / "window_scores.npz")
     short = ((json.loads((out_dir(match_id) / READS_FILE).read_text()).get("settings")) or {}).get("short", "")
-    c = pd.DataFrame(z["box"], columns=["x0", "y0", "x1", "y1"]).assign(frame=z["frame"], alliance=z["alliance"])
+    c = pd.DataFrame(z["box"], columns=["x0", "y0", "x1", "y1"]).assign(frame=z["frame"], alliance=z["alliance"], read_as=z["alliance"])
     six = [int(t) for t in z["teams"]]      # the order of the scores, whatever order the schedule has now
     return summarise(c, z["scores"], list(zip(z["crop"].tolist(), z["window"].tolist())), {"red": six[:3], "blue": six[3:]}, short=short)
 
@@ -268,6 +270,7 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
     from .identity import match_teams
     from .identity_weak import replace
     from .overlay import load_summary
+    from .stalls import frame_map
 
     use_match(match_id)
     od = out_dir(match_id)
@@ -278,7 +281,7 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
     crops, G, turn, tracks = stored_crops(match_id), None, {}, []
     if not undo:
         ev, log = load_summary(match_id)["events"], {}
-        d = TR.prepare_detections(match_id, int(ev["match_start"]), int(ev["match_end"]) - 1, load_calibration(match_id), log, raw=raw)
+        d = TR.prepare_detections(match_id, int(ev["match_start"]), int(ev["match_end"]) - 1, load_calibration(match_id), log, fmap=frame_map(match_id), raw=raw)
         tracks = TR.split_at_events(TR.build_tracklets(d), d, log)
         tp = od / "tracks.csv"
         T = pd.read_csv(tp, usecols=["frame", "alliance", "status", "x0", "y0", "x1", "y1"]) if tp.exists() else None

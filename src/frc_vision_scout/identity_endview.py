@@ -58,7 +58,7 @@ _DET: dict = {}
 
 def geometry(match_id: str) -> dict:
     """Where this match's layout draws its two views: views (rectangles), rows given to the detector and the black rows
-    added below them, split (columns between the views), hidden (the graphic drawn over them; None = none, or measured for
+    added below them, split (columns between the views), hidden (the graphics drawn over them; measured for
     side views), side: cmp2026's side views (side_views.py), whose cameras move, else the split layout's end views, open: end
     views with the bar along the top of the frame instead of over them (layout.open_end_views)."""
     from . import side_views as SV
@@ -69,9 +69,9 @@ def geometry(match_id: str) -> dict:
         at = SV.place_of(spec) or SV.USUAL
         right = "red" if at.left == "blue" else "blue"
         return {"views": at.rects, "rows": at.band, "pad": (at.band[0] - at.band[1]) % 32, "split": (at.rects[at.left][2], at.rects[right][0]),
-                "hidden": None, "side": True, "open": False, "place": at}
+                "hidden": [], "side": True, "open": False, "place": at}
     free = open_end_views(spec)
-    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": next(iter(over_views(spec)), None) if free else OVERLAY,
+    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": over_views(spec) if free else [OVERLAY],
             "side": False, "open": free}
 
 
@@ -196,7 +196,7 @@ class EndViews:
                 if x0 < SPLIT_[1] and x1 > SPLIT_[0]:
                     continue
                 cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-                if HIDDEN is not None and HIDDEN[0] <= cx <= HIDDEN[2] and cy >= HIDDEN[1]:
+                if any(a <= cx <= c and b <= cy <= d for a, b, c, d in HIDDEN):
                     continue
                 left = geo["place"].left if geo["side"] else "red"
                 view = left if cx < SPLIT_[0] else "blue" if left == "red" else "red"
@@ -401,7 +401,7 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
 
 PARTNER_COVER = 0.25      # share of the reading window under a partner's box from which a read does not count
 GRAPHIC_COVER = 0.30      # ... and under the sponsor's mark
-CHECK_MARGIN = 5.0        # crops looked at: reads, and what track_views.team_check uses
+CHECK_MARGIN = 5.0        # lone: crops looked at (reads, and what track_views.team_check uses); partner and graphic: every crop with a vote, identity_certainty.VOTE_LO
 LONE_FRAMES = 60          # a read against the robot's name needs a second one of the same number this close
 
 
@@ -416,6 +416,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
              LONE_FRAMES reads the same number on it.
     crop: each row's index in d."""
     from . import identity as I, side_views as SV, views
+    from .identity_certainty import VOTE_LO
     from .identity_short import medians
     from .layout import SIDE_VIEW_MARK as MK
 
@@ -433,7 +434,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
     split = sc.by_splits.to_numpy(int) if "by_splits" in sc else np.zeros(len(sc), int)
     for n, r in enumerate(sc.itertuples()):
         ks = at.get(int(crop[n]))
-        if r.margin < CHECK_MARGIN or not ks:
+        if r.margin < VOTE_LO or not ks:
             continue
         col = six.index(int(r.pred)) + len(six) * split[n]
         xs, wf = I._WINDOW_XW.get(items[max(ks, key=lambda k: A[k, col])][1], (0.0, 1.0))
@@ -524,9 +525,9 @@ def more_crops(d: pd.DataFrame, tied: np.ndarray, pose: dict) -> np.ndarray:
 SETTLE_MIN = 60   # robots to compare before the field camera may refuse a new fit (every 10th frame is looked at)
 
 
-def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame, hidden: tuple | None = OVERLAY) -> dict:
+def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame, hidden: list = (OVERLAY,)) -> dict:
     """view_tags.settle with this match's end-view boxes (whole ones) and its tracked, detected robots. hidden: the
-    graphic over the views (geometry()); a camera's own measured banner goes first."""
+    graphics over the views (geometry()); a camera's own measured banner goes first."""
     from .track import position_offset_m
     from .view_tags import settle
 
@@ -535,10 +536,9 @@ def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame, hidden: tuple | N
     pts = {}
     for v, p in pose.items():
         x0, y0, x1, y1 = p.get("rect") or VIEWS[v]
-        hide = p.get("banner") or hidden   # cmp2026: the event's name
         g = d[(d["view"] == v) & (d.x0 > x0 + 4) & (d.x1 < x1 - 4) & (d.y1 < y1 - 4)]
-        if hide is not None:
-            g = g[~((g.y1 >= hide[1] - 4) & (g.x1 > hide[0]) & (g.x0 < hide[2]))]   # bottom hidden by the score bar / banner
+        for a, b, c, e in [(*p["banner"][:3], 1080)] if p.get("banner") else hidden:   # cmp2026: the event's name
+            g = g[~((g.y1 >= b - 4) & (g.y1 <= e + 4) & (g.x1 > a) & (g.x0 < c))]   # bottom hidden by the score bar / banner
         pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
     t = tr[(tr.status == "detected") & tr.x_m.notna()]
     xy = t[["x_m", "y_m"]].to_numpy(float)
@@ -553,6 +553,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     made in this run (identity.pretrack) to tie crops to, instead of a previous run's file.
     end_data: optional precomputed (d, crops, pose, tm) from a shared decode pass with identity.run()."""
     from . import identity as I
+    from .stalls import frame_map
 
     t0 = time.time()
     if tracks is not None:
@@ -573,6 +574,8 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         d, crops, pose, tm = end_data[0], end_data[1], end_data[2], dict(end_data[3])
     else:
         d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
+    keep = ~frame_map(match_id).dropped(d.frame)      # none from a broadcast stall, as identity.select_crops
+    d, crops = d[keep].reset_index(drop=True), [c for c, k in zip(crops, keep) if k]
     wd = work_dir(match_id, "identity")
     pose = settle_pose(pose, d, tr, geometry(match_id)["hidden"])
     (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))

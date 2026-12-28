@@ -118,6 +118,15 @@ def test_elimination_and_fill():
     assert IC.fills_of(ij) == {"R2": "v", "R3": "z"}
 
 
+def test_a_partner_in_doubt_proves_nothing_by_elimination():
+    """R2's number was read on another robot for a while (doubt): then nobody knows that the third robot is the third team."""
+    T = _tracks()
+    reads = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(50, 6.0, 12), _read(60, 6.0, 12)]
+    G = IC.grade(T, reads, None, joins={}, doubt={("R2", f) for f in range(20, 40)})
+    c = {s: g.set_index("frame").cls for s, g in G.groupby("slot")}
+    assert set(c["R2"].loc[20:39]) == {"g"} and set(c["R3"].loc[20:39]) == {"e"} and c["R3"].loc[19] == c["R3"].loc[40] == "d"
+
+
 def test_states_and_joins_file(tmp_path):
     assert IC.STATE["a"] == "C" and IC.STATE["h"] == "P" and IC.STATE["d"] == "P" and IC.STATE["f"] == "U" and IC.STATE["z"] == "U"
     assert set(IC.STATE2) == set(IC.CLASSES) | {"-"} and set(IC.STATE) == set(IC.CLASSES) - {"n", "k"} | {"-"}

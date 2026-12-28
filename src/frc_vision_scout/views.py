@@ -563,6 +563,12 @@ def to_field(po: dict, uv: np.ndarray, z: float) -> np.ndarray:
     uv = np.asarray(uv, np.float64).reshape(-1, 2)
     K, dist = np.array(po["K"], float), np.array(po["dist"], float)
     n = cv2.undistortPoints(uv.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
+    # OpenCV stops after five rounds, which far from the lens's middle is short of the answer: the rest by Newton's rule on the radius
+    r, k1, k2 = np.hypot(*n.T), *dist[:2]
+    want, r0 = np.hypot(*((uv - K[:2, 2]) / [K[0, 0], K[1, 1]]).T), np.maximum(r, 1e-9)
+    for _ in range(8):
+        r = r - (r * (1 + k1 * r ** 2 + k2 * r ** 4) - want) / np.maximum(1 + 3 * k1 * r ** 2 + 5 * k2 * r ** 4, SLOPE_MIN)
+    n *= (r / r0)[:, None]
     R, _ = cv2.Rodrigues(np.array(po["rvec"], float))
     C = (-R.T @ np.array(po["tvec"], float).reshape(3, 1)).ravel()
     d = (R.T @ np.c_[n, np.ones(len(n))].T).T
