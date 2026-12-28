@@ -827,7 +827,6 @@ def evidence(match_id: str, D: pd.DataFrame, turns: dict, fps: float = 30.0) -> 
     launch: bursts of launches at the own hub (BURST_S apart, robot slower than AIM_MPS), by the side facing the hub,
     counted only when a side does (within 20 degrees); a turret spreads them, a fixed shooter does not."""
     from .config import out_dir, rule_fps
-    from .field_geometry import HUB_BLUE, HUB_RED
 
     od, out, fps = out_dir(match_id), {}, rule_fps(fps)
     tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "slot", "x_m", "y_m"])
@@ -847,6 +846,8 @@ def evidence(match_id: str, D: pd.DataFrame, turns: dict, fps: float = 30.0) -> 
         drive = np.bincount(side(np.degrees(np.arctan2(vx[:, 1], vx[:, 0])))[k], minlength=4)
         launch = np.zeros(4, int)
         if la is not None and "target" in la:
+            from .field_geometry import HUB_BLUE, HUB_RED      # 2026
+
             f = np.sort(la[(la.slot == s) & (la.target == "own_hub")].launch_frame.to_numpy(int))
             hub = np.asarray(HUB_BLUE if s[0] == "B" else HUB_RED, float)[:2] - x
             brg = np.degrees(np.arctan2(hub[:, 1], hub[:, 0]))

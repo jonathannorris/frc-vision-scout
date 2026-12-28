@@ -722,8 +722,8 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         reads += [{"frame": f, "slot": s, "team": t, "margin": 99.0, **({"doubt": 1} if x else {})}
                   for s, r in extra.items() for f, t, x in r]
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
-    if ((ij or {}).get("combined") or {}).get("fallback"):   # the names came from the reader alone
-        D = C = None
+    if ((ij or {}).get("combined") or {}).get("fallback") or ij and not ("combined" in ij or (ij.get("automatic_reads") or {}).get("source") == "matcher"):
+        D = C = None      # the names came from the reader alone; the matcher's files may be of an earlier run
     elif (cb := (ij or {}).get("combined") or {}) and ("missing" in cb or "other_events" in cb) and D is not None and (md / "decision.json").exists():      # a team without a photo: grade on the answers
         # that were used, by the rule recorded with the names, whatever the environment says today
         from .identity_combine import usable_answers

@@ -216,3 +216,25 @@ def test_a_crop_answered_again_goes_through_the_check_of_the_other_alliance(matc
     BC.apply("m", undo=True)
     assert sorted(reads()) == sorted(first)
     pd.testing.assert_frame_equal(marks(), was)
+
+
+def test_a_correction_that_was_stopped_is_finished_by_the_next_call(match, monkeypatch):
+    from frc_vision_scout import identity_weak as IW
+
+    real, stop = IW.replace, [I.SCORES_FILE]
+    monkeypatch.setattr(IW, "replace", lambda p, w: real(p, w) if p.name not in stop else (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        BC.apply("m")
+    stop.clear()
+    BC.apply("m")
+    got = {n: (match / n).read_bytes() for n in (I.SCORES_FILE, I.READS_FILE, BC.FILE)}
+    BC.apply("m", undo=True)
+    BC.apply("m")
+    assert got == {n: (match / n).read_bytes() for n in got}
+    assert json.loads(got[I.READS_FILE])["reads_per_team"] == {"1": 10, "2": 0, "3": 0, "67": 10, "51": 0, "6002": 0}
+
+
+def test_the_scores_keep_their_teams_when_the_schedule_is_put_in_another_order(match):
+    (match / "match.json").write_text(json.dumps({"teams": {"red": RED[::-1], "blue": BLUE[::-1]}}))
+    c = BC.stored_crops("m")
+    assert set(c.s67[c.x0 - c.frame == 900]) == {-5.0} and set(c.s1[c.x0 - c.frame == 300]) == {-5.0}

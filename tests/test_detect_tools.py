@@ -61,3 +61,32 @@ def test_no_install_does_not_replace_the_weights_of_a_layout(tmp_path, monkeypat
     with pytest.raises(ValueError, match="another --name"):
         DT.train("m", install=False, out_name="cmp2026")
     assert (tmp_path / "robot_pose_cmp2026.pt").read_text() == "in use"
+
+
+def test_no_install_never_makes_the_weights_of_a_layout(tmp_path, monkeypatch):
+    """Without the file the layout's matches are detected with the general weights: a trial result under that name would be used at once."""
+    monkeypatch.setattr(DT, "MODELS_DIR", tmp_path)
+    with pytest.raises(ValueError, match="another --name"):
+        DT.train("m", install=False, out_name="cmp2026")
+
+
+def test_every_file_of_blind_labels_keeps_its_frames_out_of_the_training(tmp_path, monkeypatch):
+    monkeypatch.setattr(DT, "work_dir", lambda m, n="": tmp_path)
+    for name, f in (("eval_labels.json", 10), ("eval_labels_ext.json", 20), ("eval_labels_more.json", 30), ("train_labels.json", 40)):
+        (tmp_path / name).write_text(f'{{"{f}": []}}')
+    assert DT.eval_frames("m") == {10, 20, 30}
+
+
+def test_a_part_of_a_match_does_not_take_the_place_of_its_detections(monkeypatch, capsys):
+    from frc_vision_scout import detect
+
+    ran = []
+    monkeypatch.setattr(detect, "run", lambda *a, **k: ran.append(a))
+    for args in (["--stop", "100"], ["--stop", "100", "--match", "a,b", "--out", "x.csv"]):
+        monkeypatch.setattr("sys.argv", ["detect", "--method", "classical", *args])
+        with pytest.raises(SystemExit):
+            detect.main()
+        assert "--stop needs --out" in capsys.readouterr().err
+    monkeypatch.setattr("sys.argv", ["detect", "--method", "classical", "--match", "a", "--stop", "100", "--out", "x.csv"])
+    detect.main()
+    assert len(ran) == 1

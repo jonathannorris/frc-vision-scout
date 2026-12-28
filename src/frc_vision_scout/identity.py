@@ -958,6 +958,12 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     return doc
 
 
+def read_whole(match_id: str) -> bool:
+    """Both files of a reading are there, and not only the main view's reads, written for the tracker pass inside the reading (a run stopped there leaves them)."""
+    od = out_dir(match_id)
+    return all((od / f).exists() for f in OUTPUTS) and "pretrack_interim" not in json.loads((od / READS_FILE).read_text())
+
+
 @TM.part("choosing the pictures")
 def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict:
     """Read one match; writes data/out/<match>/auto_reads.json + auto_read_scores.csv and
@@ -973,7 +979,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
         if not has_end_views(match_id):   # a full-frame camera layout (layout.py): no hub close-ups to read
             s, end_skipped = dict(s, endview=0), "this broadcast layout has no end-camera views (match.json broadcast)"
     od = out_dir(match_id)
-    if not force and all((od / f).exists() for f in OUTPUTS):
+    if not force and read_whole(match_id):
         print(f"[identify] skipped: {READS_FILE} exists (use --force)", flush=True)
         return json.loads((od / READS_FILE).read_text())
     t0 = time.time()

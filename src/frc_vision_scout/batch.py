@@ -452,6 +452,10 @@ def stage_done(st: dict, stage: str) -> bool:
         return True   # matcher first: a decided skip has no outputs
     outs = stage_outputs(st["match"], stage)
     have = bool(outs) and all(p.exists() for p in outs)
+    if rec is None and have and stage == "identify":
+        from .identity import read_whole
+
+        have = read_whole(st["match"])
     if rec and rec.get("status") in DONE:
         if (rec.get("result") or {}).get("partial"):
             return False   # --detect-stop debug run: never counts as done
