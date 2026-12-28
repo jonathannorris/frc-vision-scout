@@ -5,7 +5,16 @@ import time
 
 import pytest
 
-from frc_vision_scout import detect
+from frc_vision_scout import detect, one_pass
+
+
+@pytest.mark.parametrize("setting,free,wait", [(None, 9.0, 40), (None, 2.0, 8), (None, None, 40), ("6", 9.0, 6), ("0", 9.0, 1)])
+def test_frames_that_wait_for_the_fuel_search(monkeypatch, setting, free, wait):
+    monkeypatch.delenv("FRC_FUEL_AHEAD", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("FRC_FUEL_AHEAD", setting)
+    monkeypatch.setattr(one_pass, "memory_free", lambda: free)
+    assert one_pass.Fuel.ahead() == wait
 
 
 @pytest.mark.parametrize("setting,most", [(None, detect.AHEAD), ("5", 5), ("0", 1)])

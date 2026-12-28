@@ -293,13 +293,20 @@ class Fuel:
     WAIT, WAIT_LITTLE = 40, 8      # frames, 6 MB each: 250 MB at most, 200 more than before
     ROOM = 4.0                     # GB of memory free at the start of a match, less: WAIT_LITTLE
 
+    @classmethod
+    def ahead(cls) -> int:
+        """How many frames may wait: FRC_FUEL_AHEAD, else WAIT, or WAIT_LITTLE with little memory free. The sightings do not depend on it."""
+        if v := os.environ.get("FRC_FUEL_AHEAD", "").strip():
+            return max(1, int(v))
+        free = memory_free()
+        return cls.WAIT if free is None or free >= cls.ROOM else cls.WAIT_LITTLE
+
     def __init__(self, m: str):
         from .seasons.y2026 import view_launches as VL
 
         self.found = VL.sightings(m)
         self.feeds = self.found.feeds() if offload("finders") else [self.found.add]
-        free = memory_free()
-        self.behind = [helper("fuel", self.WAIT if free is None or free >= self.ROOM else self.WAIT_LITTLE) for _ in self.feeds]
+        self.behind = [helper("fuel", self.ahead()) for _ in self.feeds]
 
     def seen(self, i, raw, fr):
         one = raw if self.found.raw else fr      # only the picture it looks at waits: the other one would double the memory
