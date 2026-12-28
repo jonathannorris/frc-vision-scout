@@ -2447,6 +2447,13 @@ matcher never saw is not measured. The weights are model files outside the repos
   runs `approve-calibration`. `--by "<text>"` records who looked (`approved_by`, default `"person"`), carried into
   `cameras.json` and each reusing match's `status.json`, so a report can tell who checked a fit. Many fits on the
   site were checked by a Claude agent and are recorded that way.
+- **Every fit beside its neighbours** (`fit_neighbours.py`). A fit can be 30 to 40 px wrong and still have a small error of its own, when its tags
+  were taken for others. So at the end of a run, and again at every approval, the floor is drawn with the camera of each match and of the
+  matches played before and after it. A fit nobody has approved yet that lies more than 4 px (median) from both sides, while these agree with each other, gets the
+  reason into its `calibration_batch.json` (`neighbours`) and among the match's flags, and a list of approvals leaves it out. After a look
+  at its picture beside a neighbour's: fit it again, or `approve-calibration <match> --accept-alone --by "<who>"` when the camera
+  really was turned for that one match. A camera that was turned and stays turned is not named. It cannot find an event whose fits
+  are all wrong in the same way.
 - `--max-auto-calibrations N` (default 6) caps fresh fits per event; an event whose camera is re-aimed often needs
   more. `--no-auto-calibration` stops such matches instead; `--redo-calibration` re-decides reused and automatic
   fits.
