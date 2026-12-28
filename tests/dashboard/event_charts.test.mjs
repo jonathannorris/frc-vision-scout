@@ -106,3 +106,16 @@ test("passes, undercounted for now: listed by team number, not by the most, and 
   assert.match(C.stripsHtml(S, "pass_own", 5), /ec-strips plain/);
   assert.doesNotMatch(C.stripsHtml(C.strips(games, "fuel"), "fuel", 5), /plain/);
 });
+
+test("the match by match list can be ordered by average, highest, lowest and either end of the middle half", () => {
+  const g = (...v) => v.map((x, i) => ({ label: `Q${i}`, playoff: false, fuel: x, pass_own: x }));
+  const games = new Map([["1", g(0, 50, 50, 50, 100)], ["2", g(40, 41, 42, 43, 44)], ["3", g(0, 10, 20, 90, 120)]]);
+  const order = (s, m = "fuel") => C.strips(games, m, s).list.map((t) => t.team).join("");
+  assert.deepEqual(C.SORTS.map((o) => order(o.id)), ["132", "312", "213", "123", "312"]); // lowest: 1 and 3 share a 0, the better average goes first
+  assert.equal(order("max", "pass_own"), "123"); // passes are never ranked
+  for (const [id, v, head] of [["avg", "50", "average"], ["max", "100", "highest"], ["min", "0", "lowest"], ["lo", "50", "middle low"], ["hi", "50", "middle high"]]) {
+    const h = C.stripsHtml(C.strips(games, "fuel", id), "fuel", 9, id);
+    assert.match(h, new RegExp(`${head}, <span>fuel`));
+    assert.match(h, new RegExp(`team/1".*<span class="v">${v}</span></a>`));
+  }
+});

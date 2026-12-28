@@ -938,14 +938,16 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ec-rows .nk { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-2); }
 .ec-rows .v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ec-rows .ax .v { justify-self: end; } .ec-rows .ax { min-height: 20px; font-size: 12px; color: var(--text-2); }
-.ec-strips .r { grid-template-columns: 11rem minmax(0, 1fr) 4rem; } .ec-strips .ax .v { line-height: 1.15; white-space: normal; padding-bottom: 3px; } .ec-strips .ax .v span { display: block; }
+.ec-strips .r { grid-template-columns: 11rem minmax(0, 1fr) 4.8rem; } .ec-strips .ax .v { line-height: 1.15; white-space: normal; padding-bottom: 3px; } .ec-strips .ax .v span { display: block; }
+.ec-strips, .ec-skey { --band: #5f656f; } /* 3 to 1 on the page, with the dots still clear on it */
+.ec-sort { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; color: var(--text-2); } .ec-sort[hidden] { display: none; } .ec-sort .ec-seg { margin: 0; min-width: 0; } .ec-sort > span { flex: none; }
 .ec-skey { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 6px; font-size: 12.5px; color: var(--text-2); } .ec-skey span { display: inline-flex; align-items: center; gap: 5px; }
-.ec-skey span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--scout); } .ec-skey .po::before { background: #fff; } .ec-skey .av::before { width: 2px; height: 14px; border-radius: 0; } .ec-skey .bd::before { width: 14px; height: 12px; border-radius: 0; background: rgba(174, 185, 201, 0.3); }
+.ec-skey span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--scout); } .ec-skey .po::before { background: #fff; } .ec-skey .av::before { width: 2px; height: 14px; border-radius: 0; } .ec-skey .bd::before { width: 14px; height: 12px; border-radius: 0; background: var(--band); }
 .ec-skey.plain .d:not(.po)::before, .ec-skey.plain .av::before { background: var(--bar); }
 .ec-strips .tr { position: relative; height: 100%; min-height: 18px; background: linear-gradient(var(--grid), var(--grid)) 0 50% / 100% 1px no-repeat; }
 .ec-strips .tr i { position: absolute; font-style: normal; }
 .ec-strips .ax .tr { background: none; } .ec-strips .ax i { transform: translateX(-50%); } .ec-strips .ax i:first-child { transform: none; } .ec-strips .ax i:last-child { transform: translateX(-100%); }
-.ec-strips .bd { top: calc(50% - 6px); height: 12px; min-width: 2px; background: rgba(174, 185, 201, 0.2); }
+.ec-strips .bd { top: calc(50% - 7px); height: 14px; min-width: 2px; background: var(--band); }
 .ec-strips .d { top: calc(50% - 3px); width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--scout); box-shadow: 0 0 0 1px var(--bg); }
 .ec-strips.plain .d:not(.po), .ec-strips.plain .av { background: var(--bar); }
 .ec-strips .d.po { background: #fff; }
@@ -990,10 +992,11 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 }
 @media (max-width: 760px) {
   .ec-rows .r, .ec-trends .r { grid-template-columns: 3.1rem minmax(0, 1fr) 2.8rem; gap: 10px; } .ec-trends .r { grid-template-columns: 3.1rem minmax(0, 1fr) 5.2rem; }
-  .ec-strips .r { grid-template-columns: 3.1rem minmax(0, 1fr) 3.7rem; } .ec-skey { gap: 2px 11px; }
+  .ec-strips .r { grid-template-columns: 3.1rem minmax(0, 1fr) 4.8rem; } .ec-skey { gap: 2px 11px; }
   .ec-rows .nk { display: none; }
   .ec-rate .r { grid-template-columns: 2.1rem 3.1rem 2.7rem minmax(0, 1fr) 2.1rem 2.9rem; gap: 8px; } .ec-rate .rp { display: none; }
-  #ecMetric { width: 100%; } #ecMetric button { flex: 1 1 auto; padding: 5px 4px; }
+  #ecMetric, #ecSort { width: 100%; } :is(#ecMetric, #ecSort) button { flex: 1 1 auto; padding: 5px 4px; }
+  .ec-sort { display: block; } .ec-sort > span { display: block; margin-bottom: 4px; }
 }
 @media (pointer: coarse) {
   .ec-seg button { min-height: 40px; } .ec-key button { min-height: 40px; } .ec-more { min-height: 44px; }

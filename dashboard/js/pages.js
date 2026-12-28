@@ -127,7 +127,7 @@ class EventTable extends RankTable {
 const OLD_TABS = { teams: "rankings", numbers: "scouting" };
 const SOURCE = { scouting: ["scout", `From our video tracking. ${ESTIMATES}`], rankings: ["rate", "From official results, not from our video."] };
 export class EventView {
-  constructor(app) { this.app = app; this.metric = "fuel"; this.zone = "own"; this.order = "rank"; }
+  constructor(app) { this.app = app; this.metric = "fuel"; this.sort = "avg"; this.zone = "own"; this.order = "rank"; }
 
   async show(ek, tab) {
     const app = this.app, el = $("view-event");
@@ -184,6 +184,7 @@ export class EventView {
     body.innerHTML = inEvent(`<div class="ec-grid">
         <section><h2>Each robot, match by match</h2>
           <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
+          <div class="ec-sort" id="ecSortRow"><span id="ecSortBy">Sort by</span><div class="ec-seg" id="ecSort" role="group" aria-labelledby="ecSortBy">${C.SORTS.map((o) => `<button type="button" data-s="${o.id}">${o.label}</button>`).join("")}</div></div>
           <div id="ecStrips"></div>
           <p class="note small"><span id="ecNote"></span> A dot is one match.</p></section>
         ${trend ? `<section><h2>As the event went on</h2>${trend}<p class="note small">Average fuel per match in the first and second half of a robot's qualification matches. A bar is one match.</p></section>` : ""}
@@ -193,9 +194,20 @@ export class EventView {
       </div>
       <details class="more" id="ecTable"><summary><h2>All scouting numbers</h2></summary><div></div></details>
       ${seasonFigures(s)}`, ek);
-    const drawStrips = (m) => { this.metric = m; $("ecNote").textContent = metrics.find((k) => k.id === m).note; for (const b of $("ecMetric").children) { b.classList.toggle("on", b.dataset.m === m); b.setAttribute("aria-pressed", String(b.dataset.m === m)); } $("ecStrips").innerHTML = inEvent(C.stripsHtml(C.strips(games, m), m, shown("strips")), ek); };
+    const press = (el, on) => { for (const b of el.children) { b.classList.toggle("on", on(b)); b.setAttribute("aria-pressed", String(on(b))); } };
+    // passes are not ranked (PASS_NOTE): no choice of order, and the average at the end of the row
+    const drawStrips = (m) => {
+      this.metric = m;
+      const k = metrics.find((x) => x.id === m), sort = k.plain ? "avg" : this.sort, by = C.SORTS.find((o) => o.id === sort);
+      $("ecNote").textContent = [k.note, by.note].filter(Boolean).join(" ");
+      press($("ecMetric"), (b) => b.dataset.m === m);
+      press($("ecSort"), (b) => b.dataset.s === sort);
+      $("ecSortRow").hidden = !!k.plain;
+      $("ecStrips").innerHTML = inEvent(C.stripsHtml(C.strips(games, m, sort), m, shown("strips"), sort), ek);
+    };
     const drawZones = () => { $("ecZones").innerHTML = inEvent(C.zonesHtml(C.zones(season, ek, this.zone), this.zone, shown("zones")), ek); };
     $("ecMetric").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) drawStrips(b.dataset.m); };
+    $("ecSort").onclick = (e) => { const b = e.target.closest("[data-s]"); if (b) { this.sort = b.dataset.s; drawStrips(this.metric); } };
     $("ecStrips").onclick = (e) => { if (e.target.closest("[data-more]")) { this.open.add("strips"); drawStrips(this.metric); } };
     $("ecZones").onclick = (e) => { const b = e.target.closest("[data-zone]"); if (b) this.zone = b.dataset.zone; else if (e.target.closest("[data-more]")) this.open.add("zones"); else return; drawZones(); };
     drawStrips(metric);
