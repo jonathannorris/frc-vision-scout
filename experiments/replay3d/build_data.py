@@ -55,6 +55,21 @@ LOW_MIN_SHARE = 0.10
 TYPES_FILE = OUT / "team_types.json"
 
 
+def red_on_right(frames: dict, meta: dict) -> bool:
+    """Whether the video shows red on its right: js/sitedata.js redOnRight, the same rule and the same numbers."""
+    pts = [(x, u) for t in (frames.get("tracks") or {}).values()
+           for x, u in list(zip(t.get("x") or [], t.get("u") or []))[::5] if x is not None and u is not None]
+    n = len(pts)
+    if n >= 200:
+        sx, su = sum(x for x, _ in pts), sum(u for _, u in pts)
+        vx, vu = n * sum(x * x for x, _ in pts) - sx * sx, n * sum(u * u for _, u in pts) - su * su
+        if vx > 0 and vu > 0:
+            r = (n * sum(x * u for x, u in pts) - sx * su) / math.sqrt(vx * vu)
+            if abs(r) >= 0.5:
+                return r > 0
+    return (meta.get("broadcast") or {}).get("bar_swap") is True
+
+
 def trench_passes(field: dict, x: list, y: list, st: str, a: int, b: int) -> list[tuple]:
     """Trench passes in frames a..b-1 of one track: (first frame index, frames under, detected share, lane)."""
     W = field["width"]
@@ -187,6 +202,9 @@ def build(match: str, types: dict | None = None) -> dict:
     # replay shows the match's final values from that last frame on. Only added when the site has it (as sitedata.js)
     if me.get("match_window"):
         out["match_window"] = me["match_window"]
+    # the side the video is filmed from (only written when red is on the right)
+    if red_on_right(fr, me):
+        out["red_right"] = True
     tba = me.get("tba") or {}
     off = {}
     for al in ("red", "blue"):

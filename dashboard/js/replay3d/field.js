@@ -1,6 +1,7 @@
 // The REBUILT (FRC 2026) field built from primitives. Field frame (metres) is used directly as the world frame:
-// x from the blue alliance wall (0) to the red wall (16.541), y across the field (0 = far guardrail as the broadcast
-// camera sees it), z up. Footprints come from the project's field.json (= src/frc_vision_scout/field_geometry.py);
+// x from the blue alliance wall (0) to the red wall (16.541), y across the field (0 = the far guardrail for a
+// broadcast camera that has red on its left, the near one with red on its right), z up.
+// Footprints come from the project's field.json (= src/frc_vision_scout/field_geometry.py);
 // heights and shapes from the 2026 game manual section 5, the official field drawings (2026 Field Dimension Drawings:
 // FE-2026 rev B sheets 4-6, HUB GE-26300 sheets 1-4, TRENCH GE-26200), the Field Manual (3.4.4.2: signs, lights, timer)
 // and the project's Blender model of the same field (experiments/synthetic/field_model.py, whose sources are listed in

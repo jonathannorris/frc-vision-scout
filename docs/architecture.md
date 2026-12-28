@@ -364,7 +364,9 @@ An experiment with the simulation in Blood (WebAssembly) was a little faster sti
 the data layout, so the replay stays plain JavaScript. The self-test passes in Chrome, Firefox and Safari's engine on a
 Mac; no real phone was tested. The page sends the replay whole video frames, 30 a second; since 25 Dec 2026 the replay
 runs its own time on between them and draws the robots on a lightly smoothed path (positions are saved to the
-centimetre), because a followed robot shook: it stood still in every other picture. The picture below is older.
+centimetre), because a followed robot shook: it stood still in every other picture. Since 27 Dec 2026 its Broadcast view
+looks from the side of the field the video is filmed from, read from the tracks: at 26 of 45 events red is on the right of
+the video, and the replay used to show those from the opposite side. The picture below is older.
 
 ![The 3D replay seen from a red driver station, Waterloo qualification 27](../experiments/replay3d/screenshots/52_station_red2_1280x720_qm27.png)
 

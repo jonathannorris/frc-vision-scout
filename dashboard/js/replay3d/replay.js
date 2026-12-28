@@ -596,6 +596,11 @@ export async function mount(rootEl, opts = {}) {
   if (dead) return handle;
   if (!m || !Number.isFinite(m.fps) || !Number.isFinite(m.frames) || !Number.isFinite(m.f0) || !m.tracks) return fail("the match data is not a replay file");
 
+  // the video's side of the field: +1 the camera stands past y = W (red on the left), -1 past y = 0 (red on the right:
+  // sitedata.js redOnRight). The Broadcast and Follow views, the key light and the score bar's order go by it
+  const side = m.red_right === true ? -1 : 1;
+  app.classList.toggle("redright", side < 0);
+
   let geo, D;
   try {
     geo = makeGeo(field);
@@ -722,8 +727,9 @@ export async function mount(rootEl, opts = {}) {
   scene.fog = new THREE.Fog(HALL, 30, 70);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
   camera.up.set(0, 0, 1);
-  // Light: an even hall light from above (hemisphere), one key light high over the audience side that casts the
-  // shadows, and the environment picture (look.js) for the metal and gloss parts and the robots
+  // Light: an even hall light from above (hemisphere), one key light high over the side of the
+  // video's camera (so the shadows fall away from it on either side) that casts the shadows, and the environment picture
+  // (look.js) for the metal and gloss parts and the robots
   try {
     const env = makeEnvironment(renderer);
     scene.environment = env.texture;
@@ -734,7 +740,7 @@ export async function mount(rootEl, opts = {}) {
   fill.position.set(0, 0, 1);                         // the floor is XY, even when looking from the other side
   scene.add(fill);
   const sun = new THREE.DirectionalLight(0xfff6ec, 2.7);
-  sun.position.set(L / 2 - 2.5, W / 2 + 4.5, 17);
+  sun.position.set(L / 2 - 2.5 * side, W / 2 + 4.5 * side, 17);
   sun.target.position.set(L / 2, W / 2, 0);
   sun.castShadow = true;
   const sm = small ? 1024 : 2048;
@@ -879,9 +885,9 @@ export async function mount(rootEl, opts = {}) {
     if (v) v.fov = fov;
     return v;
     function view0(name) {
-    if (name === "broadcast") {
+    if (name === "broadcast") {   // from the side the video is filmed from
       const r = Math.min(42, Math.max(9, ((L / 2 + 0.8) / th) * (asp > 1.9 ? 1.0 : 0.93)));
-      return { target: [L / 2, W / 2 + (portrait ? 0 : 0.4), 0], radius: r, az: Math.PI / 2, pol: portrait ? 0.72 : 0.98 };
+      return { target: [L / 2, W / 2 + (portrait ? 0 : 0.4 * side), 0], radius: r, az: side * Math.PI / 2, pol: portrait ? 0.72 : 0.98 };
     }
     if (name === "overview") {
       // a raised 3D view that fills the view: along the field when portrait, else like the broadcast view
@@ -976,7 +982,7 @@ export async function mount(rootEl, opts = {}) {
       if (!selected) select(present[0], "side");
       const s = selected;
       const p = drawnPose(s, t);
-      ctl.goTo({ target: [p.x, p.y, 0.3], radius: small ? 7 : 6, az: Math.PI / 2, pol: 0.92, fov: lensFov() }, dur); // from the audience side, high: never behind a wall
+      ctl.goTo({ target: [p.x, p.y, 0.3], radius: small ? 7 : 6, az: side * Math.PI / 2, pol: 0.92, fov: lensFov() }, dur); // from the video's side, high: never behind a wall
       ctl.setFollow(() => { const q = drawnPose(s, t); return new THREE.Vector3(q.x, q.y, 0.3); });
     } else {
       ctl.follow = null;
