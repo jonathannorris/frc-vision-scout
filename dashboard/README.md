@@ -437,6 +437,9 @@ match's, and "Real match" goes to The Blue Alliance. The bigger downloads (train
 **Train your own model** (after the script): the public training pictures of our models, `TRAINING` and `MORE_TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
 the public clip bucket ([docs/training-data.md](../docs/training-data.md)), not on the site.
 
+**How accurate is it?** (after the simulated matches): figures typed in as `ACCURACY` and `ACCURACY_SAYS` in `js/datapage.js`, which the text version uses too. A new
+measurement changes them together with [docs/status.md](../docs/status.md).
+
 **How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. One column
 for the home PC (RX 9070 XT, 85 matches of a whole event) and one for a Mac mini M4 (six matches, one at a time), both of 27 Dec 2026; the comment above `STEPS` says how they were measured.
 Above it: `EVENT_TIMES`, whole events on the home PC (31 s a match with the field camera only, 54 s for Waterloo with both alliance cameras), and `THEN_NOW`, the same five

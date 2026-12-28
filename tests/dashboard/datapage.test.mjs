@@ -75,7 +75,7 @@ test("the simulated matches: each has its still, video, data and score, and one 
 test("every title of the page is a link to itself, and the homepage's link leads to one of them", () => {
   const read = (f) => readFileSync(new URL(`../../dashboard/${f}`, import.meta.url), "utf8"), src = read("js/datapage.js");
   const slugs = [...src.matchAll(/\$\{title\("([^"]+)"/g)].map((m) => slug(m[1]));
-  assert.equal(slugs.length, 8); assert.equal(new Set(slugs).size, 8);
+  assert.equal(slugs.length, 9); assert.equal(new Set(slugs).size, 9);
   assert.ok(!/<h2[ >]/.test(src));
   const links = [...read("index.html").matchAll(/href="\/data#([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(links, ["how-long-a-match-takes"]); assert.ok(links.every((l) => slugs.includes(l)));
@@ -115,4 +115,12 @@ test("how long a match takes: whole events add up, and then against now is the 3
 test("the simulated matches link to their YouTube playlist", () => {
   assert.match(SIM_PLAYLIST, /^https:\/\/www\.youtube\.com\/playlist\?list=PL[\w-]+$/);
   assert.ok(readFileSync(new URL("../../dashboard/js/datapage.js", import.meta.url), "utf8").includes('href="${SIM_PLAYLIST}"'));
+});
+
+test("how accurate is it: the text and the table say the same, and the caveats are there", async () => {
+  const { ACCURACY, ACCURACY_SAYS: S } = await import("../../dashboard/js/datapage.js"), found = S.found.flat().join(" "), nine = Object.fromEntries(ACCURACY);
+  for (const v of ["91%", "97%", "98%", "2%", "52 of 54"]) { assert.ok(Object.values(nine).includes(v), v); assert.ok(found.includes(v), v); }
+  assert.match(found, /6 inches/); assert.equal(nine["Typical error in a robot's position"], "0.5 ft"); assert.match(found, /found 94 of 100/); assert.equal(nine["Scoring attempts found, with the right robot"], "94%");
+  assert.match(S.real[0], /less accurate/); assert.ok(ACCURACY.every((r) => r.length === 3)); assert.equal(slug("How accurate is it?"), "how-accurate-is-it");
+  for (const id of ["how-accurate-is-it", "before-you-use-it"]) assert.ok(readFileSync(new URL("../../dashboard/js/datapage.js", import.meta.url), "utf8").includes(`href="#${id}"`), id);
 });

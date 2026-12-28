@@ -12,7 +12,7 @@ import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
-import { PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
+import { ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
 import { about, infoOf, isAside, isInLine, isWorking, readQueue, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
 
@@ -268,6 +268,8 @@ async function data(x) {
     list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${x.site}/data/2026onnob_sf7m1/meta.json`,
       `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${x.site}/data/2026onnob_sf7m1/frames.json`,
       `\`field.json\`: the field's size, zones and structures: ${x.site}/data/field.json`, `The list of these ZIPs: ${x.site}/data/downloads/index.json`, "Units in the files: metres and metres per second."]),
+    "## How accurate is it?", ACCURACY_SAYS.how, list(ACCURACY_SAYS.found.map(([what, say]) => `${what}: ${say}`)), ACCURACY_SAYS.real.join(" "),
+    table(["Simulated matches", "9 unseen", "All 21"], ACCURACY), list(ACCURACY_SAYS.notes),
     "## Training pictures", "The pictures our models learned from, free to use for training. Software made the labels of the real ones, so some are wrong. The rights to the broadcast footage stay with its owners.",
     list([`Bumper numbers: ${int(TRAINING.real)} real pictures and ${int(TRAINING.rendered)} drawn in Blender. What each file holds: ${TRAINING.base}/README.md`, `Robots with boxes: ${int(MORE_TRAINING[0].pictures)} pictures, some of them drawn in Blender. What each file holds: ${MORE_TRAINING[0].base}/README.md`,
       `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`,
@@ -275,7 +277,7 @@ async function data(x) {
     "## Season files", list([`Averages of every team, by event and over the season: ${x.site}/data/season.json`, `Every robot in every match: ${x.site}/data/season_matches.json`, `The list of matches: ${x.site}/data/index.json`]),
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
-    "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "Some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
+    "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "In real matches some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
 }
 
 const soonOf = async (x) => waiting(await queueFile(x), { events: indexEvents(x.index) });

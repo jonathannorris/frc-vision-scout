@@ -55,6 +55,31 @@ export const EVENT_TIMES = [
 ];
 // The same five Waterloo matches one after the other on the home PC: 178 s a match with the pipeline of the morning of 23 Dec 2026, 54 s now.
 // [step, then, now], seconds of work a match; steps overlap, so they add up to more than the time a match.
+// "How accurate is it?": 21 simulated matches against their exact data, 28 Dec 2026, code c91d1441. Typed in, not generated: a new
+// measurement replaces the numbers here, in ACCURACY_SAYS and in docs/status.md. The nine were new to the software when they were measured.
+// What was measured: the nine, all 21
+export const ACCURACY = [
+  ["Typical error in a robot's position", "0.5 ft", "0.5 ft"],
+  ["Position within 1 foot", "91%", "91%"],
+  ["Time robots were detected", "97%", "97%"],
+  ["Right team number shown", "98%", "98%"],
+  ["No team number shown", "2%", "2%"],
+  ["Average error in a robot's fuel", "4 of 93", "5 of 113"],
+  ["True fuel inside the range we show", "52 of 54", "123 of 126"],
+  ["Scoring attempts found, with the right robot", "94%", "91%"],
+  ["Distance driven, measured too short by", "7%", "7%"],
+];
+export const ACCURACY_SAYS = {
+  how: "We drew matches on a computer, so we know exactly where every robot was and what it scored. Then we ran our software on the video. This is how it did on nine simulated matches it had never seen:",
+  found: [
+    ["Position", "Typically off by about 6 inches, and within 1 foot 91% of the time. Robots were detected 97% of the time."],
+    ["Team numbers", "The right number was shown 98% of the time, and no number 2% of the time. In these nine matches it never showed a wrong one."],
+    ["Fuel per robot", "Off by 4 on average, with about 93 scored per robot. The true number was inside the range we show for 52 of 54 robots."],
+    ["Scoring attempts", "It found 94 of 100 and gave them to the right robot. About 1 in 20 of the attempts it listed had not happened."],
+  ],
+  real: ["Expect real matches to be less accurate.", "More robots are hidden: in our data for the same nine matches as really played, robots were detected 92% of the time. In an earlier check on real video, with older software, the typical position error was 0.9 ft. Real bumper numbers are harder to read, so the software relies much more on how a robot looks, and this test hardly checks that."],
+  notes: ["The other 12 matches were partly used while building the software.", "Scoring attempts are from 8 of the 9 unseen matches and 20 of all 21. One unseen match has a single camera, so its attempts are not counted.", "In two of the nine the camera position had to be set by hand.", "Measured on December 28, 2026."],
+};
 export const THEN_NOW = [
   ["Read the bumper numbers", 81, 1.2],
   ["Find the robots and fuel", 48, 31],
@@ -216,7 +241,7 @@ export function simItem(r, event, label) {
     <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
 }
 // a title that is a link to itself, so that a part of the page can be shared: /data#spreadsheets. The homepage links to how-long-a-match-takes
-export const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+export const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "");
 const title = (text, tag = "h2", cls = "") => `<${tag} class="dt-title${cls && ` ${cls}`}" id="${slug(text)}"><a href="/data#${slug(text)}">${text}</a></${tag}>`;
 const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
 
@@ -258,6 +283,13 @@ export class DataView {
       </dl></details>
       <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 15 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
 ` : ""}
+      ${title("How accurate is it?")}
+      <p>${ACCURACY_SAYS.how}</p>
+      <ul class="dt-notes dt-found">${ACCURACY_SAYS.found.map(([what, t]) => `<li><b>${what}.</b> ${t}</li>`).join("")}</ul>
+      <p><b>${ACCURACY_SAYS.real[0]}</b> ${ACCURACY_SAYS.real[1]} <a href="#before-you-use-it">What to know before you use it</a></p>
+      <table class="dt-time" id="dtAccuracy"><thead><tr><th scope="col">Simulated matches</th><th scope="col">9 unseen</th><th scope="col">All 21</th></tr></thead><tbody>${ACCURACY.map(([what, a, b]) => `<tr><th scope="row">${what}</th><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody></table>
+      <ul class="dt-notes">${ACCURACY_SAYS.notes.map((t) => `<li>${t}</li>`).join("")}</ul>
+
       ${title("Spreadsheets")}
       <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
       <ul class="dt-list" id="dtSheets"></ul>
@@ -309,7 +341,7 @@ export class DataView {
       ${title("Before you use it")}
       <ul class="dt-notes">
         <li>Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.</li>
-        <li>Some team numbers are wrong. Most were read by software, not by a person.</li>
+        <li>In real matches some team numbers are wrong. Most were read by software, not by a person. <a href="#how-accurate-is-it">What we measured on simulated matches</a></li>
         <li>The numbers change: matches are being processed again with better software, event by event.</li>
         <li>Passes are not counted for each robot at present, so the spreadsheets have none.</li>
         <li>Official scores and team names come from <a href="https://www.thebluealliance.com/" target="_blank" rel="noopener">The Blue Alliance</a>.</li>

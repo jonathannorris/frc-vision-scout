@@ -74,7 +74,10 @@ test("one camera only: said from the match's own data, about the attempts only w
   const cam = (broadcast, note, launches) => cameraNote({ ...meta(launches), broadcast, alliance_views: { note } }), without = "layout without alliance views", full = { bar: "small", end_views: false, field_y0: 250 };
   assert.equal(cam(full, without), "One camera only: scoring attempts could not be counted, and robots behind the hub can be out of sight.");
   assert.equal(cam({ ...full, bar: "large_full_top" }, without, [row("R1", 60)]), "One camera only: robots behind the hub can be out of sight.");
-  assert.deepEqual([cam(null, undefined), cam({ bar: "small_top", end_views: false }, undefined), cam({ bar: "large", end_views: true }, without), cameraNote(meta())], ["", "", "", ""]);
+  // close views, but nothing counted: at St. Louis, Hartford and Durham (NH), and in single matches elsewhere; with one robot counted there is no note
+  const views = [[{ bar: "small_top", end_views: false }, undefined], [{ bar: "large", end_views: true }, without]], not = "Scoring attempts were not counted in this match.";
+  assert.deepEqual(views.map(([b, n]) => cam(b, n)), [not, not]); assert.deepEqual(views.map(([b, n]) => cam(b, n, [row("R1", 60)])), ["", ""]);
+  assert.deepEqual([cam(null, undefined), cameraNote(meta())], ["", ""]); // nothing known of the cameras
 });
 test("a possible no-show: one robot by itself, or an alliance in which it cannot be told which", () => {
   const m = (...d) => ({ robots: Object.fromEntries(SLOTS.map((s) => [s, { doubtful: d.includes(s) }])) });
