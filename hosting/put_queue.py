@@ -121,10 +121,16 @@ def main(argv=None) -> int:
     if not a.file:
         ap.error("no file: give its path or set FVS_QUEUE_FILE")
     try:
-        print(put(Path(a.file).expanduser().read_bytes(), a.dry_run))
-        return 0
+        data = Path(a.file).expanduser().read_bytes()
     except OSError as e:
         print(f"{KEY}: REFUSED, nothing uploaded: cannot read the file ({e.strerror})")
+        return 2
+    try:
+        print(put(data, a.dry_run))
+        return 0
+    except FileNotFoundError:                        # a scheduled job often has a short PATH
+        print(f"{KEY}: FAILED: neither wrangler nor npx is on the PATH")
+        return 1
     except Refused as e:
         print(f"{KEY}: REFUSED, nothing uploaded: {e}")
     except SystemExit as e:                          # sync.py's own stop: wrangler failed
