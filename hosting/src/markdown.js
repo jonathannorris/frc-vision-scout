@@ -132,9 +132,11 @@ async function events(x) {
 }
 
 async function event(x, ek) {
-  const info = EVENT.test(ek) ? indexEvents(x.index)[ek] : null;
-  if (!info) return null;
+  if (!EVENT.test(ek)) return null;
+  // an event still in the queue is not in the index, but its results file is there (hosting/queue_events.py)
+  const info = indexEvents(x.index)[ek] || { file: `tba/${ek}.json`, queued: true };
   const [ev, s] = await Promise.all([eventFile(x, ek, info), seasonFile(x, "season")]), e = { ...info, ...((ev && ev.event) || {}) }, tracked = indexMatches(x.index, ek), min = s ? minMatches(s) : 3;
+  if (info.queued && !ev) return null;
   const names = (ev && ev.teams) || {}, teams = new Set([...Object.keys(names), ...tracked.flatMap((m) => Object.values(m.teams)).filter(Boolean)]), rows = [];
   let at = 0;
   if (s) for (const team of [...teams].sort((a, b) => a - b)) { const p = seasonTeam(s, team, at); if (p) { at = p.at; if (p.v.events[ek]) rows.push({ team, s: p.v.events[ek] }); } }
@@ -147,7 +149,7 @@ async function event(x, ek) {
   return page(`# ${t(e.name || ek)}`,
     `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${x.site}/data/downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
-    "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : "No tracked matches at this event.",
+    "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : info.queued ? `This event is waiting to be processed: ${x.site}/queue` : "No tracked matches at this event.",
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
       rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1),
         ...(ranked ? (rank[team] ? [rank[team].rank, `${rank[team].wins}–${rank[team].losses}–${rank[team].ties}`] : ["–", "–"]) : []), ...(epa ? [dash((v.sb || {}).epa, 1)] : [])])),

@@ -270,6 +270,31 @@ The event's row and the totals in the docs go on a branch, for the main session 
   At about 2.1 MB a match that is 9.4 GB for 4,613 matches (28 Dec 2026), and 2.1 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
+## The processing queue
+
+`/queue` shows which events are waiting to be processed. Its data, `/data/queue.json`, is made and uploaded every hour, apart from
+everything else:
+
+```sh
+python3 hosting/put_queue.py path/to/queue.json      # or set FVS_QUEUE_FILE; --dry-run uploads nothing
+```
+
+- It uploads that one object, asks nothing, prints one line and takes a few seconds. Exit 0: online (or already the same). 2: refused. 1: Cloudflare or
+  the login failed. It never deletes.
+- Refused: a file that is not valid or fails the privacy check, one older than the copy online, and one with fewer than 100 events in the
+  queue when the missing ones are not on the site either (a broken run). Events that go live leave the queue, so it may shrink to nothing.
+- The page asks for it without `?v=`. A browser keeps it for 5 minutes, and so does Cloudflare.
+- `sync.py` passes over it: a `queue.json` in `data/dashboard` is only for the local server, and the one online is never replaced or deleted.
+
+The page of an event in the queue takes its teams, schedule, results and rankings from `/data/tba/<event>.json`, the same file a processed event has:
+
+```sh
+.venv/bin/python hosting/queue_events.py path/to/queue.json      # writes data/dashboard/tba/<event>.json; then sync.py
+```
+
+It uses The Blue Alliance's cached answers and asks only for what is missing. An event without teams or matches gets no file. These events are not in
+`index.json`, so they are in no count. `add_event.py` replaces the file when the event goes live.
+
 ## Roll back
 
 - **Site code:** `cd hosting && wrangler rollback` (previous version), or `wrangler versions list` and
@@ -385,6 +410,8 @@ hosting/migrations/      D1 schema of the review comments (frc-review-notes)
 hosting/review_comments.py  read the review comments back (reads ../.review_key, never prints it)
 hosting/build.py         dashboard/ -> public/ (allowlist) and public/_headers
 hosting/sync.py          privacy check and upload of data/dashboard/ (tests/test_hosting_sync.py)
+hosting/put_queue.py     upload the processing queue, /data/queue.json, every hour (tests/test_hosting_queue.py)
+hosting/queue_events.py  results files of the events in the queue
 hosting/add_event.py     copy a finished event from the batch PC (or named matches from a folder), write its event file, rebuild the index
 hosting/public/          build output (generated; do not edit)
 ```

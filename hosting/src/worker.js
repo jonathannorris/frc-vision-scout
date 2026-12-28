@@ -13,7 +13,7 @@
 //     it in the address bar): only a login in front of the site (Cloudflare Access) would.
 //   - Responses are kept in Cloudflare's cache (Cache API), so R2 is read only when the cache at that location does
 //     not have the file. Lifetimes: index.json 60 s; a URL with ?v=<export time> names one export of a file and is
-//     kept for a year; anything else 5 minutes.
+//     kept for a year; anything else 5 minutes (queue.json, the processing queue, too: it is new every hour and has no version).
 
 import { API_PREFIX, reviewApi } from "./review_api.js";
 import { MD_PREFIX, markdownPage } from "./markdown.js";
@@ -21,7 +21,7 @@ import { MD_PREFIX, markdownPage } from "./markdown.js";
 // The JSON files served: the site's own, each kind named, and nothing else. The bucket also holds things that are not the
 // site's (the video downloader's, under frc-<year>/), so a name that merely ends in .json is not enough. A new kind of file
 // goes in here and in hosting/sync.py, which refuses to upload what this does not serve.
-const KEY_RE = /^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+\/(?:meta|frames)\.json|(?:tba|statbotics|library)\/\d{4}[a-z0-9]{2,12}\.json|statbotics\/season_\d{4}\.json|library\/index\.json|replay3d\/team_types\.json|downloads\/index\.json)$/;
+const KEY_RE = /^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+\/(?:meta|frames)\.json|(?:tba|statbotics|library)\/\d{4}[a-z0-9]{2,12}\.json|statbotics\/season_\d{4}\.json|library\/index\.json|replay3d\/team_types\.json|downloads\/index\.json)$/;
 // files served that are not JSON: library/<event>/<team>/<name>.jpg (robot photos, #/training)
 const PHOTO_RE = /^library\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$/;
 // the Data page's downloads: downloads/<event>.zip, at that depth only (downloads/index.json lists them)

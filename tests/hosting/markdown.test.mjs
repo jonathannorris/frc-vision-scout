@@ -67,6 +67,14 @@ test("unknown pages are a 404 in markdown, and say nothing of what they are", as
   assert.deepEqual(hidden.asked, ["index.json"]);
 });
 
+test("an event still in the queue has its results file and nothing tracked", async () => {
+  const S = site((k) => { const v = k === "tba/2026bb.json" ? { event: { name: "Bb Regional" }, teams: { 1: { nickname: "One" } }, matches: [{ key: "2026bb_qm1", comp_level: "qm", set: 1, number: 1, label: "Qual 1", played: true, red: { teams: [1, 2, 3], score: 5 }, blue: { teams: [4, 5, 6], score: 4 }, winner: "red" }], rankings: null } : small[k]; return v && JSON.stringify(v); });
+  const r = await S.ask("/event/2026bb"), s = await r.text();
+  assert.equal(r.status, 200);
+  for (const want of ["# Bb Regional", "0 of 1 matches tracked.", `${SITE}/queue`, "Qual 1 (no replay)"]) assert.ok(s.includes(want), want);
+  assert.doesNotMatch(s, /undefined|NaN|null/);
+});
+
 test("the tabs of a page are the same text; a name cannot be markup; not known is a dash, never 0", async () => {
   const S = mini(), a = await (await S.ask("/team/1")).text();
   for (const p of ["/team/1/", "/team/1/auto", "/team/1/matches"]) assert.equal(await (await S.ask(p)).text(), a, p);
