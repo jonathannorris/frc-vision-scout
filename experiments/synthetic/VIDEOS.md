@@ -41,10 +41,10 @@ people, robot lights and the broadcast's own clock.
 |---|---|---|---|---|
 | 26 Dec | 2025 Ontario provincials, final 1 | 1920 x 1080 | [sim_2025oncmp_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_dec27_broadcast_1080p.mp4) | 74.2 |
 | 26 Dec | 2025 Ontario provincials, final 2 | 1920 x 1080 | [sim_2025oncmp_f1m2_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_dec27_broadcast_1080p.mp4) | 75.7 |
-| 26 Dec | 2025 Houston, Einstein, final 1 | 1920 x 1080 | [sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4) | 64.8 |
+| 26 Dec | 2025 Championship, Einstein, final 1 | 1920 x 1080 | [sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4) | 64.8 |
 | 26 Dec | 2024 Ontario provincials, final 1 | 1920 x 1080 | [sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4) | 114.8 |
 | 26 Dec | 2024 Ontario provincials, final 2 | 1920 x 1080 | [sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4) | 115.6 |
-| 25 Dec | 2024 Houston, Einstein, final 1 | 1920 x 1080 | [sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | 96.1 |
+| 25 Dec | 2024 Championship, Einstein, final 1 | 1920 x 1080 | [sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | 96.1 |
 
 Earlier versions of three of them stay up, replaced by the ones above: `sim_2024oncmp_f1m1_dec25_broadcast_1080p.mp4` and `sim_2025oncmp_f1m2_dec26_broadcast_1080p.mp4` (some robots
 faced the wrong way) and `sim_2025oncmp_f1m1_dec25_broadcast_1080p.mp4` (older hall and light). Also replaced: `sim_2024oncmp_f1m1_dec26_broadcast_1080p.mp4` and
@@ -54,7 +54,7 @@ faced the wrong way) and `sim_2025oncmp_f1m1_dec25_broadcast_1080p.mp4` (older h
 
 ## The fifteen matches in the new look (22 December)
 
-Twelve matches drawn again (one for every Ontario district event, two of the Ontario provincials and two of Houston) and three new ones (the first
+Twelve matches drawn again (one for every Ontario district event, two of the Ontario provincials and two of the FIRST Championship) and three new ones (the first
 three rows), with modelled people, the third realism pass and robots steadied in all three cameras. Whole broadcast frame, whole match, exact truth. Qualification 75 in the same look is render 8 below.
 
 The exact data of these fifteen matches and of four older ones (qualification 75, provincials Technology qualification 3, McMaster qualification 22, North Bay
@@ -71,13 +71,13 @@ the same address as the videos, named sim_2026onham_qm59_data.zip and so on.
 | 22 Dec | Humber, qualification 48 | 1920 x 1080 | [sim_2026ontor_qm48_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_dec22_broadcast_1080p.mp4) | 51.6 |
 | 22 Dec | Durham, qualification 55 | 1920 x 1080 | [sim_2026onosh_qm55_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_dec22_broadcast_1080p.mp4) | 40.6 |
 | 22 Dec | Waterloo, qualification 10 | 1920 x 1080 | [sim_2026onwat_qm10_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_dec22_broadcast_1080p.mp4) | 48.5 |
-| 22 Dec | Windsor, qualification 61 | 1920 x 1080 | [sim_2026onwin_qm61_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_dec22_broadcast_1080p.mp4) | 44.4 |
+| 22 Dec | Windsor Essex, qualification 61 | 1920 x 1080 | [sim_2026onwin_qm61_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_dec22_broadcast_1080p.mp4) | 44.4 |
 | 22 Dec | Georgian, qualification 46 | 1920 x 1080 | [sim_2026onbar_qm46_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_dec22_broadcast_1080p.mp4) | 40.4 |
 | 22 Dec | Niagara, qualification 7 | 1920 x 1080 | [sim_2026onwel_qm7_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_dec22_broadcast_1080p.mp4) | 42.0 |
 | 22 Dec | Ontario provincials, Science division, qualification 60 | 1920 x 1080 | [sim_2026oncmp1_qm60_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_dec22_broadcast_1080p.mp4) | 74.2 |
 | 22 Dec | Ontario provincials, final 1 | 1920 x 1080 | [sim_2026oncmp_f1m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_dec22_broadcast_1080p.mp4) | 74.1 |
-| 22 Dec | Houston, Daly division, qualification 45 | 1920 x 1080 | [sim_2026dal_qm45_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_dec22_broadcast_1080p.mp4) | 90.5 |
-| 22 Dec | Houston, Einstein, semifinal 5 | 1920 x 1080 | [sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4) | 120.8 |
+| 22 Dec | Championship, Daly division, qualification 45 | 1920 x 1080 | [sim_2026dal_qm45_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_dec22_broadcast_1080p.mp4) | 90.5 |
+| 22 Dec | Championship, Einstein, semifinal 5 | 1920 x 1080 | [sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4) | 120.8 |
 
 ## Simulated matches: bumper reader against visual matcher (truth known)
 
@@ -106,12 +106,12 @@ Speeds in ft/s; box sizes, speeds and fuel marks are the reader side's. 30 fps, 
 
 | Date | Simulated match | What | B wrong | V wrong | Named differently | Listed stretches | Size | File | MB |
 |---|---|---|---|---|---|---|---|---|---|
-| 18 Dec | Barrie camera, qualification 46 | Barrie qualification 46 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.1 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onbar_qm46_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_compare_1080p.mp4) | 73.7 |
-| 18 Dec | Toronto camera, qualification 48 | Toronto qualification 48 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026ontor_qm48_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_compare_1080p.mp4) | 76.4 |
+| 18 Dec | Georgian camera, qualification 46 | Georgian qualification 46 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.1 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onbar_qm46_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_compare_1080p.mp4) | 73.7 |
+| 18 Dec | Humber camera, qualification 48 | Humber qualification 48 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026ontor_qm48_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_compare_1080p.mp4) | 76.4 |
 | 18 Dec | McMaster camera, qualification 47 (render 2) | McMaster qualification 47 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onham_qm47_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_compare_1080p.mp4) | 69.6 |
-| 18 Dec | Welland camera, qualification 7 | Welland qualification 7 (simulated): bumper reader against visual matcher, marked by truth | 7.3 s | 4.4 s | 14.7 s | 5 | 1920 x 1080 | [sim_2026onwel_qm7_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_compare_1080p.mp4) | 74.9 |
+| 18 Dec | Niagara camera, qualification 7 | Niagara qualification 7 (simulated): bumper reader against visual matcher, marked by truth | 7.3 s | 4.4 s | 14.7 s | 5 | 1920 x 1080 | [sim_2026onwel_qm7_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_compare_1080p.mp4) | 74.9 |
 | 18 Dec | Provincials Technology division camera, qualification 3 | Ontario provincials, Technology division, qualification 3 (simulated): bumper reader against visual matcher, marked by truth | 2.2 s | 3.6 s | 4.2 s | 3 | 1920 x 1080 | [sim_2026oncmp2_qm3_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_compare_1080p.mp4) | 64.5 |
-| 18 Dec | Windsor camera, qualification 61 | Windsor qualification 61 (simulated): bumper reader against visual matcher, marked by truth | 2.3 s | 0.0 s | 2.2 s | 2 | 1920 x 1080 | [sim_2026onwin_qm61_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_compare_1080p.mp4) | 70.9 |
+| 18 Dec | Windsor Essex camera, qualification 61 | Windsor Essex qualification 61 (simulated): bumper reader against visual matcher, marked by truth | 2.3 s | 0.0 s | 2.2 s | 2 | 1920 x 1080 | [sim_2026onwin_qm61_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_compare_1080p.mp4) | 70.9 |
 | 18 Dec | Provincials Science division camera, qualification 60 | Ontario provincials, Science division, qualification 60 (simulated): bumper reader against visual matcher, marked by truth | 2.0 s | 11.8 s | 17.3 s | 6 | 1920 x 1080 | [sim_2026oncmp1_qm60_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_compare_1080p.mp4) | 75.5 |
 | 18 Dec | Provincials final camera, final 1 | Ontario provincials final 1 (simulated): bumper reader against visual matcher, marked by truth | 3.2 s | 2.0 s | 1.0 s | 1 | 1920 x 1080 | [sim_2026oncmp_f1m1_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4) | 80.4 |
 | 18 Dec | Waterloo camera, qualification 10 (render 2) | Waterloo qualification 10 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onwat_qm10_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_compare_1080p.mp4) | 64.2 |
@@ -585,46 +585,46 @@ second (counts down evenly).
 | 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm3_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field.mp4) | 22.3 |
 | 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm3_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field_1280w.mp4) | 17.6 |
 
-## Whole match: 2026onwin_qm61, Windsor camera (2 min 36 s, 4,688 frames, 30 frames a second)
+## Whole match: 2026onwin_qm61, Windsor Essex camera (2 min 36 s, 4,688 frames, 30 frames a second)
 
-From the batch of 18 December. The real match's tracks driven through Windsor's stored camera (fitted on qualification
+From the batch of 18 December. The real match's tracks driven through Windsor Essex's stored camera (fitted on qualification
 24), high and side-on, with scripted scoring. A short recording: the real match's video stops with 0:09 on the
 clock, so this simulated match ends there too and the last 9 seconds of the match are missing; the bar shows 0:09 for
 its last 14 frames. That is where the recording ends, not a fault in the clock, which counts down evenly before it.
-Known limits: the surroundings are the arena backdrop (whether Windsor's real venue looks like it was not checked);
-the two hub views use the Ontario provincials' hub-camera fit, because Windsor has none of its own. In the frames
+Known limits: the surroundings are the arena backdrop (whether Windsor Essex's real venue looks like it was not checked);
+the two hub views use the Ontario provincials' hub-camera fit, because Windsor Essex has none of its own. In the frames
 looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame count, size, length and
 frame rate of all four videos, eight frames of the broadcast video and its clock once a second.
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 18 Dec | Render 1, whole broadcast frame through Windsor's own camera (high, side-on), arena surroundings, ends at 0:09: 645 robot scoring attempts, 394 scored, 251 missed, 107 passes, 45 human-player throws | 1920 x 1080 | [sim_2026onwin_qm61_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_1080p.mp4) | 57.0 |
+| 18 Dec | Render 1, whole broadcast frame through Windsor Essex's own camera (high, side-on), arena surroundings, ends at 0:09: 645 robot scoring attempts, 394 scored, 251 missed, 107 passes, 45 human-player throws | 1920 x 1080 | [sim_2026onwin_qm61_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_1080p.mp4) | 57.0 |
 | 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwin_qm61_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_720p.mp4) | 30.8 |
 | 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwin_qm61_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field.mp4) | 25.4 |
 | 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onwin_qm61_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field_1280w.mp4) | 20.0 |
 
-## Whole match: 2026onwel_qm7, Welland camera (2 min 45 s, 4,944 frames, 30 frames a second)
+## Whole match: 2026onwel_qm7, Niagara camera (2 min 45 s, 4,944 frames, 30 frames a second)
 
-From the batch of 18 December. The real match's tracks driven through Welland's stored camera (fitted on qualification
+From the batch of 18 December. The real match's tracks driven through Niagara's stored camera (fitted on qualification
 22), side-on from further back, with people at the field edge in front, and scripted scoring. Known limits: the
-surroundings are the arena backdrop, though Welland's real venue looks different; the two hub views use the Ontario
-provincials' hub-camera fit, because Welland has none of its own. In the frames looked at, neither fuel counter ran
+surroundings are the arena backdrop, though Niagara's real venue looks different; the two hub views use the Ontario
+provincials' hub-camera fit, because Niagara has none of its own. In the frames looked at, neither fuel counter ran
 past its target. Checked by Claude, not by a person: frame count, size, length and frame rate of all four videos, eight
 frames of the broadcast video and its clock once a second (counts down evenly).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 18 Dec | Render 1, whole broadcast frame through Welland's own camera (side-on, from further back), arena surroundings: 681 robot scoring attempts, 375 scored, 306 missed, 72 passes, 78 human-player throws | 1920 x 1080 | [sim_2026onwel_qm7_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_broadcast_1080p.mp4) | 58.7 |
+| 18 Dec | Render 1, whole broadcast frame through Niagara's own camera (side-on, from further back), arena surroundings: 681 robot scoring attempts, 375 scored, 306 missed, 72 passes, 78 human-player throws | 1920 x 1080 | [sim_2026onwel_qm7_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_broadcast_1080p.mp4) | 58.7 |
 | 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwel_qm7_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_broadcast_720p.mp4) | 31.5 |
 | 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwel_qm7_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_field.mp4) | 26.3 |
 | 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onwel_qm7_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_field_1280w.mp4) | 20.7 |
 
-## Whole match: 2026onbar_qm46, Barrie camera (2 min 45 s, 4,937 frames, 30 frames a second)
+## Whole match: 2026onbar_qm46, Georgian camera (2 min 45 s, 4,937 frames, 30 frames a second)
 
-From the batch of 18 December (one simulated match per event camera). The real match's tracks driven through Barrie's
+From the batch of 18 December (one simulated match per event camera). The real match's tracks driven through Georgian's
 stored camera (fitted on qualification 23), side-on, with scripted scoring. Known limits: the surroundings are the
-arena backdrop, though Barrie's real venue looks different; the two hub views use the Ontario provincials' hub-camera
-fit, because Barrie has none of its own; the plan gave no passes (the planner passes only from more than 21 ft from
+arena backdrop, though Georgian's real venue looks different; the two hub views use the Ontario provincials' hub-camera
+fit, because Georgian has none of its own; the plan gave no passes (the planner passes only from more than 21 ft from
 its hub with at least six pieces of fuel on board). The blue fuel counter runs past its target: it reads 103 / 100 at 1:45 and
 194 / 100 at 0:25, and turns to 360 only at about 0:10, when the real match's target did. Checked by Claude, not by a
 person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock
@@ -632,23 +632,23 @@ once a second (counts down evenly).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 18 Dec | Render 1, whole broadcast frame through Barrie's own camera (side-on), arena surroundings: 788 robot scoring attempts, 478 scored, 310 missed, 0 passes, 112 human-player throws | 1920 x 1080 | [sim_2026onbar_qm46_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_broadcast_1080p.mp4) | 58.9 |
+| 18 Dec | Render 1, whole broadcast frame through Georgian's own camera (side-on), arena surroundings: 788 robot scoring attempts, 478 scored, 310 missed, 0 passes, 112 human-player throws | 1920 x 1080 | [sim_2026onbar_qm46_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_broadcast_1080p.mp4) | 58.9 |
 | 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onbar_qm46_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_broadcast_720p.mp4) | 31.5 |
 | 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onbar_qm46_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_field.mp4) | 26.5 |
 | 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onbar_qm46_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_field_1280w.mp4) | 20.6 |
 
-## Whole match: 2026ontor_qm48, Toronto camera (2 min 45 s, 4,938 frames, 30 frames a second)
+## Whole match: 2026ontor_qm48, Humber camera (2 min 45 s, 4,938 frames, 30 frames a second)
 
-From the batch of 18 December. The real match's tracks driven through Toronto's stored camera (fitted on qualification
+From the batch of 18 December. The real match's tracks driven through Humber's stored camera (fitted on qualification
 23), closer and side-on, with scripted scoring. Known limits: the surroundings are the arena backdrop, though
-Toronto's real venue looks different; the two hub views use the Ontario provincials' hub-camera fit, because Toronto
+Humber's real venue looks different; the two hub views use the Ontario provincials' hub-camera fit, because Humber
 has none of its own. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a
 person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock
 once a second (counts down evenly).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 18 Dec | Render 1, whole broadcast frame through Toronto's own camera (closer, side-on), arena surroundings: 733 robot scoring attempts, 419 scored, 314 missed, 58 passes, 48 human-player throws | 1920 x 1080 | [sim_2026ontor_qm48_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_broadcast_1080p.mp4) | 59.7 |
+| 18 Dec | Render 1, whole broadcast frame through Humber's own camera (closer, side-on), arena surroundings: 733 robot scoring attempts, 419 scored, 314 missed, 58 passes, 48 human-player throws | 1920 x 1080 | [sim_2026ontor_qm48_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_broadcast_1080p.mp4) | 59.7 |
 | 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026ontor_qm48_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_broadcast_720p.mp4) | 32.2 |
 | 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026ontor_qm48_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_field.mp4) | 27.6 |
 | 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026ontor_qm48_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_field_1280w.mp4) | 21.4 |
@@ -873,9 +873,9 @@ one stills sheet and one frame of a 20 s clip per match looked at. Known weak po
 plain backgrounds in some alliance camera pictures, several robot pairs that look alike, the provincials final's
 winner reversed, no climbs at Einstein. A render fault found after upload: every piece of fuel on the floor
 was drawn black in the field picture of Georgian qualification 46 for frames 3564 to 3575, of McMaster
-qualification 47 for frames 3990 to 3994 and 4882 to 4894, and of Windsor qualification 61 for frames 4458 and 4459
+qualification 47 for frames 3990 to 3994 and 4882 to 4894, and of Windsor Essex qualification 61 for frames 4458 and 4459
 (32 frames in three matches; none in the other nine by a scan of every frame). Those three were corrected on
-21 December (`_r2` in the name; Georgian and McMaster rendered again in full, Windsor's last 782 frames): the rows
+21 December (`_r2` in the name; Georgian and McMaster rendered again in full, Windsor Essex's last 782 frames): the rows
 below link the corrected videos. The truth, labels and masks in their packages are byte-identical to the first
 versions. Checked by Claude on the corrected videos: every frame of the three field pictures scanned for a sudden
 loss of yellow (largest drop 6.5%; the old fault is a 93% drop), nine frames looked at, the packages' full truth
@@ -887,7 +887,7 @@ The ten Ontario matches were rendered again on the afternoon of 21 December to c
 alliance-camera pictures and all truth files were kept: in each new `broadcast.mp4` the alliance-camera windows are
 taken from the earlier video (encoded a second time; the agent measured 43.4 to 46.6 dB against the earlier
 windows), the rest is composed fresh. Made by a Codex agent on two rented RTX 4090 machines, every worker recorded
-as `CYCLES:OPTIX`. The black-fuel fault came back in five of the ten renders (Waterloo 37 frames, Windsor 38,
+as `CYCLES:OPTIX`. The black-fuel fault came back in five of the ten renders (Waterloo 37 frames, Windsor Essex 38,
 Humber 59, provincials Science 18 and Final 1 five); the guard caught each and the agent rendered those stretches
 again before finishing. Checked by Claude on all ten new packages: zip test, same member names and order as the
 package each replaces with only `broadcast.mp4`, `frames.mp4`, the matcher crops, `README.txt` and `SHA256SUMS`
@@ -911,7 +911,7 @@ after this one).
 | 21 Dec | Humber | Qualification 48 | 4,938 | 302–246 | 281–220 | 1920 x 1080 | [sim_2026ontor_qm48_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_s16_1080p.mp4) | 52.3 | [YouTube](https://www.youtube.com/watch?v=IxGBsgKpUCM) |
 | 21 Dec | Durham | Qualification 55 | 4,932 | 231–253 | 205–242 | 1920 x 1080 | [sim_2026onosh_qm55_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_s16_1080p.mp4) | 42.3 | [YouTube](https://www.youtube.com/watch?v=9i1aTucX8yw) |
 | 21 Dec | Waterloo | Qualification 10 | 4,933 | 103–406 | 117–439 | 1920 x 1080 | [sim_2026onwat_qm10_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_s16_1080p.mp4) | 51.3 | [YouTube](https://www.youtube.com/watch?v=QKNhqpfIC3s) |
-| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4) | 46.9 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Windsor Essex | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4) | 46.9 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
 | 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_s16_1080p.mp4) | 41.6 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
 | 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4) | 45.4 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4) | 76.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
@@ -925,7 +925,7 @@ First versions of three events13 matches, replaced on 21 December by the correct
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
 |---|---|---|---|---|---|---|---|---|---|
 | 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4) | 57.3 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
-| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Windsor Essex | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
 | 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4) | 43.5 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
 
 Replaced on 21 December by the stall-cut redraws above (the `_v6` plain overlays of five provincials matches, drawn
@@ -969,7 +969,7 @@ photo library, no visual matcher. Drawn on the home PC by `pc/overlay_s16_sim.sh
 The naming figures are shares of the robot-seconds the tracker showed, scored against the exact truth by the main session
 (`tables/tags_exports.csv`), not recounted here. Over the ten: right 80.5% to 92.2%, wrong 0.21% to 0.01%,
 unknown 19.0% to 7.7%. The fit was developed on these same renders, so this is not an independent test. Wrong names
-left: Windsor 0.6 s, North Bay 0.1 s. Daly and Einstein did not change; their files are in the set below. Checked by
+left: Windsor Essex 0.6 s, North Bay 0.1 s. Daly and Einstein did not change; their files are in the set below. Checked by
 Claude: frame count of each video against its source, bucket sizes against the NAS copies, one frame of each looked at.
 On the NAS under `FRC Match Tracker Data/overlay_sim_s16_tags_20261222/`.
 
@@ -980,7 +980,7 @@ On the NAS under `FRC Match Tracker Data/overlay_sim_s16_tags_20261222/`.
 | 22 Dec | Humber | Qualification 48 | 958 | 97.7% | 97.9% | 0.0% | 2.1% | 1920 x 1080 | [overlay_2026simtor_qm48_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_tags_1080p.mp4) | 48.3 |
 | 22 Dec | Durham | Qualification 55 | 963 | 24.1% | 97.7% | 0.0% | 2.3% | 1920 x 1080 | [overlay_2026simosh_qm55_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_tags_1080p.mp4) | 36.1 |
 | 22 Dec | Waterloo | Qualification 10 | 946 | 93.7% | 97.3% | 0.0% | 2.7% | 1920 x 1080 | [overlay_2026simwat_qm10_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_tags_1080p.mp4) | 50.1 |
-| 22 Dec | Windsor | Qualification 61 | 890 | 84.4% | 90.2% | 0.1% | 9.3% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_tags_1080p.mp4) | 46.6 |
+| 22 Dec | Windsor Essex | Qualification 61 | 890 | 84.4% | 90.2% | 0.1% | 9.3% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_tags_1080p.mp4) | 46.6 |
 | 22 Dec | Georgian | Qualification 46 | 957 | 93.9% | 94.0% | 0.0% | 6.0% | 1920 x 1080 | [overlay_2026simbar_qm46_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_tags_1080p.mp4) | 43.0 |
 | 22 Dec | Niagara | Qualification 7 | 955 | 87.1% | 93.5% | 0.0% | 6.4% | 1920 x 1080 | [overlay_2026simwel_qm7_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_tags_1080p.mp4) | 49.3 |
 | 22 Dec | Ontario provincials, Science division | Qualification 60 | 937 | 75.6% | 84.2% | 0.0% | 15.8% | 1920 x 1080 | [overlay_2026simcmp1_qm60_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_tags_1080p.mp4) | 64.2 |
@@ -1008,7 +1008,7 @@ bucket sizes against the NAS copies, one frame of each looked at. On the NAS und
 | 21 Dec | Humber | Qualification 48 | 954 | 97.7% | 0.0% | 2.3% | 1920 x 1080 | [overlay_2026simtor_qm48_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_rules2_1080p.mp4) | 48.3 |
 | 21 Dec | Durham | Qualification 55 | 964 | 24.1% | 0.0% | 74.5% | 1920 x 1080 | [overlay_2026simosh_qm55_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_rules2_1080p.mp4) | 35.1 |
 | 21 Dec | Waterloo | Qualification 10 | 931 | 93.7% | 0.0% | 6.0% | 1920 x 1080 | [overlay_2026simwat_qm10_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_rules2_1080p.mp4) | 49.9 |
-| 21 Dec | Windsor | Qualification 61 | 891 | 84.4% | 0.1% | 15.0% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_rules2_1080p.mp4) | 46.6 |
+| 21 Dec | Windsor Essex | Qualification 61 | 891 | 84.4% | 0.1% | 15.0% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_rules2_1080p.mp4) | 46.6 |
 | 21 Dec | Georgian | Qualification 46 | 957 | 93.9% | 0.0% | 6.1% | 1920 x 1080 | [overlay_2026simbar_qm46_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_rules2_1080p.mp4) | 43.0 |
 | 21 Dec | Niagara | Qualification 7 | 954 | 87.1% | 1.5% | 11.4% | 1920 x 1080 | [overlay_2026simwel_qm7_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_rules2_1080p.mp4) | 49.2 |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 933 | 75.6% | 0.5% | 23.8% | 1920 x 1080 | [overlay_2026simcmp1_qm60_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_rules2_1080p.mp4) | 63.9 |
@@ -1027,7 +1027,7 @@ copies under `FRC Match Tracker Data/overlay_sim_s16_20261221/`:
 | 21 Dec | Humber | Qualification 48 | 954 | 96.2% | 0.0% | 3.8% | 1920 x 1080 | [overlay_2026simtor_qm48_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_1080p.mp4) | 48.3 |
 | 21 Dec | Durham | Qualification 55 | 964 | 65.0% | 16.2% | 17.4% | 1920 x 1080 | [overlay_2026simosh_qm55_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_1080p.mp4) | 35.8 |
 | 21 Dec | Waterloo | Qualification 10 | 931 | 94.3% | 0.0% | 5.4% | 1920 x 1080 | [overlay_2026simwat_qm10_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_1080p.mp4) | 49.9 |
-| 21 Dec | Windsor | Qualification 61 | 891 | 78.2% | 0.1% | 21.3% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_1080p.mp4) | 46.6 |
+| 21 Dec | Windsor Essex | Qualification 61 | 891 | 78.2% | 0.1% | 21.3% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_1080p.mp4) | 46.6 |
 | 21 Dec | Georgian | Qualification 46 | 957 | 95.0% | 0.0% | 4.9% | 1920 x 1080 | [overlay_2026simbar_qm46_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_1080p.mp4) | 43.1 |
 | 21 Dec | Niagara | Qualification 7 | 954 | 86.8% | 1.5% | 11.7% | 1920 x 1080 | [overlay_2026simwel_qm7_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_1080p.mp4) | 49.2 |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 933 | 74.4% | 0.8% | 24.8% | 1920 x 1080 | [overlay_2026simcmp1_qm60_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_1080p.mp4) | 64.0 |
@@ -1044,7 +1044,7 @@ picture with 8 samples and no steadying filter):
 | 21 Dec | Humber | Qualification 48 | 4,938 | 302–246 | 281–220 | 1920 x 1080 | [sim_2026ontor_qm48_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4) | 54.5 | [YouTube](https://www.youtube.com/watch?v=IxGBsgKpUCM) |
 | 21 Dec | Durham | Qualification 55 | 4,932 | 231–253 | 205–242 | 1920 x 1080 | [sim_2026onosh_qm55_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4) | 44.3 | [YouTube](https://www.youtube.com/watch?v=9i1aTucX8yw) |
 | 21 Dec | Waterloo | Qualification 10 | 4,933 | 103–406 | 117–439 | 1920 x 1080 | [sim_2026onwat_qm10_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4) | 53.7 | [YouTube](https://www.youtube.com/watch?v=QKNhqpfIC3s) |
-| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Windsor Essex | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
 | 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4) | 43.4 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
 | 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4) | 47.2 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4) | 79.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
