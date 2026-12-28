@@ -5,7 +5,8 @@ buzzer the broadcast shows the match's results with AUTO FUEL and TELEOP FUEL pe
 
 A screen is taken only when all of this holds (read(), agrees()):
   * the white and grey rows and the red and blue head are where the screen has them, not half faded;
-  * for both alliances the five numbers add up to the big score;
+  * for both alliances the five numbers add up to the big score. One may have the score 0 with fuel in its rows: a red card in the playoffs takes
+    the score, not the fuel (2026tuhc_sf9m1). The other one must add up;
   * the match named on it is this match (a preview or another match's screen is not);
   * its auto fuel is the bar's (within AUTO_SLACK) and its total is not below the bar's last value.
 Nothing here uses the official count.
@@ -129,7 +130,9 @@ def names(img: np.ndarray, match_id: str) -> bool:
                     return True
         return False
     if level == "sf":
-        return len(wide) >= 5 and gap[-k] >= 13 and says(g[-k:], m[2])
+        # a 4 stands 12 px from the word before it ("Maç 4"), as two ones do: then that glyph must be no digit
+        apart = gap[-k] >= 13 or gap[-k] >= 11 and _digits(g[-k - 1:-k], img.shape[0], "head")[1] > REJECT
+        return len(wide) >= 5 and apart and says(g[-k:], m[2])
     if len(wide) not in (1, 2):                                                # "Einstein Final 1"
         return False
     return says(g[wide[-1]:], m[3]) if m[3] in ("1", "2") else len(g) - wide[-1] > 5
@@ -141,12 +144,17 @@ def read(frame: np.ndarray, match_id: str) -> dict | None:
     if s is None:
         return None
     out: dict = {}
+    carded = 0
     for al, place, (x0, x1) in zip(s, ("left", "right"), SIDES):
         c0, c1 = CELL[place]
         v = {k: number(frame[y0:y1, c0:c1], "d", "cell") for k, (y0, y1) in ROWS.items()}
         v["score"] = number(frame[SCORE[0]:SCORE[1], x0 + 20:x1 - 20], "w", "score")
-        if None in v.values() or sum(v[k] for k in ROWS) != v["score"]:
+        if None in v.values():
             return None
+        if sum(v[k] for k in ROWS) != v["score"]:
+            carded += 1
+            if v["score"] or carded > 1:
+                return None
         out[al] = v
     y0, y1, x0, x1 = HEAD
     out["named"] = names(frame[y0:y1, x0:x1], match_id)

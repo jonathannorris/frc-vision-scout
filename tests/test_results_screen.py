@@ -117,6 +117,14 @@ def test_the_turkish_screen():
     assert not RS.read(line("52", "51"), "2026tuhc_qm52")["named"]
 
 
+def test_a_card_takes_the_score_and_not_the_fuel():
+    r = RS.read(screen((217, 57, 0, 140, 0, 20), (0, 84, 0, 271, 0, 0)), "2026onxyz_qm20")
+    assert r["blue"]["score"] == 0 and r["blue"]["auto_fuel"] + r["blue"]["teleop_fuel"] == 355 and r["red"]["score"] == 217
+    assert RS.agrees(r, {"red": (57, 192), "blue": (84, 351)}) == "" and RS.agrees(r, {"red": (57, 192), "blue": (70, 351)})
+    assert RS.read(screen((0, 57, 0, 140, 0, 20), (0, 84, 0, 271, 0, 0)), "2026onxyz_qm20") is None          # not both
+    assert RS.read(screen((218, 57, 0, 140, 0, 20), (0, 84, 0, 271, 0, 0)), "2026onxyz_qm20") is None        # the other one has to add up
+
+
 def test_agrees_with_the_bar():
     r = RS.read(screen(L, R), "2026onxyz_qm20")
     assert RS.agrees(r, {"red": (51, 290), "blue": (19, 157)}) == ""
