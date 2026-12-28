@@ -101,6 +101,12 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
 
    The number of teams it prints must be the number on the site (`python3 hosting/site_counts.py`).
 
+   **Until the main session says otherwise (28 Dec 2026), take only `replay3d/team_types.json` and its version in `index.json`
+   from that run.** Run from `main`, the second command also rebuilds `season.json` and `season_matches.json`, with dead-time and
+   defence rules that are not live yet; `add_event.py` rebuilds them the same way. The season index is built with the code of `14131d0`
+   until those rules go live together. So add `--no-index` here, then build the index with that code: it picks up the new
+   sizes. Before publishing, the season files must hold no change you did not expect.
+
 8. **Passes and dead time.** The site's pass and dead-time columns come from analyses kept outside the repository
    (`dashboard_extras.py` reads their outputs from `data/work/`). Until they are re-run for the new event and
    `uv run python -m frc_vision_scout.dashboard_extras build --force` is run, the event's teams show a dash there. Say
