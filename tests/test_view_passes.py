@@ -30,6 +30,61 @@ def test_only_flights_that_go_where_a_pass_goes():
     assert PS.can_be(short, field=True).tolist() == [True, False] and not PS.can_be(short).any()
 
 
+def test_nearer_the_opponents_hub_only_in_a_series():
+    near = (14.0, 4.0), (-6.5, 0.0, 5.5)                                                       # blue, down about 3 m from the red hub
+    d = _flights(*[(10 + 30 * k, 3, 0.9, 0, *near) for k in range(3)])
+    assert not PS.can_be(d).any() and PS.can_be(d, hub=PS.HUB_ALIKE).all()
+    assert PS.could_be(d).all() and not PS.could_be(d.iloc[:2]).any()                           # two others like it, or not
+    assert not PS.could_be(d.assign(i=[3, 4, 3])).any()                                         # of the same robot
+    assert not PS.could_be(d.assign(vy=[0.0, 0.0, 2.5])).any() and not PS.could_be(d.assign(f=[10, 40, 400])).any()       # alike; near in time
+    assert not PS.could_be(d.assign(ax=15.5)).any()                                             # down at that hub
+
+
+SERIES = [(100 + 30 * k, 0, 0.9, 0, (8, 4), HOME) for k in range(3)]
+
+
+def _refused(monkeypatch, robot=(8.0, 4.0), scoring=False, field=False, seen=True):
+    """vouched() for drawn flights: of an alliance view (hidden start, few sightings), or of the field camera"""
+    monkeypatch.setattr(VL.Counter, "take", lambda self, cand, how, *a, **k: None)
+    side = Open().cam
+    r = dict(k=0, f0=115.0, A=np.array([8.0, 4.0, 0.6]), V=np.array(HOME), n=9, expected=40, rms=2.5, cover=0.3, late=9, lead=30.0, r=5.0, missed=9, det=np.arange(9))
+
+    def found(*cand, sure=SERIES, shows=False, counted=(), whole=False):
+        src = _at(robot, scoring)
+        c, v = PS.Weighed([Open(shows)], src), PS.Weighed([], src)
+        pic = type("Pic", (), dict(view=9 if field else 0, cam=side))()
+        w = c if field else v
+        w.take([(pic, x) for x in cand], "arc")
+        w.rows = [dict(pic=pic, flight=dict(det=x["det"])) for x in cand if whole] + [dict(pic=pic, flight=dict(det=np.array(b))) for b in counted]
+        return PS.vouched(c, v, _flights(*sure)).f.tolist()
+    return r, found
+
+
+def test_a_robots_counted_passes_vouch_for_a_flight_like_them(monkeypatch):
+    r, found = _refused(monkeypatch)
+    assert found(r) == [115.0] and found() == []
+    assert found(r, sure=SERIES[:2]) == found(r, sure=[]) == []                                 # too few
+    assert found(r, sure=[(f, 1, *x) for f, _, *x in SERIES]) == []                             # another robot's
+    assert found(r | {"V": np.array([5.5, 2.5, 5.5])}) == [] and found(r | {"f0": 400.0}) == []  # unlike them; long after
+    assert found(r, shows=True) == []                                                           # the field camera should have seen it
+    assert found(r | {"n": 7}) == found(r | {"k": 7}) == []                                     # hardly seen; a person's
+    assert found(r | {"f0": 102.0}) == []                                                       # that pass is counted
+    assert found(r, counted=[range(3)]) == [] and found(r, counted=[range(1)]) == [115.0]       # another flight has those balls
+    assert found(r, r | {"f0": 119.0, "n": 12}) == [119.0]                                      # two readings of one ball: the longer
+    assert _refused(monkeypatch, robot=(10.0, 4.0))[1](r) == [] and _refused(monkeypatch, scoring=True)[1](r) == []      # not from the robot; it scored
+
+
+def test_a_pass_over_the_side_wall_counts_in_a_series(monkeypatch):
+    r, found = _refused(monkeypatch, robot=(8.0, 7.0), field=True)
+    out = r | {"A": np.array([8.0, 7.0, 0.6]), "V": np.array([5.5, 2.8, 5.5])}                  # down 2 m past the wall
+    series = [(f, i, p, v, (8, 7), HOME) for f, i, p, v, *_ in SERIES]
+    assert not PS.can_be(_flights((115, 0, 0.9, 0, (8, 7), out["V"]))).any()
+    assert found(out, sure=series, whole=True) == [115.0]                                       # 2.8 m/s unlike them
+    assert found(out, sure=series) == [] and found(out, sure=series[:2], whole=True) == []      # the counter did not take it; too few
+    assert found(out | {"V": np.array([5.5, 3.2, 5.5])}, sure=series, whole=True) == []
+    assert found(out | {"V": np.array(HOME)}, sure=series, whole=True) == []                    # down on the field: refused for something else
+
+
 def test_every_ball_counts_once_whoever_saw_it():
     field = _flights((100, 0, 0.9, 0, (8, 4), HOME), (107, 0, 0.9, 0, (8, 4), HOME))
     views = _flights((101, 0, 0.99, 0, (8, 4), HOME), (99, 0, 0.99, 1, (8, 4), HOME),       # the field camera's first ball twice
@@ -329,7 +384,9 @@ def test_passes_in_a_stretch_shown_twice_do_not_count(monkeypatch):
     from frc_vision_scout.stalls import FrameMap
 
     found = PS.join(_flights((30, 1, 0.9, 0, (8, 4), HOME), (55, 1, 0.9, 0, (8, 4), HOME), (75, 1, 0.9, 0, (8, 4), HOME), (90, 1, 0.9, 0, (8, 4), HOME)), _flights())
-    monkeypatch.setattr(PS, "count", lambda *a: (found, np.ones(6)))
+    monkeypatch.setattr(PS, "count", lambda *a: (found, None))
+    shares = []
+    monkeypatch.setattr(PS, "open_share", lambda pic, passes: shares.append(passes.f.tolist()) or np.ones(6))
     monkeypatch.setattr(VL, "count", lambda *a: None)
     ev = pd.DataFrame(dict(launch_frame=[5], t=[0.2], slot=["R1"], team=[1], alliance="red", target=["own_hub"], evidence=[0.9], seen_by="arc",
                            points=[20], maybe_two=[1]))
@@ -337,6 +394,7 @@ def test_passes_in_a_stretch_shown_twice_do_not_count(monkeypatch):
     for stalls, want in ((None, [30, 55, 75, 90]), (FrameMap([(50, 60)], [(70, 80)]), [30, 90])):
         m = NS(pics=[], sources=lambda homeward, reach: VL.Sources(np.zeros((100, 6, 2)), 0, np.ones((100, 6), bool)), seen_before=[], start=0, end=100, n=1, teams={}, stalls=stalls)
         e, r = PS.add("m", m, ev, robots)
+        assert shares.pop() == want                                                             # what is dropped has no say in how much could be seen
         assert e[e.target == "pass"].launch_frame.tolist() == want and r.passes.tolist() == [0, len(want), 0, 0, 0, 0]
 
 
@@ -413,7 +471,8 @@ def test_passes_can_be_added_afterwards_and_leave_the_shots_alone(tmp_path, monk
     monkeypatch.setattr(PS, "possible", lambda m: True)
     monkeypatch.setattr(VL, "scene", lambda m, passes=False: _scene())
     monkeypatch.setattr(VL, "count", lambda *a: None)
-    monkeypatch.setattr(PS, "count", lambda *a: (found, np.array([np.nan, 0.5] + [np.nan] * 4)))
+    monkeypatch.setattr(PS, "count", lambda *a: (found, None))
+    monkeypatch.setattr(PS, "open_share", lambda pic, passes: np.array([np.nan, 0.5] + [np.nan] * 4))
     for _ in range(2):                                                                 # a second time changes nothing more
         rep = PS.run("2026test_qm1")
         after = (tmp_path / VL.EVENTS_FILE).read_text().splitlines()

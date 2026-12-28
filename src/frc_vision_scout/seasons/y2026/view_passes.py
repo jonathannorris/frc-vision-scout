@@ -24,6 +24,9 @@ and at some events most of a flight with it; the alliance views see those, often
   8. What the third sealed test showed (version 3.4, part 9): an alliance view's flight counts on less when the field camera could not have shown
      it (well_seen()); in an alliance view every robot may be the source of a pass, however far from it (EVERYWHERE); but a flight of a far robot
      that only one view saw is no pass if the field camera should have seen it too (join()).
+  9. What the fourth sealed test showed (version 3.5, part 10): most missed balls lie in series the counter knows already. Three counted passes of the
+     robot vouch for a refused flight like them (vouched()): one that comes down past a side wall, or one of an alliance view with a hidden start or
+     stretch where the field camera could hardly show it. And who throws in series over the opponents' hub may come nearer to it (could_be()).
 Switch: FRC_VIEW_PASSES=1; off (the default) the counter runs without this and the passes of the export stay empty.
 Afterwards, without the video: `python -m frc_vision_scout.view_passes --match <id>` adds the passes to a match counted
 before, from the kept sightings (FRC_KEEP_SIGHTINGS); the shots stay as they are. Then export the match again.
@@ -64,6 +67,9 @@ PATCHY, UNTAKEN, APART = 0.5, 0.8, 1.5          # such a flight in the field cam
 SEEN_N, SEEN_RMS, SHOWN = 15, 2.0, 25             # sightings, px, frames: a flight an alliance view saw so often and so well counts though its start or a stretch of it was
 # hidden, if the field camera could show at most so many frames of it (at 30 a second). Where that camera should have shown more, it is somebody else's ball or none
 EVERYWHERE = np.inf                  # m: in the alliance views a pass may come from any robot, not only from those within view_launches.REACH of the wall
+VOUCHERS, ALIKE_OUT, VOUCHED_N, CLEAR_OF = 3, 3.0, 8, 3.0      # a refused flight counts when so many passes of its robot within BUSY are ALIKE (m/s; ALIKE_OUT for one that comes
+# down past a side wall); its sightings at least; frames from any other pass of the robot at least
+HUB_ALIKE = 2.5                      # m from the opponents' hub (HUB_FAR), when BESIDES others of the robot within BUSY are ALIKE: who stands behind that hub throws over it
 BUSY, MANY = 5.0, 8                  # s, passes: a low flight counts too when the robot has so many passes so near in time: passers in a stream throw flat
 LOW, HIGH, HIDDEN = ((3.0, 0.05), (2.0, 0.10)), (3.0, 0.15), 1.5   # range: passes -/+ (balls, share; of the lows the smaller), and + share of the hidden part
 NONE_HIGH = 1.0                      # passes: the same for a robot with nothing counted
@@ -75,7 +81,7 @@ SURE_LEAD, PAUSE = 12.0, 2.0         # chi2 the next partner fits worse (as view
 COLUMNS = ["f", "i", "al", "p", "n", "view", "ax", "ay", "az", "vx", "vy", "vz"]
 
 
-METHOD = "view_passes_v4 (version 3.4: experiment 94, part 9)"
+METHOD = "view_passes_v5 (version 3.5: experiment 94, part 10)"
 
 
 def enabled() -> bool:
@@ -159,10 +165,11 @@ class Weighed(VL.Counter):
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        self.unseen, self.clear = [], []
+        self.unseen, self.clear, self.weighed = [], [], []
 
     def take(self, cand: list, how: str, *a, **k) -> None:
         self.unseen += [r for _, r in cand if r["k"] < VL.HUMAN and PATCHY <= r["cover"] < VL.MIN_COVER]
+        self.weighed += [(p, r) for p, r in cand if r["k"] < VL.HUMAN]
         self.clear += [(p, r) for p, r in cand if r["k"] < VL.HUMAN and r["n"] >= SEEN_N and r["rms"] <= SEEN_RMS]
         super().take(cand, how, *a, **k)
 
@@ -200,17 +207,23 @@ def homeward(d: pd.DataFrame) -> np.ndarray:
     return np.where(d.i < 3, x - d.ax, d.ax - x)
 
 
-def can_be(d: pd.DataFrame, field: bool = False) -> np.ndarray:
-    """Does this flight go where a pass can go? field: seen by the field camera."""
+def can_be(d: pd.DataFrame, field: bool = False, side: float = SPARE, hub: float = HUB_FAR) -> np.ndarray:
+    """Does this flight go where a pass can go? field: seen by the field camera. side, hub: m past a side wall at most, from the opponents' hub at least."""
     red = (d.i < 3).to_numpy()
     x, y, _ = down_at(d, ON_FLOOR)
     gain = homeward(d)
-    on = x.between(-np.where(red, SPARE, OWN_WALL), GEO.FIELD_LENGTH + np.where(red, OWN_WALL, SPARE)) & y.between(-SPARE, GEO.FIELD_WIDTH + SPARE)
+    on = x.between(-np.where(red, SPARE, OWN_WALL), GEO.FIELD_LENGTH + np.where(red, OWN_WALL, SPARE)) & y.between(-side, GEO.FIELD_WIDTH + side)
     hx, hy, over = down_at(d, VL.HUB_Z)
     theirs = VL.HUBS[np.where(red, 1, 0)]
-    far = ~over | (np.hypot(hx - theirs[:, 0], hy - theirs[:, 1]) >= HUB_FAR)
+    far = ~over | (np.hypot(hx - theirs[:, 0], hy - theirs[:, 1]) >= hub)
     line = np.where(field & (d.p >= SURE_P) & (d.n >= SURE_N), SURE_GAIN, PASS_GAIN_M)
     return ((d.p >= EVIDENCE) & (gain >= line) & on & far).to_numpy()
+
+
+def could_be(d: pd.DataFrame, field: bool = False) -> np.ndarray:
+    """can_be(), or nearer the opponents' hub (HUB_ALIKE) in a series: BESIDES others of the robot go there too, alike."""
+    near = can_be(d, field, hub=HUB_ALIKE)
+    return can_be(d, field) | near & (twins(d, d[near], BUSY, ALIKE) > BESIDES)
 
 
 ON_FLOOR = 0.05                      # m: a ball on the floor
@@ -241,21 +254,24 @@ def ways(d: pd.DataFrame, cam) -> tuple[np.ndarray, np.ndarray]:
     return first.astype(int), uv
 
 
-def read_again(a: pd.DataFrame, b: pd.DataFrame, cam) -> pd.DataFrame:
-    """The flights of a, and those of b (the same camera, read another way) that are no ball of a: nowhere near one of them in the picture."""
-    if not len(a) or not len(b):
-        return pd.concat([x for x in (a, b) if len(x)] or [a], ignore_index=True)
-    (fa, ua), (fb, ub), new = ways(a, cam), ways(b, cam), []
+def counted_there(a: pd.DataFrame, b: pd.DataFrame, cam) -> np.ndarray:
+    """Per flight of b: is it a ball of a? They stay near each other in this camera's picture."""
+    (fa, ua), (fb, ub), out = ways(a, cam), ways(b, cam), np.zeros(len(b), bool)
     for k in range(len(b)):
-        near = False
         for r in np.flatnonzero((abs(fa - fb[k]) <= WAY // 2) & (a.al.to_numpy() == b.al.iloc[k])):
             s = fb[k] - fa[r]
             p, q = (ua[r, s:], ub[k, :WAY - s]) if s >= 0 else (ua[r, :WAY + s], ub[k, -s:])
             e = np.linalg.norm(p - q, axis=1)
             e = e[np.isfinite(e)]
-            near |= len(e) >= 4 and np.median(e) <= SAME_WAY
-        new.append(not near)
-    return pd.concat([a, b[np.array(new)]], ignore_index=True)
+            out[k] |= len(e) >= 4 and np.median(e) <= SAME_WAY
+    return out
+
+
+def read_again(a: pd.DataFrame, b: pd.DataFrame, cam) -> pd.DataFrame:
+    """The flights of a, and those of b (the same camera, read another way) that are no ball of a: nowhere near one of them in the picture."""
+    if not len(a) or not len(b):
+        return pd.concat([x for x in (a, b) if len(x)] or [a], ignore_index=True)
+    return pd.concat([a, b[~counted_there(a, b, cam)]], ignore_index=True)
 
 
 def second_reading(match_id: str, pic: FieldPicture, src: VL.Sources, field: list[dict], start: int, end: int, n: int) -> list[pd.DataFrame]:
@@ -270,15 +286,15 @@ def second_reading(match_id: str, pic: FieldPicture, src: VL.Sources, field: lis
     out = []
     for d, masks, later in HP.search(match_id, start, end, s):
         a = with_fits(VL.count([FieldPicture(0, pic.cam, d, masks, start, pic.pane, AREA.mask)], src, field, n), later)
-        out.append(a[can_be(a, field=True)].reset_index(drop=True))
+        out.append(a[could_be(a, field=True)].reset_index(drop=True))
     return out
 
 
-def twins(d: pd.DataFrame, sure: pd.DataFrame) -> np.ndarray:
-    """How many passes of `sure` by the same robot each flight of d is like (within STREAM and TWIN)."""
+def twins(d: pd.DataFrame, sure: pd.DataFrame, within: float = STREAM, alike: float = TWIN) -> np.ndarray:
+    """How many passes of `sure` by the same robot each flight of d is like (s, m/s)."""
     a, b = (x[["vx", "vy", "vz"]].to_numpy(float) for x in (d, sure))
     dt = abs(d.f.to_numpy(float)[:, None] - sure.f.to_numpy(float))
-    return ((dt <= STREAM * VL.fps()) & (d.i.to_numpy()[:, None] == sure.i.to_numpy()) & (np.linalg.norm(a[:, None] - b, axis=2) <= TWIN)).sum(1)
+    return ((dt <= within * VL.fps()) & (d.i.to_numpy()[:, None] == sure.i.to_numpy()) & (np.linalg.norm(a[:, None] - b, axis=2) <= alike)).sum(1)
 
 
 def shown(pic: VL.Picture, d: pd.DataFrame) -> np.ndarray:
@@ -377,6 +393,41 @@ def well_seen(c: "Weighed", field: VL.Picture) -> pd.DataFrame:
     return d.loc[out].assign(fits=pd.Series(fits, index=out, dtype=object))
 
 
+def vouched(c: "Weighed", v: "Weighed", sure: pd.DataFrame) -> pd.DataFrame:
+    """Refused flights that VOUCHERS counted passes (sure) of the same robot are like: who throws a series throws one ball like the other. Of the field
+    camera (c) those the counter took but that come down past a side wall; of the alliance views (v) also those with a hidden start or stretch, where the
+    field camera could hardly show them. Begun at the robot, on balls of their own, CLEAR_OF frames from its other passes."""
+    parts, src, field = [], c.src, c.pics[0]
+    for w, by in ((c, "field camera"), (v, "one alliance view")):
+        rows = [(x["pic"].view, x["flight"]["det"]) for x in w.rows if x["flight"] is not None]
+        whole, taken = {(p, tuple(b)) for p, b in rows}, {(p, int(b)) for p, balls in rows for b in balls}
+        d = pd.DataFrame([(r["f0"], r["k"], r["k"] // 3, VL.evidence(r["n"], r["expected"], r["rms"], r["cover"], r["late"], r["lead"], r["r"]), r["n"],
+                           p.view, *r["A"], *r["V"], r["rms"], n) for n, (p, r) in enumerate(w.weighed)], columns=[*COLUMNS, "rms", "no"])
+        if not len(d) or not len(sure):
+            continue
+        any_p = d.assign(p=1.0)
+        inside = can_be(any_p)
+        like = np.where(inside, twins(d, sure, BUSY, ALIKE), twins(d, sure, BUSY, ALIKE_OUT)) >= VOUCHERS
+        d = d[like & can_be(any_p, side=np.inf) & (d.n >= VOUCHED_N).to_numpy() & (w is v or ~inside)]
+        d = d[off_robot(d, src) <= AT_ROBOT]
+        d = d[shown(field, d) <= SHOWN] if w is v else d
+        keep = []
+        for n in d.no:
+            pic, r = w.weighed[n]
+            own = (pic.view, tuple(r["det"])) in whole or w is v and np.mean([(pic.view, int(b)) not in taken for b in r["det"]]) >= UNTAKEN
+            keep.append(own and not src.scoring(r["k"], r["f0"], r["A"], r["V"]))
+        d = d[np.array(keep, bool)]
+        parts.append(d.assign(seen_by=by, cam=[w.weighed[n][0].cam for n in d.no]))
+    out = sure.iloc[:0]
+    d = pd.concat(parts, ignore_index=True).sort_values(["n", "rms"], ascending=[False, True], kind="stable") if parts else out
+    for k in range(len(d)):                                       # the best seen first
+        x = d.iloc[[k]]
+        there = pd.concat([q[COLUMNS] for q in (sure, out) if len(q)], ignore_index=True)
+        if (abs(there.f[there.i == x.i.iloc[0]] - x.f.iloc[0]) >= CLEAR_OF).all() and not counted_there(there, x, x.cam.iloc[0])[0]:
+            out = pd.concat([q for q in (out, x[[*COLUMNS, "seen_by"]]) if len(q)], ignore_index=True)
+    return out
+
+
 def in_company(d: pd.DataFrame, passes: pd.DataFrame, least: int) -> np.ndarray:
     """Has the robot this many counted passes within BUSY of each flight of d?"""
     near = (abs(d.f.to_numpy(float)[:, None] - passes.f.to_numpy(float)) <= BUSY * VL.fps()) & (d.i.to_numpy()[:, None] == passes.i.to_numpy())
@@ -445,21 +496,24 @@ def decide(joined: pd.DataFrame, more: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([out, low], ignore_index=True) if len(low) else out
 
 
-def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], start: int, end: int, n: int) -> tuple[pd.DataFrame, np.ndarray]:
-    """(the passes of a match whose alliance views are counted already, open_share of each robot)."""
+def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], start: int, end: int, n: int) -> tuple[pd.DataFrame, FieldPicture]:
+    """(the passes of a match whose alliance views are counted already, the field camera's picture)."""
     pic = field_picture(match_id, start, end, n)
     c = VL.count([pic], src, field, n, Weighed)
     a, b = with_fits(c), with_fits(views)
-    seen = a[can_be(a, field=True)].reset_index(drop=True)
+    seen = a[could_be(a, field=True)].reset_index(drop=True)
     for again in second_reading(match_id, pic, src, field, start, end, n):
         seen = read_again(seen, again, pic.cam)
-    b = b[can_be(b)].assign(well=False)
+    b = b[could_be(b)].assign(well=False)
     more = well_seen(views, pic)
     joined = join(seen, (pd.concat([b, more]) if len(more) else b).reset_index(drop=True), src, pic)
-    out = decide(joined, patchy(c, joined))
+    more = patchy(c, joined)
+    out = decide(joined, more)
+    again = vouched(c, views, out)
+    if len(again):                                                # (the names and the hops are settled once more with them)
+        out = decide(joined, pd.concat([x for x in (more, again) if len(x)], ignore_index=True))
     out = out.sort_values(["f", "i"], ignore_index=True)
-    out = out[(out.f.round() >= start) & (out.f.round() < end)].reset_index(drop=True)
-    return out, open_share(pic, out)
+    return out[(out.f.round() >= start) & (out.f.round() < end)].reset_index(drop=True), pic
 
 
 def without_scoring(passes: pd.DataFrame, ev: pd.DataFrame, src: VL.Sources) -> pd.DataFrame:
@@ -491,10 +545,11 @@ def add(match_id: str, m: "VL.Scene", ev: pd.DataFrame, robots: pd.DataFrame) ->
     every robot may be the source (the scoring attempts' own count stays as it is)."""
     src = m.sources(homeward=True, reach=EVERYWHERE)
     views = VL.count([p.again() for p in m.pics], src, m.seen_before, m.n, Weighed)
-    passes, open_ = count(match_id, views, src, m.seen_before, m.start, m.end, m.n)
+    passes, pic = count(match_id, views, src, m.seen_before, m.start, m.end, m.n)
     if m.stalls is not None and len(passes):      # a stretch the broadcast showed twice is no match time (as for the attempts, view_launches.finish)
         passes = passes[~m.stalls.dropped(passes.f.round().to_numpy(int))].reset_index(drop=True)
-    out = into_tables(ev, robots, without_scoring(passes, ev, src), open_, m.teams)
+    passes = without_scoring(passes, ev, src)
+    out = into_tables(ev, robots, passes, open_share(pic, passes), m.teams)      # (the share of the passes that stay: how far the range reaches up hangs on it)
     VB._HELD.clear()
     return out
 
