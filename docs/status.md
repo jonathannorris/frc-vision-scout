@@ -62,7 +62,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 28 Dec 2026 the site has 4,446 matches, 1,494 teams and 49 official in-season events:
+As of 28 Dec 2026 the site has 4,525 matches, 1,528 teams and 50 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -83,6 +83,7 @@ As of 28 Dec 2026 the site has 4,446 matches, 1,494 teams and 49 official in-sea
 | Rocket City (Alabama) | 94 of 95 | Houston weights | two-way | 94 | 45 | 94 | 94 / 2 / 5% | 3.8% |
 | Green Country (Oklahoma) | 83 of 92 | Houston weights | two-way | 83 | 83 | 83 | 73 / 8 / 19% | 15.9% |
 | New York Tech Valley (New York) | 93 of 95 | Houston weights | two-way | 93 | 93 | 93 | 82 / 7 / 11% | 8.0% |
+| Greater Pittsburgh (Pennsylvania) | 79 of 82 | Houston weights | two-way | 79 | 79 | 79 | 78 / 7 / 14% | 11.1% |
 | Haliç (Türkiye) | 66 of 66 | Version 4 | two-way | 66 | none | none | 92 / 2 / 6% | 4.4% |
 | Avrasya (Türkiye) | 75 of 75 | Version 4 | two-way | 75 | none | none | 92 / 2 / 6% | 4.8% |
 | UNH (New England) | 77 of 90 | Version 4 | two-way | 77 | 75 | none | 85 / 5 / 10% | 7.9% |
@@ -106,19 +107,19 @@ As of 28 Dec 2026 the site has 4,446 matches, 1,494 teams and 49 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.2% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Haliç, Avrasya, UNH, Ankara, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley and Houston championship. Read with the two-way bumper scoring: every event.
-  Fuel split by counted scoring attempts: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Chesapeake District Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster, Windsor and Houston championship.
-- **Names:** over the 4,446 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
-  871 matches are flagged for a check of the names.
-- **Robots that did not play:** 283 in 261 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 280, by the owner 1). 70 more in 68 matches "may not have played" and are left out of averages.
-- **Not on the site:** 191 of 4,637 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 13 in New England, 9 in Oklahoma, 7 in Michigan, 6 in Türkiye, 6 in Texas, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 2 in New York, 1 in Alabama).
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Haliç, Avrasya, UNH, Ankara, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh and Houston championship. Read with the two-way bumper scoring: every event.
+  Fuel split by counted scoring attempts: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Chesapeake District Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster, Windsor and Houston championship.
+- **Names:** over the 4,525 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
+  901 matches are flagged for a check of the names.
+- **Robots that did not play:** 290 in 268 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 287, by the owner 1). 74 more in 71 matches "may not have played" and are left out of averages.
+- **Not on the site:** 194 of 4,719 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 13 in New England, 9 in Oklahoma, 7 in Michigan, 6 in Türkiye, 6 in Texas, 3 in Pennsylvania, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 2 in New York, 1 in Alabama).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
-  small number reader, Green Country, New York Tech Valley, Haliç, Avrasya, UNH and Ankara with its successor of 27 Dec 2026, all other events with the large one.
+  small number reader, Green Country, New York Tech Valley, Greater Pittsburgh, Haliç, Avrasya, UNH and Ankara with its successor of 27 Dec 2026, all other events with the large one.
 
 ## Time and versions
 
@@ -129,7 +130,7 @@ As of 28 Dec 2026 the site has 4,446 matches, 1,494 teams and 49 official in-sea
 - **Time:** the target is one match length, about 160 s a match, and whole events are well under it. On 27 Dec 2026 the home PC (RX 9070 XT) took
   43 minutes for the 85 matches of the NE District UVM Event, 31 s a match. A Mac mini M4 with 16 GB took 5.7 minutes a match on six of them, one at a
   time ([docs/architecture.md](architecture.md#processing-time)). That event's broadcast has only the field camera. Most
-  events (36 of the 49 on the site) also show two alliance cameras; those are used too: the 78 matches of the
+  events (37 of the 50 on the site) also show two alliance cameras; those are used too: the 78 matches of the
   ONT District University of Waterloo Event took 70 minutes, 54 s a match. On the same five Waterloo matches, one after the other, the pipeline takes 54 s a match; on the morning
   of 23 Dec 2026, before our own number reader and the faster code, it took 178 s, so it is 3.3 times faster.
   Our own robot detector and photo matcher were in use before too, so this is not a comparison with and without our models.
@@ -230,6 +231,13 @@ What the re-match changed, in numbers, and what each part measured in its own te
   are out of sight 14% of the time, blue robots 16%. In qualifications 6, 7 and 13 the video shows another picture during the first 5.7 to 6.8 seconds, so what
   the robots did then is given as not known, not as 0. In five matches one robot did not play: 7903 (qualifications 1 and 11), 10202 (20), 10714 (39) and 229 (45).
   In two others one stood hidden all match, 424 (16) and 7903 (57), so their numbers are left out. This was judged by two Claude agents each; no person confirmed it.
+- **Greater Pittsburgh Regional** (Pennsylvania): 79 of 82 matches. Qualifications 15, 17 and 66 are left out: the video of 15 starts late, 17 has a hole of 38 seconds,
+  and the video of 66 shows the try that was played again and does not count. 78% of the names are confirmed. All 158 alliance totals are exactly the official ones, and fuel
+  per robot fits the official ratings (correlation 0.93 over the qualification matches). People stand in front of the near side of the field: red robots are out of sight 16% of
+  the time, blue robots 21%. The recordings of six matches have holes: 13, 19, 21 and 34 skip part of the match (13 to 43 seconds in all), 28 stops 13 seconds before the end and 32
+  five seconds before it. Fuel scored in such a hole counts for the alliance, not for a robot. In seven matches one robot did not play: 2614 (4), 10300 (5), 9642 (6, 13, 25), 6032 (45)
+  and 11456 (47). Four others were on the field, but stood out of sight or were mostly not recognised, so their numbers are left out: 1511 (5), 2641 and 4027 (7) and 10515 (43).
+  This was judged by Claude agents; no person confirmed it.
 - **Haliç Regional** (Türkiye): all 66 matches, the first event from Türkiye. 93% of the names are confirmed. 129 of 132 alliance totals are exactly the official
   ones; the videos of qualifications 1 and 36 do not show the results screen, so fuel that counted after the buzzer is missing there. Fuel per robot fits the
   official ratings (correlation 0.95 over the qualification matches). Red robots are out of sight 6% of the time, blue robots 7%. The two side views look down on
