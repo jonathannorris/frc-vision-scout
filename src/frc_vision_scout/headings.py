@@ -272,7 +272,8 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True, det: pd.Data
         ok = np.isfinite(T.ppm)
         if rect is not None:
             hid = _hidden(T[["x0", "y0", "x1", "y1"]].to_numpy(float), masks)
-            cut_off = (T.x0 < rect[0] + 6) | (T.x1 > rect[2] - 6) | (T.y1 > rect[3] - 6)
+            low = min([rect[3], *(g[1] for g in masks if g[0] <= rect[0] and g[2] >= rect[2])])      # Chesapeake shows only the views' upper rows
+            cut_off = (T.x0 < rect[0] + 6) | (T.x1 > rect[2] - 6) | (T.y1 > low - 6)
             ok &= (rng < VIEW_RANGE_M) & (hid < HIDDEN_MAX) & ~cut_off
         out.append(T[ok])
     return (_no_doubles(pd.concat(out, ignore_index=True)).sort_values(["frame", "cam"]).reset_index(drop=True),
