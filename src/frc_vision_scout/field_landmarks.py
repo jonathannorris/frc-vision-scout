@@ -351,9 +351,9 @@ def _initial_camera(pts):
     return Camera(rv, tv, f, f, 960.0, 270.0, np.zeros(N_DIST)), err
 
 
-def _passes(imgs, fit_pts, cam, fit_kw, verbose=False, tag=""):
+def _passes(imgs, fit_pts, cam, fit_kw, verbose=False, tag="", compared=()):
     """The trace-and-fit passes of build_auto (AUTO_PASSES) from camera `cam`. Returns (cam, lines, log rows, prob,
-    free, final rms px)."""
+    free, final rms px). Lines named in `compared` are traced, but kept out of the fit."""
     from . import field as F
 
     log, lines, rms, prob, free = [], [], float("nan"), None, None
@@ -368,11 +368,11 @@ def _passes(imgs, fit_pts, cam, fit_kw, verbose=False, tag=""):
                 arr = np.asarray(tr)
                 d = _dist_to_projection(arr, uv)
                 tr = arr[d <= max(gate, 1.0) + 1.0].tolist()
-            lines.append(dict(line=name, uv=tr, sigma_px=AUTO_SIGMA[name], check_only=False,
+            lines.append(dict(line=name, uv=tr, sigma_px=AUTO_SIGMA[name], check_only=name in compared,
                               how=f"auto trace ({pol}) on {im} reference within +-{half}px of the line projected "
                                   f"with the previous camera"))
         L = [dict(line=l["line"], uv=np.asarray(l["uv"], float), sigma=l["sigma_px"], how=l["how"], check_only=False)
-             for l in lines if len(l["uv"]) >= 3]
+             for l in lines if len(l["uv"]) >= 3 and not l["check_only"]]
         cam, free, prob, pts2, lines2, rejected = F.fit(fit_pts, L, verbose=False, cam_init=cam, **fit_kw)
         r = prob.residuals(np.r_[prob.cam_vec(cam), free])
         r = r[:2 * (len(prob.Ps) + sum(prob.nl))].reshape(-1, 2) * np.r_[prob.Ps, np.concatenate(
@@ -503,7 +503,8 @@ def _reference_from(match_id: str, start: int, stop: int | None) -> dict | None:
 
 @TM.part("points and lines of the field")
 def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True, trusted=None,
-               trusted_source: str | None = None, pin_free: tuple = (), fit_prior: str = "rectilinear") -> dict:
+               trusted_source: str | None = None, pin_free: tuple = (), fit_prior: str = "rectilinear",
+               compared: tuple = ()) -> dict:
     """landmarks.json for a new camera position with as little hand work as possible (see block comment above).
 
     trusted: a field.Camera of a trusted fit of the same event (hand fit, or an approved automatic one). Then the fit is
@@ -511,7 +512,9 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
     length are solved (the broadcast camera stays on its mount for the whole event; only pan, tilt and zoom change).
     Without it (first fit of an event), the camera centre is searched on a grid (position_search), the best distinct
     cells are refined with the trace-and-fit passes and the camera that explains most of the four traced lines
-    (alignment_score) is kept; all hypotheses are logged in auto_log. field.check_camera then judges the result."""
+    (alignment_score) is kept; all hypotheses are logged in auto_log. field.check_camera then judges the result.
+
+    compared: lines that are only compared with the camera, never fitted (field.compared_lines of the event's trusted fit)."""
     from . import field as F
     from . import field_geometry as G
 
@@ -623,7 +626,7 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
         for g in cells:
             name = f"cell y {g['y']:.0f} z {g['z']:.1f}"
             try:
-                ca, _, plog, _, _, _ = _passes(imgs, fit_pts, g["cam"], lens_held, verbose, tag=f"[{name}, lens held] ")
+                ca, _, plog, _, _, _ = _passes(imgs, fit_pts, g["cam"], lens_held, verbose, tag=f"[{name}, lens held] ", compared=compared)
             except Exception as e:  # noqa: BLE001
                 log.append(dict(step=f"[{name}] lens-held passes failed", error=f"{type(e).__name__}: {e}"))
                 continue
@@ -640,7 +643,7 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
     hyps = []
     for name, cam0 in starts:
         try:
-            cam, lines, plog, prob, free, rms = _passes(imgs, fit_pts, cam0, fit_kw, verbose, tag=f"[{name}] ")
+            cam, lines, plog, prob, free, rms = _passes(imgs, fit_pts, cam0, fit_kw, verbose, tag=f"[{name}] ", compared=compared)
         except Exception as e:  # noqa: BLE001 - one failed hypothesis must not stop the others
             log.append(dict(step=f"[{name}] failed", error=f"{type(e).__name__}: {e}"))
             continue

@@ -795,7 +795,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     centre, lens distortion, aspect and principal point and solves only aim and focal length (the broadcast camera
     stays on its mount; re-aimed / re-zoomed views). If the pinned fit is refused (field.check_camera: e.g. the residual
     is too large because the camera did move), a first fit (camera position search) is tried instead and the record
-    says how far its camera is from the pinned position. Without pin: a first fit. A refused fit leaves no
+    says how far its camera is from the pinned position. Lines the pinned fit only compared stay out of every try. Without pin: a first fit. A refused fit leaves no
     calibration.json: stage status needs_calibration (verdict needs_calibration) with the reasons.
 
     peers: other matches of the event with their own fit (the trusted ones when there are any). A fit that is not
@@ -813,8 +813,16 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
         lm = od / "landmarks.json"
         attempts = []
         try:
+            compared = field.compared_lines(pin) if pin else ()
             if lm.exists():
                 tries = [("existing landmarks.json", None)]
+                if compared:
+                    d = json.loads(lm.read_text())
+                    if again := [x["line"] for x in d["lines"] if x["line"] in compared and not x.get("check_only")]:
+                        for x in d["lines"]:
+                            x["check_only"] = bool(x.get("check_only")) or x["line"] in compared
+                        write_json_atomic(lm, d)
+                        print(f"only compared, as in {pin}: {', '.join(again)}", flush=True)
             else:
                 tries = ([("pinned to " + pin, pin)] if pin else []) + [("first fit (camera position search)", None)]
                 if LAYOUT.is_composite(LAYOUT.match_spec(m)):
@@ -828,7 +836,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                         trusted = field.load_calibration(src).camera if src else None
                         field_landmarks.build_auto(m, trusted=trusted, trusted_source=src,
                                                    fit_prior="rectilinear_nofold" if label == NOFOLD_TRY else
-                                                   "rectilinear")
+                                                   "rectilinear", compared=compared)
                     # before calibration.json: a run stopped before the whole record is written below leaves no fit without one, which would pass for a hand fit
                     write_json_atomic(od / "calibration_batch.json", {"method": f"batch automatic calibration ({label}), stopped before its checks", "needs_review": True,
                                                                       "approved": False, "at": now()})

@@ -109,3 +109,50 @@ def test_the_robots_check_takes_its_seconds_from_the_match(monkeypatch, tmp_path
     monkeypatch.setattr(F, "check_robots_on_field", lambda *a, fps=30.0: got.append(fps) or ([], {}))
     batch.camera_robot_check("2026x_qm1")
     assert got == [want]
+
+
+def _fit_file(od, group):
+    od.mkdir(parents=True, exist_ok=True)
+    cam = F._look_at_camera([8.27, -20.0, 5.0], [8.27, 4.0, 0.0], 1500.0)
+    (od / "calibration.json").write_text(json.dumps({"camera": cam.to_dict(), "fit_summary": {"all": {}, "checks_not_in_fit": {group: {}, "tag13 (check only)": {}}}}))
+
+
+def test_a_line_that_was_only_compared_is_never_fitted(match, monkeypatch):
+    """a guardrail that bows: traced for the comparison, but the fit must not see it"""
+    m, od, _, _ = match
+    cam, seen = F._look_at_camera([8.27, -20.0, 5.0], [8.27, 4.0, 0.0], 1500.0), []
+
+    def fit(pts, lines, **k):
+        seen.append(sorted(x["line"] for x in lines))
+        raise RuntimeError("far enough for the test")
+
+    monkeypatch.setattr(FL, "_trace_along", lambda *a: [[900.0, 200.0]] * 5)
+    monkeypatch.setattr(F, "fit", fit)
+    for compared in ((), ("near_rail_top",)):
+        with pytest.raises(RuntimeError):
+            FL._passes({"median": None, "prematch": None}, [], cam, {}, compared=compared)
+    assert "near_rail_top" in seen[0]
+    assert seen[1] == [x for x in seen[0] if x != "near_rail_top"]
+
+
+@pytest.mark.parametrize("landmarks_there", [False, True])
+def test_every_try_of_a_pinned_fit_keeps_the_rail_out(match, monkeypatch, landmarks_there):
+    """the pinned try, the first fit after it is refused, and landmarks made earlier"""
+    import contextlib
+    from frc_vision_scout import batch
+
+    m, od, _, _ = match
+    pin, got = "2026x_qm9", []
+    _fit_file(config.out_dir(pin), "near_rail_top (check only)")
+    assert F.compared_lines(pin) == ("near_rail_top",)     # the tag is no line
+    if landmarks_there:
+        (od / "landmarks.json").write_text(json.dumps({"lines": [{"line": "near_rail_top"}, {"line": "center_line", "check_only": False}]}))
+    monkeypatch.setattr(batch, "match_log", lambda m, what: contextlib.nullcontext())
+    monkeypatch.setattr(FL, "build_auto", lambda _m, **k: got.append(k["compared"]))
+    monkeypatch.setattr(F, "run", lambda _m: (_ for _ in ()).throw(F.CalibrationRefused("refused for the test")))
+    batch.task_autocal(m, pin)
+    if landmarks_there:
+        assert not got
+        assert [x["check_only"] for x in json.loads((od / "landmarks.json").read_text())["lines"]] == [True, False]
+    else:
+        assert len(got) >= 2 and set(got) == {("near_rail_top",)}
