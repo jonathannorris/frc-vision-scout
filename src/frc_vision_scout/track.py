@@ -1442,7 +1442,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     log["no_show"] = noshow
     # flagged alliances (possible_no_show): the teams that may not have played keep their tracks, but are marked
     # "doubtful" in identities.json / identity.json so their numbers stay off the site (dashboard_export.py)
-    doubt = {al: {"teams": r["doubtful_teams"], "note": r.get("note"), "reason": r["reason"]}
+    doubt = {al: {"teams": r["doubtful_teams"], "note": r.get("note"), "reason": r["reason"], "each": r.get("doubt_each")}
              for al, r in noshow.items() if r["decision"] == "flag" and r.get("doubtful_teams")}
     doubt |= {al: r["doubt"] for al, r in noshow.items() if r.get("doubt")}      # one team absent, another nobody could settle
     # one team, or two when the checked list names two

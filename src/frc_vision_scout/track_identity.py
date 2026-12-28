@@ -210,7 +210,8 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             o = out[s]
             if o["alliance"] != al or o.get("absent") or not (o["team"] is None or int(o["team"]) in teams):
                 continue
-            o.update(doubtful=True, doubt_note=dd.get("note"), doubt_reason=dd.get("reason"))
+            own = (dd.get("each") or {}).get(int(o["team"]) if o["team"] is not None else None) or dd
+            o.update(doubtful=True, doubt_note=own.get("note"), doubt_reason=own.get("reason"))
             if auto is not None and s in summary["slots"]:
                 summary["slots"][s]["doubtful"] = True
     out["_reads_not_attributed"] = unused
