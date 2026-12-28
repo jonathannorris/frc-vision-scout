@@ -3,7 +3,8 @@
 // matches across the season):
 //   /events                         every event (js/events.js EventsView)
 //   /event/<event>[/<tab>]          event page: scouting (default), matches, rankings (js/pages.js EventView)
-//   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there
+//   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there;
+//                                   /match/<match>/auto?team=610 opens with that team's robot picked
 //   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
@@ -12,7 +13,7 @@ import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
 import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
-import { AutoView } from "./autoview.js";
+import { AutoView, slotOfTeam } from "./autoview.js";
 import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
@@ -107,7 +108,8 @@ class App {
         if (/^\d{1,6}$/.test(tab || "")) { at = tab; tab = "play"; }
         tab = ["play", "robots", "auto"].includes(tab) ? tab : "play";
         const frame = /^\d{1,6}$/.test(at || "") ? +at : null;
-        await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame));
+        const team = new URLSearchParams(location.search).get("team"); // /match/<id>/auto?team=610
+        await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame, team));
       } else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
       else if (page === "data") await this.page("data", "", () => this.showData());
       else { go("/events", { replace: true }); return; } // app.html by its own name
@@ -155,7 +157,7 @@ class App {
     await this.teamView.show(team, tab);
   }
 
-  async showMatchPage(id, tab, frame) {
+  async showMatchPage(id, tab, frame, team = null) {
     if (!this.matchById.has(id)) {
       this.setView("event"); // an empty page with the message
       $("view-event").innerHTML = `<p class="error">No tracked match "${esc(id || "")}" on this site. <a href="/events">All events</a></p>`;
@@ -165,7 +167,7 @@ class App {
     document.title = `${m.tba_label || id} · FRC Vision Scout`;
     matchHeader(this, id, tab); // light (index + TBA file); shown by setView once the match's files have loaded
     if (tab === "robots") await this.showRobots(id);
-    else if (tab === "auto") await this.showAuto(id, frame);
+    else if (tab === "auto") await this.showAuto(id, frame, team);
     else await this.showPlay(id, frame);
     if (this.matchById.has(id)) loadMeta(id).then((meta) => { if (this.matchId === id) matchHeaderBonus(meta); }).catch(() => {});
   }
@@ -270,7 +272,7 @@ class App {
   drawRobotMap() { const c = $("rbMap"); if (c) drawRobotMap(c, this.field, this.robotsMeta, this.robotShown, this.mapMode); }
 
   // ---------------------------------------------------------------- auto (one match)
-  async showAuto(id, frame = null) {
+  async showAuto(id, frame = null, team = null) {
     $("loading").classList.remove("hidden");
     const turn = this.turn;
     const m = await loadMatch(id);
@@ -278,7 +280,10 @@ class App {
     this.setView("auto");
     this.matchId = id;
     if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
+    const slot = slotOfTeam(m.meta, team);
+    if (slot) this.selected = slot; // a link from a team's page opens with that robot picked
     await this.av.showMatch(id, frame);
+    if (slot && turn === this.turn) this.av.fv.onPageSelect(slot);
   }
 
   // ---------------------------------------------------------------- keyboard

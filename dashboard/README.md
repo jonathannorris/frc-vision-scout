@@ -469,8 +469,11 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   the local file plays); the Field 3D | 2D switch and the **field (3D view, or the 2D map and its key)**; the robot
   buttons (then, on matches with name certainty, the closed key to the name labels); the timeline; the selected robot's detail; the
   official result.
-  The transport (step buttons, play, time, speed, Loop, sound) is docked at the bottom of the screen as one compact
-  block (when the window is at least 521 px tall; on shorter, landscape phones it follows the map). On a 375 x 812
+  The transport is docked at the bottom of the screen as one row (when the window is at least 521 px tall; on shorter,
+  landscape phones it follows the map). On phones (under 560 px, 47 px high) it holds 5 s back, play, 5 s forward, speed,
+  sound and ⋯ (`#moreBtn`), which opens a second row above it with the one-frame and previous / next phase buttons
+  (`.t-more`). There is no video time in it: the match clock is in the score strip, and the timeline's tooltip gives the
+  video time. On a 375 x 812
   phone the match header, the video and the whole map fit on the first screen with the transport below them.
 - Wide screens (> 1100 px): two columns, the video on the left with the score strip and transport under it, the field on the right next to the video with the switch, the robot buttons and the selected
   robot's detail under it; then the timeline and the official result across the full width. The match header is one
@@ -482,7 +485,9 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   in a window at least 1600 px wide and about 64% for the video in a narrower one. The split is kept in
   this browser (`localStorage` key `frcdash.playSplit`, every access in try/catch). Phones and portrait tablets have
   no divider and keep their own layout.
-- The robot buttons' clear button (✕, and "Clear" on the Auto tab) is disabled while no robot is selected.
+- The robot buttons' clear button (✕, and "Clear" on the Auto tab) is disabled while no robot is selected. Phones have
+  none, it took a row of its own: a second tap on the picked robot clears, and so does the ✕ on the 3D view's label. The six
+  Playback buttons fit one row there.
 - The video (YouTube, untouched; or the local file, see above). With the local file and "Overlay on video" on
   (field camera only, or the full frame with the hub views and score bar: `V`), a canvas overlay locked to the
   displayed frame: detection box (alliance colour), marker at the tracked position (shape per
@@ -492,7 +497,9 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   estimate treats as false). Optional "Flights" layer: each detected launch as a straight line from its launch
   point to the end of its detected flight (not the real arc), with a dot moving along it.
 - Top-down field map in the camera's orientation (red end left, far side on top), same markers and trails; the
-  selected robot's whole path so far is drawn faintly.
+  selected robot's whole path so far is drawn faintly. Before the match, where the data has no positions, each robot waits
+  at its starting place (`startPlace`: where its track begins); one that the camera first saw more than a second into the
+  match is left out, as it is after the start.
 - Score strip (`#liveStrip`, `js/playback.js` `liveAt` / `liveStripHtml`), one line under the video: red score, match
   clock, period (with the shift and its countdown in teleop, e.g. `TELEOP · Shift 2 · 0:18`), blue score, each score
   on its alliance colour; **HUB** is filled white on the alliance whose hub is counting now, faint when it is not and
@@ -669,7 +676,10 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
   dashed and thinner; faint = still to come, bold = driven so far; arrowheads for direction, white dots every 5 s,
   start = marker in a white/black ring (hollow when the start position was estimated), end = cross, rays where it sent
   fuel off: yellow for scoring, light grey for passing, the timeline's colours). A scrubber in seconds of auto has
-  the same lanes as Playback's timeline. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
+  the same lanes as Playback's timeline. A line under the map says when the picked robot scores and passes (`#aTimes`,
+  `autoTimesLine`). On phones the bar at the bottom is one row as in Playback, with Loop, and without the auto seconds (the
+  scrubber shows them). `/match/<match>/auto?team=610` opens with that team's robot picked; a team that is not in the match
+  is ignored. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
   wall on the left), with its fuel and that estimate's range (`barHtml`), where it started, when it scored and when it passed (`autoWords`).
 - Scoring or passing, one rule (`mostlyPasses` in `js/data.js`): a stretch in which a robot sent fuel off is passing when it holds more passes than
   scores (`launchKind`), else scoring. `autoBursts` gives the sentence and the maps the timeline's answer; a stretch the export joined from several is what
@@ -745,7 +755,7 @@ start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previou
 layers, V field camera / full frame.
 
 Everything has a touch path: the transport buttons (⏮ −5 s ⟨ ▶ ⟩ +5 s ⏭ = previous phase, 5 s, one frame,
-play, ...), the robot buttons under the map (select / clear), tapping a robot on the map, its row or its timeline
+play, ...; on phones some are behind ⋯), the robot buttons under the map (select, and a second tap clears), tapping a robot on the map, its row or its timeline
 lane, and tapping anything that shows a tooltip with a mouse (chart bars, table headers, tags).
 
 ### Phones and tablets

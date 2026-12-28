@@ -74,7 +74,7 @@ main { padding: 12px 16px 40px; max-width: 1800px; margin: 0 auto; }
 .tbtn.text { font-size: 12px; color: var(--text-2); }
 .tbtn.play { min-width: 44px; font-size: 13px; }
 .time { font-variant-numeric: tabular-nums; margin: 0 6px; white-space: nowrap; }
-.frame-no { margin-left: 8px; font-size: 12px; }
+.t-dots { display: none; } /* phones only, with the one-row bar below */
 .toggles { display: flex; gap: 4px; flex-wrap: wrap; }
 .chip { background: transparent; border: 1px solid var(--border); color: var(--text-3); border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
 .chip.on { background: var(--surface-2); color: var(--text); border-color: var(--text-3); }
@@ -121,13 +121,23 @@ main { padding: 12px 16px 40px; max-width: 1800px; margin: 0 auto; }
 #robotPick .pick.on { background: var(--text); color: #111; opacity: 1; } /* the outline keeps the alliance colour */
 #robotPick .pick.clear { flex: none; border-width: 1px; padding: 3px 10px; font-weight: 400; color: var(--text-2); background: var(--surface); }
 #robotPick.f3d .pk-shape { display: none; }
-/* clear (✕ in Playback, "Clear" in Auto): disabled while no robot is selected (js/playback.js / autoview.js renderPickState) */
+/* clear (✕ in Playback, "Clear" in Auto; not on phones): disabled while no robot is selected (js/playback.js / autoview.js renderPickState) */
+/* phones: no clear button, it took a row of its own; a second tap on the picked robot clears */
+@media (max-width: 700px), (max-width: 1100px) and (max-height: 520px) and (orientation: landscape) { .robot-pick .pick.clear { display: none; } }
+/* phones: all six on one row; the 2D map's marker shape and "DNP" go above and under the number */
+@media (max-width: 480px), (max-width: 1100px) and (max-height: 520px) and (orientation: landscape) {
+  #robotPick { gap: 5px; }
+  #robotPick .pk-al { flex: 1 1 0; gap: 4px; }
+  #robotPick .pick { flex-direction: column; gap: 1px; min-height: 40px; padding: 2px; font-size: 12.5px; line-height: 1.15; }
+  #robotPick .pk-dnp { margin: 0; line-height: 1; }
+}
 .robot-pick .pick.clear:disabled { opacity: 0.35; cursor: default; }
 .robot-pick .pick.clear:disabled:hover { filter: none; }
 
 .side-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .map-wrap { width: 100%; aspect-ratio: 17.44 / 8.96; background: #d8d8d8; border-radius: var(--radius); overflow: hidden; }
 .map-wrap canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+.auto-times { margin: 0; min-height: 1.35em; font-size: 14px; color: var(--text); } /* when the picked robot scores in auto */
 .map-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--text-2); }
 .map-key .k { display: inline-flex; align-items: center; gap: 4px; }
 .detail { background: var(--surface); border-radius: var(--radius); padding: 10px 12px; min-height: 110px; }
@@ -303,10 +313,6 @@ h2 .small { font-weight: 400; margin-left: 6px; }
   /* the video goes edge to edge (a YouTube player must be at least 200 px high: 16:9 at 360 px wide is 202 px) */
   .player-pin { margin: 0 -16px; padding: 0; }
   .player-pin .video-wrap { border-radius: 0; }
-  #transport, #aTransport { padding: 6px 0; gap: 4px 8px; }
-  .transport .tgroup { flex: 1 1 100%; justify-content: space-between; }
-  .transport .tgroup .tbtn { flex: 1; min-width: 0; padding: 0 2px; }
-  .frame-no { display: none; }
   .view-head h1 { font-size: 19px; }
   /* charts keep their viewBox; bigger type so it stays readable when scaled down */
   svg.chart .tick { font-size: 13px; } svg.chart .val { font-size: 13.5px; } svg.chart .inbar { font-size: 12.5px; }
@@ -544,7 +550,7 @@ a.pn:hover { border-color: var(--text-3); }
   /* one column: video, then the field map and its tools, then the score strip, detail, timeline, cards, official result */
   #view-play .player-pin, #autoMatch .player-pin { order: 0; }
   #videoMsg, #aVideoMsg { order: 1; } #vControls, #aVControls { order: 2; }
-  #view-play .map-wrap, #autoMatch .map-wrap { order: 3; } #view-play .map-tools, #autoMatch .map-tools { order: 4; }
+  #view-play .map-wrap, #autoMatch .map-wrap { order: 3; } #view-play .map-tools, #autoMatch .map-tools, #aTimes { order: 4; }
   #robotPick, #aRobotPick, #nameKey { order: 5; } #transport, #aTransport { order: 6; } #robotDetail { order: 8; }
   #timelineWrap, #aScrubWrap { order: 7; } #autoMatch .a-h, #autoNote, #aCards { order: 11; } #playOfficial, #aCards ~ p { order: 12; }
   .side-col .map-wrap, .auto-map-col .map-wrap { max-width: none; }
@@ -585,15 +591,35 @@ a.pn:hover { border-color: var(--text-3); }
   /* very narrow phones: while a shift is shown, it says the period (teleop) on its own */
   .ss-per.has-shift .ss-ph, .ss-per.has-shift .ss-sep1 { display: none; }
 }
-/* one column (phones in portrait, tablets): the transport (buttons, time, speed, sound) docks at the bottom of the
+/* one column (phones in portrait, tablets): the transport (buttons, speed, sound) docks at the bottom of the
    screen, so it stays in reach while the map, timeline and cards scroll under the pinned video */
 @media (max-width: 1100px) and (min-height: 521px) {
   #transport, #aTransport { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--border);
     padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px)); gap: 2px 8px; box-shadow: 0 -6px 12px -8px rgba(0, 0, 0, 0.8); }
   #transport .time, #aTransport .time { margin: 0; font-size: 13px; }
   #transport .sel.small select, #transport .tbtn.text, #aTransport .sel.small select, #aTransport .tbtn.text, #aTransport .chip { min-height: 34px; }
-  body[data-view="play"] .site-foot, body[data-view="auto"] .site-foot { padding-bottom: 130px; }
+  body[data-view="play"] .site-foot, body[data-view="auto"] .site-foot { padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)); } /* clears the bar, also with its second row open */
 }
+/* phones (both ways round): the transport is one row: back, play, forward, speed, Loop (Auto), sound and "more", which opens a second
+   row above it with the frame and phase (5 s mark) buttons. The word "Speed" and the auto seconds have no room up to 760 px */
+@media (max-width: 760px), (max-width: 1100px) and (max-height: 520px) and (orientation: landscape) {
+  .transport .time { display: none; }
+  .transport .sp-w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+@media (max-width: 559px), (max-width: 1100px) and (max-height: 520px) and (orientation: landscape) {
+  #transport, #aTransport { gap: 4px; }
+  .transport .t-more { display: none; }
+  .transport .tgroup { display: contents; }
+  .transport .tbtn, .transport .chip, .transport .sel { flex: 1 1 0; min-width: 0; margin: 0; }
+  .transport .tbtn, #aTransport .chip, .transport .sel.small select, #transport .tbtn.text, #aTransport .tbtn.text { height: 40px; min-height: 40px; padding: 0; font-size: 14px; }
+  .transport .t-dots { display: block; font-weight: 700; }
+  .transport .t-dots[aria-expanded="true"], #aTransport .chip.on { background: var(--text); border-color: var(--text); color: #111; }
+  #aTransport .chip { border-radius: 6px; color: var(--text-2); }
+  .transport .sel select { appearance: none; -webkit-appearance: none; width: 100%; max-width: none; color: var(--text); text-align: center; text-align-last: center; font-weight: 600; }
+  .transport.more > *, .transport.more .tbtn { min-width: 34px; }
+  .transport.more .t-more { display: block; order: -1; flex-basis: calc(25% - 3px); }
+}
+@media (max-width: 559px) and (min-height: 521px) { #transport, #aTransport { padding: 3px 8px calc(3px + env(safe-area-inset-bottom, 0px)); } }
 @media (pointer: coarse) {
   .small-toggles .chip { min-height: 34px; padding: 2px 10px; font-size: 12px; }
   .subtabs .st { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }

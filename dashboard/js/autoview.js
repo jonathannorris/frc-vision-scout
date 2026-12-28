@@ -7,7 +7,7 @@
 // key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote, launchKind, mostlyPasses } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote, launchKind, mostlyPasses } from "./data.js";
 import { STYLE, slotColor, slotShape, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane, SCORING, PASSING } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
@@ -29,7 +29,6 @@ export function ownXY(field, x, y, alliance) {
   return alliance === "blue" ? [field.length - x, field.width - y] : [x, y];
 }
 
-const fmtRange = (a, b) => `${fmtS(a)}–${fmtS(b)} s`;
 const fmtS = (t) => (Number.isFinite(t) ? t.toFixed(1) : "–");
 // path quality from the share of auto frames with a matched detection and the longest estimated gap
 export function quality(r) {
@@ -180,16 +179,10 @@ function tickDots(g, T, pts, color, { labels = false, fs = 10, dur = 20 } = {}) 
   }
   g.restore();
 }
-function burstMarks(g, T, r, bursts, { labels = false, fs = 10, falseL = false, lead = 0 } = {}) {
+function burstMarks(g, T, bursts, falseL = false) {
   for (const b of bursts) {
     const [x, y] = T.px(b.x, b.y);
     drawRays(g, x, y, 5, 10, falseL ? STYLE.shoot_false_color : b.pass ? PASSING : SCORING, 2);
-    if (labels) {
-      const t = `${b.pass ? "passing" : "scoring"} ${fmtRange(b.t0 + lead, b.t1 + lead)}`;
-      g.save(); g.font = `600 ${fs}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "top";
-      g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,0.9)"; g.strokeText(t, x, y + 11);
-      g.fillStyle = "#1a1a1a"; g.fillText(t, x, y + 11); g.restore();
-    }
   }
 }
 
@@ -203,13 +196,20 @@ export function autoLead(meta) {
   const A = meta.auto, ms = meta.events && meta.events.match_start;
   return A && Number.isFinite(ms) && ms < 0 && matchNotShown(meta) ? (A.a0 - ms) / A.fps : 0;
 }
+// when a robot scored (or passed) in auto: "3 to 6 s and 12 to 18 s", "" for never
+function timesAt(r, bursts, pass, lead = 0) {
+  const t = (v) => Math.round(v + lead), at = r.launches_false ? [] : bursts.filter((x) => !!x.pass === pass).map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
+  return at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0] || "";
+}
+// the same for the picked robot, the line under the Auto map: "610 scores at 7 to 11 s and 18 to 20 s, and passes at 3 s."
+export function autoTimesLine(team, r, bursts, lead = 0) {
+  const sc = timesAt(r, bursts, false, lead), ps = timesAt(r, bursts, true, lead);
+  return `${team}${sc ? ` scores at ${sc}` : ""}${sc && ps ? ", and" : ""}${ps ? ` passes at ${ps}` : ""}${sc || ps ? "" : ": no scoring or passing times in auto"}.`;
+}
 // where a robot started and when it scored and passed in auto (bursts: autoBursts), in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s. Passing at 8 s."
 export function autoWords(r, bursts, lead = 0) {
   const lane = (r.start && LANES[r.start.lane]) || LANES.hub, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
-  const t = (v) => Math.round(v + lead), when = (what, pass) => {
-    const at = r.launches_false ? [] : bursts.filter((x) => !!x.pass === pass).map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
-    return at.length ? ` ${what} at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0]}.` : "";
-  };
+  const when = (what, pass) => { const at = timesAt(r, bursts, pass, lead); return at ? ` ${what} at ${at}.` : ""; };
   return `${start}${when("Scoring", false)}${when("Passing", true)}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
 // the official fuel in auto, in a sentence; not beside the auto of a play that was stopped and played again
@@ -218,6 +218,8 @@ export function officialAuto(meta) {
   const off = meta.tba && meta.tba.periods && meta.tba.periods.find((r) => r.period === "auto");
   return off && [off.red, off.blue].every((x) => x && Number.isFinite(x.official)) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
 }
+// the slot of a team in a match ("R2"), or null when it is not in it
+export const slotOfTeam = (meta, team) => (team && SLOTS.find((s) => String((meta.robots[s] || {}).team ?? "") === String(team).trim())) || null;
 // ================================================================== the view
 export class AutoView {
   constructor(app) {
@@ -392,12 +394,24 @@ export class AutoView {
     if (this.fv) this.fv.onFrame(this.frame); // the 3D field view follows this frame (js/field3d.js)
     const A = this.auto;
     $("aTNow").textContent = `${fmtS((this.frame - A.a0) / A.fps + this.lead)} s`;
-    $("aVNow").textContent = fmtVideoTime(this.frame / this.m.fps);
     if (force || this.lastSel !== this.selected) {
       this.lastSel = this.selected;
       this.renderPickState();
       for (const c of document.querySelectorAll("#aCards .acard")) { const on = c.dataset.slot === this.selected; c.classList.toggle("is-sel", on); c.setAttribute("aria-pressed", String(on)); }
+      const line = this.timesText(this.selected);
+      if ($("aTimes").textContent !== line) $("aTimes").textContent = line;
     }
+  }
+  // the line under the map; it keeps its place when no robot is picked, so the buttons below do not move under the finger
+  timesText(s) {
+    if (!s) return "Pick a robot to see when it scores.";
+    const why = this.noAuto(s), r = this.auto.robots[s], team = teamShort(this.m.meta, s);
+    return why ? `${team}: ${why[0].toLowerCase()}${why.slice(1)}.` : autoTimesLine(team, r, autoBursts(r, this.auto, this.m), this.lead);
+  }
+  // why a robot has no auto to show, "" when it has one
+  noAuto(s) {
+    const meta = this.m.meta, r = this.auto.robots[s] || {};
+    return isAbsent(meta, s) ? "Did not play this match" : isDoubtful(meta, s) ? doubtShort(meta, s, true) : r.has_track ? "" : r.not_shown ? (partlyShown(meta, "auto") ? "Mostly not shown in the broadcast" : "Not shown in the broadcast") : "Not seen in auto";
   }
 
   drawMap() {
@@ -423,7 +437,7 @@ export class AutoView {
         strokePath(g, T, this.pts[s], slotColor(s), { lw: 2.2, alpha: dim ? 0.18 : 0.42, chevrons: !dim });
         g.globalAlpha = dim ? 0.3 : 1;
         tickDots(g, T, this.pts[s], slotColor(s), { labels: !dim && (sel === s || (!sel && T.s > 34)), fs: fs - 1, dur: A.duration_s + this.lead });
-        burstMarks(g, T, r, autoBursts(r, A, m), { labels: sel === s, fs: fs - 1, falseL: r.launches_false, lead: this.lead });
+        burstMarks(g, T, autoBursts(r, A, m), r.launches_false);
         const p0 = this.pts[s].find((p) => p), p1 = [...this.pts[s]].reverse().find((p) => p);
         if (p1) endMarker(g, ...T.px(p1.x, p1.y), slotColor(s));
         if (p0 && !notShown(r)) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
@@ -484,6 +498,7 @@ export class AutoView {
     const L0 = this.scLayout(wrap.clientWidth || 800);
     this.scC.style.height = L0.H + "px";
     const { ctx, w, h, dpr } = fitCanvas(this.scC);
+    if (!(w > 0 && h > 0)) return; // no room yet, or hidden; the next resize draws it
     const L = this.scLayout(w);
     this.sc = L;
     const key = `${w}x${h}|${this.selected}|${this.m.id}|${SLOTS.filter((s) => !this.visible(s)).join(",")}`;
@@ -563,8 +578,7 @@ export class AutoView {
     if (!A) return;
     const ok = (s) => A.robots[s] && A.robots[s].has_track && !isAbsent(m.meta, s) && !isDoubtful(m.meta, s), full = Math.max(1, ...SLOTS.filter(ok).map((s) => (A.robots[s].fuel || {}).fuel_high || 0));
     $("aCards").innerHTML = SLOTS.map((s) => {
-      const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, absent = isAbsent(m.meta, s), doubt = isDoubtful(m.meta, s), fu = r.fuel || {};
-      const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : r.not_shown ? (partlyShown(m.meta, "auto") ? "Mostly not shown in the broadcast" : "Not shown in the broadcast") : "Not seen in auto";
+      const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, fu = r.fuel || {}, why = this.noAuto(s);
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
         <small>${why || autoWords(r, autoBursts(r, A, m), autoLead(m.meta))}</small></button>`;

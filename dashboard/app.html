@@ -65,18 +65,19 @@
           <div class="live-strip" id="liveStrip" role="group" aria-label="Score now"></div>
         </div>
         <div class="transport" id="transport" role="group" aria-label="Playback controls">
-            <div class="tgroup">
-              <button class="tbtn" id="prevBtn" type="button" title="Previous phase or shift start (PgUp)" aria-label="Previous phase or shift">⏮</button>
+            <div class="tgroup" id="tSteps">
+              <button class="tbtn t-more" id="prevBtn" type="button" title="Previous phase or shift start (PgUp)" aria-label="Previous phase or shift">⏮</button>
               <button class="tbtn" id="back5Btn" type="button" title="5 s back (J)">−5s</button>
-              <button class="tbtn" id="backBtn" type="button" title="Back one frame (← or ,)" aria-label="Back one frame">⟨</button>
+              <button class="tbtn t-more" id="backBtn" type="button" title="Back one frame (← or ,)" aria-label="Back one frame">⟨</button>
               <button class="tbtn play" id="playBtn" type="button" title="Play / pause (Space or K)" aria-label="Play">▶</button>
-              <button class="tbtn" id="fwdBtn" type="button" title="Forward one frame (→ or .)" aria-label="Forward one frame">⟩</button>
+              <button class="tbtn t-more" id="fwdBtn" type="button" title="Forward one frame (→ or .)" aria-label="Forward one frame">⟩</button>
               <button class="tbtn" id="fwd5Btn" type="button" title="5 s forward (L)">+5s</button>
-              <button class="tbtn" id="nextBtn" type="button" title="Next phase or shift start (PgDn)" aria-label="Next phase or shift">⏭</button>
+              <button class="tbtn t-more" id="nextBtn" type="button" title="Next phase or shift start (PgDn)" aria-label="Next phase or shift">⏭</button>
             </div>
-            <div class="time"><span id="tNow">0:00.0</span><span class="dim"> / <span id="tEnd">0:00.0</span></span></div>
-            <label class="sel small" title="Playback speed ([ and ])">Speed <select id="speedSel"></select></label>
+            <label class="sel small" title="Playback speed ([ and ])"><span class="sp-w">Speed</span> <select id="speedSel"></select></label>
             <button class="tbtn text sound" id="muteBtn" type="button" title="Sound (M)" aria-label="Sound"></button>
+            <!-- phones only: shows the step buttons (.t-more) that have no room in the one-row bar -->
+            <button class="tbtn t-dots" id="moreBtn" type="button" title="More buttons" aria-label="More step buttons" aria-expanded="false" aria-controls="tSteps">⋯</button>
           </div>
         <div class="video-msg hidden" id="videoMsg" role="status"></div>
         <div class="vcontrols hidden" id="vControls">
@@ -139,20 +140,20 @@
             </div>
           </div>
           <div class="transport" id="aTransport" role="group" aria-label="Auto playback controls">
-              <div class="tgroup">
-                <button class="tbtn" id="aPrevBtn" type="button" title="Previous 5 s mark (PgUp)" aria-label="Previous 5 second mark">⏮</button>
+              <div class="tgroup" id="aTSteps">
+                <button class="tbtn t-more" id="aPrevBtn" type="button" title="Previous 5 s mark (PgUp)" aria-label="Previous 5 second mark">⏮</button>
                 <button class="tbtn" id="aBack1Btn" type="button" title="1 s back (Shift+←)">−1s</button>
-                <button class="tbtn" id="aBackBtn" type="button" title="Back one frame (← or ,)" aria-label="Back one frame">⟨</button>
+                <button class="tbtn t-more" id="aBackBtn" type="button" title="Back one frame (← or ,)" aria-label="Back one frame">⟨</button>
                 <button class="tbtn play" id="aPlayBtn" type="button" title="Play / pause (Space or K)" aria-label="Play">▶</button>
-                <button class="tbtn" id="aFwdBtn" type="button" title="Forward one frame (→ or .)" aria-label="Forward one frame">⟩</button>
+                <button class="tbtn t-more" id="aFwdBtn" type="button" title="Forward one frame (→ or .)" aria-label="Forward one frame">⟩</button>
                 <button class="tbtn" id="aFwd1Btn" type="button" title="1 s forward (Shift+→)">+1s</button>
-                <button class="tbtn" id="aNextBtn" type="button" title="Next 5 s mark (PgDn)" aria-label="Next 5 second mark">⏭</button>
+                <button class="tbtn t-more" id="aNextBtn" type="button" title="Next 5 s mark (PgDn)" aria-label="Next 5 second mark">⏭</button>
               </div>
-              <div class="time"><span class="dim">auto</span> <span id="aTNow">0.0 s</span><span class="dim"> / <span id="aTEnd">20.0 s</span></span>
-                <span class="dim frame-no">video <span id="aVNow">0:00.0</span></span></div>
-              <label class="sel small" title="Playback speed ([ and ])">Speed <select id="aSpeedSel"></select></label>
+              <div class="time"><span class="dim">auto</span> <span id="aTNow">0.0 s</span><span class="dim"> / <span id="aTEnd">20.0 s</span></span></div>
+              <label class="sel small" title="Playback speed ([ and ])"><span class="sp-w">Speed</span> <select id="aSpeedSel"></select></label>
               <button class="chip" id="aLoopBtn" type="button" title="Loop the auto period" aria-pressed="false">Loop</button>
               <button class="tbtn text sound" id="aMuteBtn" type="button" title="Sound (M)" aria-label="Sound"></button>
+              <button class="tbtn t-dots" id="aMoreBtn" type="button" title="More buttons" aria-label="More step buttons" aria-expanded="false" aria-controls="aTSteps">⋯</button>
             </div>
           <div class="video-msg hidden" id="aVideoMsg" role="status"></div>
           <div class="vcontrols hidden" id="aVControls">
@@ -174,6 +175,7 @@
             <div class="field3d-loading hidden" id="aField3dLoading" role="status">Loading the 3D view…</div>
           </div>
           <div class="map-wrap" id="aMapWrap"><canvas id="aMap" aria-label="Auto paths on the field: tap a robot to select it"></canvas></div>
+          <p class="auto-times" id="aTimes" role="status"></p>
           <div class="map-tools" id="aMapTools"><div class="toggles small-toggles" id="aLayerToggles" aria-label="Map layers"></div><div class="map-key" id="aMapKey"></div></div>
           <div class="robot-pick" id="aRobotPick" role="group" aria-label="Select a robot"></div>
         </div>
