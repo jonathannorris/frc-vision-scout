@@ -918,6 +918,10 @@ flowchart TD
   named robots are doubtful, whatever the rule says: their numbers stay out, those of their partners stay in. An
   absence wins over it, and it wins over `"played"`. First used at Asheville (2026ncash), where a robot can stand
   unseen on the far side of its own hub (qm21: a bumper corner in the same place all match).
+- A robot that stood out of sight for most of the match but drove in sight for a part of it is entered as `"doubtful"` with
+  `"hidden": true` and `"drove": true`: its track stays and the fuel is split as without the entry, only its own numbers are
+  left out. With `"hidden"` alone the track goes, and what the robot scored itself went to its partners (2026nhdur qm22:
+  1922's 27 fuel, 19 of them in auto, made 2523's 43 into 68). A word in the file that the tracker does not know is an error.
 - Each emptied slot carries a basis: `checked_list`, or in exports before 25 Dec 2026 also `rule` (detector only) and
   `rule_dq` (detector plus the official record), a short note for the page and the long reason with the shares and percentages.
 - An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no
