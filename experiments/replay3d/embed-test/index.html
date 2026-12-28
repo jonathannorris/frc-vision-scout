@@ -545,6 +545,7 @@ async function selftest() {
   await dnpSuite();
   await namesSuite();
   await notSeenSuite();
+  await sideSuite();
   await drawingSuite();
   await followSuite();
   await pictureSuite();
@@ -612,6 +613,48 @@ async function dnpSuite() {
   const teamsTxt = R.querySelector(".aboutTeams").textContent, general = (teamsTxt.split("Drawn as a general type of robot: ")[1] || "").replace(/\.$/, "").split(", ");
   check("did not play: the About panel says so and leaves it out of the robots shown", teamsTxt.includes(`Team ${team} did not play this match.`) && !general.includes(String(team)),
     teamsTxt);
+}
+// The side the video is filmed from (sitedata.js redOnRight): Broadcast, the wide Overview and Follow look from there, and
+// the replay's score bar has the alliances in the video's order; every other view stays the same for both sides
+async function sideSuite() {
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
+  const stage = $("stage"), keep = [stage.style.width, stage.style.height], P = Math.PI, near = (a, b) => Math.abs(a - b) < 1e-3;
+  const noU = (fr) => { for (const t of Object.values(fr.tracks)) delete t.u; };
+  const cases = [
+    ["2026nytr_qm11", "red right", -1], ["2026onwat_qm5", "red left", 1], ["2026chcmp_f1m1", "red left, bar_swap false", 1],
+    ["2026nytr_qm11", "no picture columns: bar_swap true decides", -1, noU],
+    ["2026nytr_qm11", "no picture columns, no bar_swap: red left", 1, (fr, me) => { noU(fr); delete me.broadcast; }],
+  ];
+  for (const [id, what, side, edit] of cases) {
+    let fr, me;
+    try { [fr, me] = await Promise.all([get(`${siteOf(id)}/${id}/frames.json`), get(`${siteOf(id)}/${id}/meta.json`)]); }
+    catch (e) { check(`side: the site files of ${id} load`, false, e.message); continue; }
+    if (edit) edit(fr, me);
+    stage.style.width = "800px"; stage.style.height = "450px";
+    doDestroy();
+    const o = options();
+    delete o.data; delete o.camera;
+    Object.assign(o, { matchId: id, siteData: { frames: fr, meta: me }, ui: {}, followSelected: true });
+    const h = replay = await mount(stage, o), az = {}, name = `side: ${id}, ${what}`;
+    await sleep(300); await frames(3);
+    const start = h.getCamera(), startAz = h.debugInput().az;
+    const at = async (c) => { h.setCamera(c); await sleep(1100); await settle(h); const a = h.debugInput().az; return Math.atan2(Math.sin(a), Math.cos(a)); };
+    for (const c of ["overview", "broadcast", "top", "red", "blue"]) az[c] = await at(c);
+    check(`${name}: starts on Broadcast from the video's side`, start === "broadcast" && near(startAz, side * P / 2), `${start}, az ${startAz.toFixed(3)}`);
+    check(`${name}: Broadcast and the wide Overview from there`, near(az.broadcast, side * P / 2) && near(az.overview, side * P / 2), JSON.stringify(az));
+    check(`${name}: Top-down and behind the walls unchanged`, near(az.top, P / 2) && near(az.red, 0) && near(Math.abs(az.blue), P), JSON.stringify(az));
+    await at("broadcast"); h.select(Object.keys(me.robots).find((k) => (fr.tracks[k].x || []).some(Number.isFinite) && !me.robots[k].absent)); await sleep(1100); await settle(h);
+    const f = h.debugInput();
+    check(`${name}: Follow from there`, f.camera === "follow" && near(Math.sin(f.az), side), `${f.camera}, az ${f.az.toFixed(3)}`);
+    h.select(null); await sleep(1100); await settle(h);
+    check(`${name}: and back`, h.getCamera() === "broadcast" && near(Math.sin(h.debugInput().az), side), `az ${h.debugInput().az.toFixed(3)}`);
+    const X = (q) => shadowOf(h).querySelector(q).getBoundingClientRect().left;
+    check(`${name}: the score bar in the video's order`, (X(".al.red") < X(".al.blue")) === (side > 0), `red at ${X(".al.red").toFixed(0)}, blue at ${X(".al.blue").toFixed(0)}`);
+    stage.style.width = "375px"; stage.style.height = "560px"; await sleep(300); h.setCamera("overview"); await sleep(1100); await settle(h);
+    check(`${name}: the tall Overview unchanged`, near(Math.cos(h.debugInput().az), -1), `az ${h.debugInput().az.toFixed(3)}`);
+  }
+  [stage.style.width, stage.style.height] = keep;
+  doDestroy(); replay = await doMount();
 }
 // Name states (frames.json tracks[slot].id_state; the Ontario championship matches have them): the floating labels
 // and the card header follow how sure the software is of each robot's name, as the site's 2D map does. The test match
@@ -1042,6 +1085,7 @@ if (q.get("run") === "selftest") selftest();
 if (q.get("run") === "notseen") { fails = 0; $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- not seen / alliance camera"); await notSeenSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "follow") { fails = 0; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- follow a selected robot"); await followSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "picture") { fails = 0; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- a camera placed by the host, the picture alone"); await pictureSuite(); log(`---- done: ${fails} failed`); }
+if (q.get("run") === "side") { fails = 0; $("stage").scrollIntoView({ block: "center" }); log("---- the side of the video"); await sideSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "drawing") { fails = 0; $("stage").scrollIntoView({ block: "center" }); log("---- balls and pictures"); await drawingSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "sight") { fails = 0; log("---- driver-station views"); await stationSuite(replay); log(`---- done: ${fails} failed`); }
 </script>

@@ -287,6 +287,11 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
     robot with no measured position in the match dimmed (still selectable), then ✕ (clear). One row on a 375 px phone (two at most:
     the red three, then the blue three). Each button's small shape (the 2D map's marker key) shows only with the 2D
     map: `js/field3d.js` sets `.f3d` on `#robotPick` while the 3D view is shown.
+- **Broadcast looks from the video's side of the field** (27 Dec 2026), and so do the wide Overview, Follow robot and the light; the
+  replay's own score bar (full screen) has the alliances in the video's order. At 26 of 45 events the video has red on the right.
+  `redOnRight` in `sitedata.js` reads it from the tracks (x along the field against u in the picture), with too few points
+  from `meta.broadcast.bar_swap`, else red on the left. Top-down, the tall Overview, the views behind the walls and the page's
+  2D map and score strip do not turn. Tests: `tests/dashboard/replay_side.test.mjs`, and `?run=side` on the replay's test page.
 - Kept from the replay: drag to turn (on a touch screen embedded in the page, sideways; a vertical one-finger swipe
   scrolls the page; one-finger orbit in full screen), pinch or ctrl + scroll to zoom, the camera menu, team chips (full screen only; select, follow),
   labels, its **About** panel (what is measured, inferred and simulated; the balls are simulated and the software does

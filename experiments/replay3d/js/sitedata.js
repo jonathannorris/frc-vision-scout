@@ -88,6 +88,28 @@ function deltas(vals) {
   return out;
 }
 
+// Which way round the video shows the field: true when red is on its right, false on its left. Measured from the tracks:
+// how a robot's place along the field (x: 0 at the blue wall, metres) goes with its column in the picture (u, pixels),
+// about +1 with red on the right and -1 with red on the left. With too few points, or no clear answer, the side the
+// score bar has its alliances on (meta.broadcast.bar_swap: blue first); with neither, red on the left
+const SIDE_STEP = 5, SIDE_MIN = 200, SIDE_R = 0.5;
+export function redOnRight(frames, meta) {
+  let n = 0, sx = 0, su = 0, sxx = 0, suu = 0, sxu = 0;
+  for (const t of Object.values(obj(obj(frames).tracks))) {
+    const X = obj(t).x || [], U = obj(t).u || [];
+    for (let i = 0; i < Math.min(X.length, U.length); i += SIDE_STEP) {
+      const x = X[i], u = U[i];
+      if (!Number.isFinite(x) || !Number.isFinite(u)) continue;
+      n++; sx += x; su += u; sxx += x * x; suu += u * u; sxu += x * u;
+    }
+  }
+  if (n >= SIDE_MIN) {
+    const r = (n * sxu - sx * su) / Math.sqrt((n * sxx - sx * sx) * (n * suu - su * su));
+    if (Math.abs(r) >= SIDE_R) return r > 0;
+  }
+  return obj(obj(meta).broadcast).bar_swap === true;
+}
+
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 const truthy = (v) => !(v === null || v === undefined || v === false || v === 0 || v === "" || (Array.isArray(v) && !v.length) || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length));
 
@@ -113,6 +135,8 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
   // measured headings (frames.json headings, docs/headings.md), as they are: its own frame grid, read by sim.js
   // headingEntries. Only added when the export has it, so a match without it converts to the same object as before
   if (truthy(fr.headings)) out.headings = fr.headings;
+  // the side of the field the video is filmed from, for the Broadcast view. Only added when red is on the right
+  if (redOnRight(fr, me)) out.red_right = true;
   const off = {};
   for (const al of ["red", "blue"]) {
     const t = obj(tba[al]), o = obj(obj(me.official)[al]);
