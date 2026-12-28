@@ -81,7 +81,8 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
     """The labels of the field pieces by weight of evidence, for track_milp.Relax: (read_team, source, weight,
     sure = the pieces whose number moves along with them, which no other robot may have).
     A doubted read weighs DOUBT_W; a piece read as two teams (no label before) takes the team with LABEL_SHARE of the
-    weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1), and what gave way to a hand
+    weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1; the matcher's until a team has at least its weight in
+    reads: one doubted read, or one through a tie, does not undo it), and what gave way to a hand
     read (track.merge_auto_reads: the same piece, or the same team at the same time) does not come back; nor does a piece
     whose hand reads name two teams get a label from automatic ones.
     more, free: spread_reads' evidence from the alliance views (a frame and team already read on a piece counts once)."""
@@ -140,6 +141,8 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
         if not q:
             continue
         tm = max(q, key=q.get)
+        if src.get(t) == "matcher" and q[tm] < w[t]:
+            continue
         if q[tm] >= LABEL_SHARE * sum(q.values()):
             new += t not in out
             out[t], src[t], w[t] = tm, "auto", q[tm]

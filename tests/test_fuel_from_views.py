@@ -617,3 +617,14 @@ def test_an_attempt_belongs_to_the_alliance_of_its_robot(match, monkeypatch):
     inp, _, rf, _ = split(m)
     assert rf.loc[("B1", "total")].hub_launches_detected == 12 and abs(rf.loc[("B1", "total")].fuel_est - 12) <= 1      # were lost: 0
     assert (inp.launches.slot == "R2").sum() == 10                                                                    # one of them was there twice
+
+
+def test_the_counting_tail_ends_where_the_arrow_comes_on_again(match):
+    """The bar counts on for some seconds after a hub's arrow goes off. What it counts once the arrow is on again is no such tail, but made it up to 6 s long."""
+    m, _ = match
+    p = cfg.out_dir(m) / "overlay.csv"
+    o = pd.read_csv(p)
+    o["red_arrow"] = ~o.frame.between(200, 229)
+    o.to_csv(p, index=False)
+    inp = fuel.load_inputs(m)
+    assert 20 <= inp.tail < 30

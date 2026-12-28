@@ -59,6 +59,12 @@ def test_the_clock_held_over_a_cut_is_no_stall_beside_it():
     assert got == _dead([(480, 900)], cuts=[[615, 675]])["dead_s"] > 11      # as with a clock nobody can read; it was a second less
 
 
+def test_a_stop_goes_on_over_a_cut():
+    """2.3 s before a cut and 1.7 s after it are one stop of 4 s; 1.7 and 1 are none. The cut's own frames count for nothing."""
+    assert _dead([(530, 750)], cuts=[[600, 700]])["dead_s"] == pytest.approx(4, abs=1.2)
+    assert _dead([(549, 730)], cuts=[[600, 700]])["dead_s"] == 0
+
+
 def test_stopped_to_the_end_counts_whole_also_where_it_is_not_seen():
     st = "d" * 1500 + "c" * 90 + "d" * (N - 1590)
     assert _dead([(1200, N)], status=st)["dead_s"] == pytest.approx(20, abs=0.6)

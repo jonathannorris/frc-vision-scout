@@ -1484,8 +1484,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             slot = f"{al[0].upper()}{k + 1}"
             slot_dets[slot], slot_team[slot], slot_paths[slot] = dets, team, p
             if dv is not None:   # the chain's view observations (row index into dv), by frame
-                slot_vdets[slot] = {f: i - len(d) for tid in p if tid >= n_field
-                                    for i, f in zip(tracks_m[tid]["dets"], tracks_m[tid]["frames"])}
+                slot_vdets[slot] = TV.by_frame(p, tracks_m, n_field, len(d), dets)
             log[f"{slot}_tracklets"] = len(p)
             if team in absent.get(al, {}):
                 absent_slots[slot] = {"team": int(team), "reason": absent[al][team]["reason"],
@@ -1538,9 +1537,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         log["views_tracker"]["dropped_bridge"] = len(blog)
         for slot in vpieces:
             for tid in [t for t in vpieces[slot] if t in gone]:
-                for f, j in vpieces[slot].pop(tid):
-                    slot_vdets[slot].pop(f, None)
-                    view_refused.add(j)
+                view_refused |= TV.forget(vpieces[slot].pop(tid), slot_vdets[slot])
     frames = np.arange(f_lo, f_end + 1)
     F = d[["fx", "fy"]].to_numpy(float)
     d_cxx = d.cxx.to_numpy(float) + 0.01
@@ -1587,7 +1584,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         X0 = {}
         for slot, pcs in vpieces.items():
             if pcs:
-                vf = {f for o in pcs.values() for f, _ in o}
+                vf = {f for o in pcs.values() for f, _ in o if f in slot_vdets[slot]}
                 X0[slot] = smooth_slot(frames, {f: m for f, m in meas[slot].items() if f not in vf}, stop_frame=m_end)[0]
         slog: list = []
         for _ in range(TV.SPEED_ROUNDS):
@@ -1596,10 +1593,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                 break
             for slot in vpieces:
                 for tid in [t for t in vpieces[slot] if t in gone]:
-                    for f, j in vpieces[slot].pop(tid):
-                        slot_vdets[slot].pop(f, None)
-                        meas[slot].pop(f, None)
-                        view_refused.add(j)
+                    view_refused |= TV.forget(vpieces[slot].pop(tid), slot_vdets[slot], meas[slot], slot_tied.get(slot, {}))
             pseudo = {s: {} for s in SLOTS}
             for slot in SLOTS:
                 if slot not in absent_slots:

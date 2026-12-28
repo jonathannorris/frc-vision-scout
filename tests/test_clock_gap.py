@@ -157,6 +157,16 @@ def test_no_throw_and_no_lost_robots_attempt_reaches_across_a_gap():
         assert bool(FL.balls(inp, SimpleNamespace(W={"red": W}, cum={"red": cum}, K=K), {})) is want
 
 
+def test_a_lost_robots_attempts_are_not_those_of_one_that_did_not_play():
+    """An absent robot has no place in any frame. It was never "found" either, so it got the lost partner's attempts as its high."""
+    from frc_vision_scout.seasons.y2026 import fuel_lost as FL
+
+    n = 50
+    xy = {"B1": np.full((n, 2), 8.0), "B2": np.full((n, 2), np.nan), "B3": np.full((n, 2), 1.0)}
+    inp = SimpleNamespace(f0=0, n=n, extra={"xy": xy, "found": {s: np.zeros(n, bool) for s in xy}})
+    assert FL.maybe(inp, "B1", "B3", [10, 20]).all() and not FL.maybe(inp, "B1", "B2", [10, 20]).any()
+
+
 def test_the_lag_is_fitted_without_the_fuel_of_a_gap():
     """The jump of a gap is explained by no attempt, at whatever lag: the fit must not chase it."""
     n = 600

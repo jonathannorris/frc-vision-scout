@@ -350,6 +350,8 @@ def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m
         x0, y0, x1, y1 = lay["views"][v]
         e = views.EDGE_PX
         g = vd[(vd.view == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
+        for mx0, my0, mx1, my1 in lay["masks"]:   # bottom hidden by a graphic: no ground point
+            g = g[~((g.y1 >= my0 - e) & (g.y1 <= my1 + e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
         uv = g[["bx", "by"]].to_numpy(float) - [x0, y0]
         fr = g.frame.to_numpy(int)
         best = None
@@ -467,6 +469,23 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
                 rep["contradicted"].append([slot, int(tid), {str(k): v for k, v in votes.items()}])
     log.update(rep)
     return out
+
+
+def by_frame(path: list, tracks: list, n_field: int, n_det: int, dets: dict) -> dict:
+    """{frame: dv row} of the view tracklets on a slot's chain. Pieces of a chain may share frames (track_milp.Relax): in a frame of dets, the field
+    camera's detections of the chain, the view's box is left out, as the field camera places a robot better."""
+    return {f: i - n_det for tid in path if tid >= n_field for i, f in zip(tracks[tid]["dets"], tracks[tid]["frames"]) if f not in dets}
+
+
+def forget(obs: list, vdets: dict, meas: dict | None = None, tied=()) -> set:
+    """Take a refused view tracklet's observations [(frame, dv row)] out of by_frame()'s table and the slot's measured places, but nothing that
+    the field camera, another piece or a tied view box has at its frames. -> the dv rows refused."""
+    for f, j in obs:
+        if vdets.get(f) == j:
+            del vdets[f]
+            if meas is not None and f not in tied:
+                meas.pop(f, None)
+    return {j for _, j in obs}
 
 
 def seen_twice(pieces: dict, dv: pd.DataFrame, slot_dets: dict, d: pd.DataFrame, fits: dict, lay: dict | None,
