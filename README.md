@@ -17,7 +17,7 @@ score, and roughly how much fuel it scored.
 >
 > **This is a young project that changes often.** Data formats and code can change without notice.
 >
-> **All of the code was written by AI,** with a person deciding what to build and checking the results.
+> **All of the code was written by AI,** with lots of direction and iteration.
 
 **What you can do with this repository:** read how it works, run the website and the tests, reuse the code, or process a match yourself.
 For that you also need the [trained models](docs/models.md), the match video, a Blue Alliance key and a camera fit for the event
