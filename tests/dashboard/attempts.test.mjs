@@ -2,7 +2,7 @@
 // js/home.js behind, js/seasonnumbers.js countedIn, js/teampage.js averageAt, js/eventcharts.js teamGames).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attemptsOf, doubtShort, doubtText, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS, shootingAt, shootingKept, isHidden, throwsNote } from "../../dashboard/js/data.js";
+import { attemptsOf, doubtShort, doubtText, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS, shootingAt, shootingKept, isHidden, hiddenSay, throwsNote } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
 import { allianceTotal, compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
@@ -124,6 +124,9 @@ test("a hidden robot: the export's own field, or the note's first words in older
   assert.equal(isHidden(doubt({ hidden: true })), true); assert.equal(isHidden(doubt({ doubt_note: "On the field, but hidden." })), true);
   assert.equal(isHidden(doubt({})), false); assert.equal(isHidden({ team: "1", hidden: true }), false);
   const m = meta(); Object.assign(m.robots.R1, doubt({ hidden: true })); assert.match(doubtShort(m, "R1"), /^On the field, but out of sight/);
+  const r = doubt({ doubt_note: "On the field, but it stood tilted on the near blue bump and was mostly not recognised. Its numbers are left out." });
+  assert.equal(doubtText(r), "on the field, but mostly not recognised"); assert.equal(hiddenSay(r), "was on the field, but mostly not recognised.");
+  assert.equal(hiddenSay(doubt({ hidden: true })), "was hidden from the camera.");
   m.robots.R1.doubt_note = "On the field, but it tipped over about 11 seconds in and lay on its side to the end. Its numbers are left out.";
   assert.equal(doubtShort(m, "R1"), "On the field, but tipped over: numbers left out"); assert.equal(doubtText(m.robots.R1), "on the field, but tipped over");
 });

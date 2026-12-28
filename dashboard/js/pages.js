@@ -6,7 +6,7 @@
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
 import { hasCounts, countCell, countSeg, countKey } from "./fuelcount.js";
-import { esc, isHidden } from "./data.js";
+import { esc, hiddenSay, isHidden } from "./data.js";
 import { TBA, teamLink, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { loadSeason, loadFigures, RankTable, official, int, officialCount, ownEpa } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
@@ -240,7 +240,7 @@ export function matchHeaderBonus(meta) {
     for (const el of document.querySelectorAll("#matchHead .sb-teams a")) {
       if (el.textContent.trim() !== String(r.team) || el.classList.contains("maybe-team")) continue;
       el.classList.add("maybe-team");
-      el.title = `${r.team} ${isHidden(r) ? "was hidden from the camera." : "may not have played this match."} ${r.doubt_note || ""}`.trim();
+      el.title = `${r.team} ${isHidden(r) ? hiddenSay(r) : "may not have played this match."} ${r.doubt_note || ""}`.trim();
     }
   }
   // teams that did not play (tracker no-show rule, meta.robots[slot].absent): number crossed out plus "DNP"
