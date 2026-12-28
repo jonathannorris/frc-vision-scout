@@ -14,6 +14,14 @@ test("only what the numbers say: no rank for few teams or the lowest, defence in
   assert.match(text(seasonWords("1", { ...S, z_opp: 0.42 }, list({ spd_p95: { rank: 10 }, dead_s: { rank: 260 } }), null, 0.2)), /opponents' zone, 42% of its time\. It is one of the fastest robots here, with a top speed of .* ft\/s\. It stood still for 3 seconds a match, more than most\./);
   assert.equal(seasonWords("1", {}, [], null, null), "");
 });
+test("few matches: said first, with those it missed; one is a match", () => {
+  const w = (played, n = S) => text(seasonWords("7607", n, list(), null, null, null, null, played));
+  assert.match(w({ n: 5, missed: 8 }), /^Only 5 matches\. It did not play in 8 others\. These numbers can still move a lot\. 7607 scores/);
+  assert.match(w({ n: 1, missed: 1 }), /^Only 1 match\. These numbers can still move a lot\. 7607/);
+  assert.match(w({ n: 8, missed: 0 }), /^7607 scores/);
+  assert.match(w({ n: 40, missed: 3 }), /^7607 scores [^.]*\. It did not play in 3 other matches\. /);
+  assert.doesNotMatch(w({ n: 40, missed: 1 }), /did not play/);
+});
 test("often defended: said from 4 matches in 10, and only where it was counted", () => {
   const w = (got) => text(seasonWords("610", S, list(), null, null, got, 0.257));
   assert.match(w({ d: 23, n: 49 }), /Opponents often defend it, in 23 of 49 matches\. The average robot is defended in 1 in 4\./);
@@ -25,6 +33,9 @@ test("the favourite place, for its size", () => {
   for (const [x, y, k] of [[15, 1, "depot"], [15, 4, "tower"], [15, 7, "outpost"], [12, 6, "cross"], [9, 4, "near"], [7, 4, "far"], [2, 4, "opp"]]) assert.equal(favouriteSpot(field, heat(x, y)).spot, k);
   const even = { nx: 67, ny: 33, cell_m: 0.25, frames: new Float32Array(67 * 33).fill(1), matches: 5 };
   assert.equal(eventWords("1", "At X", field, { starts: [], autos: 0, heat: even }), "");
+});
+test("the link to its autos keeps the event", () => {
+  assert.match(eventWords("610", "At X", field, { starts: [{ lane: "hub", list: Array(5) }], autos: 5, heat: heat(15, 7), query: "?event=2026onnob" }), /href="\/team\/610\/auto\?event=2026onnob"/);
 });
 test("an event in words", () => {
   const starts = (n) => [{ lane: "depot_trench", list: Array(n) }], w = (n, m = 5) => text(eventWords("610", "At X", field, { starts: starts(n), autos: 14, heat: heat(15, 7, m) }));

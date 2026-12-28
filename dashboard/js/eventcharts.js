@@ -7,6 +7,7 @@
 import { esc, toFt, PASS_NOTE } from "./data.js";
 import { TBA, nickname } from "./tba.js";
 import { fin, fx } from "./home.js";
+import { cueEdges } from "./scrollcue.js";
 
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 const quantile = (sorted, q) => { const p = (sorted.length - 1) * q, i = Math.floor(p); return sorted[i] + (sorted[Math.min(i + 1, sorted.length - 1)] - sorted[i]) * (p - i); };
@@ -17,6 +18,8 @@ export function niceMax(v) {
   const e = 10 ** Math.floor(Math.log10(v));
   return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((k) => k * e).find((x) => x >= v * 0.999);
 }
+// how to scroll there: at once for visitors who asked for less movement
+export const glide = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 const teamHref = (t) => `/team/${encodeURIComponent(t)}`;
 const matchHref = (r) => (r.t ? `/match/${encodeURIComponent(r.t.id)}` : null);
 const isPlayed = (o) => !!o && fin(o.red.score) && fin(o.blue.score) && o.red.score >= 0 && o.blue.score >= 0;
@@ -102,15 +105,21 @@ export function bracketHtml(B) {
     return g.href ? `<a ${at} href="${g.href}">${inner}</a>` : `<div ${at} title="not tracked">${inner}</div>`;
   }).join("");
   const F = B.final;
-  return `<div class="ec-br" tabindex="0" role="group" aria-label="Playoff bracket, scrolls sideways"><div class="in" style="width:${W}px;height:${H}px">
+  // the rounds are the columns; the buttons show only where the bracket does not fit (bindBracket)
+  const rounds = `<div class="jumps ec-rounds" role="group" aria-label="Scroll the bracket to a round" hidden><span aria-hidden="true">Round</span>${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="ec-more" data-x="${X(n - 1)}" aria-label="Round ${n}">${n}</button>`).join("")}<button type="button" class="ec-more" data-x="${fin.x}">Final</button></div>`;
+  return `${rounds}<div class="ec-br" tabindex="0" role="group" aria-label="Playoff bracket, scrolls sideways"><div class="in" style="width:${W}px;height:${H}px">
     <svg width="${W}" height="${H}" aria-hidden="true"><path d="${lines}"/></svg>
     <p class="hd" style="top:0">Upper bracket</p><p class="hd" style="top:${Y(4)}px;width:${CW}px">Lower bracket<small>Teams with one loss. Another one and they are out.</small></p>
     ${cards}<div class="gm fin" style="left:${fin.x}px;top:${fin.y}px"><span class="h">Final<span class="gs">${F.games.map((g) => (g.href ? `<a href="${g.href}" aria-label="${esc(g.name)}">${g.label}</a>` : `<span title="${esc(g.name)}, not tracked">${g.label}</span>`)).join("")}</span></span>${F.sides.map((x) => sd(x, x.scores.map((k) => `<b class="${k.won ? "k" : ""}">${k.score}</b>`).join(""))).join("")}</div></div></div>`;
 }
-// pointing at an alliance marks it in every match it played
+// the faded edge and the buttons to a round; pointing at an alliance marks it in every match it played
 export function bindBracket(root) {
   const el = root.querySelector(".ec-br");
   if (!el) return;
+  const rounds = root.querySelector(".ec-rounds");
+  cueEdges(el, (fits) => { rounds.hidden = fits; });
+  // a round stops clear of the faded edge, with the end of the one before it in sight
+  rounds.onclick = (e) => { const b = e.target.closest("[data-x]"); if (b) el.scrollTo({ left: Math.max(0, +b.dataset.x - 30), behavior: glide() }); };
   const mark = (id) => { for (const s of el.querySelectorAll(".s")) s.classList.toggle("me", id !== null && s.dataset.a === id); };
   el.addEventListener("pointerover", (e) => { const s = e.target.closest(".s[data-a]"); mark(s && e.pointerType === "mouse" ? s.dataset.a : null); });
   el.addEventListener("pointerleave", () => mark(null));
@@ -161,7 +170,8 @@ const who = (t) => { const n = nickname(t); return `<span class="t"><b>${esc(t)}
 const more = (n, shown, key) => (n > shown ? `<button type="button" class="ec-more" data-more="${key}">Show all ${n} teams</button>` : "");
 export function stripsHtml(S, metric, shown) {
   const k = METRICS.find((m) => m.id === metric), x = (v) => `${((v / S.max) * 100).toFixed(1)}%`;
-  return `<div class="ec-rows ec-strips${k.plain ? " plain" : ""}"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">average</span></div>
+  return `<p class="ec-skey${k.plain ? " plain" : ""}"><span class="d">Qualification</span><span class="d po">Playoff</span><span class="av">Average</span><span class="bd">Middle half</span></p>
+    <div class="ec-rows ec-strips${k.plain ? " plain" : ""}"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">average, <span>${k.unit}</span></span></div>
     ${S.list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i class="bd" style="left:${x(t.lo)};right:${(100 - (t.hi / S.max) * 100).toFixed(1)}%"></i>${t.pts.map((p) => `<i class="d${p.playoff ? " po" : ""}" style="left:${x(p.v)}" title="${esc(p.label)}: ${Math.round(p.v)} ${k.unit}"></i>`).join("")}<i class="av" style="left:${x(t.avg)}"></i></span><span class="v">${t.avg < 10 ? t.avg.toFixed(1) : Math.round(t.avg)}</span></a>`).join("")}
     </div>${more(S.list.length, shown, "strips")}`;
 }

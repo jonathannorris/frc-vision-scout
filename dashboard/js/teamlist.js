@@ -11,7 +11,7 @@ import { cueRows } from "./scrollcue.js";
 import { save, teamRows, teamsCsv, teamsFile } from "./datapage.js";
 import { go } from "./route.js";
 import { averageAt, matchNumbers } from "./teampage.js";
-import { eventInfo } from "./pages.js";
+import { eventInfo, ESTIMATES } from "./pages.js";
 import { niceMax, nth } from "./eventcharts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -82,7 +82,7 @@ export class TeamListView {
     if (!season) { el.innerHTML = `<h1>Teams</h1><p class="error">Season numbers not available.</p>`; return; }
     const spots = places(season), seg = (id, label, list, name) => `<div class="ec-seg" id="${id}" role="group" aria-label="${label}">${list.map((x) => `<button type="button" data-v="${esc(x.id)}">${esc(x[name])}</button>`).join("")}</div>`;
     el.innerHTML = `<h1 class="tl-h">Teams</h1>
-      <p class="ec-src scout"><span>${int(this.teams.length)} teams, from our video tracking. Numbers for one robot are estimates. <a href="/data#before-you-use-it">How good are they?</a></span></p>
+      <p class="ec-src scout"><span>${int(this.teams.length)} teams, from our video tracking. ${ESTIMATES}</span></p>
       <label class="tl-q"><span class="sr">Find a team</span><input type="search" id="teamFilter" placeholder="Team number or name" autocomplete="off" enterkeyhint="go" value="${esc(this.q)}"></label>
       <div class="tl-found" id="tlFound"></div>
       <div class="tl-seg">${seg("tlMeasure", "What to compare", measuresOf(season), "label")}${seg("tlPlace", "Where", spots, "name")}

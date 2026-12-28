@@ -10,6 +10,7 @@ import { notShown } from "./autoview.js";
 import { eventWords } from "./teamsummary.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { go } from "./route.js";
+import { ESTIMATES } from "./pages.js";
 
 const $ = (id) => document.getElementById(id);
 export const SIDE_MAX = 3, FEW = 8; // teams on a side; fewer tracked matches than this are pointed out
@@ -107,7 +108,7 @@ export class CompareView {
     const left = leftOut(S), few = teams.length > 1 ? fewWords(facts) : "", n = teams.length;
     document.title = `${n > 1 ? `Compare ${S.red.length && S.blue.length ? `${listOf(S.red)} against ${listOf(S.blue)}` : listOf(teams)}` : "Compare teams"} · FRC Vision Scout`;
     el.innerHTML = `<div class="page-head"><h1>Compare teams</h1></div>
-      <p class="ec-src"><span>From our video tracking. Numbers for one robot are estimates. <a href="/data#before-you-use-it">How good are they?</a></span></p>
+      <p class="ec-src"><span>From our video tracking. ${ESTIMATES}</span></p>
       <div class="cp-sides">${SIDES.map(([a, name]) => this.sideHtml(a, name, sums[a])).join("")}</div>
       <p class="sr" role="status" id="cpSaid"></p>
       ${left ? `<p class="cp-say">${esc(left)}</p>` : ""}
