@@ -267,8 +267,8 @@ export function pageOf(path) {
   try { p = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { return null; }
   const [name, arg, ...tab] = p;
   if (!name) return (x) => home(x);
-  if (p.length === 1 && path !== "/data/") return { events, teams, data }[name] || null;
-  const one = { event, team, match }[name];
+  if (p.length === 1 && path !== "/data/") return { __proto__: null, events, teams, data }[name] || null;
+  const one = { __proto__: null, event, team, match }[name];
   return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
 }
 

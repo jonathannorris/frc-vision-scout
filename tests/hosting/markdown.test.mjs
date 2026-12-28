@@ -59,7 +59,7 @@ test("a request that ranks HTML higher gets the page, one that never named markd
 
 test("unknown pages are a 404 in markdown, and say nothing of what they are", async () => {
   const S = mini();
-  for (const p of ["/x", "/review/", "/review", "/training", "/data/", "/data/index.json", "/event", "/event/2026zz", "/event/2026AA", "/event/2026aa/x", "/team/2", "/team/01", "/team/1x", "/match/2026aa_qm2", "/match/2026aa", "/match/2026aa_qm1/x", "/team/%", "/teams/1", '/match/2026aa_qm1","x'])
+  for (const p of ["/x", "/review/", "/review", "/training", "/data/", "/data/index.json", "/event", "/event/2026zz", "/event/2026AA", "/event/2026aa/x", "/team/2", "/team/01", "/team/1x", "/match/2026aa_qm2", "/match/2026aa", "/match/2026aa_qm1/x", "/constructor", "/toString", "/__proto__", "/constructor/x", "/team/%", "/teams/1", '/match/2026aa_qm1","x'])
     { const r = await S.ask(p); assert.deepEqual([r.status, r.headers.get("content-type")], [404, "text/markdown; charset=utf-8"], p); assert.doesNotMatch(await r.text(), /review/i); }
   // a match whose file is in the bucket but which the site does not list
   const hidden = site((k) => (k === "2026aa_qm9/meta.json" ? "{}" : small[k] && JSON.stringify(small[k])));
