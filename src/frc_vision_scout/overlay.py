@@ -879,20 +879,29 @@ def _vote(values):
     return int(u[c.argmax()])
 
 
-def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int, elapsed: float) -> dict:
+def final_values(df: pd.DataFrame) -> dict:
+    """The last readable score and fuel while the bar still shows after the buzzer; without such a frame the last ones of the match. A bar that has been
+    set back to 0 : 0 for the next match says nothing about this one (2026nhdur qm71, 2026iscmp qm57): from there on it is not read."""
     inmatch = df["phase"].isin(["auto", "transition", "teleop"])
-    bar = df["bar"]
+    post_bar = (df["phase"] == "post") & df["bar"]
 
     def last_valid(col, mask):
         s = df.loc[mask, col].dropna()
         return None if s.empty else int(s.iloc[-1])
 
-    post_bar = (df["phase"] == "post") & bar
-    final_mask = post_bar if post_bar.any() else inmatch
-    final = {
-        c: last_valid(c, final_mask)
-        for c in ["red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target"]
-    }
+    if any(last_valid(c, inmatch) for c in ("red_fuel", "blue_fuel")):
+        reset = df.index[post_bar & (df["red_fuel"] == 0) & (df["blue_fuel"] == 0)]
+        if len(reset):
+            read = df[["red_score", "blue_score", "red_fuel", "blue_fuel"]].notna().any(axis=1)
+            post_bar &= (df.index < reset[0]) & read
+    mask = post_bar if post_bar.any() else inmatch
+    return {c: last_valid(c, mask) for c in ("red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target")}
+
+
+def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int, elapsed: float) -> dict:
+    inmatch = df["phase"].isin(["auto", "transition", "teleop"])
+    bar = df["bar"]
+    final = final_values(df)
     teams = {
         side: [_vote([tr[side][k] for tr in team_reads]) for k in range(3)] for side in ("red", "blue")
     }
@@ -922,7 +931,7 @@ def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int,
         "events": {k: v for k, v in ev.items()},
         "events_t": {k: (None if v is None else round(v / cfg.FPS, 3)) for k, v in ev.items()},
         "final": final,
-        "final_note": "last readable value while the score bar is still shown after the teleop timer hits 0:00",
+        "final_note": "last readable value while the score bar is still shown after the teleop timer hits 0:00, before it is set back to 0 : 0",
         "teams": teams,
         "team_reads": len(team_reads),
         "shift_changes": shifts,
