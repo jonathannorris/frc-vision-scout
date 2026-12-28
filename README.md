@@ -4,10 +4,6 @@
 match videos of the 2026 game, REBUILT, and works out where each of the six robots went, which team each robot is, when it tried to
 score, and roughly how much fuel it scored.
 
-<!-- site-counts:headline (generated, do not edit by hand) -->
-So far: **4,064 matches, 1,325 teams and 44 events** (27 Dec 2026).
-<!-- /site-counts:headline -->
-
 **[Website](https://frcscout.app)** · **[Download the data](https://frcscout.app/data)** · **[Trained models](https://huggingface.co/jonathannorris/frc-vision-scout)** · **[Training pictures](docs/training-data.md)** · **[How it works](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW)** · **[Help out](CONTRIBUTING.md)**
 
 <p align="center">
