@@ -192,7 +192,10 @@ What the re-match changed, in numbers, and what each part measured in its own te
   121 matches were made again from the stored detections, with the newest number reader and with the side views' bumpers, which earlier runs had mostly left out:
   86 / 5 / 9% of named time is now confirmed, probable and unknown, before 76 / 13 / 11%, and no match has a smaller confirmed share. In qualification 77
   and playoff 13 a robot had carried a partner's name for 8 seconds as confirmed; that is put right. In qualification 10 3361 stood hidden all
-  match, and 5549 (12) and 5587 (6) drove at first and then stood behind a hub out of the main camera's sight, so the numbers of all three are left out. That 3258 (qualifications 24 and 36) and 5724 (52) were absent was judged by two Claude agents, not by a person.
+  match, and 5549 (12) and 5587 (6) drove at first and then stood behind a hub out of the main camera's sight, so the numbers of all three are left out.
+  Without those matches 5549's season average rises by 4.4 to 122.7 fuel and 5587's falls by 3.5 to 14.2. That 3258 (qualifications 24 and 36) and 5724 (52) were absent was judged by two Claude agents, not by a person.
+  68 of 242 alliances are now flagged for a check of the names, before 8. That does not mean more wrong names: two clear reads of another team are
+  enough for a flag, however many reads agree, and with the side views there are far more reads (about 250 for each robot).
   The names are weakest in qualification 12, 62% confirmed. The camera fit of qualification 104 is just over a limit (2.7% against 2%); Claude accepted it.
 - **Israel District Championship** (July 2026): 58 of 75 matches, with every alliance total exactly the official one, and fuel per robot
   that fits the official ratings very well (correlation 0.98). Qualifications 1 and 2 and the 13 playoff matches before the finals have no
