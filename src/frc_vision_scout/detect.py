@@ -48,6 +48,8 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_COMPILED  a folder with compiled programs of the network for AMD cards (detect_compiled.py; fast path with FP16). Default: none, the network runs in
                                     PyTorch; also for every picture size the folder has no program for
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
+    FRC_DETECT_SKIP_BLACK on: rows of the band that the layout blacks out above and below a field picture of fewer rows are not given to the network (picture_band; MPS and CPU
+                                    only, default off: the boxes are not quite the same)
 
 Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
 (LAYOUT_WEIGHTS, weights_for(): the 2026 Championship's "cmp2026" uses robot_pose_cmp2026.pt when that file exists).
@@ -163,6 +165,28 @@ def detect_band(match_id: str, from_calibration: bool | None = None) -> tuple[in
     if not (0 <= y0 < y1 <= 540):
         raise ValueError(f"{match_id}: detect_band {b} must satisfy 0 <= y0 < y1 <= 540")
     return y0, y1
+
+
+def picture_band(band: tuple[int, int], spec) -> tuple[int, int]:
+    """The band without the rows that layout.normalise blacks out above and below the field picture of a layout with field_rows (layout.Spec): whole steps of 32 rows, the
+    network's coarsest cell, counted from the band's first row, so that every cell left looks at the same pixels. The same band for any other layout."""
+    if spec.field_rows is None:
+        return band
+    (y0, y1), (top, bottom) = band, (r - spec.field_y0 for r in spec.field_rows)
+    if not y0 < bottom or not top < y1:      # nothing of the picture in it: a band set by hand
+        return band
+    y0 += max(0, top - y0) // 32 * 32
+    return y0, min(y1, y0 - (y0 - bottom) // 32 * 32)
+
+
+def network_band(match_id: str, fast: bool) -> tuple[int, int]:
+    """The rows given to the network: detect_band(), and with FRC_DETECT_SKIP_BLACK=1 picture_band() of it. Never on the fast path: its compiled programs hold for fixed sizes."""
+    band = detect_band(match_id)
+    if fast or not _env_flag("FRC_DETECT_SKIP_BLACK"):
+        return band
+    from .layout import match_spec
+
+    return picture_band(band, match_spec(match_id))
 
 
 # ---------------------------------------------------------------------------- weights per broadcast layout
@@ -587,9 +611,8 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     n_read, spent = 0, dict.fromkeys(("decoder_wait", "network_field", "hand_on", "table"), 0.0)      # seconds of this thread
     if method == "yolo":
         if det is None:
-            det = YoloRobotDetector(weights or weights_for(match_id), conf=conf, band=detect_band(match_id))
-        else:
-            det.band = detect_band(match_id)
+            det = YoloRobotDetector(weights or weights_for(match_id), conf=conf)
+        det.band = network_band(match_id, getattr(det, "fast", False))
         if getattr(det, "compiled", None) is not None:
             det.compiled.used.clear()
         batch = batch or det.default_batch()
@@ -668,6 +691,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     sec = time.time() - t0
     LAST_RUN.clear()
     if method == "yolo":
+        LAST_RUN["band"] = det.band
         if getattr(det, "compiled", None) is not None:
             LAST_RUN["compiled"] = [f"{h}x{w}" for h, w in sorted(det.compiled.used)]
             LAST_RUN["compiled_refused"] = dict(det.compiled.refused)

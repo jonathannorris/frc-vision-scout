@@ -46,7 +46,8 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
 | `large_top_stone` | the divisions of Michigan's state championship (Apollo's screen is close to it) | large, at the top | two low cameras below the field, not read |
 
-- **A field picture of fewer rows** than the window of 540 (`field_rows`): the rest of the window is blacked out.
+- **A field picture of fewer rows** than the window of 540 (`field_rows`): the rest of the window is blacked out. The detector's band can reach into it;
+  `FRC_DETECT_SKIP_BLACK=1` leaves those rows out ([Detector](#detector)).
 - **A new layout of this kind** is one line in `COMPOSITES` and one in `STRIPS` (the coloured strip beside the field picture that tells it from others). Its side
   views are read only when [`side_place`](#side-views-elsewhere-broadcastside_place-in-matchjson) says where they are.
 - **A broadcast that changes its layout during the match** is entered by hand: `"later": {"from_frame": ..., "field_dy": ..., "views": false}` in `broadcast`. `layout_change.py`
@@ -242,6 +243,11 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   6 MB): `FRC_DETECT_AHEAD=8` holds that to 50 MB, `FRC_DETECT_PREFETCH=off` is the old behaviour. On the CPU it stays off.
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.
+- **Black rows left out** (`FRC_DETECT_SKIP_BLACK=1`; off by default; MPS and CPU only). Where a layout has a [field picture of fewer rows](#the-layouts-that-are-known)
+  the band's last rows can be black: 64 of 448 at the NE District UVM Event. With the switch the network does not get them, in whole steps of 32 rows (`detect.picture_band`), and
+  `status.json` notes the rows it got (`band_network`). The boxes are not the same, because the network looks at the whole picture for every box. On 300 frames of two matches of a
+  Michigan division 1,686 of 1,688 boxes over confidence 0.3 were found again, half of them within 0.4 px and 99 % within 7 to 9 px, and so were all 69 between 0.1 and 0.3, but only 220
+  of 267 under 0.1. What that does to tracks and names has not been measured, so it stays off. The fast path never does it: its compiled programs hold for fixed sizes.
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
   `robot_pose.pt` and re-run `detect` and later stages with `--force`.
 - **Weights per broadcast layout** (`detect.LAYOUT_WEIGHTS`; experiment 49). A 2026 Championship (`cmp2026`

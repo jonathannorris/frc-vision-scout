@@ -248,6 +248,39 @@ def test_field_rows_black_out_what_is_beside_the_picture():
         raise AssertionError(bad)
 
 
+@pytest.mark.parametrize("field_y0, rows, band, want", [
+    (256, (256, 703), (92, 540), (92, 476)),            # 93 black rows below: 64 of them go
+    (256, (256, 701), (64, 480), (64, 448)),
+    (285, (412, 825), (28, 540), (124, 540)),           # 127 above: 96 go
+    (285, (388, 725), (0, 512), (96, 448)),
+    (256, (256, 736), (0, 480), (0, 480)),              # nothing black in the band
+    (256, (256, 701), (450, 540), (450, 540)),          # nothing but black, by hand: left alone
+    (256, (256, 701), (100, 460), (100, 452)),          # by hand, no whole number of cells before
+    (256, (256, 701), (100, 450), (100, 450)),          # and less than a cell of black
+])
+def test_black_rows_are_left_out_in_whole_cells(field_y0, rows, band, want):
+    from frc_vision_scout.detect import picture_band
+
+    s = L.Spec(field_y0=field_y0, bar="large", end_views=False, side_views=False, field_rows=rows)
+    a, b = picture_band(band, s)
+    assert (a, b) == want and (a - band[0]) % 32 == 0 and ((b - a) % 32 == 0 or b == band[1])
+    f = L.normalise(np.full((1080, 1920, 3), 90, np.uint8), s)
+    if (a, b) != band:
+        assert not f[band[0]:a].any() and not f[b:band[1]].any()          # only black goes
+    assert picture_band(band, L.STANDARD) == picture_band(band, L.COMPOSITES["cmp2026"]) == band
+
+
+def test_the_network_sees_the_black_rows_unless_asked_not_to_and_always_on_the_card(monkeypatch):
+    from frc_vision_scout import detect
+
+    monkeypatch.setattr(detect, "detect_band", lambda m: (92, 540))
+    monkeypatch.setattr(L, "match_spec", lambda m: L.Spec(field_y0=256, bar="large_full_top", end_views=False, side_views=False, field_rows=(256, 703)))
+    monkeypatch.delenv("FRC_DETECT_SKIP_BLACK", raising=False)
+    assert detect.network_band("m", False) == detect.network_band("m", True) == (92, 540)
+    monkeypatch.setenv("FRC_DETECT_SKIP_BLACK", "1")
+    assert detect.network_band("m", False) == (92, 476) and detect.network_band("m", True) == (92, 540)      # compiled programs hold for fixed sizes
+
+
 def test_a_strip_tells_two_layouts_with_one_bar():
     import cv2
 

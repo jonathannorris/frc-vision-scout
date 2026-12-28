@@ -972,7 +972,8 @@ def task_detect(m: str, stop: int | None) -> dict:
                 n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
             ev = detect.match_events(m)
-            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings, "match_frames": {k: ev.get(k) for k in ("match_start", "match_end")},
+            return {"band": list(band), "band_source": band_source(m), **({"band_network": list(lr["band"])} if tuple(lr.get("band") or band) != tuple(band) else {}),
+                    "settings": det_.settings, "match_frames": {k: ev.get(k) for k in ("match_start", "match_end")},
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     **({"one_pass": shared} if shared else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
