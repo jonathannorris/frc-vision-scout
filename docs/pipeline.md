@@ -40,6 +40,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | full-frame camera (`small` or `large` bar) | some matches of Durham and Humber, Kentwood | at the bottom | none |
 | `cmp2026` | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City | small, at the top, blue on the left | two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default) below the field |
 | `cmp2026_full` | single matches of the same events | the same | switched off |
+| `cmp2026_red_left` | St. Louis, Turkey's regionals | small, at the top, red on the left | two side views below the field, read only where `match.json` names their place; without them `cmp2026_red_left_full` |
 | `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it, and a robot cut off at the last of them counts as cut. Until 27 Dec 2026 the bumper reader left out everything below the event's name in them (83 to 92% of the robot boxes there), so matches read before that have hardly any numbers from these views |
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
@@ -264,7 +265,7 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
   `robot_pose.pt` and re-run `detect` and later stages with `--force`.
 - **Weights per broadcast layout** (`detect.LAYOUT_WEIGHTS`; experiment 49). A 2026 Championship (`cmp2026`
-  composite) match loads `data/work/models/robot_pose_cmp2026.pt` when that file exists; every other match, Ontario
+  composite, with either alliance on the left) match loads `data/work/models/robot_pose_cmp2026.pt` when that file exists; every other match, Ontario
   included, keeps `robot_pose.pt`. If the file is missing, the match falls back to `robot_pose.pt` with a printed
   note. `FRC_DETECT_LAYOUT_WEIGHTS=off` turns the per-layout choice off. `batch` keeps one loaded detector per
   weights file. The exp49 weights were trained from the COCO weights on the v3 tiles plus 3,120 Houston tiles
@@ -752,6 +753,9 @@ The sponsor's mark that hides numbers (`layout.SIDE_VIEW_MARK`) was looked at in
 at the same place over the right-hand view, whichever alliance that is and whatever the centre row; the four New England events have the name box but no mark, so
 a few reads under that spot are left out there for nothing; `2026ausc` (views higher up) has neither.
 An event that draws the mark elsewhere would need a field of its own.
+
+The same screen with red on the left (`cmp2026_red_left`) never uses Houston's place unasked: Turkey's side views come from raised cameras, for which nothing here was measured. They are left
+alone, and the field camera's picture still ends above them. St. Louis names its own place with `"swap": true`.
 
 On the usual screen `side_place` changes only the side cameras (`layout.is_cmp2026`, `layout.is_composite`): detector weights, the count of
 attempts and the limits and rules for the field camera's fit stay those of `cmp2026`. In a layout with another bar or field window, side views help the names and the tracker;
@@ -1396,6 +1400,7 @@ Known limits:
 - What the two rules change elsewhere: in 44 matches of Sacramento, San Francisco, Pinnacles, Half Moon Bay, Daly, North Bay and Humber no robot's fuel, range or grade; at the
   field camera's events 1 to 2% of the fuel goes from nobody to the human players, in Ontario nothing. At Tallahassee's first ten matches nobody's share falls from 13.9 to 6.8%.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
+- `cmp2026_red_left`, the same screen with red on the left, is set up for counting since 28 Dec 2026, but no event has been made with it yet: it is first to be compared with the score bar on ten matches. St. Louis was made before that and has no counted attempts.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 

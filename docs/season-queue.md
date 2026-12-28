@@ -76,6 +76,10 @@ match before it is detected, or `"env": {"FRC_SIDE_VIEWS": "off"}`. The centre r
 alone would use Central Valley's. `side_place` in the matches' own `match.json` counts too. If the screen is only recognised while the queue reads
 the videos, the queue pauses before the first detection. Matches detected earlier are left as they are.
 
+**One way of reading the screen per event.** The queue notes at an event's beginning which known layout each kind of screen in it is taken for, since that decides the detector's weights and whether
+scoring attempts are counted. If newer code takes the same `match.json` for another layout, or would find the robots with other weights than the event's finished matches were found with, the queue
+writes `PAUSE` with the event's name instead of making the rest differently. Put the old code back until the event is through its second pass, or give the event a new `run` and do it whole.
+
 ### A second pass over some matches
 
 For matches worth doing again with newer code, for example with a better alliance-camera fit, while detections, score bar and field
