@@ -636,6 +636,8 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
                 c = _cls(rt[a], rf[a], mt[b], mf[b], ms[b], t)
                 q = vf <= fr[i]
                 cls[i] = _with_votes(c, vt[q], vw[q], t, need) if r2 else c
+    if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot; before the elimination, which needs partners beyond doubt
+        cls = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(T.slot, fr, cls)], object)
     T["cls"] = cls
     P = T.pivot_table(index="frame", columns="slot", values="cls", aggfunc="first")
     sl, first = T.slot.to_numpy(), (T.seg.to_numpy() < (1000 if r2 and rules() == 3 else 1))
@@ -650,8 +652,6 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
-    if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot
-        out = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(sl, fr, out)], object)
     if unseen:   # rules 3: nobody saw it, so its place is a guess and the name on that place cannot be sure
         out = np.array(["e" if (s, f) in unseen and c not in "fgz-" else c for s, f, c in zip(sl, fr, out)], object)
     T["cls"] = out
