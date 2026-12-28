@@ -47,6 +47,13 @@ test("two files of one export agree; other tracks, other fuel or another match d
   const off = (change) => { const b = made("2026x_qm1", 1, 9, "610"); change(b["frames.json"]); return is(b); };
   assert.ok(!off((f) => { f.tracks.R1.y[0] = 5; })); assert.ok(!off((f) => { f.fuel.R1 = [[0, null]]; }));   // only the y differs; the fuel is held back in one
 });
+test("a part of the match was not shown: no total in one file, the count up to there in the other, and still one export", () => {
+  const a = made("2026x_qm1", 1, 9, "610"), m = a["meta.json"], is = () => sameExport(m, a["frames.json"]);
+  m.tables.scouting_summary[0].total_fuel_est = null;
+  assert.ok(!is());                                      // held back in one file only
+  m.not_shown = { periods: ["shift3"] }; assert.ok(is());
+  a["frames.json"].tracks.R1.x[0] = 5; assert.ok(!is()); // the tracks are still compared
+});
 test("a match updated since the page was opened: never the old names over the new tracks", async () => {
   const id = "2026x_qm50", old = made(id, 1, 9, "610"), now = made(id, 5, 12, "1114");
   // the old meta.json is still in a cache under its version; the bucket has the new files

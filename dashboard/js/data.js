@@ -134,7 +134,8 @@ export function sameExport(meta, fr) {
   const row = (s) => (((meta.tables || {}).scouting_summary) || []).find((r) => r.slot === s) || {};
   return SLOTS.every((s) => {
     const t = fr.tracks[s], p = ((meta.robots || {})[s] || {}).path, last = ((fr.fuel || {})[s] || []).filter((x) => x[1]).pop();
-    if (!eq(row(s).total_fuel_est, last ? last[1][0] : fr.fuel ? null : undefined)) return false;
+    const total = row(s).total_fuel_est, cut = total === null && ((meta.not_shown || {}).periods || []).length; // part of the match not shown: no total in meta.json, the count up to there in frames.json
+    if (!cut && !eq(total, last ? last[1][0] : fr.fuel ? null : undefined)) return false;
     return !p || !t || ["x", "y"].every((k) => p[k].every((x, i) => { const v = t[k][p.f0 + i * p.step - fr.tracks_f0]; return x === null || v === null ? x === v : Math.abs(x - v) < 0.02; }));
   });
 }
