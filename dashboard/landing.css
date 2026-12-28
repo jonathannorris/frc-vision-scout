@@ -342,6 +342,22 @@ section.say { margin-top: 0; }
   .foot { margin-top: 56px; padding-bottom: 32px; font-size: 14px; }
 }
 
+/* ---------------------------------------------------------------- the video on YouTube */
+.film { margin-top: var(--gap); scroll-margin-top: 16px; }
+.film-say p { margin-top: 6px; color: var(--text-2); max-width: 34em; }
+.film-box { position: relative; aspect-ratio: 16 / 9; margin: 6px calc(var(--pad) * -1) 0; background: #000; }
+.film-box a, .film-box img, .film-box iframe { display: block; width: 100%; height: 100%; border: 0; }
+.film-box a:focus-visible { outline-offset: -3px; }
+.film-play { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border-radius: 8px; background: var(--fuel); color: #121316; font-weight: 700; font-variant-numeric: tabular-nums; }
+.film-play i { border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: currentColor; }
+@media (hover: hover) { .film-box a:hover .film-play { background: #fff; } }
+.to-film { color: var(--text); white-space: nowrap; text-decoration-color: var(--fuel); text-decoration-thickness: 2px; }
+@media (min-width: 600px) { .film-box { margin-left: 0; margin-right: 0; } }
+@media (min-width: 960px) {
+  .film { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); column-gap: 48px; margin-top: 56px; }
+  .film-say p { margin-top: 12px; } .film-box { margin-top: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .log td { transition: none; }
 }
