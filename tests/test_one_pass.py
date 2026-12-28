@@ -149,17 +149,15 @@ def test_a_part_that_fails_is_left_out_and_a_full_card_is_not(monkeypatch):
     assert good.n == 5 and bad.n == 3 and bad.dropped
     out = t.finish()
     assert out["views"] == "ok" and out["colours"].startswith("left to its own stage: ValueError")
-    import threading
-
     full = Part("views", RuntimeError("CUDA out of memory"))
-    t.parts, t.out, t.owner = [good, full], {}, threading.current_thread()
+    t.parts, t.out = [good, full], {}
     try:
         for i in range(5):
             t.add(i, None)
         raise AssertionError("a full card has to stop the pass")
     except RuntimeError as e:
-        assert "out of memory" in str(e) and good.dropped and full.dropped and not t.parts
-    good.dropped, t.parts, t.out, t.after = False, [good, Part("colours", RuntimeError("CUDA out of memory"))], {}, one_pass.Behind()
+        assert "out of memory" in str(e) and full.dropped and not good.dropped      # the thread that reads the video may still feed it; the caller drops the pass
+    t.parts, t.out, t.after = [good, Part("colours", RuntimeError("CUDA out of memory"))], {}, one_pass.Behind()
     t.parts[1].flushed = lambda *a: t.parts[1].add(2, None)      # in the helper: it cannot wait for itself, the owner gets the error and ends the pass
     good.flushed = lambda *a: None
     t.flushed([0], [None], [])
@@ -713,3 +711,29 @@ def test_the_pass_says_where_its_time_went(tmp_path, monkeypatch):
     assert set(more["finish"]) == {"waiting", "views", "views_headings", "colours", "all"} and more["finish"]["all"] >= more["finish"]["waiting"] >= .04
     assert sum(own.values()) + more["add"] + more["finish"]["all"] <= whole + .06
     json.dumps({**own, **more})
+
+
+def test_a_full_card_while_the_pass_is_set_up_leaves_nothing_behind(monkeypatch):
+    """Nobody else has the pass yet: its helper ends and the parts begun before are dropped."""
+    from frc_vision_scout.seasons.y2026 import shots_detect
+
+    class Colours:
+        name, dropped = "colours", []
+
+        def __init__(self, m):
+            pass
+
+        def drop(self):
+            self.dropped.append(1)
+
+    helpers = []
+    monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
+    monkeypatch.setattr(shots_detect, "keep_enabled", lambda: False)
+    monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: True)
+    monkeypatch.setattr(one_pass, "helper", lambda *a: helpers.append(one_pass.Behind()) or helpers[-1])
+    monkeypatch.setattr(one_pass, "Views", lambda *a: 1 / 0)
+    monkeypatch.setattr(one_pass, "Colours", Colours)
+    monkeypatch.setattr(one_pass, "Fuel", lambda m: (_ for _ in ()).throw(RuntimeError("CUDA out of memory")))
+    with pytest.raises(RuntimeError, match="out of memory"):
+        one_pass.Taps("m", None)
+    assert Colours.dropped == [1] and len(helpers) == 1 and helpers[0].pool._shutdown
