@@ -516,7 +516,8 @@ Three rules of the stitching threw away robots the detector sees plainly (experi
    number on a shirt at the rail, read on the robot in front of it, made that robot's whole piece unusable, because T was
    seen elsewhere at that moment. Now another robot of the alliance may take the piece at a cost (`track_milp.Relax`).
    Reads count by weight (`track_joint.weigh_reads`): a clear read 1, a doubted one 0.25, a label that rests on doubted
-   reads alone 0.05 however often the shirt was read. A read that is overruled stays evidence against the name, so the
+   reads alone 0.05 however often the shirt was read. The matcher's label (1) stays until a team has at least that weight in
+   reads. A read that is overruled stays evidence against the name, so the
    grade falls to unknown there until something else supports the name.
    One case stays a ban: a team read three or more times on one piece at places over 80 px apart in the picture. That
    number moves along with the robot, so it is the robot's own; a shirt at the rail stays where it is. Without this,
