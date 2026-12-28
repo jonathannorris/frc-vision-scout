@@ -4,7 +4,7 @@ A lane is one season queue (frc_vision_scout.season_queue) with its own data, st
 processor. The matches of an event stay in one lane, in schedule order, because a match is compared with the photos of the matches
 before it. Run again after a change of lanes.json: finished matches stay finished.
 
-lanes.json: {"common": {queue settings}, "env": {...}, "lanes": [{"name": "ontor", "detector": "robot_pose_v4_20261222.pt",
+lanes.json: {"common": {queue settings}, "env": {...}, "lanes": [{"name": "ontor", "detector": "robot_pose.pt" (default),
   "events": [queue entries, docs/season-queue.md], "queue": {settings of this lane}, "code": folder in the kit, default "code"}]}. {kit} and {base} are replaced in every text.
 """
 import json
@@ -29,6 +29,8 @@ ENV = {"PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{VEN
        "FRC_GPU_SHARED": 1,       # several lanes on one card (gpu_share.py)
        "FRC_STAGE_LIMIT": 4,      # a stage that hangs is stopped at four times its usual time, at least ten minutes (stage_limit.py)
        "FRC_KEEP_SIGHTINGS": 1,   # ball sightings stay with the results (shots_detect.KEPT_FILE)
+       "FRC_IDENTITY_SMALL": f"{KIT}/models/small_reader.pt", "FRC_IDENTITY_WEAK": "0", "FRC_IDENTITY_LONE_READ": 1,      # the number reader and its rules, as on the PC
+       "FRC_DETECT_LAYOUT_WEIGHTS": "require", "FRC_KEEP_CROPS": 1, "FRC_BALLS_EARLY": 1,
        "FRC_READ_AHEAD": 2,       # the card reads the next match while this one is in the tracker
        "MALLOC_ARENA_MAX": 2, "MALLOC_MMAP_THRESHOLD_": 4 << 20, "MALLOC_TRIM_THRESHOLD_": 64 << 20}      # freed memory goes back to the machine, as on the home PC
 # nobody else uses the machine: no games, no kernel log in a container, a load average that is the whole host's, no rests
@@ -51,7 +53,7 @@ def main(spec: str, to: str) -> None:
         root = Path(to) / lane["name"]
         (root / "data" / "work" / "models").mkdir(parents=True, exist_ok=True)
         # the pipeline reads robot_pose.pt and, for its layouts, robot_pose_cmp2026.pt from the lane's own models folder
-        for name, src in (("robot_pose.pt", lane["detector"]), ("robot_pose_cmp2026.pt", "robot_pose_cmp2026.pt"), ("headings", "headings")):
+        for name, src in (("robot_pose.pt", lane.get("detector", "robot_pose.pt")), ("robot_pose_cmp2026.pt", "robot_pose_cmp2026.pt"), ("headings", "headings")):
             p = root / "data" / "work" / "models" / name
             p.unlink(missing_ok=True)
             p.symlink_to(KIT / "models" / src)

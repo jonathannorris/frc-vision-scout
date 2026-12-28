@@ -42,7 +42,7 @@ def main() -> int:
             here = {v.stem for v in a.videos.glob("*/*") if v.suffix in (".mp4", ".webm", ".mkv", ".mov")}
             free = [m for m in ms if m not in taken and not done(m) and not q.left_out(m)]
             got = [m for m in free if m in here]
-            got = [m for m in got if event[m] == event[got[0]]][:4]      # one process, one event's settings
+            got = [m for m in got if event[m] == event[got[0]]][:min(4, -(-len(free) // a.procs))]      # one process, one event's settings; small groups at the end, so that no process stands idle
             if free and not got and time.time() - t0 < a.stream * 3600:
                 return None
             taken.update(got)

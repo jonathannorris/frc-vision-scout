@@ -26,6 +26,7 @@ IMAGE = "pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime"      # on most hosts alr
 NAS = Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC 2026 Match Videos"
 QUERY = ("num_gpus=1 verified=true rentable=true reliability>0.97 direct_port_count>=1 inet_down>=500 cuda_max_good>=13.2 "
          "disk_space>=60 gpu_ram>=15 cpu_ram>=30")
+QUERY_NO_CARD = "num_gpus=1 verified=true rentable=true reliability>0.97 direct_port_count>=1 inet_down>=400 disk_space>=60 cpu_ram>=30"      # score bars and camera fits: any card, it is not used
 
 
 def vast(*a: str) -> str:
@@ -70,7 +71,7 @@ class Box:
 def rent(a, b: Box) -> None:
     if b.d.get("id") and not b.d.get("gone"):
         sys.exit(f"{b.label} exists already: {b.d['id']}")
-    o = next((o for o in json.loads(vast("search", "offers", f"{QUERY} ask_contract_id={a.offer}", "--raw")) if o["id"] == a.offer), None)
+    o = next((o for o in json.loads(vast("search", "offers", f"{QUERY_NO_CARD if a.no_card else QUERY} ask_contract_id={a.offer}", "--raw")) if o["id"] == a.offer), None)
     if o is None:
         sys.exit("that offer is gone or does not fit (verified, on demand, driver, memory)")
     r = json.loads(vast("create", "instance", str(a.offer), "--image", IMAGE, "--env", "-e NVIDIA_DRIVER_CAPABILITIES=all",
@@ -180,6 +181,7 @@ def main() -> None:
     x["rent"].add_argument("offer", type=int)
     x["rent"].add_argument("--minutes", type=float, required=True)
     x["rent"].add_argument("--disk", type=int, default=60)
+    x["rent"].add_argument("--no-card", action="store_true", help="for work on the processor only: any card will do")
     x["send"].add_argument("paths", nargs="+")
     x["videos"].add_argument("lanes")
     x["videos"].add_argument("--streams", type=int, default=8)
