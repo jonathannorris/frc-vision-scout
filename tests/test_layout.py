@@ -327,3 +327,12 @@ def test_a_box_in_a_view_goes_back_to_where_the_broadcast_draws_it():
     assert at(L.COMPOSITES["large_low_views"]) == [100, 160, 200, 260]
     assert at(L.Spec(views_y0=646, views_swap=True)) == [1060, 700, 1160, 800]
     assert at(replace(L.COMPOSITES["cmp2026"], side_place=L.SidePlace(700, 1040, 900, 900))) == [100, 660, 200, 760]
+
+
+def test_large_bar_clock_box_misses_the_red_edge():
+    """The red field's edge at columns 849-854 is not part of the clock (2026orwil, 2026orsal: read as one more "1"); only the bar at the bottom is cut there."""
+    f = np.full((1080, 1920, 3), 255, np.uint8)
+    f[L.LARGE_ROWS[0]:, 849:855] = 20
+    x0, y0, x1, y1 = L.CANON["timer"]
+    assert L.normalise(f, L.spec_from({"field_y0": 190, "bar": "large", "end_views": False}))[y0:y1, x0:x1].min() == 255
+    assert L.SOURCE["large_full_top"]["timer"] == (850, 163, 1076, 249) and L.SOURCE["large_top"]["timer"][::2] == (850, 1076)
