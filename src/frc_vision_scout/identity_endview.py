@@ -401,7 +401,7 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
 
 PARTNER_COVER = 0.25      # share of the reading window under a partner's box from which a read does not count
 GRAPHIC_COVER = 0.30      # ... and under the sponsor's mark
-CHECK_MARGIN = 5.0        # crops looked at: reads, and what track_views.team_check uses
+CHECK_MARGIN = 5.0        # lone: crops looked at (reads, and what track_views.team_check uses); partner and graphic: every crop with a vote, identity_certainty.VOTE_LO
 LONE_FRAMES = 60          # a read against the robot's name needs a second one of the same number this close
 
 
@@ -416,6 +416,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
              LONE_FRAMES reads the same number on it.
     crop: each row's index in d."""
     from . import identity as I, side_views as SV, views
+    from .identity_certainty import VOTE_LO
     from .identity_short import medians
     from .layout import SIDE_VIEW_MARK as MK
 
@@ -433,7 +434,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
     split = sc.by_splits.to_numpy(int) if "by_splits" in sc else np.zeros(len(sc), int)
     for n, r in enumerate(sc.itertuples()):
         ks = at.get(int(crop[n]))
-        if r.margin < CHECK_MARGIN or not ks:
+        if r.margin < VOTE_LO or not ks:
             continue
         col = six.index(int(r.pred)) + len(six) * split[n]
         xs, wf = I._WINDOW_XW.get(items[max(ks, key=lambda k: A[k, col])][1], (0.0, 1.0))
