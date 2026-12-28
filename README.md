@@ -329,7 +329,9 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 - **Time:** the target is one match length, about 160 s a match, and whole events are well under it. On 27 Dec 2026 the home PC (RX 9070 XT) took
   43 minutes for the 85 matches of the NE District UVM Event, 31 s a match. A Mac mini M4 with 16 GB took 5.7 minutes a match on six of them, one at a
   time ([docs/architecture.md](docs/architecture.md#processing-time)). That event's broadcast has only the field camera. Most
-  events (33 of the 43 on the site) also show two alliance cameras; those are used too and take longer, not yet timed with the present code.
+  events (33 of the 43 on the site) also show two alliance cameras; those are used too: the 78 matches of the
+  ONT District University of Waterloo Event took 70 minutes, 54 s a match. On the same five Waterloo matches, one after the other, the pipeline takes 54 s a match; on the morning
+  of 23 Dec 2026, before our own number reader and the faster code, it took 178 s, so it is 3.3 times faster.
 
 What the re-match changed, in numbers, and what each part measured in its own test:
 [docs/architecture.md](docs/architecture.md#what-the-re-match-brought).

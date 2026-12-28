@@ -48,6 +48,23 @@ export const STEPS = [
   ["Follow each robot across the field", "Processor", 10, 9],
   ["Work out fuel and totals, and write the files", "Processor", 14, 10],
 ];
+// Whole events on the home PC: [event, what its broadcast shows, matches, minutes, seconds a match]
+export const EVENT_TIMES = [
+  ["NE District UVM Event", "Field camera only", 85, 43, 31],
+  ["ONT District University of Waterloo Event", "Field camera and two alliance cameras", 78, 70, 54],
+];
+// The same five Waterloo matches one after the other on the home PC: 178 s a match with the pipeline of the morning of 23 Dec 2026, 54 s now.
+// [step, then, now], seconds of work a match; steps overlap, so they add up to more than the time a match.
+export const THEN_NOW = [
+  ["Read the bumper numbers", 81, 1.2],
+  ["Find the robots and fuel", 48, 31],
+  ["Check the video and read the score bar", 22, 9],
+  ["Work out the fuel", 17, 6.5],
+  ["Follow each robot", 14, 9],
+  ["Find scoring attempts", 8.4, 2.3],
+  ["Compare robots with team photos", 7, 6],
+  ["Make the pictures and files", 4, 4.5],
+];
 const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
 const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
 const ft = (v, dp = 1) => n(toFt(v), dp);
@@ -270,13 +287,16 @@ export class DataView {
       <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are cut-outs of event broadcasts. The rights to that footage stay with its owners.</li><li>People at the events can be seen in some pictures. Please do not use them to identify anybody.</li><li>If a picture should be taken out, please open an issue in our GitHub repo.</li></ul>
 
       ${title("How long a match takes")}
-      <p>About 31 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. A Mac mini takes about 5.7 minutes, one match at a time.</p>
-      <p>The event we timed has only the field camera in its broadcast. Most events also show two alliance cameras. We use those too, so a match takes longer there. We have not timed one with the current software yet.</p>
+      <p>31 to 54 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. Most events also show two alliance cameras, and we use those too. The cameras are only part of the difference below: the steps also overlap less when such an event runs by itself.</p>
+      <table class="dt-time" id="dtEvents"><thead><tr><th scope="col">Whole event</th><th scope="col">Per match</th></tr></thead><tbody>${EVENT_TIMES.map(([name, cams, m, min, s]) => `<tr><th scope="row">${name}<small>${cams}. ${m} matches in ${min} minutes</small></th><td>${s} s</td></tr>`).join("")}</tbody></table>
+      <p><b>3.3 times faster than before.</b> On the same five Waterloo matches, the software now takes 54 seconds per match. On December 23, before our own number reader and the faster code, it took 178 seconds.</p>
+      <details class="dt-cols"><summary>Then and now, step by step</summary><table class="dt-time" id="dtThenNow"><thead><tr><th scope="col">Step</th><th scope="col">Dec 23</th><th scope="col">Now</th></tr></thead><tbody>${THEN_NOW.map(([what, a, b]) => `<tr><th scope="row">${what}</th><td>${a} s</td><td>${b} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>178 s</td><td>54 s</td></tr></tfoot></table></details>
+      <p>A Mac mini takes about 5.7 minutes per match, one at a time. These are the steps on both computers, for the NE District UVM Event:</p>
       <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">RX 9070 XT</th><th scope="col">Mac mini M4</th></tr></thead><tbody>${STEPS.map(([what, where, pc, mac]) => `<tr><th scope="row">${what}<small>${where}</small></th><td>${pc} s</td><td>${mac} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>31 s</td><td>340 s</td></tr></tfoot></table>
       <ul class="dt-notes">
         <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory. Average of 85 matches.</li>
         <li>The Mac mini: the base model with the M4 chip and 16 GB of memory. Average of 6 matches. Our software is tuned for the PC, not for the Mac.</li>
-        <li>Both ran matches of the NE District UVM Event on December 27, 2026.</li>
+        <li>Both ran matches of that event on December 27, 2026.</li>
         <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>
 
