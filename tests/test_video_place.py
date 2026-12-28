@@ -164,7 +164,7 @@ def test_a_failing_pass_ends_the_reading_before_it_goes_on(made, monkeypatch, wa
     monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 200})
     monkeypatch.setattr(detect, "detect_band", lambda m: (0, 4))
     monkeypatch.setattr(detect, "other_camera_frames", lambda m: set())
-    monkeypatch.setattr(detect, "frames_to_read", lambda m, n, b: (0, 200))
+    monkeypatch.setattr(detect, "frames_to_read", lambda *a: (0, 200))
     monkeypatch.setattr(detect, "drawn_twice", lambda *a: set())
 
     class Taps:

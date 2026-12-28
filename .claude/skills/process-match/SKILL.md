@@ -108,6 +108,7 @@ otherwise. All switches are in `docs/pipeline.md`.
 | `FRC_DETECT_PREFETCH` | On with a graphics part (a Mac's too since 28 Dec 2026), off on the CPU: pictures are decoded while the network runs. Up to 250 MB of memory; `FRC_DETECT_AHEAD=8` holds it to 50 |
 | `FRC_DETECT_TWICE` | Batches a match that go through the network twice, to catch a card that miscalculates: 10 on the fast path |
 | `FRC_DETECT_COMPILED=<folder>` | Off unless a folder is named, as the season queue does: the detector as a compiled program (AMD cards) |
+| `FRC_DETECT_AFTER` | Frames read after the buzzer: 300 on the fast path, 162 at 30 a second on a Mac and the CPU. Not fewer: the fuel in the air at the buzzer needs them |
 | `FRC_STALL_CUT` | On: broadcast freezes and replays are cut out of match time |
 | `FRC_VIEWS_TRACKER` | On: robots are placed from the two alliance views as well. Without `FRC_ONE_PASS` the batch does not make the view pass itself; the tracker then says so and uses the field camera alone. Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
 | `FRC_TRACK_RELAX`, `FRC_VIEWS_JOINT`, `FRC_VIEWS_HALF` | On: all cameras as equal witnesses; the last two act only with `FRC_VIEWS_TRACKER` on, in the Ontario layout |

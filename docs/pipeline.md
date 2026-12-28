@@ -2195,6 +2195,10 @@ Results are unchanged by all of these; proof and timings are in `data/work/exp10
 - **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
   row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
   (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **On a Mac it stops 5.4 s after the buzzer** (`detect.after_end`, since 28 Dec 2026; 162 frames at 30 a second instead of 300, also on the CPU). Less is not safe: the
+  searches for fuel ride on this pass. A ball in the air at the buzzer is followed for 5 s (`shots.FLIGHT_TAIL_S`, and 7 frames for its background), and the search for fuel in flight
+  compares every frame with the 5 s after it (`view_balls`, up to frame 158 after the end). The rule for broadcast stalls looks at up to 2 s of boxes there. Everything else ends at the
+  buzzer, and the score bar with the results screen has a pass of its own. So only `detections.csv` gets shorter. `FRC_DETECT_AFTER=300` is the old behaviour; the fast path keeps it.
 - **A video that gives out during the match fails the stage** (`detect.check_read`, 26 Dec 2026). To OpenCV a damaged or cut-off file, or a disk that went away, is just the
   end of the video, and the rest of the match counted as empty. The stage now fails when more than 30 frames are missing up to the buzzer (without a score bar: up to the
   end the file itself gives, 30 frames or 1 %). The length the file gives counts for nothing against the score bar (27 Dec 2026; a damaged file can say 0), and a pass without a

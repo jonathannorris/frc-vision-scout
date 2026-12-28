@@ -105,3 +105,13 @@ def test_the_alliance_views_were_seen_up_to_the_buzzer_only(out, views, again):
     (out / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 900, "match_end": 5850}}))
     r.update(A, ok("overlay"))
     assert r.needs(A, "detect") is again
+
+
+@pytest.mark.parametrize("after,later,again", [(None, 200, False), (None, 310, True), (160, 150, False), (160, 200, True), (300, 200, False)])
+def test_a_later_buzzer_is_measured_by_the_frames_read_after_the_old_one(out, after, later, again):
+    finished(out, overlay={"events": {"match_start": 900, "match_end": 5700}})
+    r = runner()
+    r.st[A]["stages"]["detect"] = {"status": "ok", "result": {"frames_after": after} if after else {}}      # none noted: a detection from before 28 Dec 2026, 300 frames
+    (out / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 900, "match_end": 5700 + later}}))
+    r.update(A, ok("overlay"))
+    assert r.needs(A, "detect") is again

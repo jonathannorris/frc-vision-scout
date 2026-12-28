@@ -977,7 +977,7 @@ def task_detect(m: str, stop: int | None) -> dict:
                     **({"one_pass": shared} if shared else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
                     "seconds_split": {**lr.get("spent", {}), **(taps.split if taps else {})},      # docs/pipeline.md, "Where the pass spends its time"
-                    "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"),
+                    "frames_read": lr.get("frames"), "frames_after": lr.get("frames_after"), "ms_per_frame": lr.get("ms_per_frame"),
                     **({"compiled_sizes": lr["compiled"]} if "compiled" in lr else {}),
                     **({"compiled_refused": lr["compiled_refused"]} if lr.get("compiled_refused") else {}),
                     "batches_twice": lr.get("batches_twice"), "batches_again": lr.get("batches_again"), **n}
@@ -1569,7 +1569,8 @@ class Runner(MatcherFirstMixin):
         from .detect import AROUND, ENDS_EARLY
 
         views = (res.get("one_pass") or {}).get("views") == "ok"      # the same pass saw the alliance views, and those only up to the buzzer (views.window)
-        if c < a - AROUND or d > b + (ENDS_EARLY if views else AROUND):
+        after = AROUND if res.get("frames_after") is None else res["frames_after"]      # without it: a detection from before 28 Dec 2026
+        if c < a - AROUND or d > b + (ENDS_EARLY if views else after):
             self.st[m]["stages"]["detect"] = {"status": OUTDATED, "at": now(), "note": f"looked at the frames around {a} to {b}, the match is {c} to {d}"}
 
     def update(self, m: str, result: dict) -> None:

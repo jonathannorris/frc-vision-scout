@@ -38,6 +38,7 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path and on MPS, off on the CPU). The same
                                     pictures in the same order, so the same boxes
     FRC_DETECT_AHEAD     how many frames that thread may keep ready, 6 MB each at 1080p (default 40). Fewer save memory where two finders share a machine
+    FRC_DETECT_AFTER     frames read after the end of the match (default 300 on the fast path, 160 on MPS and the CPU: after_end())
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
                                     never meets a new size (fast path; default off, and not for a run that must give the same bytes: other last digits, and with them now
@@ -68,6 +69,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from . import config as cfg
 from . import timing as TM
 from .config import WORK_DIR, load_match_info, out_dir, work_dir
 from .video import iter_frames, iter_frames_selected, match_video_info
@@ -471,6 +473,18 @@ def other_camera_frames(match_id: str) -> set[int]:
 
 
 AROUND = 300              # analysis frames (10 s) kept before the match and after it
+AFTER, AFTER_S = 160, 5.4      # frames, and seconds, that are enough after it (after_end)
+
+
+def after_end(det) -> int:
+    """How many frames are read after the buzzer. FRC_DETECT_AFTER, else AROUND on the fast path and just what somebody needs elsewhere. The boxes there are looked at by the
+    stall rule only (stalls.py, up to 2 s), but the search for fuel rides on this pass: a ball in the air at the buzzer is followed for 5 s, with 7 frames of background
+    (shots.FLIGHT_TAIL_S, shots_detect.H), and every frame of the match is compared with the 5 s that follow it (view_balls.LONG + SHORT, 158 frames). With fewer frames the
+    fuel of the last seconds comes out otherwise. Tracks, names, headings, colours and pictures end at the buzzer; the score bar and the results screen have a pass of their own."""
+    v = os.environ.get("FRC_DETECT_AFTER", "").strip()
+    if v:
+        return max(0, int(v))
+    return AROUND if getattr(det, "fast", False) else min(AROUND, max(AFTER, math.ceil(AFTER_S * cfg.FPS)))
 
 
 ENDS_EARLY = 30           # frames that may be missing: a file's own count can be off by a few
@@ -511,15 +525,15 @@ def check_read(match_id: str, first: int, end: int, last: int, n_total: int, sto
         print(f"{match_id}: the video ends {want - end} frames earlier than its file says, after the match", flush=True)
 
 
-def frames_to_read(match_id: str, n_total: int, batch: int) -> tuple[int, int]:
-    """[first, stop) of the frames the detector looks at: the match and AROUND frames on either side; nobody uses the others (experiment 105: a
+def frames_to_read(match_id: str, n_total: int, batch: int, after: int | None = None) -> tuple[int, int]:
+    """[first, stop) of the frames the detector looks at: the match, AROUND frames before it and `after` (None: AROUND) behind it; nobody uses the others (experiment 105: a
     fifth of a Houston or California video). In whole batches counted from frame 0, so that every batch, and with it every row, is
     the one a pass over the whole video gives. The whole video without a score bar or with FRC_DETECT_WHOLE_VIDEO=1."""
     ev = {} if _env_flag("FRC_DETECT_WHOLE_VIDEO") else match_events(match_id)
     a, b = ev.get("match_start"), ev.get("match_end")
     if a is None or b is None:
         return 0, n_total
-    first, last = max(0, int(a) - AROUND) // batch * batch, -(-(int(b) + AROUND) // batch) * batch
+    first, last = max(0, int(a) - AROUND) // batch * batch, -(-(int(b) + (AROUND if after is None else after)) // batch) * batch
     return first, min(n_total, last) if n_total > b else last      # a file that says it ends before the buzzer is wrong: the bar was read from its frames
 
 
@@ -600,7 +614,8 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
             buf_i.clear()
             buf_f.clear()
 
-        first, last = frames_to_read(match_id, n_total, batch) if stop is None else (0, stop)
+        after = after_end(det)
+        first, last = frames_to_read(match_id, n_total, batch, after) if stop is None else (0, stop)
         twice, again = drawn_twice(match_id, first, last, batch, getattr(det, "fast", False)), getattr(det, "computed_again", 0)
         frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None,
                                       seen=getattr(taps, "seen", None))
@@ -656,7 +671,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         if getattr(det, "compiled", None) is not None:
             LAST_RUN["compiled"] = [f"{h}x{w}" for h, w in sorted(det.compiled.used)]
             LAST_RUN["compiled_refused"] = dict(det.compiled.refused)
-        LAST_RUN.update(batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again, spent={k: round(v, 2) for k, v in spent.items()})
+        LAST_RUN.update(frames_after=after, batches_twice=len(twice), batches_again=getattr(det, "computed_again", 0) - again, spent={k: round(v, 2) for k, v in spent.items()})
     LAST_RUN.update(match=match_id, frames=n_read, seconds=round(sec, 2),
                     ms_per_frame=round(1000 * sec / n_read, 2) if n_read else None)
     print(f"{len(df)} detections, {df.frame.nunique() if len(df) else 0} frames with detections, "

@@ -52,6 +52,28 @@ def test_detector_window_is_whole_batches_around_the_match(tmp_path, monkeypatch
     assert detect.frames_to_read("m", 6430, 16) == (0, 6430)
 
 
+@pytest.mark.parametrize("fps", [25.0, 30000 / 1001, 30.0, 45.0])
+def test_enough_is_read_after_the_buzzer_for_everybody(tmp_path, monkeypatch, fps):
+    """The fuel's searches are the last to need a picture: the attempts' (shots.stream_window) and that of the fuel in flight (view_balls.Pass)."""
+    from frc_vision_scout import config, stalls
+    from frc_vision_scout.seasons.y2026 import shots, view_balls
+
+    monkeypatch.delenv("FRC_DETECT_AFTER", raising=False)
+    monkeypatch.setattr(config, "FPS", fps)
+    _summary(tmp_path, monkeypatch, start=500, end=5000, total=10 ** 5)
+    monkeypatch.setattr(shots, "out_dir", lambda m: tmp_path)
+    monkeypatch.setattr(shots, "video_frames", lambda m: 10 ** 5)
+    mac, card = types.SimpleNamespace(fast=False, device="mps"), types.SimpleNamespace(fast=True, device="cuda:0")
+    last = detect.frames_to_read("m", 10 ** 5, 8, detect.after_end(mac))[1]
+    assert last >= shots.stream_window("m")[1] + shots_detect.H                     # the frames Balls takes
+    assert last >= view_balls.Pass(500, 5000, []).hi                                # those Fuel takes
+    assert detect.after_end(mac) >= 60 + stalls.SPLIT_RUN and last < 5000 + 260     # the replay compared by the stall rule; and not the 300 of before
+    assert detect.frames_to_read("m", 10 ** 5, 8)[0] == detect.frames_to_read("m", 10 ** 5, 8, detect.after_end(mac))[0]
+    assert detect.after_end(card) == detect.AROUND == 300                           # the home PC's path reads what it read
+    monkeypatch.setenv("FRC_DETECT_AFTER", "300")
+    assert detect.after_end(mac) == 300
+
+
 class _Det:
     """One box per frame, from the frame's own first pixel."""
     fast = False
