@@ -60,8 +60,10 @@ export async function loadField() {
   if (!fieldCache) fieldCache = await loadJSON("/data/field.json");
   return fieldCache;
 }
+const KEEP_METAS = 200;                       // a team page reads those of a whole event or season
 export async function loadMeta(id) {
   if (!metaCache.has(id)) {
+    if (metaCache.size >= KEEP_METAS) metaCache.delete(metaCache.keys().next().value);
     const p = loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id));
     metaCache.set(id, p);
     p.catch(() => metaCache.delete(id)); // asked for again on the next visit
