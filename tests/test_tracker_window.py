@@ -492,6 +492,26 @@ def test_the_check_of_the_hand_reads_knows_who_played(monkeypatch):
     assert all([al for al, _ in c] == ["red"] * 2 + ["blue"] * 3 and p == [(3, 7)] for c, p in asked) and len(asked) == 3
 
 
+def test_the_check_of_the_hand_reads_survives_two_pieces_read_alike():
+    """By the strict rules two of red's three robots may not have either piece read as team 1, and one robot is left without any."""
+    from test_track_joint import FULL, pieces
+
+    d, tr = pieces([(0, 299, 2, 3, 1, 1.0), (0, 299, 14, 13, 6, 1.0), (0, 299, 8, 9, 2, 1.0)] + FULL[2:])
+    d["det_id"] = np.arange(len(d))
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    reads = [{"frame": f, "u": d.bx[tr[t]["dets"][f]], "v": d.by[tr[t]["dets"][f]], "team": 1} for t in (0, 1) for f in (10, 40)]
+    got = track.read_holdout(tr, track.summarise_tracklets(tr, d), d, 0, 299, [(al, t) for al in teams for t in teams[al]], reads, teams, None, False)
+    assert got["train_half_0"]["n_train_reads"] == 4 and got["no_reads_baseline"]["n"] == 4
+
+
+def test_the_rates_are_per_second_at_any_frame_rate(monkeypatch):
+    monkeypatch.setattr(S.cfg, "FPS", 25.0)
+    one = np.zeros(200)
+    one[100] = 1
+    r = S.box_rate(one)
+    assert r.max() == 1 and (r > 0).sum() == 25         # one attempt in a second; it was 0.83 over 1.2 s
+
+
 def test_a_window_shorter_than_the_rates_window():
     n = 12
     one = np.zeros(n)
