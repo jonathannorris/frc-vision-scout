@@ -1232,6 +1232,11 @@ missed by two passes), 13 false, the range held for 90% of all robots, but only 
 Four of the 617 (5406 in `2026onham_qm29`) lie in ten seconds that the video shows twice (`stalls.py`) and are counted twice in the reference; the counter leaves such stretches out.
 Version 3.3 was built on all fourteen matches of these two tests (691 of 797 = 86.7%, 27 false, 19 under a partner), so again they are no test of it.
 
+The sealed test of version 3.3, on eight other whole matches (27 Dec 2026, 419 passes 10 ft homeward by an AI model, a blind second count of 42
+clips 192 against 188): 77.1% found and given to the right robot (bar 75%, held), one under a partner, the range held for 88% of all robots. Missed: 16 false
+ones for one robot (bar 5), the count within 20% for 6 of 13 passers (bar 75%), the range for 7 of 13 (bar 80%), and three passers under half
+counted. North Bay 57 of 103 (55%), the other three events 266 of 316 (84%). At least 8 of the 35 false ones are real passes the model missed.
+
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
 got its firing partner's passes. Later versions are made against both, but none has passed a test on whole matches it had never seen yet.
