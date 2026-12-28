@@ -232,6 +232,8 @@ def _iter_raw(
         yield from ((i, as_before(x, i, spec)) for i, x in _iter_woven(match_id, step, start, stop, want, woven))
         return
     cap = open_video(video_path(match_id))
+    if not cap.isOpened():      # else the match has no frames, and a stage run again after its video was archived writes empty results over the good ones
+        raise RuntimeError(f"cannot read {video_path(match_id)}")
     if first:
         cap.set(cv2.CAP_PROP_POS_FRAMES, first * k)
     idx = first
