@@ -138,12 +138,12 @@ def compare(p) -> dict:
         if (a / "detections.csv").exists() and (b / "detections.csv").exists():
             s, med, q, na, nb = match_boxes(boxes(a / "detections.csv"), boxes(b / "detections.csv"), ["frame", "alliance"])
             r.update(det_found=round(100 * s, 3), det_px_median=round(med, 3), det_px_999=round(q, 2), det_a=na, det_b=nb)
-        v = Path(p["a"].get("views") or a)
-        if (v / "view_detections.csv").exists() and (b / "view_detections.csv").exists():
-            s, med, q, na, nb = match_boxes(boxes(v / "view_detections.csv"), boxes(b / "view_detections.csv"), ["frame", "view", "alliance"])
+        v, w = Path(p["a"].get("views") or a), Path(p["b"].get("views") or b)
+        if (v / "view_detections.csv").exists() and (w / "view_detections.csv").exists():
+            s, med, q, na, nb = match_boxes(boxes(v / "view_detections.csv"), boxes(w / "view_detections.csv"), ["frame", "view", "alliance"])
             r.update(view_found=round(100 * s, 3), view_px_median=round(med, 3), view_a=na, view_b=nb)
-        if (v / "view_cameras.json").exists() and (b / "view_cameras.json").exists():
-            ca, cb = (json.loads((x / "view_cameras.json").read_text())["cameras"] for x in (v, b))
+        if (v / "view_cameras.json").exists() and (w / "view_cameras.json").exists():
+            ca, cb = (json.loads((x / "view_cameras.json").read_text())["cameras"] for x in (v, w))
             r["view_cam_m"] = " ".join(f"{k}:{np.linalg.norm(np.subtract(ca[k]['camera_xyz_m'], cb[k]['camera_xyz_m'])):.3f}" if ca[k]["ok"] and cb.get(k, {}).get("ok")
                                        else f"{k}:{'both none' if ca[k]['ok'] == cb.get(k, {}).get('ok') else 'ONE ONLY'}" for k in sorted(ca))
         ra, rb = ({(x["crop_id"] if "crop_id" in x else i): x for i, x in enumerate(json.loads((q / "auto_reads.json").read_text()).get("reads", []))} for q in (a, b))
