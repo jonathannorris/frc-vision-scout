@@ -308,3 +308,19 @@ def test_a_broadcast_that_changes_during_the_match():
     assert L.as_before(after, 99, spec) is after and L.as_before(before, 5000, L.STANDARD) is before
     got = L.as_before(after, 100, spec)
     assert (got[90:630] == before[90:630]).all() and not got[646:].any() and (after[:540] == before[90:630]).all()      # the frame given stays as it is
+
+
+def test_what_of_the_field_window_shows_no_field_picture():
+    rows = lambda spec: [b[1::2] for b in L.window_covered(spec)]            # noqa: E731
+    assert rows(L.STANDARD) == rows(L.Spec(field_y0=250, bar="small", end_views=False)) == rows(L.Spec(bar="large")) == []
+    top = L.Spec(bar="large_top")                                            # 2026onosh qm52-qm56 and playoffs
+    assert rows(top) == [(-50, 150)]
+    assert rows(L.COMPOSITES["large_low_views"]) == [(-50, 103)]             # 2026chcmp: the field picture starts at row 388, the window at 285
+    assert rows(L.COMPOSITES["large_top_short"]) == [(480, 540)] and rows(L.COMPOSITES["large_full_top"]) == []
+    frame = np.full((1080, 1920, 3), 200, np.uint8)
+    for spec in (top, L.COMPOSITES["large_low_views"], L.COMPOSITES["large_top_short"]):
+        black = (L.normalise(frame, spec)[:L.FIELD_ROWS] == 0).all((1, 2))
+        said = np.zeros(L.FIELD_ROWS, bool)
+        for a, b in rows(spec):
+            said[max(a, 0):b] = True
+        assert (black == said).all()

@@ -6,6 +6,7 @@ import pytest
 from frc_vision_scout import view_balls as VB
 from frc_vision_scout import view_launches as VL
 from frc_vision_scout import view_passes as PS
+from frc_vision_scout.seasons.y2026 import half_pictures as HP
 
 
 def _flights(*rows):
@@ -98,6 +99,104 @@ def test_a_flight_with_a_hidden_stretch_needs_company_and_balls_of_its_own(monke
     assert not len(PS.patchy(c, mine))                                                         # a third of its balls belong to another
     c.rows, c.unseen = [], [r, r | {"f0": 118.0, "det": np.arange(3, 15)}]
     assert len(PS.patchy(c, mine)) == 1                                                        # two readings of one ball
+
+
+def test_a_long_clear_flight_counts_though_its_start_was_hidden(monkeypatch):
+    monkeypatch.setattr(VL.Counter, "take", lambda self, cand, how, *a, **k: None)
+    r = dict(k=0, f0=115.0, A=np.array([8.0, 4.0, 0.6]), V=np.array(HOME), n=20, expected=30, rms=0.6, cover=0.6, late=1, lead=30.0, r=5.0, missed=9, det=np.arange(20))
+    pic = type("Pic", (), dict(view=1, ends=(0,)))()
+    src = type("Src", (), dict(scoring=lambda self, k, f, A, V: False, at=lambda self, f: np.full((len(f), 6, 2), (8.0, 4.0))))()
+
+    def found(counted, *cand, src=src):
+        c = PS.Weighed([pic], src)
+        c.take([(pic, x) for x in cand], "arc")
+        return PS.behind(c, counted, 0, 1000).f.tolist()
+    none, near = _flights(), _flights((117, 1, 0.9, 0, (8, 4), HOME))
+    assert found(none, r) == [115.0]
+    assert found(none, r | {"n": 17}) == found(none, r | {"rms": 1.4}) == found(none, r | {"k": 7}) == []
+    assert found(none, r | {"A": np.array([10.0, 4.0, 0.6])}) == []                            # not from where the robot stands
+    assert found(none, r | {"V": -r["V"] * [1, 1, -1]}) == []                                  # away from home
+    assert found(near, r) == [] and found(near.assign(vx=2.0), r) == [115.0]                   # counted already, under a partner; another ball
+    assert found(none, r, r | {"f0": 116.5, "n": 25}) == [116.5]                               # two readings of one ball: the longer
+    assert found(none, r, src=type("Src", (type(src),), dict(scoring=lambda self, k, f, A, V: True))()) == []
+
+
+def test_a_busy_passers_low_flights_count():
+    n = PS.MANY
+    busy = [(100 + 15 * k, 0, 0.9, 0, (8, 4), HOME) for k in range(n)]
+    low = (110, 0, 0.9, 0, (8, 4), (4.0, 1.6, 4.4))                                            # rises 5.1 ft, unlike the others, 11 ft homeward
+    short = (118, 0, 0.9, 0, (8, 4), (2.0, 1.6, 4.4))                                          # not homeward enough
+    j = _with_fits([*busy, low, short], [{0: 50.0}] * (n + 2)).assign(seen_by="field camera")
+    assert not PS.burst(j)[n:].any()
+    assert sorted(PS.decide(j, j.iloc[:0]).f) == sorted([b[0] for b in busy] + [110])
+    fewer = j.drop(index=0).reset_index(drop=True)
+    assert 110 not in PS.decide(fewer, j.iloc[:0]).f.tolist()
+
+
+def test_what_a_bar_covers_is_hidden_not_empty(monkeypatch):
+    from frc_vision_scout import field, layout
+
+    monkeypatch.setattr(VB, "search", lambda *a, **k: (np.zeros((0, len(VB.COLUMNS)), np.float32), np.zeros((1, 32400), np.uint8)))
+    monkeypatch.setattr(PS, "banner", lambda *a: ())
+    monkeypatch.setattr(VL, "FieldViewCamera", lambda c: type("Cam", (), dict(ends=(0, 1)))())
+    monkeypatch.setattr(field, "load_calibration", lambda m: type("Cal", (), dict(camera=None))())
+    ball = np.array([[900.0, 100.0], [900.0, 149.0], [900.0, 160.0]])
+    for spec, seen in ((layout.STANDARD, [True] * 3), (layout.Spec(bar="large_top"), [False, False, True])):
+        monkeypatch.setattr(layout, "match_spec", lambda m, s=spec: s)
+        assert PS.field_picture("2026test_qm1", 0, 1, 1).pane.shows(ball, np.full(3, 4.0)).tolist() == seen
+
+
+CAM = type("Cam", (), dict(project=lambda self, X: np.c_[100 * X[:, 0], 540 - 100 * X[:, 2]]))()          # 100 px a metre, from the side
+
+
+def test_a_ball_read_twice_is_one_ball():
+    a = _flights((100, 0, 0.9, 0, (8, 4), HOME))
+    b = _flights((100.5, 1, 0.9, 0, (8.05, 4), HOME), (103, 0, 0.9, 0, (8, 4), HOME), (100.5, 3, 0.9, 0, (8, 4), HOME))
+    assert PS.read_again(a, b, CAM).f.tolist() == [100, 103, 100.5]                            # the same ball, the next one, another alliance's
+    assert PS.read_again(a, b.iloc[:0], CAM).f.tolist() == [100] and len(PS.read_again(a.iloc[:0], b, CAM)) == 3
+
+
+def _woven(rows, first, amount=1.0, seed=0):
+    """Two frames on end of a picture whose lines lie rows / 2 apart, every other line half a frame later; something wide moves across."""
+    rng = np.random.default_rng(seed)
+    x, y = np.arange(1920), np.arange(1080)
+    look = np.convolve(rng.normal(size=3000), np.ones(41) / 6, "same") * 60 + 120
+    second = np.clip(0.5 - np.cos(2 * np.pi * (y - first) / rows), 0, 1) * amount              # 0 at the first half's lines, 1 at the second's
+
+    def frame(t):
+        p, q = (look[(x + int(24 * v)) % 3000] for v in (t, t + 0.5))
+        im = p[None] * (1 - second[:, None]) + q[None] * second[:, None]
+        return np.repeat(np.clip(im, 0, 255).astype(np.uint8)[..., None], 3, 2)
+    return frame(1), frame(2)
+
+
+def test_a_woven_and_enlarged_picture_is_known_by_its_stripes():
+    s = HP.measure([_woven(4.444, 1.74, seed=k) for k in range(4)])
+    assert s.shown and abs(s.rows - 4.444) < 0.03 and abs(s.first - 1.74) < 0.25
+    turned = HP.measure([_woven(4.444, 1.74 + 2.222, seed=k) for k in range(4)])
+    assert turned.shown and abs(turned.first - 1.74 - 2.222) < 0.25                            # the other half was taken first
+    plain = HP.measure([_woven(4.444, 1.74, amount=0.0, seed=k) for k in range(4)])
+    assert plain is None or not plain.shown
+    still = np.zeros((1080, 1920, 3), np.uint8)
+    assert HP.measure([(still, still)]) is None and HP.measure([]) is None
+
+
+def test_the_half_pictures_are_drawn_apart():
+    a, _ = _woven(4.444, 1.74)
+    one, two = HP.Half(4.444, 1.74)(a), HP.Half(4.444, 1.74 + 2.222)(a)
+    assert one.shape == (540, 1920, 3)
+    inner = slice(10, 530)
+    assert np.ptp(one[inner].astype(int), axis=0).max() < 40 and np.ptp(two[inner].astype(int), axis=0).max() < 40      # no stripes left
+    assert abs(one[200].astype(int) - two[200]).mean() > 10
+
+
+def test_only_such_a_video_is_read_a_second_time(monkeypatch, capsys):
+    pic = type("P", (), dict(cam=None, pane=None))()
+    monkeypatch.setattr(HP, "search", lambda *a: pytest.fail("searched"))
+    for s in (None, HP.Stripes(2.0, 0.0, 0.16, 0.3)):
+        monkeypatch.setattr(HP, "stripes", lambda *a, s=s: s)
+        assert PS.second_reading("2026test_qm1", pic, None, [], 0, 1, 1) == []
+    assert "no video" in capsys.readouterr().out
 
 
 def _with_fits(rows, fits):
@@ -290,7 +389,7 @@ def test_switch(monkeypatch):
 def test_a_hidden_flight_widens_the_range_upward():
     lo, hi = PS.span(100, 1.0)
     lo2, hi2 = PS.span(100, 0.6)
-    assert lo == lo2 == 92 and hi == 118 and hi2 > 170
+    assert lo == lo2 == 88 and hi == 118 and hi2 > 170
 
 
 def test_a_robot_with_nothing_counted_has_a_narrow_range():

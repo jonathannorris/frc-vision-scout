@@ -1180,7 +1180,23 @@ them counts when one alliance view saw it with evidence 0.5 (0.9 otherwise), or 
 A pass only one view saw must also start within 1.5 m (4.9 ft) of its robot's track: a robot the tracker had lost was given a partner's
 scoring attempts, seen from the far side.
 
-The range is `passes_low` = 0.95 n - 3 and `passes_high` = (1.15 + 1.5 hidden share) n + 3; 0 to 1 for a robot with nothing counted.
+Since version 3.3 (part 8), made after the misses of the second sealed test were traced one by one:
+
+- **A bar over the field picture** counts as hidden, as the title banner does (`layout.window_covered`, from the layout). Before, a ball behind it was
+  "looked for and not there", and the flight was refused. Of the 2026 layouts whose passes can be counted this is `large_top` (Durham's last
+  qualification matches and playoffs); in `large_low_views` (Chesapeake) the field picture has fewer rows than the window, which is treated the same way.
+  The other layouts with a bar or other pictures inside the window (`large_top_short`, `large_top_stone`, Texas) have no alliance views to count in.
+- **Low throws of a busy passer.** A flight the hop rule refuses counts when it goes 10 ft homeward and the robot has 8 other passes within 5 s.
+- **A hidden start.** A flight an alliance view saw at least 18 times and fitted to less than 1 px, but not from its start (another robot or the hub stood
+  in front), counts when it begins at the robot and nothing alike is counted for the alliance at that moment.
+- **A second reading of an interlaced, enlarged field camera** (`half_pictures.py`). Durham's field camera is a 486-line interlaced picture stretched to 1080
+  rows, which `interlace.py` cannot see. The stripes are measured on 30 pairs of frames; where they are there, the balls are searched in both half pictures too,
+  and a flight counts when it is no ball of another reading (over 20 px apart in the picture all along). It needs the video
+  (kept sightings hold no half pictures; without a video this is said and the camera read once) and about 75 s a match on a Mac mini. In the two Durham
+  playoffs it was built on, 134 to 151 of 194 passes, 2 more that never happened.
+  McMaster, Waterloo and Niagara are woven row by row; there it brought as many wrong passes as right ones and stays off.
+
+The range is `passes_low` = the smaller of 0.95 n - 3 and 0.9 n - 2, and `passes_high` = (1.15 + 1.5 hidden share) n + 3; 0 to 1 for a robot with nothing counted.
 
 With the switch off nothing of this runs and the passes in the export are null. With it, the shots stay the same row for row, and
 `tables.robot_launches` gets per robot and period `passes`, `passes_low`, `passes_high`, and per robot `passes_open`: the share of an
@@ -1209,11 +1225,15 @@ under a partner (68), 42 that never happened (52).
 Then came a sealed test of version 3.1 on six whole matches it had never seen (27 Dec 2026; reference by an AI model, 219 passes): 72.6% found
 and given to the right robot (bar 75%, missed), 0.31 false ones a robot and match (bar 1), the range held for 83% of the robots (bar 85%, missed).
 39 of those 219 do not go 10 ft homeward, so they are no passes by the rule above. On the 180 others, version 3 and 3.1 both find 87.2%, with 20
-and 11 false. Version 3.2 was built on these matches (89.4%, 11 false), so they are no test of it. It needs a sealed test of its own.
+and 11 false. Version 3.2 was built on these matches (89.4%, 11 false), so they are no test of it.
+
+The sealed test of version 3.2, on eight other whole matches (27 Dec 2026, 617 passes 10 ft homeward): 74.7% found and given to the right robot (bar 75%,
+missed by two passes), 13 false, the range held for 90% of all robots, but only for 10 of the 15 robots with three passes or more.
+Version 3.3 was built on all fourteen matches of these two tests (694 of 797 = 87.1%, 27 false, 19 under a partner), so again they are no test of it.
 
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
-got its firing partner's passes. Versions 3.1 and 3.2 are made against both, but none has passed a test on whole matches it had never seen yet.
+got its firing partner's passes. Later versions are made against both, but none has passed a test on whole matches it had never seen yet.
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human

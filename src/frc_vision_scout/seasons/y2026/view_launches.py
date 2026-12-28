@@ -1760,7 +1760,7 @@ def run(match_id: str) -> dict | None:
     t1 = time.time()
     version = 2 if m.field else shots_version()
     TM.mark("scoring counter: following the flights")
-    c = count(m.pics, m.sources(homeward=version == 3), m.seen_before, m.n)
+    c = count(m.pics, m.sources(homeward=version == 3), m.seen_before, m.n, PS.Weighed if passes else Counter)
     TM.mark("scoring counter: tables")
     flights_, robots = tables(c, m.start, m.end, m.teams, m.stalls)
     if passes:

@@ -135,6 +135,19 @@ BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_to
             "large_full_top": LARGE_FULL_TOP_ROWS, **{k: b["rows"] for k, b in game.BARS.items()}}
 
 
+def window_covered(spec: "Spec") -> tuple[tuple[int, int, int, int], ...]:
+    """Boxes (x0, y0, x1, y1) of the canonical field window that show no field picture, because the bar lies over it ("large_top": Durham's playoffs) or the
+    picture has fewer rows ("field_rows"). normalise() blacks them out: a ball there is hidden, not absent. The boxes reach past the frame's edges."""
+    y0, out = spec.field_y0, []
+    rows = BAR_ROWS[spec.bar]
+    if rows is not None:
+        a, b = max(rows[0] - y0, 0), min(rows[1] - y0, FIELD_ROWS)
+        out += [(a, b)] if a < b else []
+    if spec.field_rows:
+        out += [(a, b) for a, b in ((0, spec.field_rows[0] - y0), (spec.field_rows[1] - y0, FIELD_ROWS)) if a < b]
+    return tuple((-20, a - 50 * (a == 0), 1940, b) for a, b in out)
+
+
 def _swapped(geo: dict) -> dict:
     """Blue drawn on the left: the canonical red element comes from where this bar draws the blue one."""
     out = {}
