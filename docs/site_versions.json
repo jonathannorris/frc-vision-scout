@@ -10,7 +10,7 @@
     {"name": "Southern California State Championship", "region": "California", "events": ["2026cascmp"], "detector": "houston", "scoring": "two-way"},
     {"name": "Northern California State Championship", "region": "California", "events": ["2026cancmp"], "detector": "houston", "scoring": "two-way"},
     {"name": "Indiana State Championship", "region": "Indiana", "events": ["2026incmp"], "detector": "v4", "scoring": "two-way"},
-    {"name": "Chesapeake District Championship", "region": "Chesapeake", "events": ["2026chcmp"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Chesapeake District Championship", "region": "Chesapeake", "events": ["2026chcmp"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Israel District Championship", "region": "Israel", "events": ["2026iscmp"], "detector": "houston", "scoring": "two-way"},
     {"name": "Tallahassee", "region": "Florida", "events": ["2026flta"], "detector": "houston", "scoring": "two-way"},
     {"name": "Mid-Atlantic District Championship", "region": "Mid-Atlantic", "events": ["2026mrcmp"], "detector": "v4", "scoring": "two-way"},
