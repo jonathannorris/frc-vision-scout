@@ -106,6 +106,7 @@ or `add_lanes.py`. Send the videos and a first copy while it still works.
 
 ### After an event is home
 
+- `partner_reads.py <event folder>`, before the event is staged: runs of clear bumper reads of one partner's number on the track that carries another partner's name (names swapped for a part of the match). Such a match is left out until it is named again. Two numbers that look alike can give a run as well: look at the pictures before calling it a swap.
 - `check_event.py` (faults), then `not_on_field.py <event folder>`: robots in sight for a small part of the match whose number was never read, and those marked absent by the tracker alone. At Waterloo three such robots had never
   been on the field and had numbers. Two agents look at stills of each; see [pipeline.md](pipeline.md#checking-a-possible-no-show-on-stills).
 - `python -m frc_vision_scout.standstill` and `python -m frc_vision_scout.fuel_range` with the event's `data/out`; the matches they name are repeated with `refuel.py --matches`.
