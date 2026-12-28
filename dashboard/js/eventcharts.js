@@ -156,23 +156,31 @@ export function teamGames(rows, figs) {
   return out;
 }
 export const metricsOf = (games) => METRICS.filter((k) => [...games.values()].some((l) => l.some((g) => g[k.id] !== null)));
-export function strips(games, metric) {
+// what the list can be ordered by, and the number at the end of each row: a figure of the team's matches (keys of strips().list)
+export const SORTS = [
+  { id: "avg", label: "Average" },
+  { id: "max", label: "Highest", note: "Highest is a team's best match." },
+  { id: "min", label: "Lowest", note: "Lowest is a team's worst match: one breakdown is enough to make it low." },
+  { id: "lo", label: "Middle low", note: "Middle low is the lower end of the middle half: about a quarter of a team's matches were below it." },
+  { id: "hi", label: "Middle high", note: "Middle high is the upper end of the middle half: about a quarter of a team's matches were above it." },
+];
+export function strips(games, metric, sort = "avg") {
   const list = [];
   for (const [team, all] of games) {
     const pts = all.filter((g) => g[metric] !== null).map((g) => ({ v: g[metric], label: g.label, playoff: g.playoff }));
     if (!pts.length) continue;
     const s = pts.map((p) => p.v).sort((a, b) => a - b);
-    list.push({ team, pts, avg: mean(s), lo: quantile(s, 0.25), hi: quantile(s, 0.75) });
+    list.push({ team, pts, avg: mean(s), lo: quantile(s, 0.25), hi: quantile(s, 0.75), min: s[0], max: s[s.length - 1] });
   }
-  return { max: niceMax(Math.max(0, ...list.flatMap((t) => t.pts.map((p) => p.v)))), list: list.sort((a, b) => (metric === "pass_own" ? 0 : b.avg - a.avg) || a.team - b.team) }; // passes: by team number (PASS_NOTE)
+  return { max: niceMax(Math.max(0, ...list.flatMap((t) => t.pts.map((p) => p.v)))), list: list.sort((a, b) => (metric === "pass_own" ? 0 : b[sort] - a[sort] || b.avg - a.avg) || a.team - b.team) }; // passes: by team number (PASS_NOTE)
 }
 const who = (t) => { const n = nickname(t); return `<span class="t"><b>${esc(t)}</b><span class="nk">${esc(n)}</span></span>`; };
 const more = (n, shown, key) => (n > shown ? `<button type="button" class="ec-more" data-more="${key}">Show all ${n} teams</button>` : "");
-export function stripsHtml(S, metric, shown) {
-  const k = METRICS.find((m) => m.id === metric), x = (v) => `${((v / S.max) * 100).toFixed(1)}%`;
+export function stripsHtml(S, metric, shown, sort = "avg") {
+  const by = SORTS.find((o) => o.id === sort), k = METRICS.find((m) => m.id === metric), x = (v) => `${((v / S.max) * 100).toFixed(1)}%`;
   return `<p class="ec-skey${k.plain ? " plain" : ""}"><span class="d">Qualification</span><span class="d po">Playoff</span><span class="av">Average</span><span class="bd">Middle half</span></p>
-    <div class="ec-rows ec-strips${k.plain ? " plain" : ""}"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">average, <span>${k.unit}</span></span></div>
-    ${S.list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i class="bd" style="left:${x(t.lo)};right:${(100 - (t.hi / S.max) * 100).toFixed(1)}%"></i>${t.pts.map((p) => `<i class="d${p.playoff ? " po" : ""}" style="left:${x(p.v)}" title="${esc(p.label)}: ${Math.round(p.v)} ${k.unit}"></i>`).join("")}<i class="av" style="left:${x(t.avg)}"></i></span><span class="v">${t.avg < 10 ? t.avg.toFixed(1) : Math.round(t.avg)}</span></a>`).join("")}
+    <div class="ec-rows ec-strips${k.plain ? " plain" : ""}"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">${by.label.toLowerCase()}, <span>${k.unit}</span></span></div>
+    ${S.list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i class="bd" style="left:${x(t.lo)};right:${(100 - (t.hi / S.max) * 100).toFixed(1)}%"></i>${t.pts.map((p) => `<i class="d${p.playoff ? " po" : ""}" style="left:${x(p.v)}" title="${esc(p.label)}: ${Math.round(p.v)} ${k.unit}"></i>`).join("")}<i class="av" style="left:${x(t.avg)}"></i></span><span class="v">${t[sort] < 10 && t[sort] % 1 ? t[sort].toFixed(1) : Math.round(t[sort])}</span></a>`).join("")}
     </div>${more(S.list.length, shown, "strips")}`;
 }
 

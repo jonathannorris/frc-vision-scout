@@ -134,7 +134,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **The event a visitor came from** (27 Dec 2026): team links on an event's page carry `?event=<key>` (`inEvent` in `js/pages.js`). The team page opens
   Scouting and Autos with that event chosen, keeps it in the links of its tabs, and writes another choice into the address without a history entry
   (`setAddress` in `js/route.js`); `?event=all` is the season. Without it, or with an event the team has no tracked match at, the newest is chosen.
-- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average with its unit, a band over the middle half, with a key above; fuel, auto
+- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average with its unit, a band over the middle half, with a key above; ordered by the average, the highest or lowest match, or either end of the middle half (`SORTS` in
+  `js/eventcharts.js`), and the number at the end of a row is the one it is ordered by; passes are never ranked; fuel, auto
   fuel, passes, distance or stopped time; a measure no match here has is left out), *As the event went on* (first against second half of
   a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Where they spend the match* (own zone,
   middle with the bumps, opponents' zone; press a zone to order by it), *How much defence is
