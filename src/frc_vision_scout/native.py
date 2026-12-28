@@ -383,16 +383,16 @@ def link_blobs(frames: list, blobs: list) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------ fuel from the views
-def _constants() -> np.ndarray:
+def _constants(src=None) -> np.ndarray:
     from .seasons.y2026 import view_launches as V
-    return _constants_at(V.fps())
+    return _constants_at(V.fps(), V.REACH if src is None else src.reach)
 
 
-@functools.lru_cache(4)
-def _constants_at(fps: float) -> np.ndarray:                  # by the rate: a process may work on matches of several
+@functools.lru_cache(8)
+def _constants_at(fps: float, reach: float) -> np.ndarray:    # by the rate: a process may work on matches of several
     from .seasons.y2026 import view_launches as V
     return np.array([V.G, V.BALL_R, fps, *V.HUBS[0], *V.HUBS[1], V.HUB_Z, *V.OWN_X, V.T_HUB, V.RISE, V.RISE_SD, V.PASS_TO, V.PASS_S, V.PASS_MAX,
-                     *V.PASS_SD, V.HUB_NEAR, V.NOT_THEIRS, V.REACH, *V.SPEEDS, V.SIZE_SD, V.SIZE_MAX, V.GEO.FIELD_LENGTH, *V.ROBOT[:2]], float)
+                     *V.PASS_SD, V.HUB_NEAR, V.NOT_THEIRS, reach, *V.SPEEDS, V.SIZE_SD, V.SIZE_MAX, V.GEO.FIELD_LENGTH, *V.ROBOT[:2]], float)
 
 
 @functools.lru_cache(None)
@@ -438,7 +438,7 @@ def fit_arc(arc, cam, src, prior, leads, only, planes) -> dict:
     planes = V.ray_planes(cam, arc[:, 1:3]) if planes is None else planes
     leads = None if leads is None else _f(leads)
     chi, at, rms, A, Ve = np.empty(10), np.empty(10), np.empty(10), np.empty((10, 3)), np.empty((10, 3))
-    if _call("fit_arc", len(arc), _f(arc), _f(planes), _constants(), _camera(cam), sum(1 << e for e in cam.ends), xy, len(xy), f0,
+    if _call("fit_arc", len(arc), _f(arc), _f(planes), _constants(src), _camera(cam), sum(1 << e for e in cam.ends), xy, len(xy), f0,
              loose, fixed, sd, homeward, like, every, len(every), leads, 0 if leads is None else len(leads),
              -1 if only is None else int(only), chi, at, rms, A, Ve):
         raise KernelError("fit_arc: more hypotheses than it has room for")

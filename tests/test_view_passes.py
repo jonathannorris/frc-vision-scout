@@ -101,24 +101,71 @@ def test_a_flight_with_a_hidden_stretch_needs_company_and_balls_of_its_own(monke
     assert len(PS.patchy(c, mine)) == 1                                                        # two readings of one ball
 
 
-def test_a_long_clear_flight_counts_though_its_start_was_hidden(monkeypatch):
-    monkeypatch.setattr(VL.Counter, "take", lambda self, cand, how, *a, **k: None)
-    r = dict(k=0, f0=115.0, A=np.array([8.0, 4.0, 0.6]), V=np.array(HOME), n=20, expected=30, rms=0.6, cover=0.6, late=1, lead=30.0, r=5.0, missed=9, det=np.arange(20))
-    pic = type("Pic", (), dict(view=1, ends=(0,)))()
-    src = type("Src", (), dict(scoring=lambda self, k, f, A, V: False, at=lambda self, f: np.full((len(f), 6, 2), (8.0, 4.0))))()
+class Open:
+    """A field camera that shows everything (side view, 100 px a metre), or nothing."""
 
-    def found(counted, *cand, src=src):
-        c = PS.Weighed([pic], src)
-        c.take([(pic, x) for x in cand], "arc")
-        return PS.behind(c, counted, 0, 1000).f.tolist()
-    none, near = _flights(), _flights((117, 1, 0.9, 0, (8, 4), HOME))
-    assert found(none, r) == [115.0]
-    assert found(none, r | {"n": 17}) == found(none, r | {"rms": 1.4}) == found(none, r | {"k": 7}) == []
-    assert found(none, r | {"A": np.array([10.0, 4.0, 0.6])}) == []                            # not from where the robot stands
-    assert found(none, r | {"V": -r["V"] * [1, 1, -1]}) == []                                  # away from home
-    assert found(near, r) == [] and found(near.assign(vx=2.0), r) == [115.0]                   # counted already, under a partner; another ball
-    assert found(none, r, r | {"f0": 116.5, "n": 25}) == [116.5]                               # two readings of one ball: the longer
-    assert found(none, r, src=type("Src", (type(src),), dict(scoring=lambda self, k, f, A, V: True))()) == []
+    def __init__(self, shows=True):
+        self.cam = type("Cam", (), dict(project=lambda self, X: X[:, [0, 2]], radius=lambda self, X: np.full(len(X), 5.0)))()
+        self.pane = type("Pane", (), dict(shows=lambda self, uv, q: np.full(len(uv), shows)))()
+
+
+def _at(where, scoring=False):
+    """Sources whose robots all stand here"""
+    return type("Src", (), dict(scoring=lambda self, k, f, A, V: scoring, at=lambda self, f: np.full((len(f), 6, 2), where)))()
+
+
+@pytest.mark.parametrize("rate", [30.0, 25.0])
+def test_how_much_of_a_flight_the_field_camera_could_show(monkeypatch, rate):
+    monkeypatch.setattr(VL.cfg, "FPS", rate)
+    d = _flights((100, 0, 0.9, 0, (8, 4), HOME))
+    down = (HOME[2] + np.sqrt(HOME[2] ** 2 + 2 * 9.81 * 0.6)) / 9.81 * 30
+    assert abs(PS.shown(Open(), d)[0] - down) <= 1.3 and PS.shown(Open(False), d).tolist() == [0] and len(PS.shown(Open(), d.iloc[:0])) == 0
+
+
+def test_a_flight_a_view_saw_well_counts_where_the_field_camera_could_not_show_it(monkeypatch):
+    monkeypatch.setattr(VL.Counter, "take", lambda self, cand, how, *a, **k: None)
+    monkeypatch.setattr(PS, "partners", lambda pic, balls, src, i: {i: (5.0, 115.0, np.zeros(3), np.zeros(3))})
+    r = dict(k=0, f0=115.0, A=np.array([8.0, 4.0, 0.6]), V=np.array(HOME), n=20, expected=40, rms=1.6, cover=0.5, late=6, lead=30.0, r=5.0, missed=6, det=np.arange(20))
+    red = type("Pic", (), dict(view=0))()
+
+    def found(*cand, where=(8.0, 4.0), field=False, scoring=False, counted=()):
+        c = PS.Weighed([red], _at(where, scoring))
+        c.take([(red, x) for x in cand], "arc")
+        c.rows = [dict(view=0, flight=dict(det=np.array(counted)))] if len(counted) else []
+        return PS.well_seen(c, Open(field)).f.tolist()
+    assert found(r) == [115.0] and found() == []
+    assert found(r, field=True) == []                                                          # that camera should have shown it: somebody else's ball
+    assert found(r | {"n": 14}) == found(r | {"rms": 2.1}) == found(r | {"k": 7}) == []         # seldom, badly; a person's
+    assert found(r | {"A": np.array([10.0, 4.0, 0.6])}) == []                                   # not from where the robot stands
+    assert found(r | {"V": r["V"] * [-1, 1, 1]}) == [] and found(r, scoring=True) == []         # away from home; into its own hub
+    far = r | {"A": np.array([6.0, 4.0, 0.6])}
+    assert found(far, where=(6.0, 4.0)) == []                                                   # 35 ft from this view's wall
+    assert found(r, counted=range(5)) == [] and found(r, counted=range(3)) == [115.0]           # another flight has those balls
+    assert found(r, r | {"f0": 116.5, "n": 25, "det": np.arange(25)}) == [116.5]                # two readings of one ball: the longer
+
+
+def test_such_a_flight_is_joined_like_the_others():
+    field = _flights((100, 0, 0.9, 0, (8, 4), HOME))
+    views = pd.concat([_flights((130, 0, 0.6, 0, (8, 4), HOME)).assign(well=False),
+                       _flights((102, 0, 0.2, 0, (8, 4), HOME), (160, 0, 0.2, 0, (8, 4), HOME)).assign(well=True)], ignore_index=True)
+    out = PS.join(field, views)
+    assert out.f.tolist() == [100, 160] and "well" not in out                                  # the ball counted already; the new one; the weak one stays out
+
+
+def test_a_far_robots_pass_that_one_view_saw_is_none_if_the_field_camera_should_have_seen_it():
+    near, far = ((x, 4.0) for x in (8.0, 6.0))                                                  # 28 and 35 ft from the red wall (view 0)
+    for where, shows, n in ((near, True, 1), (far, True, 0), (far, False, 1)):
+        d = _flights((100, 0, 0.99, 0, where, HOME))
+        assert len(PS.join(_flights(), d, _at(where), Open(shows))) == n
+    both = _flights((100, 0, 0.99, 0, far, HOME), (101, 0, 0.99, 1, far, HOME))
+    assert len(PS.join(_flights(), both, _at(far), Open())) == 1                                # two cameras saw it
+
+
+def test_for_the_passes_every_robot_may_be_the_source():
+    xy = np.tile([[2.0, 4.0], [9.0, 4.0], [np.nan, 4.0], [3.0, 4.0], [14.0, 4.0], [15.0, 4.0]], (5, 1, 1))
+    red = type("Cam", (), dict(ends=(0,)))()
+    assert VL.Sources(xy, 0).near(red, 2.0).tolist() == [1, 4, 5, 6, 8]
+    assert VL.Sources(xy, 0, reach=PS.EVERYWHERE).near(red, 2.0).tolist() == [0, 1, 3, 4, 5, 6, 8]
 
 
 def test_a_busy_passers_low_flights_count():
@@ -283,12 +330,13 @@ def test_passes_in_a_stretch_shown_twice_do_not_count(monkeypatch):
 
     found = PS.join(_flights((30, 1, 0.9, 0, (8, 4), HOME), (55, 1, 0.9, 0, (8, 4), HOME), (75, 1, 0.9, 0, (8, 4), HOME), (90, 1, 0.9, 0, (8, 4), HOME)), _flights())
     monkeypatch.setattr(PS, "count", lambda *a: (found, np.ones(6)))
+    monkeypatch.setattr(VL, "count", lambda *a: None)
     ev = pd.DataFrame(dict(launch_frame=[5], t=[0.2], slot=["R1"], team=[1], alliance="red", target=["own_hub"], evidence=[0.9], seen_by="arc",
                            points=[20], maybe_two=[1]))
     robots = pd.DataFrame(dict(slot=list(VL.SLOTS), launches=0, passes=0))
     for stalls, want in ((None, [30, 55, 75, 90]), (FrameMap([(50, 60)], [(70, 80)]), [30, 90])):
-        m = NS(sources=lambda homeward: VL.Sources(np.zeros((100, 6, 2)), 0, np.ones((100, 6), bool)), seen_before=[], start=0, end=100, n=1, teams={}, stalls=stalls)
-        e, r = PS.add("m", m, ev, robots, views=object())
+        m = NS(pics=[], sources=lambda homeward, reach: VL.Sources(np.zeros((100, 6, 2)), 0, np.ones((100, 6), bool)), seen_before=[], start=0, end=100, n=1, teams={}, stalls=stalls)
+        e, r = PS.add("m", m, ev, robots)
         assert e[e.target == "pass"].launch_frame.tolist() == want and r.passes.tolist() == [0, len(want), 0, 0, 0, 0]
 
 
