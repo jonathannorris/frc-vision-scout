@@ -34,6 +34,7 @@ crop is scored as before. identity.run can also pass tracks made inside the stag
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -96,7 +97,7 @@ def detector(match_id: str | None = None):
 
     w = DEFAULT_WEIGHTS if match_id is None else weights_for(match_id)
     if w not in _DET:
-        _DET[w] = YoloRobotDetector(w, conf=0.01, device="auto", fast=True)
+        _DET[w] = YoloRobotDetector(w, conf=0.01, device=os.environ.get("FRC_DETECT_DEVICE") or "auto")
     return _DET[w]
 
 
