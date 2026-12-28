@@ -352,7 +352,7 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
 
 def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None,
                    fuel: dict | None = None, more: dict | None = None, bar: dict | None = None,
-                   unseen: dict | None = None, lost: dict | None = None) -> list[dict]:
+                   unseen: dict | None = None, lost: dict | None = None, absent: set | frozenset = frozenset()) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low,
@@ -363,7 +363,8 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     count is uncertain and its high at least the alliance's fuel in that period. bar: (alliance, period) -> that fuel.
     unseen: fuel_range.beyond(): (slot, period) -> attempts it may have made in stretches where hardly any were counted while
     the bar rose; they raise the high. lost: fuel_lost.attempts(): (slot, period) -> (its attempts made while the tracker had lost it, its
-    partners'): the first may be a partner's, the second its own."""
+    partners'): the first may be a partner's, the second its own. absent: slots of robots that did not play (fuel_lost.absent()): 0 of everything
+    where their alliance is counted."""
     # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
     counted, low = views["alliances"] + views.get("low", []), views.get("low", []) + views.get("few", [])
     per = _with_sums(periods)
@@ -372,6 +373,11 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     for s in SLOTS:
         seen = _al(s) in counted
         for n, a, b in per:
+            if seen and s in absent:
+                rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n, source=views.get("source", "alliance_view"),
+                                 shots=0, shots_low=0, shots_high=0, shots_added=0, attempts_low=_al(s) in low, shots_unsure=None,
+                                 passes=None, passes_low=None, passes_high=None, passes_open=None))
+                continue
             k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
             add = None if k is None else 0
             if seen and _al(s) in down:

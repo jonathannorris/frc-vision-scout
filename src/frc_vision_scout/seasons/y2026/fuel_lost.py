@@ -36,6 +36,11 @@ def maybe(inp, slot: str, partner: str, frame) -> np.ndarray:
     return (np.hypot(*(a - b).T) <= SWAP_M) | (~found[partner][q] & np.isfinite(b).all(1) if found else False)
 
 
+def absent(inp) -> set:
+    """The slots of robots that did not play (track_noshow.py): no place in any frame."""
+    return {s for s, xy in inp.extra["xy"].items() if not np.isfinite(xy).any()}
+
+
 def rows(inp):
     """The counted attempts from a position outside the robot's own side."""
     ev = (inp.extra.get("views") or {}).get("events")

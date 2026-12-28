@@ -1372,7 +1372,7 @@ counter's files are missing or older than the tracks.
 - **Far too few attempts counted.** An alliance cannot score more than it sent. With fewer than 0.8 counted attempts (robots and
   human player) per piece of fuel on the bar over the match, that alliance is split by the field camera, as without a usable view, and no robot
   of it gets grade A. Its rows in `robot_launches` keep their source and get `attempts_low: true` and a high of at least the
-  alliance's fuel. Over the match only: by period the ratio is noise, and the limit by period above covers it.
+  alliance's fuel (a robot that did not play has 0, 0 and 0 there, as everywhere). Over the match only: by period the ratio is noise, and the limit by period above covers it.
 - In Ontario launches weigh more where the counter finds fewer of them: within 1.5 m (5 ft) of the alliance camera (79% found under
   the right robot) and where the tracker did not see the robot (80%), against 92% elsewhere (13 simulated matches). Their high goes
   up by half their number.
