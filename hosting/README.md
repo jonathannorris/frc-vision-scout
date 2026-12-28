@@ -92,8 +92,8 @@ so local and hosted match; to change the policy, change it there). Nothing else 
 
 Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of the app** (since 2026-12-22):
 
-- Every address whose first part is exactly `events`, `event`, `match`, `teams`, `team` or `training` (such as
-  `/match/2026oncmp_f1m2/auto`) is answered with the app, status 200, at that same address; `js/route.js` then shows
+- Every address whose first part is exactly `events`, `event`, `match`, `teams`, `team`, `compare` or `training` (such as
+  `/match/2026oncmp_f1m2/auto` or `/compare/610,2056/1114`) is answered with the app, status 200, at that same address; `js/route.js` then shows
   the page. `build.py` writes two rules per page into `public/_redirects`, `/match /app 200` and `/match/* /app 200`,
   from `APP_PAGES` in `dashboard/server.py`. `js/route.js` has the same list; tests compare them. Code 200 is a
   rewrite ("proxying" in Cloudflare's docs for Workers static assets), not a redirect.
@@ -121,6 +121,7 @@ Wrangler uses the login from `wrangler login` (a browser sign-in; no token is ke
 Since the release of `feat/markdown-pages`, a request whose `Accept` names `text/markdown` gets a page as short markdown with full links,
 at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/<key>`, `/teams`, `/team/<n>`, `/match/<id>`
 (with their tabs, which give the same text) and `/data`. `src/markdown.js` makes the text from the published JSON.
+`/compare` is not among them: it answers HTML to everybody, because the rule below does not name it.
 
 - **How a request gets there.** A URL rewrite rule on the `frcscout.app` zone sends only such requests to `/_md/<the page's path>`, and
   `run_worker_first` gives `/_md/*` to the Worker. Page views in a browser do not match the rule, so they still cost no Worker
