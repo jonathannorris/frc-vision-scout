@@ -92,7 +92,7 @@ so local and hosted match; to change the policy, change it there). Nothing else 
 
 Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of the app** (since 2026-12-22):
 
-- Every address whose first part is exactly `events`, `event`, `match`, `teams`, `team`, `compare` or `training` (such as
+- Every address whose first part is exactly `events`, `event`, `match`, `teams`, `team`, `compare`, `training` or `queue` (such as
   `/match/2026oncmp_f1m2/auto` or `/compare/610,2056/1114`) is answered with the app, status 200, at that same address; `js/route.js` then shows
   the page. `build.py` writes two rules per page into `public/_redirects`, `/match /app 200` and `/match/* /app 200`,
   from `APP_PAGES` in `dashboard/server.py`. `js/route.js` has the same list; tests compare them. Code 200 is a

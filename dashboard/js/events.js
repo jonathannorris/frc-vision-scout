@@ -52,7 +52,7 @@ export class EventsView {
     const inSeason = new Set(season.match_ids || []), missing = [...tracked].filter((id) => !inSeason.has(id)).length, gone = [...inSeason].filter((id) => !tracked.has(id)).length;
     body.innerHTML = `
       <div class="evs-top">
-        <p>${int(tracked.size)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(this.lines.length, "event")}, with ${int(all.teams)} teams.</p>
+        <p>${int(tracked.size)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(this.lines.length, "event")}, with ${int(all.teams)} teams. <a href="/queue">Which events come next?</a></p>
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
           <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div>
       </div>

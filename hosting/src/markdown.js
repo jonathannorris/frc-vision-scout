@@ -14,6 +14,8 @@ import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
 import { PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
+import { about, isAside, isInLine, isWorking, readQueue, STAGE, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
+
 export const MD_PREFIX = "/_md";
 const EVENT = /^\d{4}[a-z0-9]{2,12}$/, MATCH = /^(\d{4}[a-z0-9]{2,12})_[a-z0-9]+$/, TEAM = /^[1-9]\d{0,4}$/;
 
@@ -114,7 +116,7 @@ async function home(x) {
   const fuel = all && sum.official_fuel_matches === all.matches ? sum.official_fuel : sum.score_bar_fuel;
   return page("# FRC Vision Scout: open scouting data from FRC match videos",
     `Vision models and code find each robot in the broadcast of FIRST Robotics Competition matches, then trace where it drives and what it scores. The result is an open scouting dataset that anyone can use${all ? `: ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far` : ""}.`,
-    "## Pages", list([`[Events](${x.site}/events): every event`, `[Teams](${x.site}/teams): every team`, `[Data](${x.site}/data): all of it to download, free to use`,
+    "## Pages", list([`[Events](${x.site}/events): every event`, `[Teams](${x.site}/teams): every team`, `[Data](${x.site}/data): all of it to download, free to use`, `[Processing queue](${x.site}/queue): which events come next`,
       `One event: ${x.site}/event/2026oncmp1 (the event's key on The Blue Alliance)`, `One team: ${x.site}/team/610`, `One match: ${x.site}/match/2026onnob_sf7m1`]),
     "These pages are also sent as markdown to a request with `Accept: text/markdown`.",
     all && "## The season in numbers", all && list([fin(fuel) && `${int(fuel)} fuel scored`, fin(sum.distance_m) && `${int(sum.distance_m / 1609.344)} miles driven, all robots together`, all.levels && `${int(all.levels.qm)} qualification and ${int(all.levels.playoff)} playoff matches`]),
@@ -260,6 +262,19 @@ async function data(x) {
     "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "Some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
 }
 
+const queueFile = async (x) => { try { return readQueue(JSON.parse(await x.read("queue.json") || "null")); } catch { return null; } };
+async function queue(x) {
+  const q = await queueFile(x);
+  if (!q) return page("# Processing queue", "The queue is not available at the moment.");
+  const index = { events: indexEvents(x.index) }, all = waiting(q, index), link = (e) => `[${t(e.name)}](${x.site}/event/${e.key})`, line = all.filter(isInLine), now = all.filter(isWorking), aside = all.filter(isAside);
+  return page("# Processing queue", q.expected && `${pct(Math.min(1, q.processed / q.expected))} of the 2026 season is processed: ${int(q.processed)} of about ${about(q.expected)} matches.${q.perDay ? ` About ${about(q.perDay)} matches a day at the present pace.` : ""}`,
+    q.updated && `Updated ${new Date(q.updated).toISOString().slice(0, 16).replace("T", " ")} UTC; a new version comes every hour. The order can change, and we promise no dates.`,
+    list([`Page: ${x.site}/queue`, `One team or event: ${x.site}/queue?q=177`, `The same as JSON, with the teams of each event: ${x.site}/data/queue.json`]),
+    now.length > 0 && "## Being worked on now", now.length > 0 && table(["Event", "Step", "Played", "Matches"], now.map((e) => [link(e), STAGE[e.stage].word, t(whereWhen(e)), int(e.matches)])),
+    line.length > 0 && "## In line", line.length > 0 && table(["Place", "Event", "Played", "Matches"], line.map((e) => [e.at, `${link(e)}${e.weak ? " \\*" : ""}`, t(whereWhen(e)), int(e.matches)])), line.some((e) => e.weak) && `\\* ${WEAK}`,
+    aside.length > 0 && "## Not in line", list(aside.map((e) => `${link(e)}: ${STAGE[e.stage].say}.`)));
+}
+
 // the pages by path; the tabs of an event, a team and a match are one text
 const TABS = { event: /^(?:scouting|matches|rankings|teams|numbers)$/, team: /^(?:auto|matches|compare)$/, match: /^(?:play|robots|auto|\d{1,6})(?:\/\d{1,6})?$/ };
 export function pageOf(path) {
@@ -267,7 +282,7 @@ export function pageOf(path) {
   try { p = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { return null; }
   const [name, arg, ...tab] = p;
   if (!name) return (x) => home(x);
-  if (p.length === 1 && path !== "/data/") return { __proto__: null, events, teams, data }[name] || null;
+  if (p.length === 1 && path !== "/data/") return { __proto__: null, events, teams, data, queue }[name] || null;
   const one = { __proto__: null, event, team, match }[name];
   return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
 }
