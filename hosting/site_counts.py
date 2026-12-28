@@ -191,8 +191,7 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
                    f"to {lost[-1][0]:.1f}% at {lost[-1][1]}. The site shows such a robot as not seen, but distance, zones and season "
                    f"totals still count the estimated stretch."})
     js = lambda items, ind: "\n".join(f"{ind}{json.dumps(i, ensure_ascii=False)}," for i in items)  # noqa: E731
-    head = f"So far: **{t['on']:,} matches, {teams:,} teams and {len(n)} events** ({date})."
-    return {"README.md": {"headline": head, "events": "\n".join(md)},
+    return {"README.md": {"events": "\n".join(md)},
             "docs/architecture/index.html": {"facts": js(facts, "  "), "status": js(status, "  ")}}
 
 
