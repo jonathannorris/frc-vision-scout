@@ -10,6 +10,7 @@ import { fitCanvas } from "./draw.js";
 import { cueRows } from "./scrollcue.js";
 import { save, teamRows, teamsCsv, teamsFile } from "./datapage.js";
 import { go } from "./route.js";
+import { soonLinks } from "./queue.js";
 import { averageAt, matchNumbers } from "./teampage.js";
 import { eventInfo, ESTIMATES } from "./pages.js";
 import { niceMax, nth } from "./eventcharts.js";
@@ -128,6 +129,8 @@ export class TeamListView {
   search() {
     const list = this.hits(), n = window.matchMedia("(max-width: 700px)").matches ? 4 : 8;
     $("tlFound").innerHTML = !this.q ? "" : list.length ? list.slice(0, n).map((t) => `<a href="${href(t)}">${iconHtml(this.icons, t)}<b>${esc(t)}</b><span>${esc(nickname(t))}</span></a>`).join("") + (list.length > n ? `<p>and ${int(list.length - n)} more</p>` : "") : `<p>No team matches \u201c${esc(this.q)}\u201d.</p>`;
+    // a team that is only at events still in the queue: say where
+    const q = this.q; if (!list.length && /^\d+$/.test(q)) this.app.waiting().then((all) => { const soon = all.filter((e) => e.teams.includes(q)); if (soon.length && this.q === q && $("tlFound")) $("tlFound").innerHTML = `<p>Team ${esc(q)} has no numbers yet. It played at ${soonLinks(soon)}.</p>`; });
     this.found = new Set(list);
     if (this.q) this.pick = list.length ? list[0] : null; // no match: no team is shown, not the last one
     this.draw();

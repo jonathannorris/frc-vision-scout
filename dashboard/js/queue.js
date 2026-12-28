@@ -3,7 +3,7 @@
 // it is missing or not what it should be, loadQueue gives null and every page is as it was before there was one.
 // An event of index.json is on the site, whatever queue.json still says about it: index.json wins (waiting()). So an event that goes live needs
 // no change here.
-import { loadJSON } from "./data.js";
+import { esc, loadJSON } from "./data.js";
 import { eventLine, whenOf } from "./eventnames.js";
 
 // ------------------------------------------------------------------ the stages
@@ -81,6 +81,8 @@ export function stageSay(e) {
 }
 const playedOf = (e) => whenOf(lineOf(e)).replace(/^Week/, "Played week");
 export const whereWhen = (e) => [playedOf(e), e.place.replace(/, (USA|Canada)$/, "")].filter(Boolean).join(", ");
+// links to some waiting events, with their places: "Troy (in line, 31st) and Midland (final checks)"
+export const soonLinks = (events) => events.map((e) => `<a href="/event/${encodeURIComponent(e.key)}">${esc(lineOf(e).name)}</a> <span class="nb">(${stageWords(e).replace(/^./, (c) => c.toLowerCase())})</span>`).reduce((a, x, i, l) => a + (i ? (i === l.length - 1 ? " and " : ", ") : "") + x, "");
 // how far the work on an event is: a share of each step, in the order of STEPS. Only finding and naming are counted; the cameras' step is not
 export function stepsDone(e) {
   const at = STEPS.indexOf(e.stage), share = !e.total ? null : e.stage === "finding" ? e.found / e.total : e.stage === "naming" ? e.named / e.total : null;

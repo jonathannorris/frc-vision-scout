@@ -69,3 +69,37 @@ test("an old file says so", () => {
 test("the graph has a bar for every hour with matches, hours without any kept as gaps", () => {
   const svg = hoursHtml(q.hours); assert.equal((svg.match(/<rect/g) || []).length, 3); assert.match(svg, /88 matches in 4 hours, at most 81/); assert.equal(hoursHtml([]), "");
 });
+
+// ------------------------------------------------------------------ the other pages
+const { missingWords } = await import("../../dashboard/js/missing.js"), { searchResults } = await import("../../dashboard/js/search.js"), { searchEvent } = await import("../../dashboard/js/eventnames.js"), { soonLinks } = await import("../../dashboard/js/queue.js");
+const { resultsHtml, soonHead, statusHtml, teamsHtml } = await import("../../dashboard/js/soonpage.js"), { TBA } = await import("../../dashboard/js/tba.js"), { readFileSync } = await import("node:fs");
+
+test("the search: what is on the site first, then the queue with its stage; a team that is only there leads to its event", () => {
+  const soon = [{ ...searchEvent("2026mitry", infoOf(at("2026mitry"))), soon: "In line, 2nd" }], here = [searchEvent("2026mitrz", { name: "FIM District Troy Hall Event", start_date: "2026-04-20" })];
+  const teams = [{ num: "331", name: "Troybots" }, { num: "33", name: "", soon: [at("2026mitry")] }, { num: "7", name: "", soon: [at("2026mitry"), at("2026mitr2")] }], r = (q) => searchResults(q, teams, [...soon, ...here]);
+  assert.deepEqual(r("troy").map((x) => x.href), ["/event/2026mitrz", "/event/2026mitry", "/team/331"]); assert.equal(r("troy")[1].dates, "In line, 2nd");
+  assert.deepEqual(r("33").map((x) => x.href), ["/event/2026mitry", "/team/331"]); assert.match(r("33")[0].sub, /not processed yet: Troy/); assert.deepEqual(r("3").map((x) => x.num), ["331", "33"]); assert.equal(r("7")[0].href, "/queue?q=7");
+});
+
+test("a missing team says where it played, with links; links are joined as words", () => {
+  const [, text] = missingWords("team", "33", null, [at("2026mitry")]); assert.match(text, /href="\/event\/2026mitry">Troy<\/a>.*in line, 2nd/); assert.match(text, /not processed yet/);
+  assert.match(soonLinks([at("2026mitry"), at("2026mitr2"), at("2026tuis")]), /Troy<\/a>.*\)<\/span>, <a.*Troy #2.*\)<\/span> and <a.*stanbul/);
+});
+
+test("the page of an unprocessed event: its place, official matches, and nothing of ours", () => {
+  TBA.index = { teams: { 1: [{}] }, events: {} };
+  const side = (teams, score, rp) => ({ teams, surrogates: [], dqs: [], score, rp }), m = (n, played = true) => ({ key: `2026mitry_qm${n}`, comp_level: "qm", set: 1, number: n, label: `Qual ${n}`, played, winner: played ? "red" : "", red: side([1, 2, 3], played ? 100 + n : null, played ? 4 : null), blue: side([4, 5, 6], played ? 50 : null, played ? 0 : null) });
+  const app = { index: { matches: [], teams: { 1: [{}] }, events: {} } }, ev = { event: { name: "FIM District Troy Event" }, teams: { 1: { nickname: "One <i>" }, 2: { nickname: "Two" } }, matches: [1, 2, 3, 4, 5, 6].map((n) => m(n)).concat(m(7, false)), rankings: { teams: { 2: { rank: 1, wins: 5, losses: 0, ties: 0 }, 1: { rank: 2, wins: 4, losses: 1, ties: 1 } } } };
+  const e = at("2026mitry"), R = resultsHtml(app, e, ev), all = `${soonHead(e, infoOf(e))}${statusHtml(e)}${R.html}`;
+  assert.equal(R.rows.length, 7); assert.match(all, /2nd in line/); assert.match(all, /href="\/queue"/); assert.match(all, />106</);
+  assert.doesNotMatch(all, /not tracked|untracked|\/match\/2026mitry"|undefined|NaN|<i>One|One <i>/); assert.equal((all.match(/not played/g) || []).length, 2); // the match without a score: its tooltip and its line
+  assert.match(all, /href="\/team\/1"/); assert.doesNotMatch(all, /href="\/team\/2"/); assert.ok(R.html.indexOf(">Two<") < R.html.indexOf(">One "));
+  const without = resultsHtml(app, e, null).html; assert.match(without, /thebluealliance\.com\/event\/2026mitry/); assert.doesNotMatch(without, /mtable|<h2>Every/); assert.equal(teamsHtml(at("2026isde1"), null), "");
+  assert.match(statusHtml(at("2026isde1")), /No video/); assert.doesNotMatch(statusHtml(at("2026isde1")), /will be here/);
+});
+
+test("the pages ask index.json before the queue, and do not wait for the queue", () => {
+  const src = (f) => readFileSync(new URL(`../../dashboard/js/${f}`, import.meta.url), "utf8"), app = src("app.js"), show = app.slice(app.indexOf("async showEvent("));
+  assert.ok(show.indexOf("const known") < show.indexOf("this.waiting()")); assert.doesNotMatch(app.slice(app.indexOf("async init()"), app.indexOf("fail(msg)")), /Queue\(\)|waiting\(/);
+  for (const f of ["events.js", "teampage.js", "search.js", "teamlist.js"]) assert.doesNotMatch(src(f), /await [^;]*(?:waiting|loadQueue)\(/, f);
+});

@@ -186,3 +186,11 @@ test("/queue in markdown: the line without the events on the site, and a plain s
   assert.match(md, /25% of the 2026 season/); assert.match(md, /\| 1 \| \[2026bb \\\| Regional\]/); assert.doesNotMatch(md, /event\/2026aa\)/); assert.match(md, /2026cc.*no match videos/);
   for (const bad of [null, "[]"]) assert.match(await text(bad), /not available/);
 });
+
+test("an event that is still in the queue has a markdown page; one that is on the site keeps its own", async () => {
+  const queue = JSON.stringify({ queue: [{ event: "2026bb", name: "Bb Regional", start: "2026-03-05", place: "MI, USA", stage: "waiting", matches: 80, expected: 80, view: "good", teams: [1, 2] }, { event: "2026aa", name: "Old", stage: "waiting", teams: [1] }] });
+  const ask = (path) => M.pageOf(path)({ site: SITE, index: JSON.stringify(small["index.json"]), asset: async () => null, read: async (name) => (name === "queue.json" ? queue : small[name] ? JSON.stringify(small[name]) : null) });
+  const bb = await ask("/event/2026bb"); assert.match(bb, /# Bb Regional/); assert.match(bb, /first in line/); assert.match(bb, /1, 2/); assert.doesNotMatch(bb, /undefined|NaN/);
+  assert.match(await ask("/event/2026aa"), /# Aa Regional/); assert.equal(await ask("/event/2026zz"), null);
+  assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); assert.match(await ask("/events"), /1 more event/);
+});

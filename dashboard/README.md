@@ -103,6 +103,8 @@ In the results of both searches a championship starts with its region ("ONT Prov
 | `/compare[/<red>[/<blue>]]` | Compare: up to three teams a side, split by commas (`/compare/610/1114`, `/compare/610,1114`; `-` is an empty red side). Opened by "Compare" on a team's page and on a match's | `season.json`, `season_matches.json`; near the end of the page the `meta.json` of one event per team |
 | `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/queue[?q=<team or event>]` | Processing queue: how much of the season is done, what is worked on, each waiting event's place in line, and a search by team or event (`js/queuepage.js`, `js/queue.js`). Linked from the footer, the Events page and the Data page | `queue.json`, made anew every hour apart from the exports; `index.json` wins over it, so an event that goes live leaves the queue by itself |
+| `/event/<event>` of an event still in the queue | Its place in line, teams, official matches and scores (`js/soonpage.js`); none of our own numbers. The usual event page takes over as soon as `index.json` has the event | `queue.json`, `tba/<event>.json` (not named in `index.json`; the page does without it) |
+| `/events?show=all` | The Events page with the events still in the queue among the others (`js/events.js`) | `queue.json` too |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
 Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
@@ -944,6 +946,7 @@ dashboard/js/data.js                  loading and decoding of the exported JSON;
 dashboard/js/tba.js                   TBA links, official result / per-period tables, team event panel and match list
 dashboard/js/queue.js                 the events not processed yet (queue.json): stages, places in line, search
 dashboard/js/queuepage.js             the Queue page (/queue)
+dashboard/js/soonpage.js              the page of an event that is not processed yet
 dashboard/js/training.js              Training data: robot photos (/training), review marks kept in the browser
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
 dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)

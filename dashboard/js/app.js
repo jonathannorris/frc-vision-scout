@@ -29,6 +29,8 @@ import { showMissing } from "./missing.js";
 import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
 import { QueueView } from "./queuepage.js";
+import { loadQueue, waiting } from "./queue.js";
+import { showSoon } from "./soonpage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
 import { CompareView } from "./comparepage.js";
 import { loadTba, nickSpan, officialResult, teamInfo, periodComparison } from "./tba.js";
@@ -159,14 +161,22 @@ class App {
   async showEventsHome() { this.setView("events"); document.title = "Events · FRC Vision Scout"; await this.eventsView.show(); }
   async showEvent(ek, tab) {
     const known = (this.index.events || {})[ek] || this.index.matches.some((m) => m.event_key === ek);
-    if (!known) { this.showMissing("event", ek); return; }
+    if (!known) { // index.json wins: only an event it does not have is looked for in the queue
+      const turn = this.turn, soon = (await this.waiting()).find((e) => e.key === ek);
+      if (turn !== this.turn) return;
+      if (!soon) { this.showMissing("event", ek); return; }
+      this.setView("event"); document.title = `${soon.name} · FRC Vision Scout`; showSoon(this, $("view-event"), soon);
+      return;
+    }
     this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`;
   }
+  // the events that are not on the site yet, with their places in line (js/queue.js); none when there is no queue.json
+  async waiting() { return waiting(await loadQueue(), this.index); }
   // an address with nothing behind it; kind: event, team, match or page
-  showMissing(kind, id) {
+  showMissing(kind, id, soon = []) {
     if (this.pageKey !== location.pathname) { this.pageKey = location.pathname; window.scrollTo(0, 0); }
     this.setView("missing");
-    document.title = `${showMissing(this, $("view-missing"), kind, id)} · FRC Vision Scout`;
+    document.title = `${showMissing(this, $("view-missing"), kind, id, soon)} · FRC Vision Scout`;
   }
   async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
   async showData() { this.setView("data"); document.title = "Data · FRC Vision Scout"; await this.dataView.show(); }
@@ -177,7 +187,11 @@ class App {
   async showTeamPage(team, tab) {
     const has = !!(team && this.index.teams[team]);
     if (!team) { go("/teams", { replace: true }); return; }
-    if (!has && !teamInfo(team)) { this.showMissing("team", team); return; }
+    if (!has && !teamInfo(team)) {
+      const turn = this.turn, soon = (await this.waiting()).filter((e) => e.teams.includes(team));
+      if (turn === this.turn) this.showMissing("team", team, soon);
+      return;
+    }
     this.team = team;
     document.title = `Team ${team} · FRC Vision Scout`;
     if (tab !== "matches" && !has) tab = "matches";

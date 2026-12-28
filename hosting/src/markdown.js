@@ -14,7 +14,7 @@ import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
 import { PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
-import { about, isAside, isInLine, isWorking, readQueue, STAGE, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
+import { about, infoOf, isAside, isInLine, isWorking, readQueue, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
 
 export const MD_PREFIX = "/_md";
 const EVENT = /^\d{4}[a-z0-9]{2,12}$/, MATCH = /^(\d{4}[a-z0-9]{2,12})_[a-z0-9]+$/, TEAM = /^[1-9]\d{0,4}$/;
@@ -128,14 +128,14 @@ const linesOf = (events, info) => Object.keys(events).filter(Boolean).map((k) =>
 async function events(x) {
   const s = await seasonFile(x, "season"), info = indexEvents(x.index);
   if (!s) return page("# Events", "Season numbers are not available at the moment.", list(Object.keys(info).map((k) => `[${t(eventLine(k, info[k]).name)}](${x.site}/event/${k})`)));
-  const lines = linesOf(seasonEvents(s), info), all = seasonAll(s);
-  return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(all.teams)} teams.`,
+  const lines = linesOf(seasonEvents(s), info), all = seasonAll(s), soon = await soonOf(x);
+  return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(all.teams)} teams.`, soon.length > 0 && `${plural(soon.length, "more event")} of the season are not processed yet: ${x.site}/queue`,
     groupLines(lines, "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", int(e.n), int(e.teams)]))]));
 }
 
 async function event(x, ek) {
   const info = EVENT.test(ek) ? indexEvents(x.index)[ek] : null;
-  if (!info) return null;
+  if (!info) return EVENT.test(ek) ? soonEvent(x, ek) : null;
   const [ev, s] = await Promise.all([eventFile(x, ek, info), seasonFile(x, "season")]), e = { ...info, ...((ev && ev.event) || {}) }, tracked = indexMatches(x.index, ek), min = s ? minMatches(s) : 3;
   const names = (ev && ev.teams) || {}, teams = new Set([...Object.keys(names), ...tracked.flatMap((m) => Object.values(m.teams)).filter(Boolean)]), rows = [];
   let at = 0;
@@ -158,6 +158,22 @@ async function event(x, ek) {
     (official.length || tracked.length) && "## Matches",
     official.length ? table(["Match", "Red", "Blue", "Score, red–blue", "Winner"], official.map((o) => [nameOf(o.label, byKey.get(o.key)), side(o.red), side(o.blue), score(o), played(o) ? WINNER[o.winner] || "Tie" : "–"]))
       : list(tracked.map((m) => nameOf(m.tba_label || m.id, m))),
+    TBA_SOURCE);
+}
+
+// an event that is still in the queue: its place there and its official results, none of our own numbers
+async function soonEvent(x, ek) {
+  const e = (await soonOf(x)).find((q) => q.key === ek);
+  if (!e) return null;
+  let ev = null;
+  try { ev = JSON.parse(await x.read(`tba/${ek}.json`) || "null"); } catch { /* as if there were none */ }
+  const info = { ...infoOf(e), ...((ev && ev.event) || {}) }, names = (ev && ev.teams) || {}, rank = (ev && ev.rankings && ev.rankings.teams) || {}, week = seasonWeek(ek, e.start), official = [...((ev && ev.matches) || [])].sort(order), side = (a) => (a.teams || []).join(", ");
+  const list_ = (Object.keys(names).length ? Object.keys(names) : e.teams).sort((a, b) => (rank[a] || { rank: 999 }).rank - (rank[b] || { rank: 999 }).rank || a - b);
+  return page(`# ${t(info.name || e.name)}`, `${[week ? `Week ${week}` : "", fmtDates(info), t(placeOf(info))].filter(Boolean).join(", ")}.`,
+    `${isAside(e) ? STAGE[e.stage].word : "Not processed yet"}. ${stageSay(e)}${e.weak ? ` ${WEAK}` : ""} So there are no numbers from video here.`,
+    list([`Page: ${x.site}/event/${ek}`, `The whole queue: ${x.site}/queue`, `On The Blue Alliance: ${eventUrl(ek)}`]),
+    list_.length > 0 && "## Teams", list_.length > 0 && (Object.keys(names).length ? table(["Team", "Name", "Rank", "Record"], list_.map((n) => [n, t((names[n] || {}).nickname), rank[n] ? rank[n].rank : "–", rank[n] ? `${rank[n].wins}–${rank[n].losses}–${rank[n].ties}` : "–"])) : list_.join(", ")),
+    official.length > 0 && "## Matches", official.length > 0 && table(["Match", "Red", "Blue", "Score, red–blue", "Winner"], official.map((o) => [t(o.label), side(o.red), side(o.blue), score(o), played(o) ? WINNER[o.winner] || "Tie" : "–"])),
     TBA_SOURCE);
 }
 
@@ -191,9 +207,9 @@ async function team(x, number) {
   const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
   const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} it may not have played or was out of sight` : ""].filter(Boolean).join(" and ");
   const blind = games.filter((g) => (found.get(g.id).human_throws_not_shown || []).includes(slots.get(g.id)[0] === "R" ? "red" : "blue")).length, sb = S && S.sb;
-  const year = +eks[0].slice(0, 4);
+  const year = +eks[0].slice(0, 4), soon = (await soonOf(x)).filter((e) => e.teams.includes(number));
   return page(`# Team ${number}${who.nickname ? `, ${t(who.nickname)}` : ""}`, [who.city, who.state_prov, who.country].filter(Boolean).map(t).join(", "),
-    list([`Page: ${x.site}/team/${number}`, `On The Blue Alliance: ${teamUrl(number, year)}`]),
+    list([`Page: ${x.site}/team/${number}`, `On The Blue Alliance: ${teamUrl(number, year)}`]), soon.length > 0 && `Not processed yet: ${soon.map((e) => `[${t(e.name)}](${x.site}/event/${e.key}) (${stageWords(e)})`).join(", ")}.`,
     "## Averages per match", ESTIMATE,
     S ? table(["Event", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", "Defence, s", "Defended, s", "Stopped, s", "Rank", "Record"],
       [...evs.filter((e) => num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–"]), ["All", ...avg(S), "", ""]]) : "No numbers from video for this team yet.",
@@ -262,6 +278,7 @@ async function data(x) {
     "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "Some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
 }
 
+const soonOf = async (x) => waiting(await queueFile(x), { events: indexEvents(x.index) });
 const queueFile = async (x) => { try { return readQueue(JSON.parse(await x.read("queue.json") || "null")); } catch { return null; } };
 async function queue(x) {
   const q = await queueFile(x);

@@ -29,10 +29,10 @@ export const longLabel = (label) => String(label || "").replace(/^Qual\b/, "Qual
 
 // every official match TBA lists for the event (tracked or not) plus tracked matches TBA does not list, as
 // {key, label, o (TBA match or null), t (index.json match or null), playoff}, qualifications then playoffs
-export function eventRows(app, ek) {
+export function eventRows(app, ek, ev = TBA.events[ek]) {
   const tracked = app.index.matches.filter((m) => (m.event_key || "") === ek);
   const byKey = new Map(tracked.filter((m) => m.tba_match_key).map((m) => [m.tba_match_key, m]));
-  const ev = TBA.events[ek], rows = [], used = new Set();
+  const rows = [], used = new Set();
   for (const o of (ev && ev.matches) || []) {
     const t = byKey.get(o.key) || null;
     if (t) used.add(t.id);
@@ -68,6 +68,7 @@ export function bonusRp(o, a) {
 const rpDots = (n, rp) => (n === null ? "" : `<span class="rps" role="img" aria-label="${n} bonus, ${rp} ranking points" title="${n} bonus ranking point${n === 1 ? "" : "s"}, ${rp} in total">${[0, 1, 2].map((i) => `<i${i < n ? ` class="on"` : ""}></i>`).join("")}</span>`);
 
 // ------------------------------------------------------------------ one match row (event page and team page)
+// a row of an event that is not processed yet (r.soon, soonpage.js) is no less than its neighbours: not greyed, and no "not tracked"
 // opts: {ek, figs (season_matches.json or null), team (the team page's team: outlined, with its result)}
 function matchRow(r, opts) {
   const { ek, figs, team } = opts, o = r.o, t = r.t;
@@ -88,12 +89,12 @@ function matchRow(r, opts) {
   const score = (a) => opts.fuel ? `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${countCell(fm, a === "red" ? 0 : 1)}</div>` : `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? `${rpDots(bonusRp(o, a), o[a].rp)}${o[a].score}` : `<span class="dim">–</span>`}</div>`;
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null;
   const href = t ? `/match/${encodeURIComponent(t.id)}` : null;
-  const why = t ? "" : whyUntracked(o);
+  const why = t || (r.soon && isPlayed) ? "" : whyUntracked(o);
   const res = !isPlayed || !mine ? "" : win === mine ? "W" : win ? "L" : "T";
   // the whole cell opens the replay; under the name (beside it on a wide screen) the team's result, or why there is no replay
   const RES = { W: ["W", "on"], L: ["L", "ost"], T: ["T", "ied"] }[res], sub = RES ? `<span class="sub res ${res}">${RES[0]}<span>${RES[1]}</span></span>` : why ? `<span class="sub why">${esc(why)}</span>` : "";
   const name = href ? `<a class="mc a-nm" href="${href}" title="Open the replay"><span class="lb">${esc(r.label)}</span>${sub}</a>` : `<div class="mc a-nm"${why ? ` title="${esc(why)}"` : ""}><span class="lb">${esc(r.label)}</span>${sub}</div>`;
-  return `<div class="mrow${t ? "" : " untracked"}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}</div>`;
+  return `<div class="mrow${t || r.soon ? "" : " untracked"}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}</div>`;
 }
 
 export function matchTable(rows, opts) {
