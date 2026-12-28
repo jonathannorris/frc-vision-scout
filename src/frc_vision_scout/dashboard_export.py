@@ -1294,7 +1294,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "overlay": overlay_steps, "launches": launches,
     }
     if pos is not None:   # alliance views in the tracker: ADDED fields only (status and everything else unchanged)
-        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings, fm)
+        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings, fm, bspec)
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["alliance_views"] = vmeta
@@ -1321,7 +1321,7 @@ VIEW_CODE = {"red": "r", "blue": "b"}
 
 
 def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps: float,
-                 warnings: list[str], fm=None) -> tuple[dict, dict]:
+                 warnings: list[str], fm=None, spec=None) -> tuple[dict, dict]:
     """The export's alliance-view fields (tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER on).
     Per slot, added to frames.json tracks[slot]:
       pos_state  one character per frame f0..f1 (index = frame - tracks_f0, exactly as status): d field detection,
@@ -1338,6 +1338,7 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
     borrowed fit (borrowed_from names it) failed the check against this match's field detections, so the view gave
     nothing."""
     from . import track_views as TV
+    from .layout import STANDARD, view_box_as_broadcast
     from .side_views import base as view_base
 
     vp = src.get("view_positions.csv")
@@ -1346,7 +1347,7 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
         for f, s, v, a, b, c2, d in zip(vp.col("frame"), vp.col("slot"), vp.col("view"), vp.col("x0"), vp.col("y0"),
                                         vp.col("x1"), vp.col("y1")):
             if s in obs and num(a) is not None and num(d) is not None:
-                obs[s].append((int(float(f)), v.strip(), num(a), num(b), num(c2), num(d)))
+                obs[s].append((int(float(f)), v.strip(), *view_box_as_broadcast((num(a), num(b), num(c2), num(d)), spec or STANDARD)))
     else:
         warnings.append("tracks.csv has pos_state but view_positions.csv is missing: no alliance-view boxes")
     if fm is not None and not fm.empty:   # broadcast stalls: a cut frame holds the box of the frame before the cut
