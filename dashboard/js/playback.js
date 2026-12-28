@@ -58,6 +58,8 @@ export function buildVideoControls(p, view, { layers = LAYERS } = {}) {
   id("playBtn").onclick = () => view.togglePlay();
   id("cropBtn").onclick = () => view.toggleCrop();
   id("muteBtn").onclick = () => view.player.toggleMute();
+  // phones: the bar is one row; this opens a second one above it with the frame and phase (5 s mark) buttons
+  id("moreBtn").onclick = () => id("moreBtn").setAttribute("aria-expanded", String(id("transport").classList.toggle("more")));
 }
 export function syncVideoControls(p, view) {
   const id = (s) => $(p ? p + s[0].toUpperCase() + s.slice(1) : s);
@@ -160,7 +162,6 @@ export class Playback {
     this.m = m; this.tlStatic = null;
     this.frame = startFrame ?? Math.max(0, (m.meta.events.match_start ?? m.f0) - Math.round(m.fps));
     this.player.setMatch(m, this.frame);
-    $("tEnd").textContent = fmtVideoTime((m.n - 1) / m.fps);
     this.renderMapKey();
     this.renderPick();
     this.layout();
@@ -382,7 +383,7 @@ export class Playback {
     const marks = [];
     for (const s of SLOTS) {
       if (!this.visible(s)) continue;
-      let cur = trackAt(m, s, f), ns = null, fEnd = f;
+      let cur = trackAt(m, s, f) || startPlace(m, s, f), ns = null, fEnd = f;
       if (cur && cur.notSeen) {   // not seen (a gap over a second, data.js notSeenAt): faint, held at the last seen position, trail frozen
         ns = notSeenAt(m, s, f);
         if (!ns || !ns.last || !Number.isFinite(ns.last.x)) continue;
@@ -411,7 +412,7 @@ export class Playback {
     }
     if (this.layers.labels) {
       const fs = Math.max(9, Math.min(13, T.s * 0.34));
-      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
+      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, Math.max(f, m.f0)), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
       items.forEach((it, i) => { ctx.globalAlpha = (sel && sel !== it.s ? 0.55 : 1) * (marks[i].ns ? NOT_SEEN_LABEL_ALPHA : 1); drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
@@ -605,10 +606,19 @@ export class Playback {
   // while playing, at once on a seek or when paused)
   renderReadouts() {
     const m = this.m, f = this.frame;
-    $("tNow").textContent = fmtVideoTime(f / m.fps);
     const L = liveAt(m, f);
     $("liveStrip").innerHTML = liveStripHtml(L);
   }
+}
+
+// Before the match the data has no positions: a robot waits where its track begins, at the first frame of the match.
+// null: the match is on, or its starting place is not known (no track, the camera first saw it more than a second into
+// the match, or the video joined the match late)
+export function startPlace(m, s, f) {
+  const ms = (m.meta.events || {}).match_start;
+  if (f >= m.f0 || (Number.isFinite(ms) && m.f0 - ms > m.notSeenN)) return null;
+  const t = trackAt(m, s, m.f0);
+  return t && !t.notSeen && Number.isFinite(t.x) ? t : null;
 }
 
 // what a robot is doing at a frame, for the detail panel: {now, kind (its class), speed}
