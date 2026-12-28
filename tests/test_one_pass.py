@@ -737,3 +737,33 @@ def test_a_full_card_while_the_pass_is_set_up_leaves_nothing_behind(monkeypatch)
     with pytest.raises(RuntimeError, match="out of memory"):
         one_pass.Taps("m", None)
     assert Colours.dropped == [1] and len(helpers) == 1 and helpers[0].pool._shutdown
+
+
+def test_a_full_card_does_not_drop_the_pass_under_the_thread_that_feeds_it(monkeypatch):
+    """detect.run ends the thread that reads the video first; batch.task_detect drops the pass then."""
+    class Part:
+        dropped = False
+
+        def __init__(self, name):
+            self.name = name
+
+        def add(self, i, frame):
+            if self.name == "fuel":
+                raise RuntimeError("CUDA out of memory")
+
+        def drop(self):
+            self.dropped = True
+
+    monkeypatch.setattr(one_pass.cfg, "use_match", lambda m: None)
+    for n in ("Views", "Colours", "Fuel"):
+        monkeypatch.setattr(one_pass, n, lambda *a, n=n: Part(n.lower()))
+    monkeypatch.setattr(one_pass, "fuel_wanted", lambda m: True)
+    monkeypatch.setattr("frc_vision_scout.kept_crops.enabled", lambda: False)
+    t = one_pass.Taps("m", None)
+    first = t.parts[0]
+    with pytest.raises(RuntimeError, match="out of memory"):
+        for i in range(5):
+            t.add(i, None)
+    assert t.parts and not first.dropped
+    t.drop()
+    assert first.dropped and not t.parts
