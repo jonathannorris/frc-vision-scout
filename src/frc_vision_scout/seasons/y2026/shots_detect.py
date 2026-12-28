@@ -620,12 +620,16 @@ def keep_enabled() -> bool:
     return os.environ.get("FRC_KEEP_SIGHTINGS", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def no_picture(match_id: str, name: str) -> RuntimeError:
+class NoPicture(RuntimeError):
+    """no_picture()'s error: nobody may go on without the balls (fuel_views.count_launches)."""
+
+
+def no_picture(match_id: str, name: str) -> NoPicture:
     """The error for a match whose video is gone and whose kept sightings (file name) are missing or made with other settings or frames."""
     from ...config import work_dir
 
     p = work_dir(match_id, "shots") / name
-    return RuntimeError(f"{match_id}: no video, and {'the kept sightings do not fit the settings or frames asked for' if p.exists() else 'no kept sightings'} ({p})")
+    return NoPicture(f"{match_id}: no video, and {'the kept sightings do not fit the settings or frames asked for' if p.exists() else 'no kept sightings'} ({p})")
 
 
 def _video_gone(match_id: str) -> bool:

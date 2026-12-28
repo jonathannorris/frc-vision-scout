@@ -342,6 +342,21 @@ def test_a_failed_counter_leaves_no_old_files(match, monkeypatch):
     assert FV.read(m, None, 0, N - 1)["alliances"] == []
 
 
+def test_a_missing_video_stops_the_count(match, monkeypatch):
+    """no video, and kept sightings that do not fit: the match would get the field camera's split, and look finished"""
+    from frc_vision_scout.seasons.y2026 import shots_detect as SD
+
+    m, views = match
+    views()
+
+    def run(mid):
+        raise SD.no_picture(mid, "view_ball_sightings.npz")
+
+    monkeypatch.setattr(VL, "run", run)
+    with pytest.raises(SD.NoPicture, match="no video"):
+        FV.count_launches(m)
+
+
 def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and_a_wider_high(match, monkeypatch):
     m, views = match
     monkeypatch.setenv(FV.ENV, "1")
