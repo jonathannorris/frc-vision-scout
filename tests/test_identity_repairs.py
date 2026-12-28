@@ -190,3 +190,24 @@ def test_the_front_of_a_robot_without_a_hub(dirs, monkeypatch):
     pd.DataFrame({"frame": fr, "slot": "R1", "x_m": 2 + 2.0 * fr / 30, "y_m": 4.0}).to_csv(cfg.out_dir("m") / "tracks.csv", index=False)
     D = pd.DataFrame({"frame": [60, 90], "slot": "R1", "angle": 0.0, "sure": 1, "quarter": 0, "front_p": 0.9})
     assert H.evidence("m", D, {}, 30.0)["R1"]["drive"] == [2, 0, 0, 0]
+
+
+def test_nothing_is_read_from_a_broadcast_stall(dirs, monkeypatch):
+    """The short reading looks at a few of a robot's crops: frozen ones would use up its looks, and are thrown away afterwards."""
+    from frc_vision_scout import stalls as ST
+
+    od = cfg.out_dir("m")
+    (od / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 0, "match_end": 200}}))
+    detections(11).drop(columns="overlap").to_csv(od / "detections.csv", index=False)
+    monkeypatch.setattr(ST, "frame_map", lambda m: ST.FrameMap([(50, 90)], [(150, 170)]))
+    d, sel = I.select_crops("m", I.settings())
+    assert d.frame.tolist() == [0, 20, 40, 100, 120, 140, 180, 200] and sel["candidates"] == 8
+    seen = {}
+    monkeypatch.setattr(cfg, "use_match", lambda m: None)
+    monkeypatch.setattr(EV, "geometry", lambda m: {"hidden": []})
+    monkeypatch.setattr(EV, "settle_pose", lambda pose, d, tr, hidden: pose)
+    monkeypatch.setattr(I, "score_windows", lambda r, d, crops, wset, batch: seen.update(frames=d.frame.tolist(), crops=crops) or (np.zeros((0, 6)), [], {"model_calls_s": 0.0}))
+    end = detections(11).assign(view="red", cx0=0, cy0=0)
+    tr = pd.DataFrame({"frame": [0], "slot": "R1", "team": 1, "alliance": "red", "status": "detected", "x_m": 1.0, "y_m": 1.0})
+    EV.run("m", None, TEAMS, {**I.settings(), "end_margin": 10.0, "end_tied": 0}, sel, tracks=tr, end_data=(end, list(range(11)), {"red": {"ok": True}}, {}))
+    assert seen == {"frames": [0, 20, 40, 100, 120, 140, 180, 200], "crops": [0, 1, 2, 5, 6, 7, 9, 10]}

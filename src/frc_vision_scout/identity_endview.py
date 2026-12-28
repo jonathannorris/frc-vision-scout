@@ -552,6 +552,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     made in this run (identity.pretrack) to tie crops to, instead of a previous run's file.
     end_data: optional precomputed (d, crops, pose, tm) from a shared decode pass with identity.run()."""
     from . import identity as I
+    from .stalls import frame_map
 
     t0 = time.time()
     if tracks is not None:
@@ -572,6 +573,8 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         d, crops, pose, tm = end_data[0], end_data[1], end_data[2], dict(end_data[3])
     else:
         d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
+    keep = ~frame_map(match_id).dropped(d.frame)      # none from a broadcast stall, as identity.select_crops
+    d, crops = d[keep].reset_index(drop=True), [c for c, k in zip(crops, keep) if k]
     wd = work_dir(match_id, "identity")
     pose = settle_pose(pose, d, tr, geometry(match_id)["hidden"])
     (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))
