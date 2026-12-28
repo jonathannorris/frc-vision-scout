@@ -281,6 +281,28 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True, det: pd.Data
              "detections_bytes": (od / "detections.csv").stat().st_size if det is None else 0})
 
 
+def place(u: float, v: float, ppm: float) -> tuple[int, int, int, int, bool]:
+    """Where a robot is cut out of the frame: whole pixels x0, y0, x1, y1, and whether the cut-out is then made smaller. Its picture depends on the
+    bumper point (u, v) and the scale through these alone."""
+    k = ppm / PX_PER_M
+    return (int(round(u - TILE_CX * k)), int(round(v - TILE_CY * k)), int(round(u - TILE_CX * k + TILE_W * k)),
+            int(round(v - TILE_CY * k + TILE_H * k)), bool(k > 1))
+
+
+SAME_PX = 1e-6      # pixels, and pixels a metre: rounding of the last digit is about 1e-13, two different boxes are 0.1 apart
+
+
+def same_cuts(A: pd.DataFrame, B: pd.DataFrame) -> bool:
+    """Would the robots of A and those of B, two tables of boxes(), give the same pictures, byte for byte? The same frames, bumper points and scales equal
+    but for rounding, and every one cut at the same whole pixels. The scale is computed for all rows of a table at once, and the last digits of such
+    a product depend on how many rows there are."""
+    if len(A) != len(B) or not np.array_equal(A.frame.to_numpy(), B.frame.to_numpy()):
+        return False
+    a, b = (T[["bu", "bv", "ppm"]].to_numpy(float) for T in (A, B))
+    differs = (a != b).any(1)
+    return bool((np.abs(a - b) <= SAME_PX).all()) and all(place(*p) == place(*q) for p, q in zip(a[differs], b[differs]))
+
+
 class Cutter:
     """Cuts the robots of `boxes` out of the canonical frames, all at PX_PER_M, bumper point at (TILE_CX, TILE_CY)."""
 
@@ -310,17 +332,14 @@ class Cutter:
                 for x0, y0, x1, y1 in self.masks:
                     g[y0:y1, x0:x1] = 90
             src, lim = (g if c else im), self.rect[c]
-            u, v, p = self.t[i]
-            k = p / PX_PER_M
-            x0, y0 = int(round(u - TILE_CX * k)), int(round(v - TILE_CY * k))
-            x1, y1 = int(round(u - TILE_CX * k + TILE_W * k)), int(round(v - TILE_CY * k + TILE_H * k))
+            x0, y0, x1, y1, smaller = place(*self.t[i])
             cx0, cy0, cx1, cy1 = max(x0, lim[0]), max(y0, lim[1]), min(x1, lim[2]), min(y1, lim[3])
             if cx1 <= cx0 or cy1 <= cy0 or x1 - x0 < 2 or y1 - y0 < 2:
                 continue
             a = src[cy0:cy1, cx0:cx1]
             if (cx0, cy0, cx1, cy1) != (x0, y0, x1, y1):
                 a = cv2.copyMakeBorder(a, cy0 - y0, y1 - cy1, cx0 - x0, x1 - cx1, cv2.BORDER_CONSTANT, value=(90,) * 3)
-            self.tiles[i] = cv2.resize(a, (TILE_W, TILE_H), interpolation=cv2.INTER_AREA if k > 1 else cv2.INTER_CUBIC)
+            self.tiles[i] = cv2.resize(a, (TILE_W, TILE_H), interpolation=cv2.INTER_AREA if smaller else cv2.INTER_CUBIC)
 
 
 def cut(match_id: str, step: int = LOOK_STEP) -> tuple[pd.DataFrame, np.ndarray, dict]:
@@ -667,8 +686,7 @@ class LiveTap(Tap):
             self.kept.update(r) if isinstance(r, dict) else self.done.append(r)
         F = T[T.cam == 0]
         L = pd.concat([d[0] for d in self.done], ignore_index=True) if self.done else F.iloc[:0]
-        cols = ["frame", "bu", "bv", "ppm"]
-        if len(L) != len(F) or not np.array_equal(L[cols].to_numpy(float), F[cols].to_numpy(float)):
+        if not same_cuts(L, F):
             raise RuntimeError("the robots cut in the pass are not those of detections.csv")
         return np.concatenate([d[1] for d in self.done]) if self.done else np.zeros((0, TILE_H, TILE_W, 3), np.uint8)
 
