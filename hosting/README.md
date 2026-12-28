@@ -262,7 +262,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - It also works out the EPA ratings of every event on the site (`frc_vision_scout.epa`): it asks The Blue Alliance for
   the season's official results that `data/epa_results/` does not hold yet, then writes `data/dashboard/epa/`.
   `--no-epa` skips this; a failure is reported and does not stop the run. An event fetched while it was still being
-  played keeps those results until `python -m frc_vision_scout.epa fetch --year 2026 --refresh`.
+  played, or on the day after, is asked for again at the next run; `python -m frc_vision_scout.epa fetch --year 2026 --refresh` asks for all again.
   `season.json` is built from `epa/`. The pages never ask for that folder, so `sync.py` passes over it.
 - `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
   for a season without a file in `epa/`.
