@@ -5,7 +5,7 @@
 The rule is that of data/work/dead_defence_20261206 (dead_v2.py, rules_v1.json), whose results for the older matches the season
 build takes from data/analysis/robot_match_extras_v1.csv (dashboard_extras.py). That file belongs to the tracks it was made from.
 A match with the new scoring counts (meta tables.robot_launches) has new tracks, so its dead time is worked out here instead:
-  - still: detected for at least WIN_MIN_DET of the second around the frame, and never further than STILL_FT from the middle of
+  - still: detected, or seen in an alliance camera, for at least WIN_MIN_DET of the second around the frame, and never further than STILL_FT from the middle of
     its places in that second. Two still stretches at most MERGE_GAP_S apart, at the same place (MERGE_FT), are one;
   - not dead: within LAUNCH_PAD_S of a launch of its own or between two at most LAUNCH_GAP_S apart; at its tower in auto or in the
     last ENDGAME_S of teleop; the pause between auto and teleop; frames where the clock stands still for more than STALL_S, and
@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .defence import FT_M, GAP_S, SLOTS, STALL_S, DefenceCache, _runs
 
-RULE = 1                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 3                 # raise it when the rule changes: every cached result is then worked out again
 WIN_S, WIN_MIN_DET, STILL_FT = 1.0, 0.6, 0.5
 MERGE_GAP_S, MERGE_FT = 1.0, 1.0
 DEAD_MIN_S = 3.0
@@ -83,6 +83,8 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
         b = steps[i + 1][0] if i + 1 < len(steps) else f0 + n
         if v is not None and v >= 0 and b > f0:
             clock[max(0, a - f0):b - f0] = v
+    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
+        auto[max(0, a - f0):max(0, b - f0)] = teleop[max(0, a - f0):max(0, b - f0)] = False      # first: the clock is held over a cut, and its last second must not look like a stall
     out_of = np.zeros(n, bool)
     for ph in (auto, teleop):
         v = np.where(ph, clock, np.nan)
@@ -90,8 +92,6 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
         for a, b in zip(edge[:-1], edge[1:]):
             if (b - a) / fps > STALL_S:   # a run of one value; an unread clock (nan) never makes a run
                 out_of[a:b] = True
-    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
-        out_of[max(0, a - f0):max(0, b - f0)] = True
     auto, teleop = auto & ~out_of, teleop & ~out_of
     match = auto | teleop
     late = teleop & np.where(np.isfinite(clock), clock <= ENDGAME_S, (ev["match_end"] - f) / fps <= ENDGAME_S)
@@ -109,7 +109,9 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
         if len(st) != n:
             continue
         x, y = np.array(t["x"], float), np.array(t["y"], float)
-        det = (np.frombuffer(st.encode(), "S1") == b"d") & np.isfinite(x) & np.isfinite(y)
+        pos = t.get("pos_state")
+        c = np.frombuffer((pos if isinstance(pos, str) and len(pos) == n else st).encode(), "S1")
+        det = ((c == b"d") | (c == b"v")) & np.isfinite(x) & np.isfinite(y)      # v: an alliance camera saw it
         usable = det.copy()
         for a, b in _runs(~det):
             if (b - a) / fps <= GAP_S and a > 0 and b < n:

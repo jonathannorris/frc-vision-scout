@@ -153,11 +153,18 @@ def seen_share(match_id: str, slot, frame, tr: pd.DataFrame) -> np.ndarray:
     return out
 
 
+def side_of(L: pd.DataFrame) -> pd.Series:
+    """Whose attempt each row of launches.csv is: the alliance of its robot, or for a row without one of its best candidate ("" for none). The two
+    differ where the shots stage gave the attempt to another robot than the flight's best fit (shots.resolve_by_stream)."""
+    s = L.slot.fillna("").astype(str)
+    return s.where(s != "", L.best_slot.fillna("").astype(str)).map(lambda s: "" if not s else s.split("_")[1] if "_" in s else _al(s))
+
+
 def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFrame:
     """hub (own-hub launches of launches.csv) with the robots' launches of every alliance in views replaced by the
     counter's. Columns balls: how many balls the row stands for; weight: more where the counter misses more of them."""
     als = views["alliances"]
-    al = hub.best_slot.fillna("").map(lambda s: "" if not s else s.split("_")[1] if "_" in s else _al(s))
+    al = side_of(hub)
     keep = hub[~al.isin(als) | (hub.unassigned_reason == "human_player")].assign(balls=1.0)
     v = views["events"]
     v = v[(v.target == "own_hub") & v.alliance.isin(als)]
