@@ -36,3 +36,10 @@ def test_one_side_that_really_has_nothing_stays():
     assert (f["red_fuel"], f["blue_fuel"]) == (0, 13)
     f = final_values(bar([("teleop", True, 0, 0, 0, 100, 0, 100), ("post", True, 0, 0, 0, 100, 0, 100)]))
     assert (f["red_fuel"], f["blue_fuel"]) == (0, 0)
+
+
+def test_the_four_values_can_be_set_back_one_after_the_other():
+    """2026iscmp qm57: both scores at 0 three frames before blue's fuel; the last real reading is 419 / 552."""
+    f = final_values(match(("post", True, 424, 567, 419, 360, 552, 360), ("post", False, None, None, None, None, None, None), ("post", True, 0, 0, None, 240, None, 240),
+                           ("post", True, 0, 0, 0, 240, None, 240), ("post", True, 0, 0, 0, 240, 0, 240)))
+    assert [f[c] for c in ("red_score", "blue_score", "red_fuel", "blue_fuel")] == [424, 567, 419, 552]
