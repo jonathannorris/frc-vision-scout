@@ -583,9 +583,10 @@ export const DOUBT_TEXT = "may not have played";
 export const isHidden = (r) => !!r && r.doubtful === true && (r.hidden === true || /^On the field\b/.test(r.doubt_note || ""));
 export const HIDDEN_TEXT = "on the field, but out of sight";
 // one that fell over in full view (2026txcmp2_qm66, 2714), or that the software mostly did not recognise there (2026paca_qm7, 4027), is
-// left out in the same way: its note says so
+// left out in the same way: its note says so. So are two partners of whom one scored right behind the other (2026nyli2_qm15, 569 and 5736)
 const hiddenText = (r) => (/\btipped over\b/i.test(r.doubt_note || "") ? "on the field, but tipped over" :
-  /\bmostly not recognised\b/i.test(r.doubt_note || "") ? "on the field, but mostly not recognised" : HIDDEN_TEXT);
+  /\bmostly not recognised\b/i.test(r.doubt_note || "") ? "on the field, but mostly not recognised" :
+  /\bcannot be told apart\b/i.test(r.doubt_note || "") ? "on the field, but its fuel cannot be told from a partner's" : HIDDEN_TEXT);
 // the same as the start of a sentence about the team; the note follows it
 export const hiddenSay = (r) => (hiddenText(r) === HIDDEN_TEXT ? "was hidden from the camera." : `was ${hiddenText(r)}.`);
 // Where no camera shows an alliance's human player's throws, or only part of them: the sentence for each such alliance, else "". The match's own
