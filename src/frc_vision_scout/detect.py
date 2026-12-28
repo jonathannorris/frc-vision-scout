@@ -20,7 +20,7 @@ at the same native pixel scale whatever its height (detect_band()). Matches with
 FRC_DETECT_BAND=calibration (or --band-from-calibration; the batch runner sets it): then a match without the key but
 with a calibration gets band_rows(), the rule the eight v3 training venues' bands were made with.
 
-Runtime options. Unset = on MPS / CPU exactly the behaviour before they existed (MPS if available else CPU, ultralytics
+Runtime options. Unset = on MPS / CPU the boxes of the time before they existed (MPS if available else CPU, ultralytics
 predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the flags of this module's CLI:
     FRC_DETECT_DEVICE    --device   mps, cpu, 0 / cuda / cuda:0 (CUDA or ROCm GPU), or auto (GPU if available, else
                                     MPS, else CPU)
@@ -35,7 +35,8 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
                                     builds fail on SteamOS, which inference (fused) never needs. Kept as an option.
     FRC_DETECT_HALF      --half     on|off: FP16 (CUDA/ROCm only). Default on with the fast path, off with predict()
     FRC_DETECT_BATCH     --batch    frames per network call (default 16 on the fast path, 8 otherwise)
-    FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
+    FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path and on MPS, off on the CPU). The same
+                                    pictures in the same order, so the same boxes
     FRC_DETECT_AHEAD     how many frames that thread may keep ready, 6 MB each at 1080p (default 40). Fewer save memory where two finders share a machine
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
@@ -445,6 +446,12 @@ def ahead() -> int:
     return max(1, int(v)) if v else AHEAD
 
 
+def reads_ahead(det) -> bool:
+    """Decode ahead of the network by default? On the fast path, and since 28 Dec 2026 on Apple's graphics part (MPS): there too the decoder stood still while the network
+    ran. Not on the CPU, where the network needs the processor itself."""
+    return bool(det.fast or str(getattr(det, "device", "")).split(":")[0] == "mps")
+
+
 def _prefetched(it, depth: int | None = None):
     """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
     network, depth frames ahead (None: ahead()). Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
@@ -556,7 +563,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         det: YoloRobotDetector | None = None, prefetch: bool | None = None, taps=None) -> Path:
     """batch: None = FRC_DETECT_BATCH, else 16 on the CUDA/ROCm fast path and 8 otherwise. det: an existing detector
     to reuse (one long-lived process over many matches, model loaded once); its band is set to this match's
-    detect_band(). prefetch: None = FRC_DETECT_PREFETCH, else on with the fast path only. weights: None = weights_for()
+    detect_band(). prefetch: None = FRC_DETECT_PREFETCH, else on where a graphics part runs the network (reads_ahead). weights: None = weights_for()
     (the layout's own weights when it has them, else robot_pose.pt); ignored when det is given. taps: one_pass.Taps, fed
     with this pass's frames and rows."""
     t0 = time.time()
@@ -574,7 +581,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         batch = batch or det.default_batch()
         if prefetch is None:
             prefetch = _env_flag("FRC_DETECT_PREFETCH")
-            prefetch = det.fast if prefetch is None else prefetch   # default: on with the fast path only
+            prefetch = reads_ahead(det) if prefetch is None else prefetch
         buf_i, buf_f = [], []
 
         def flush():
@@ -686,7 +693,7 @@ def main():
     ap.add_argument("--band-from-calibration", action="store_true", default=None,
                     help="matches without match.json detect_band use band_rows() of their calibration")
     ap.add_argument("--prefetch", choices=["on", "off"], default=None, help="decode frames in a background thread "
-                    "(default FRC_DETECT_PREFETCH, else on with the fast path only)")
+                    "(default FRC_DETECT_PREFETCH, else on with the fast path and on MPS)")
     ap.add_argument("--stop", type=int, default=None, help="process frames < stop only (debug)")
     ap.add_argument("--out", type=Path, default=None)
     a = ap.parse_args()

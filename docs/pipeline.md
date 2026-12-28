@@ -235,8 +235,11 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   used, unless `--band-from-calibration` (or `FRC_DETECT_BAND=calibration`, the batch runner's default) derives the
   rows from the match's calibration (`detect.band_rows`).
 - Device and speed options (`--device`, `--fast`, `--cudnn`, `--half`, `--batch`, `--prefetch`, or the
-  `FRC_DETECT_*` variables; see `detect.py`) only change behaviour on a CUDA/ROCm GPU; on the Mac the defaults are
-  unchanged (MPS, batch 8, FP32).
+  `FRC_DETECT_*` variables; see `detect.py`) are mostly for a CUDA/ROCm GPU; on the Mac the defaults are MPS, batch 8, FP32, and since 28 Dec 2026
+  decoding ahead of the network, as on the card.
+- **Decoding ahead on the Mac** (`FRC_DETECT_PREFETCH`, `--prefetch on|off`; on by default on MPS). The detector's loop waited about 26 s a match for pictures that a thread
+  can decode while the network runs. The network gets the same pictures in the same batches, so the boxes are the same. It costs up to 250 MB of memory (40 pictures of
+  6 MB): `FRC_DETECT_AHEAD=8` holds that to 50 MB, `FRC_DETECT_PREFETCH=off` is the old behaviour. On the CPU it stays off.
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
