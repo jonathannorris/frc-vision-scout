@@ -11,8 +11,22 @@ What to trust in the data and what not, which version of the software made each 
 
 - **Identity** is the weakest part (shares in the table). The site shows no number while a name is unknown, and "confirmed"
   means by the software's own evidence. On stretches the owner judged at the provincials, the combined names were right on
-  43 of 49, the reader alone on 25. On ten simulated matches the current code names robots rightly 92.9% of the time, but
+  43 of 49, the reader alone on 25. On ten simulated matches the code of 27 Dec 2026 named robots rightly 92.9% of the time (newer figures below), but
   it was partly built on those matches. A new event starts weak, until its photo library has grown.
+- **Measured on simulated matches, 28 Dec 2026** (code c91d1441, experiment 110; exact data known; checked by a Claude agent, not by a person). Real matches
+  are probably less accurate: robots are detected 92.2% of the time in the same nine as really played
+  (site data of 28 Dec; its software version was not checked), and 214 robots marked by hand on real video were off by 0.9 ft (median; 90th percentile 2.5 ft)
+  with an older version. Simulated robots are named mostly by the
+  bumper number (76% of the time by it alone, in real matches 5%), so this says little about recognizing a robot by its look.
+
+  | | Position, median error | Within 1 ft | Detected | Right / no / wrong number shown | Fuel per robot, mean error | True fuel inside the range | Attempts found, right robot | Listed attempts that did not happen |
+  |---|---|---|---|---|---|---|---|---|
+  | 9 unseen matches | 0.48 ft | 91.3% | 97.3% | 98.0 / 2.0 / 0.00% | 3.9 of 92.8 | 52 of 54 | 93.7% | 5.4% |
+  | All 21 | 0.48 ft | 91.1% | 96.7% | 98.0 / 2.0 / 0.00% | 4.5 of 113.2 | 123 of 126 | 90.7% | 5.1% |
+
+  Attempts are from 8 of the 9 and 20 of the 21. The other 12 matches were partly used while building the software. The nine are no longer unseen.
+  Distance driven is measured too short, by 6.5% on the nine and 6.9% on all 21. In two of the nine (Durham Q6, Technology Q14) the automatic camera fit failed and an
+  agent read the tag places off the picture, without the exact data.
 - **Seeing robots**: robots go unseen for part of every match (last column of the table), mostly behind people
   at the near rail, a hub or another robot. In checked real frames most undetected robots could not be seen at all.
 - **Scoring attempts and passes**: the software does not see every one. On ten labelled matches the flight finder saw 31 of 49 pieces
