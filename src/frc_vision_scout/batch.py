@@ -2311,6 +2311,8 @@ class Runner(MatcherFirstMixin):
                 self.log(f"dashboard index: {len(idx['matches'])} matches in {D.DASH_DIR}")
             except Exception as e:  # noqa: BLE001
                 self.log(f"dashboard index not written: {type(e).__name__}: {e}")
+        for ek in sorted({event_of(m) for m in self.matches}):
+            note_neighbours(ek, self.log)
         for m in self.matches:
             self.refresh(m)
         self.say_times()
@@ -2406,6 +2408,8 @@ def collect_info(m: str, st: dict) -> None:
             cal["auto_fit"] = {k: cb.get(k) for k in ("camera_position_m", "residual_px", "heldout_px")}
             if (cb.get("layout_change") or {}).get("warning"):
                 cal["layout_change"] = cb["layout_change"]["warning"]
+            if meta["root"] == m and cb.get("neighbours") and not cb["neighbours"].get("accepted_by"):
+                cal["neighbours"] = cb["neighbours"]["reason"]
         info["calibration"] = cal
     else:
         rc = read_json(od / "calibration_reuse_check.json")
@@ -2535,6 +2539,8 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
         flags.append(f"camera fit ({cal.get('root')}) not proven at the {side} alliance wall: {why}")
     if cal.get("layout_change"):
         flags.append(f"the broadcast changes during the match ({cal.get('root')}): {cal['layout_change']}; see docs/seasons.md, \"later\"")
+    if cal.get("neighbours"):
+        flags.append(f"camera fit ({cal.get('root')}) lies apart from its neighbours': {cal['neighbours']}")
     idn = info.get("identity") or {} if "identify" in s else {}
     id_reasons = [f"{al}: {r}" for al, a in (idn.get("alliances") or {}).items() for r in a.get("reasons") or []]
     if cal.get("root_needs_review"):
@@ -2775,12 +2781,39 @@ def accept_robot_check(matches: list[str], by: str = "person") -> int:
     return rc
 
 
-def approve_calibration(matches: list[str], by: str = "person") -> int:
-    """Mark batch automatic fits as looked at. `by` (--by) says who checked them (calibration_batch.json
+def note_neighbours(ek: str, log=print) -> dict[str, dict]:
+    """Every automatic fit of the event nobody has approved yet, beside the fits of the matches before and after it (fit_neighbours): one that lies
+    alone gets the reason into its calibration_batch.json ("neighbours") and waits for a look. An approved fit is never touched."""
+    waiting = {}
+    for p in sorted(OUT_DIR.glob(f"{ek}_*/calibration_batch.json")):
+        cb = read_json(p) or {}
+        if cb.get("needs_review") and not cb.get("approved"):
+            waiting[p.parent.name] = cb
+    if not waiting:
+        return {}
+    from . import fit_neighbours as FN
+
+    alone = {m: r for m, r in FN.of_event(ek, OUT_DIR).items() if m in waiting}
+    for m, cb in waiting.items():
+        if m in alone:
+            cb["neighbours"] = {**alone[m], "reason": FN.reason(alone[m]), "limit_px": FN.LIMIT_PX}
+            log(f"{m}: NEEDS A LOOK: {cb['neighbours']['reason']}")
+        elif "neighbours" not in cb:
+            continue
+        else:
+            del cb["neighbours"]
+        write_json_atomic(OUT_DIR / m / "calibration_batch.json", cb)
+    return alone
+
+
+def approve_calibration(matches: list[str], by: str = "person", alone_too: bool = False) -> int:
+    """Mark batch automatic fits as looked at. A fit that lies apart from the fits of the matches before and after it (fit_neighbours) is left
+    out and named: a list of matches approved by their own errors must not carry it through. alone_too (--accept-alone): it was looked at by itself. `by` (--by) says who checked them (calibration_batch.json
     approved_by; carried into cameras.json and status.json info.calibration.root_approved_by), e.g. "Claude (main
     session, delegated by the owner)" when an agent did the review, so a report can tell an owner's check from an
     agent's."""
     rc = 0
+    alone = {m: r for ek in sorted({event_of(m) for m in matches}) for m, r in note_neighbours(ek, lambda _: None).items()}
     for m in matches:
         p = OUT_DIR / m / "calibration_batch.json"
         cb = read_json(p)
@@ -2788,6 +2821,13 @@ def approve_calibration(matches: list[str], by: str = "person") -> int:
             print(f"{m}: no calibration_batch.json (not a batch automatic calibration)")
             rc = 1
             continue
+        if m in alone and not alone_too:
+            print(f"{m}: NOT approved: {cb['neighbours']['reason']}. Look at its calibration_overlay.png beside a neighbour's; when it is right: "
+                  f"approve-calibration {m} --accept-alone --by <who>")
+            rc = 1
+            continue
+        if m in alone:
+            cb["neighbours"].update(accepted_by=by, accepted_at=now())
         cb.update(approved=True, needs_review=False, approved_at=now(), approved_by=by)
         write_json_atomic(p, cb)
         print(f"{m}: calibration approved by {by}; matches reusing it are no longer needs_calibration_review")
@@ -2921,6 +2961,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--accept-robot-check", action="store_true",
                    help="instead: accept, for these matches, a camera fit that the robots check refused (verdict "
                         "needs_calibration after detection); then re-run the batch")
+    p.add_argument("--accept-alone", action="store_true",
+                   help="also approve a fit that lies apart from the fits of the matches before and after it (fit_neighbours.py), after a look at "
+                        "it: the camera was turned for this match only")
     return ap
 
 
@@ -2935,7 +2978,7 @@ def main(argv=None) -> int:
     if a.cmd == "approve-calibration":
         if a.accept_robot_check:
             return accept_robot_check(a.matches, a.by)
-        return approve_calibration(a.matches, a.by)
+        return approve_calibration(a.matches, a.by, a.accept_alone)
     if not a.event_key and not a.matches:
         print("give an event key or --matches")
         return 2
