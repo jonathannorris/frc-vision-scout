@@ -892,6 +892,8 @@ def final_values(df: pd.DataFrame) -> dict:
     if any(last_valid(c, inmatch) for c in ("red_fuel", "blue_fuel")):
         reset = df.index[post_bar & (df["red_fuel"] == 0) & (df["blue_fuel"] == 0)]
         if len(reset):
+            back = pd.concat([(df[c] == 0) & bool(last_valid(c, inmatch)) for c in ("red_score", "blue_score", "red_fuel", "blue_fuel")], axis=1).any(axis=1)      # the four can be set back one after the other
+            reset = df.index[post_bar & back]
             read = df[["red_score", "blue_score", "red_fuel", "blue_fuel"]].notna().any(axis=1)
             post_bar &= (df.index < reset[0]) & read
     mask = post_bar if post_bar.any() else inmatch
