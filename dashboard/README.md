@@ -328,16 +328,16 @@ file and leaves other files in the folder alone.
 Season robot types (a designed export, never by hand):
 
 ```sh
-python3 experiments/replay3d/build_data.py --team-types <any match id>   # optional: rescan all matches (~15 s)
+python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 4,375)
 uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
 `src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
-`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (49 kB, 698 teams on 22 Dec 2026) with a temporary file and a
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (103 kB, 1,470 teams on 28 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
-unchanged source keeps its version and URL.
+unchanged source keeps its version and URL. Run both after every added event: a team without an entry is drawn tall.
 
 Security policy: `server.py` allows exactly one more script, `https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`
 (the file, not the host); everything else is as before (style-src keeps `'unsafe-inline'`, which the replay's

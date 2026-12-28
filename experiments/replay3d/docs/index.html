@@ -692,18 +692,19 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
 
   <h3 id="robot-type">Robot type: tall or low <span class="tag i">inferred</span></h3>
   <p>A team's type comes from its measured tracks over all its matches on the site, not from this match alone. A <b>trench pass</b> is a stretch of track that enters a trench footprint from one side, stays in the lane under the arm (robot centre within 4.6 ft, 1.40 m, of the guardrail), and leaves on the other side, with at least 60% of the frames around it detected rather than coasted. A coasted track is a straight line and can cut through anything.</p>
-  <p>A team is <b>low</b> when it has trench passes in at least 2 matches and in at least 10% of its tracked matches; otherwise it is <b>tall</b>. This was last worked out on 19 December 2026, for the 698 teams there were then; the 772 teams that came later are all drawn tall until it is run again. With 698 teams the split is no longer clean: a few tall teams with a single pass in under ten matches sit at 11 to 17%, about where the lowest low teams are (11 to 14%). A tall team's occasional pass is most likely a tracking error or a wrong team label. This is a rule of thumb, not a measurement of the robot.</p>
+  <p>A team is <b>low</b> when it has trench passes in at least 2 matches and in at least 10% of its tracked matches; otherwise it is <b>tall</b>. This was last worked out on 28 December 2026, for all 1,470 teams over 4,375 matches. The two groups are far apart for nearly every team: 1,148 of the 1,178 low teams have passes in at least 30% of their matches, and 263 of the 292 tall teams have none at all. They only touch between 10 and 20%, where seven low teams have passes in 2 to 7 matches each, and eleven tall teams have them in a single match. This is a rule of thumb, not a measurement of the robot.</p>
+  <p>Since the run of 19 December, which had 698 teams, ten of those teams have changed size. Seven went from low to tall: the matches were tracked again with better names, and of the 22 passes these teams had, 9 now belong to another robot and 8 are gone. One of the seven, 1701, still has passes in two matches, but now out of 32. Three went from tall to low, with passes in more matches than before. A Claude agent, not a person, then looked at 50 passes by 18 low teams in the match videos, 12 of them teams that had no size before: robots do go under the arm, though in a few pictures a hub or a person hides part of the pass, and two passes look like another robot than the one named. The two passes looked at of a tall team, 1701, were also another robot's.</p>
   <div class="tablewrap">
     <table>
-      <thead><tr><th>Result, 19 December 2026</th><th>Teams</th><th>Trench passes</th></tr></thead>
+      <thead><tr><th>Result, 28 December 2026</th><th>Teams</th><th>Trench passes</th></tr></thead>
       <tbody>
-        <tr><td>low</td><td class="num">593</td><td class="num">20,839</td></tr>
-        <tr><td>tall</td><td class="num">105</td><td class="num">48</td></tr>
-        <tr><td>total</td><td class="num">698</td><td class="num">20,887</td></tr>
+        <tr><td>low</td><td class="num">1,178</td><td class="num">59,933</td></tr>
+        <tr><td>tall</td><td class="num">292</td><td class="num">52</td></tr>
+        <tr><td>total</td><td class="num">1,470</td><td class="num">59,985</td></tr>
       </tbody>
     </table>
   </div>
-  <p class="small muted">In qm27: 772 low (passes in 7 of 46 matches), 7058 low (8 of 23), 11227 tall (2 of 30, under 10%), 1334, 4946 and 4917 tall (none).</p>
+  <p class="small muted">In qm27: 772 low (passes in 25 of 55 matches), 7058 low (13 of 23), 11227, 1334, 4946 and 4917 tall (none).</p>
 </section>
 
 <!-- ================================================================== 8 -->

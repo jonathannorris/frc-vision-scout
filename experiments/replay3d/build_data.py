@@ -4,7 +4,7 @@
     python3 experiments/replay3d/build_data.py 2026onwat_qm27            # one match
     python3 experiments/replay3d/build_data.py 2026onwat_qm27 2026onwel_qm24 --check
     python3 experiments/replay3d/build_data.py --all                      # every match in data/dashboard
-    python3 experiments/replay3d/build_data.py --team-types 2026onwat_qm27  # rescan robot types first (~15 s)
+    python3 experiments/replay3d/build_data.py --team-types            # rescan robot types (2 min for 4,375 matches)
 
 Reads (read-only):  data/dashboard/<match>/frames.json, meta.json and data/dashboard/field.json
 Writes:             experiments/replay3d/data/<match>.json, data/field.json, data/index.json,
@@ -15,8 +15,8 @@ a stretch of the measured track that enters a TRENCH footprint from one side (al
 in the lane under the arm (robot centre within LANE_M of the guardrail) and leaves on the other side, with at least
 DET_MIN of the frames around it detected rather than coasted (a coasted track is a straight line and can cut through
 anything). A team is "low" (fits under the 22.25 in arm) when it has such passes in at least LOW_MIN_MATCHES matches
-and in at least LOW_MIN_SHARE of its tracked matches; otherwise "tall". The gap in the data sits between 14% and 7%
-of matches; a tall team's occasional pass is most likely a tracking error or a wrong team label and is only counted.
+and in at least LOW_MIN_SHARE of its tracked matches; otherwise "tall". On 28 Dec 2026 (1,470
+teams) only 7 low teams were under 20% of matches, and 263 of 292 tall teams had no pass; a tall team's occasional pass is most likely a tracking error or a wrong team label and is only counted.
 
 Standard library only. Positions stay in field metres (WPILib blue-origin frame, see field_geometry.py),
 written as centimetre integers; the per-frame robot tracks are delta-encoded.
