@@ -55,6 +55,53 @@ def test_attempts_that_never_come_up_to_the_hub(stage, vz, some):
     assert (_find(K, "flight_time_aligned") is not None) is some
 
 
+def test_a_match_without_a_single_attempt(stage):
+    m, views, od = stage
+    for f in ("launches.csv", "shooting.csv"):
+        pd.read_csv(od / f)[:0 if f[0] == "l" else None].to_csv(od / f, index=False)
+    o = pd.read_csv(od / "overlay.csv")
+    o[["red_fuel", "blue_fuel"]] = 0
+    o.to_csv(od / "overlay.csv", index=False)
+    fuel.run(m, validate=False)                                   # split by the field camera
+    views(rows=[])
+    fuel.run(m, validate=False)                                   # and by the counter
+    assert pd.read_csv(od / "robot_fuel.csv").fuel_est.sum() == 0
+
+
+def test_a_robot_whose_flights_never_reach_the_hubs_height_has_no_flight_time(stage):
+    """It was NaN in fuel_report.json, which is not JSON (2026mrcmp_qm36, 2026nccab_qm6)."""
+    m, _, od = stage
+    L = pd.read_csv(od / "launches.csv").assign(launch_z=0.5, launch_frame_f=0)
+    L.assign(vz=np.where(L.slot == "R1", 1.0, 8.0)).to_csv(od / "launches.csv", index=False)
+    fuel.run(m, validate=False)
+    text = (od / "fuel_report.json").read_text()
+    got = _find(json.loads(text), "flight_time_s_by_slot")
+    assert "NaN" not in text and "R1" not in got and got["B1"] > 0
+
+
+def test_the_distance_to_the_hub_is_to_that_of_the_robot_the_attempt_went_to(stage):
+    m, _, od = stage
+    L = pd.read_csv(od / "launches.csv").assign(launch_z=0.5, launch_frame_f=0, vz=8.0)
+    L.loc[L.slot == "R1", "best_slot"] = "B1"                     # shots.resolve_by_stream gave them to R1
+    L.to_csv(od / "launches.csv", index=False)
+    fuel.run(m, validate=False)
+    assert _find(json.loads((od / "fuel_report.json").read_text()), "hub_distance_m_by_slot")["R1"] < 4
+
+
+def test_the_scoreboard_check_counts_an_attempt_for_the_robot_it_went_to_and_has_no_nan(stage, monkeypatch):
+    from frc_vision_scout import shots_verify as SV
+
+    m, _, od = stage
+    monkeypatch.setattr(SV, "load_overlay", lambda _: pd.read_csv(od / "overlay.csv"))
+    monkeypatch.setattr(SV, "load_summary", lambda _: json.loads((od / "overlay_summary.json").read_text()))
+    L = pd.read_csv(od / "launches.csv")
+    L.loc[L.slot == "R1", "best_slot"] = "B1"
+    got = SV.scoreboard(m, L)
+    want = SV.scoreboard(m, L.assign(best_slot=L.slot))
+    assert got == want and got["red"] != got["blue"]
+    assert "NaN" not in json.dumps(SV.scoreboard(m, L[L.slot == "B1"]))      # red without an attempt: no correlation
+
+
 def _find(d, key):
     if isinstance(d, dict):
         if key in d:

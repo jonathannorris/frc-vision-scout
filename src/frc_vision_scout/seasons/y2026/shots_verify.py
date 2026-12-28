@@ -49,30 +49,32 @@ def _runs(mask: np.ndarray, min_len: int):
     return out
 
 
-def scoreboard(match_id: str, L: pd.DataFrame, rob) -> dict:
+def scoreboard(match_id: str, L: pd.DataFrame) -> dict:
+    from .fuel_views import side_of
+
     ov = load_overlay(match_id).set_index("frame")
     ev = load_summary(match_id)["events"]
     f0, f1 = ev["match_start"], min(ev["match_end"] + 90, int(ov.index.max()))
     frames = np.arange(f0, f1 + 1)
-    n = len(frames)
+    n, second = len(frames), int(round(cfg.FPS))
     out = {"window_frames": [int(f0), int(f1)], "method": (
         "counter rate = increase of the overlay fuel counter per frame, box-smoothed over 1 s (bps); "
-        "detected = hub launches (target own_hub, by the fitted launcher's alliance, attributed or not) "
+        "detected = hub launches (target own_hub, by the alliance of the robot they went to, else of the best fit) "
         "binned at launch_frame, box-smoothed over 1 s; Pearson r of detected(t) vs counter(t + lag), "
         "lag 0..4 s in 1-frame steps, best lag reported. 'arrow_on' restricts to frames whose hub was "
         "counting at t + lag.")}
     for al in ("red", "blue"):
         c = ov[f"{al}_fuel"].reindex(frames).ffill().bfill().to_numpy(float)
         inc = np.r_[0, np.clip(np.diff(c), 0, None)]
-        crate = _box(inc, 30)
+        crate = _box(inc, second)
         arrow = ov[f"{al}_arrow"].reindex(frames).fillna(False).astype(bool).to_numpy()
-        hub = L[(L.target == "own_hub") & (L.best_slot.map(lambda s: rob.alliance[s]) == al) &
+        hub = L[(L.target == "own_hub") & (side_of(L) == al) &
                 ~L.unassigned_reason.fillna("").isin(["robots_disabled", "hub_exit"])]
         cnt = np.zeros(n)
         for lf in hub.launch_frame.to_numpy(int):
             if f0 <= lf <= f1:
                 cnt[lf - f0] += 1
-        drate = _box(cnt, 30)
+        drate = _box(cnt, second)
         best = (-2.0, 0)
         rs = []
         for lag in range(0, int(MAX_LAG_S * cfg.FPS) + 1):
@@ -85,10 +87,10 @@ def scoreboard(match_id: str, L: pd.DataFrame, rob) -> dict:
         r, lag = best
         a, b = drate[: n - lag], crate[lag:]
         on = arrow[lag:]
-        r_on = float(np.corrcoef(a[on], b[on])[0, 1]) if on.sum() > 30 else None
+        r_on = float(np.corrcoef(a[on], b[on])[0, 1]) if on.sum() > 30 and a[on].std() > 0 and b[on].std() > 0 else None
         # interval lists (on the lagged axis: detected at t, counter at t+lag)
-        det_on = _box(cnt, 60)[: n - lag] > 0          # any detected hub launch within +-1 s
-        ctr_on = _box(inc, 60)[lag:] > 0                 # counter moved within +-1 s
+        det_on = _box(cnt, 2 * second)[: n - lag] > 0          # any detected hub launch within +-1 s
+        ctr_on = _box(inc, 2 * second)[lag:] > 0                 # counter moved within +-1 s
         miss = _runs(ctr_on & ~det_on, int(GAP_MIN_S * cfg.FPS))
         extra = _runs(det_on & ~ctr_on, int(GAP_MIN_S * cfg.FPS))
 
@@ -223,4 +225,4 @@ def file_hashes(match_id: str) -> dict:
 
 
 def verify_all(match_id: str, L: pd.DataFrame, S: pd.DataFrame, rob) -> dict:
-    return dict(truth=eval_truth(match_id, L, S, rob), scoreboard=scoreboard(match_id, L, rob))
+    return dict(truth=eval_truth(match_id, L, S, rob), scoreboard=scoreboard(match_id, L))

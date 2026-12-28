@@ -170,15 +170,15 @@ def thin_evidence(inp, res) -> dict:
         y = inp.inc[al].astype(float)
         # expected counted balls from the evidence: frac already sums to y; use the raw weighted evidence instead
         B = res.balls[al]
-        k = np.ones(60)
-        ys = np.convolve(y, k, "same")
+        two_s = 2 * int(round(cfg.FPS))
+        ys = np.convolve(y, np.ones(two_s), "same")
         # evidence mass (launch-equivalents) in the plausible window of each counter frame
         from .fuel import contributions, evidence
 
         C = contributions(inp, res.cfg)
         E = evidence(inp, C, al).sum(0)
         Kbox = (res.K > 0).astype(float)
-        ev = np.convolve(E, Kbox)[:inp.n] / max(Kbox.sum(), 1) * 60   # launches per 2 s in the window
+        ev = np.convolve(E, Kbox)[:inp.n] / max(Kbox.sum(), 1) * two_s   # launches per 2 s in the window
         thin = (ys >= 3) & (ev < THIN_RATIO * ys) & (y > 0)
         idx = np.flatnonzero(thin)
         eps = []
