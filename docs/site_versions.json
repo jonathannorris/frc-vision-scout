@@ -21,6 +21,7 @@
     {"name": "Haliç", "region": "Türkiye", "events": ["2026tuhc"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Avrasya", "region": "Türkiye", "events": ["2026tuis5"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "UNH", "region": "New England", "events": ["2026nhdur"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
+    {"name": "Ankara", "region": "Türkiye", "events": ["2026tuak"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Apollo", "region": "Texas", "events": ["2026txcmp2"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "Aptiv", "region": "Michigan", "events": ["2026micmp4"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "DTE Energy Foundation", "region": "Michigan", "events": ["2026micmp1"], "detector": "v4", "scoring": "two-way", "reader": "small"},
