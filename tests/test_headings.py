@@ -194,3 +194,34 @@ def test_the_grid_meets_the_view_pass(tmp_path, monkeypatch):
     assert ((T.frame - lo) % V.VIEW_STEP == 0).all()
     with pytest.raises(ValueError):
         H.boxes("m", 5)
+
+
+def test_the_pictures_of_a_broadcast_stall_say_nothing(tmp_path, monkeypatch):
+    """The track stands still through a replay while the replay shows the robot turned: the seconds before and after keep their own angle."""
+    import json
+
+    from frc_vision_scout import config as cfg, stalls as ST
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(cfg, "WORK_DIR", tmp_path / "work")
+    fr = np.arange(0, 240, 6)
+    turned = (fr >= 90) & (fr < 180)
+    p = np.zeros((len(fr), 120), np.uint8)
+    p[np.arange(len(fr)), np.where(turned, 15, 0)] = 255                       # 45 degrees in the replay, else 0
+    H.looks_path("m").parent.mkdir(parents=True)
+    n = len(fr)
+    np.savez(H.looks_path("m"), p=p, meta=json.dumps({"start": 0, "end": 240, "step": 6, "weights": "w", "sha256": ""}), frame=fr, cam=np.zeros(n, int), al=np.zeros(n, int),
+             x=np.full(n, 4.0), y=np.full(n, 4.0), az=np.zeros(n), ppm=np.full(n, 90.0), conf=np.ones(n))
+    pd.DataFrame({"frame": np.arange(240), "t": np.arange(240) / 30, "slot": "R1", "team": 1, "alliance": "red", "x_m": 4.0, "y_m": 4.0}).to_csv(cfg.out_dir("m") / "tracks.csv", index=False)
+
+    def track(cuts, unseen=()):
+        monkeypatch.setattr(ST, "frame_map", lambda m, od=None: ST.FrameMap(cuts, unseen))
+        D, rep = H.track("m", write=False)
+        return D, rep["looks_on_a_robot"]
+
+    D, on = track([(90, 180)])
+    assert on == 25 and D.frame.tolist() == [f for f in fr if not 90 <= f < 180]
+    off = np.abs((D.angle + 45) % 90 - 45)
+    assert off.max() < 1.5
+    D, _ = track([], [(90, 180)])                                              # a frozen picture kept as match time: no angle where only it was seen
+    assert D.frame[(D.frame >= 90 + 30) & (D.frame < 180 - 30)].empty and (np.abs((D.angle + 45) % 90 - 45) < 1.5).all()

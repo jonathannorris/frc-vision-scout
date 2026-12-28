@@ -876,6 +876,8 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     from .box_colours import looks
 
     slot = link(frame, looks(od, frame, z["al"].astype(int), cam, xy), cam, xy, tr[tr.frame.isin(set(frame.tolist()))])
+    cuts = ST.frame_map(match_id, od)
+    slot[cuts.dropped(frame)] = -1      # a broadcast stall: a frozen or replayed picture says nothing, not about the seconds around it either
     P = (z["p"].astype(np.float32) / 255.0) ** 2
     P /= np.maximum(P.sum(1, keepdims=True), 1e-9)
     rel, _, own, qf = summary(P)
@@ -889,7 +891,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     f0 = a + (info.get("phase", 0) - a) % step
     n = max(0, (b - 1 - f0) // step + 1)
     grid, near = f0 + step * np.arange(n), max(1, int(round(GAP_S * fps / step)))
-    cuts, fronts = ST.frame_map(match_id, od), load_fronts(info["weights"])
+    fronts = load_fronts(info["weights"])
     teams = tr.dropna(subset=["team"]).groupby("slot").team.agg(lambda t: t.mode().iloc[0])
     rows, counts = [], {}
     for s, name in enumerate(SLOTS):
