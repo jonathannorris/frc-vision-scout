@@ -271,7 +271,7 @@ export class TeamView {
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
     if (!games.length || !st) { el.innerHTML = `<p class="dim">No numbers from video for this team yet. Its results are under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>`; return; }
     const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
-    const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} it may not have played or was out of sight` : ""].filter(Boolean).join(" and ");
+    const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} where it may not have played, was out of sight, or its fuel cannot be told from a partner's` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout"><span>From our video tracking, ${int(games.length)} ${games.length === 1 ? "match" : "matches"}. ${ESTIMATES}</span></p>
       <div class="tp-sum"><p>${seasonWords(team, s, standing(season, team), this.defence(evs), typicalDefence(season), this.wasDefended(evs), typicalDefended(season), { n: games.length, missed: s.dnp || 0 })}</p><p id="tpSumEv"></p></div>
       <section id="tpMaps"></section>

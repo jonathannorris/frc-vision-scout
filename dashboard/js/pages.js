@@ -84,7 +84,7 @@ function matchRow(r, opts) {
     const me = team && x.team === String(team), dnp = x.team && dnpTeams.has(x.team), maybe = x.team && !dnp && doubtTeams.has(x.team);
     const html = x.team ? `${teamLink(x.team, ek)}${x.sur ? `<sup title="surrogate">S</sup>` : ""}${x.dq ? `<sup title="disqualified">DQ</sup>` : ""}${dnp ? `<sup class="dnp-sup" title="did not play this match (not on the field)">DNP</sup>` : ""}`
       : `<span class="team-unknown" title="no team number for this robot">${esc(x.slot || "?")}</span>`;
-    return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}${dnp ? " dnp" : ""}${maybe ? " maybe" : ""}"${maybe ? ` title="${esc(x.team)} may not have played this match, or was out of sight: its numbers are left out"` : ""}>${html}</div>`;
+    return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}${dnp ? " dnp" : ""}${maybe ? " maybe" : ""}"${maybe ? ` title="${esc(x.team)} may not have played this match, was out of sight, or its fuel cannot be told from a partner's: its numbers are left out"` : ""}>${html}</div>`;
   }).join("");
   const score = (a) => opts.fuel ? `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${countCell(fm, a === "red" ? 0 : 1)}</div>` : `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? `${rpDots(bonusRp(o, a), o[a].rp)}${o[a].score}` : `<span class="dim">–</span>`}</div>`;
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null;
