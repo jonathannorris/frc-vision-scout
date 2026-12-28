@@ -1,12 +1,14 @@
 """partner_reads.py <event folder> [match ...] [--least 8]: names swapped between two robots of an alliance, seen in the bumper reads; run before an event is staged.
 
 A line for every run of clear reads of one partner's number on the track that carries another partner's name: match, track, name, number read, how often, first and last
-second of the match, and how many clear reads of its own name the track has in that time. Runs shorter than --least are only counted: two numbers that look alike give a few.
+second of the match, how many clear reads of its own name the track has in that time, and how many of its own number the partner's track has. A number read on both tracks at
+the same time is a reading mistake: a run is a hit only when --least of its reads follow each other with no read of that number on the partner's own track between them. Runs shorter than --least are only counted: two numbers that look alike give a few.
 <event folder> is a queue folder with data/out/<match>; when it has staged/<event>/, only those matches are looked at. Nothing is changed.
 """
 import argparse
 import csv
 import json
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -48,7 +50,9 @@ def runs(match: Path) -> list[dict] | None:
             for s in sorted(s for s, t in seen if t == other) + [float("inf")]:
                 if run and s - run[-1] > GAP:
                     own = sum(t == name and run[0] <= u <= run[-1] for u, t in seen)
-                    out.append({"slot": slot, "name": name, "read": other, "n": len(run), "from": run[0], "to": run[-1], "own": own})
+                    there = [u for (_, n), v in tracks.items() if n == other for u, t in v if t == other and run[0] <= u <= run[-1]]
+                    alone = max(Counter(sum(u <= t for u in there) for t in run).values())      # reads between two of the partner's own
+                    out.append({"slot": slot, "name": name, "read": other, "n": len(run), "from": run[0], "to": run[-1], "own": own, "partner": len(there), "alone": alone})
                     run = []
                 run.append(s)
     return sorted(out, key=lambda x: -x["n"])
@@ -63,7 +67,7 @@ def main() -> None:
     a = a.parse_args()
     out = a.folder / "data" / "out"
     ids = a.matches or sorted(p.name for p in a.folder.glob("staged/*/*_*") if p.is_dir()) or sorted(p.name for p in out.iterdir() if p.is_dir())
-    hits = short = without = 0
+    hits = short = mistakes = without = 0
     with ProcessPoolExecutor(a.procs) as pool:
         for m, found in zip(ids, pool.map(runs, [out / m for m in ids])):
             if found is None:
@@ -73,9 +77,12 @@ def main() -> None:
                 if x["n"] < a.least:
                     short += 1
                     continue
-                hits += 1
-                print(f"PARTNER READS {m}: track {x['slot']} named {x['name']}, read as {x['read']} {x['n']} times, {x['from']:.1f} to {x['to']:.1f} s, {x['own']} reads of its own name in that time")
-    print(f"PARTNER READS: {len(ids)} matches, {hits} runs of {a.least} or more, {short} shorter ones" + (f", {without} without reads or tracks" if without else ""))
+                hit = x["alone"] >= a.least
+                hits += hit
+                mistakes += not hit
+                print(f"{'PARTNER READS' if hit else 'no hit:'} {m}: track {x['slot']} named {x['name']}, read as {x['read']} {x['n']} times, {x['from']:.1f} to {x['to']:.1f} s; "
+                      f"in that time {x['own']} reads of its own name there and {x['partner']} of {x['read']} on the track of that name, {x['alone']} reads with none of those between them")
+    print(f"PARTNER READS: {len(ids)} matches, {hits} hits of {a.least} reads or more, {mistakes} runs that are reading mistakes, {short} shorter ones" + (f", {without} without reads or tracks" if without else ""))
 
 
 if __name__ == "__main__":

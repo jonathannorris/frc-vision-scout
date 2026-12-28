@@ -30,7 +30,7 @@ def _match(d: Path, reads, counts_as=True) -> Path:
 
 def test_swapped_names_are_one_run(tmp_path):
     found = R.runs(_match(tmp_path, [(s, "1", "2", 30) for s in range(1, 11)] + [(40, "1", "1", 30)]))
-    assert found == [{"slot": "R1", "name": "1", "read": "2", "n": 10, "from": 1.0, "to": 10.0, "own": 0}]
+    assert found == [{"slot": "R1", "name": "1", "read": "2", "n": 10, "from": 1.0, "to": 10.0, "own": 0, "partner": 0, "alone": 10}]
 
 
 def test_right_names_unclear_reads_and_the_other_alliance_give_nothing(tmp_path):
@@ -41,6 +41,11 @@ def test_right_names_unclear_reads_and_the_other_alliance_give_nothing(tmp_path)
 def test_a_long_gap_ends_a_run_and_own_reads_are_counted(tmp_path):
     found = R.runs(_match(tmp_path, [(1, "1", "2", 30), (2, "1", "1", 30), (3, "1", "2", 30), (60, "1", "2", 30)]))
     assert [(x["n"], x["own"]) for x in found] == [(2, 1), (1, 0)]
+
+
+def test_the_partner_is_read_on_its_own_track(tmp_path):
+    reads = [(s, "1", "2", 30) for s in range(10)] + [(s, "2", "2", 30) for s in range(4, 14)]
+    assert [(x["n"], x["partner"], x["alone"]) for x in R.runs(_match(tmp_path, reads))] == [(10, 6, 4)]
 
 
 def test_no_files(tmp_path):
