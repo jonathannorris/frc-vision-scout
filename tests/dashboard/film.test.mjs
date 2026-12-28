@@ -1,0 +1,20 @@
+import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync } from "node:fs";
+import { film, filmUrl } from "../../dashboard/js/film.js";
+
+const html = readFileSync(new URL("../../dashboard/index.html", import.meta.url), "utf8");
+
+test("the homepage asks nothing of YouTube until the video is pressed", () => {
+  assert.ok(!/<iframe|src="https/.test(html));
+  assert.match(html, /<a href="https:\/\/youtu\.be\/([\w-]{11})"[^>]*data-film="\1"/);
+});
+
+test("a press opens the player in the page; with a key held the link stays a link", () => {
+  let press, put = null, stopped = 0;
+  const link = { dataset: { film: "abc" }, addEventListener: (_, f) => { press = f; }, replaceWith: (x) => { put = x; } };
+  film({ querySelector: () => link, createElement: () => ({ focus() {} }) });
+  press({ metaKey: true, preventDefault: () => stopped++ });
+  assert.equal(put, null); assert.equal(stopped, 0);
+  press({ preventDefault: () => stopped++ });
+  assert.equal(put.src, filmUrl("abc")); assert.equal(stopped, 1);
+  assert.ok(put.src.startsWith("https://www.youtube.com/"), "the only host the page may frame");
+});
