@@ -461,7 +461,7 @@ As of 28 Dec 2026:
 - **One set of methods, then small steps:** all 2,037 matches of 23 events were computed again on 23 Dec 2026
   ([how and what it cost](vast-rematch.md#time-and-cost)). Only hand entries and checked camera fits were kept. Twenty-seven events and 27 more matches from Durham and Humber
   were added by 28 Dec. Methods went on changing, and a match keeps the version that made it: the first events were read whole with the large number reader, later
-  ones with the short reading, and DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood with the small one. Green Country, New York Tech Valley, Greater Pittsburgh, Haliç, Avrasya, UNH and Ankara were read by the look-and-read network of 27 Dec.
+  ones with the short reading, and DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood with the small one. Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH and Ankara were read by the look-and-read network of 27 Dec.
 - **Archimedes was made again** on 26 Dec 2026, with a better camera model and a narrower mask for the score bar: 7% more scoring attempts, and fuel per team nearer to the
   official ratings. The other Houston divisions are to follow, so until then they are not all made the same way.
 - **Named twice:** the first 12 matches of an event, and nearly every match in which a team had no photo yet, were named again with the photos of

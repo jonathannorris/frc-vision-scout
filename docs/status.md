@@ -75,7 +75,7 @@ As of 28 Dec 2026 the site has 4,525 matches, 1,528 teams and 50 official in-sea
 | Southern California State Championship (California) | 126 of 135 | Houston weights | two-way | 126 | 126 | 126 | 72 / 12 / 16% | 12.0% |
 | Northern California State Championship (California) | 132 of 136 | Houston weights | two-way | 132 | 131 | 131 | 80 / 11 / 9% | 6.4% |
 | Indiana State Championship (Indiana) | 90 of 92 | Version 4 | two-way | 90 | none | none | 75 / 15 / 10% | 7.7% |
-| Chesapeake District Championship (Chesapeake) | 121 of 123 | Version 4 | two-way | 121 | 118 | 121 | 76 / 13 / 11% | 7.8% |
+| Chesapeake District Championship (Chesapeake) | 121 of 123 | Version 4 | two-way | 121 | 121 | 121 | 86 / 5 / 9% | 7.0% |
 | Israel District Championship (Israel) | 58 of 75 | Houston weights | two-way | 58 | 1 | 58 | 77 / 16 / 7% | 4.4% |
 | Tallahassee (Florida) | 81 of 83 | Houston weights | two-way | 81 | 78 | 81 | 90 / 4 / 7% | 5.6% |
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
@@ -109,17 +109,17 @@ As of 28 Dec 2026 the site has 4,525 matches, 1,528 teams and 50 official in-sea
 
 - **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Haliç, Avrasya, UNH, Ankara, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Chesapeake District Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster, Windsor and Houston championship.
-- **Names:** over the 4,525 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
-  901 matches are flagged for a check of the names.
+- **Names:** over the 4,525 matches with grades 83 / 7 / 10% of named time is confirmed, probable and unknown.
+  953 matches are flagged for a check of the names.
 - **Robots that did not play:** 290 in 268 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 287, by the owner 1). 74 more in 71 matches "may not have played" and are left out of averages.
+  agents on the video 287, by the owner 1). 76 more in 73 matches "may not have played" and are left out of averages.
 - **Not on the site:** 194 of 4,719 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 13 in New England, 9 in Oklahoma, 7 in Michigan, 6 in Türkiye, 6 in Texas, 3 in Pennsylvania, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 2 in New York, 1 in Alabama).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
-  small number reader, Green Country, New York Tech Valley, Greater Pittsburgh, Haliç, Avrasya, UNH and Ankara with its successor of 27 Dec 2026, all other events with the large one.
+  small number reader, Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH and Ankara with its successor of 27 Dec 2026, all other events with the large one.
 
 ## Time and versions
 
@@ -187,10 +187,16 @@ What the re-match changed, in numbers, and what each part measured in its own te
   the hub all match, as two Claude agents judged, so its numbers are left out. Robots are unseen for 11.6% of the time with the short gaps counted.
 - **Chesapeake District Championship:** 121 of 123 matches; qualifications 46 and 78 have no video. 238 of 242 alliance totals are exactly
   the official ones. The other four (qualifications 12, 44 and 104) are 5 to 13 fuel too low, because their videos end before the results
-  screen. Fuel per robot fits the official ratings well (correlation 0.95). Human players get 9.8% of the fuel, more than at most events.
-  Robots are unseen for 14.5% of the time with the short gaps counted, all of it outside the picture. In qualification 10 3361 stood hidden all
-  match, so its numbers are left out. That 3258 (qualifications 24 and 36) and 5724 (52) were absent was judged by two Claude agents, not by a person.
-  The names are weakest in qualification 12, 42% confirmed. The camera fit of qualification 104 is just over a limit (2.7% against 2%); Claude accepted it.
+  screen. Fuel per robot fits the official ratings well (correlation 0.97). Human players get 9.7% of the fuel, more than at most events.
+  Robots are unseen for 14.3% of the time with the short gaps counted, all of it outside the picture. On 28 Dec 2026 the names, tracks and fuel of all
+  121 matches were made again from the stored detections, with the newest number reader and with the side views' bumpers, which earlier runs had mostly left out:
+  86 / 5 / 9% of named time is now confirmed, probable and unknown, before 76 / 13 / 11%, and no match has a smaller confirmed share. In qualification 77
+  and playoff 13 a robot had carried a partner's name for 8 seconds as confirmed; that is put right. In qualification 10 3361 stood hidden all
+  match, and 5549 (12) and 5587 (6) drove at first and then stood behind a hub out of the main camera's sight, so the numbers of all three are left out.
+  Without those matches 5549's season average rises by 4.4 to 122.7 fuel and 5587's falls by 3.5 to 14.2. That 3258 (qualifications 24 and 36) and 5724 (52) were absent was judged by two Claude agents, not by a person.
+  68 of 242 alliances are now flagged for a check of the names, before 8. That does not mean more wrong names: two clear reads of another team are
+  enough for a flag, however many reads agree, and with the side views there are far more reads (about 250 for each robot).
+  The names are weakest in qualification 12, 62% confirmed. The camera fit of qualification 104 is just over a limit (2.7% against 2%); Claude accepted it.
 - **Israel District Championship** (July 2026): 58 of 75 matches, with every alliance total exactly the official one, and fuel per robot
   that fits the official ratings very well (correlation 0.98). Qualifications 1 and 2 and the 13 playoff matches before the finals have no
   video on The Blue Alliance; the two finals are left out because red glass spoils their pictures. The videos are small (1280 x 720, but for qualification 43),
