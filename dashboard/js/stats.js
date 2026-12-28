@@ -74,14 +74,15 @@ export function compareNote(meta, figs) {
     N.some((n) => n.pass !== null) ? PASS_NOTE : "", throwsNote(meta)].filter(Boolean).join(" ");
 }
 // a broadcast that showed one camera's picture over the whole frame, without the two close views of the hubs (meta.broadcast and
-// meta.alliance_views, written by the pipeline for every match): what that means for the numbers, else ""
+// meta.alliance_views, written by the pipeline for every match): what that means for the numbers. Where there are close views but no
+// robot's attempts were counted, only that: the table has no column for them then. Else ""
 export function oneCamera(meta) {
   const b = meta.broadcast, v = meta.alliance_views;
   return !!b && b.end_views === false && !!v && v.note === "layout without alliance views";
 }
 export function cameraNote(meta) {
-  if (!oneCamera(meta)) return "";
   const counted = SLOTS.some((s) => attemptsOf(meta, s));
+  if (!oneCamera(meta)) return counted || !meta.broadcast || !meta.alliance_views ? "" : "Scoring attempts were not counted in this match.";
   return `One camera only: ${counted ? "" : "scoring attempts could not be counted, and "}robots behind the hub can be out of sight.`;
 }
 // where each of the six was, as small heat maps: the quick look, and another way to pick a robot
