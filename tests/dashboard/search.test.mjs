@@ -1,7 +1,7 @@
 // The two search fields: event names with the region first (js/eventnames.js searchEvent, findEvents) and the top bar's results (js/search.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventDates, eventLine, findEvents, searchEvent } from "../../dashboard/js/eventnames.js";
+import { eventDates, eventLine, findEvents, placeOf, searchEvent } from "../../dashboard/js/eventnames.js";
 import { searchResults } from "../../dashboard/js/search.js";
 import { meant } from "../../dashboard/js/teamlist.js";
 
@@ -33,6 +33,15 @@ test("what people type finds what they mean", () => {
   assert.deepEqual(find("2026onnob"), ["onnob"]); assert.deepEqual(find("oncmp1"), ["oncmp1"]); assert.deepEqual(find("mid-atlantic"), ["mrcmp"]); assert.deepEqual(find("nasa"), ["chcmp"]);
   assert.deepEqual(find("champs").slice(0, 2), ["cmptx", "mil"]); assert.equal(find("champs").length, 12); // Houston first, then every district's; no ordinary event
   assert.deepEqual(find("nothing like it"), []); assert.deepEqual(find(" "), []); assert.deepEqual(find("..."), []);
+});
+test("an event abroad: found by its country and without the Turkish letters, and its place names the country", () => {
+  const halic = { name: "Haliç Regional", short_name: "Haliç", start_date: "2026-03-25", end_date: "2026-03-27", city: "Bakırköy / İstanbul", state_prov: "34", country: "Türkiye" };
+  const utah = { ...info("2026utwv"), city: "West Valley City", state_prov: "UT", country: "USA" }, both = [searchEvent("2026tuhc", halic), searchEvent("2026utwv", utah)];
+  for (const q of ["halic", "Haliç", "istanbul", "bakirkoy", "Türkiye", "turkiye", "Turkey", "turk"]) assert.deepEqual(findEvents(both, q).map((e) => e.key), ["2026tuhc"], q);
+  assert.deepEqual(findEvents(both, "usa"), []); // most events are there: the country tells nothing
+  assert.equal(placeOf(halic), "Bakırköy / İstanbul, Türkiye"); assert.equal(placeOf(utah), "West Valley City, UT");
+  assert.equal(placeOf({ city: "North Bay", state_prov: "ON", country: "Canada" }), "North Bay, ON"); assert.equal(placeOf({ city: "Jerusalem", state_prov: "M", country: "Israel" }), "Jerusalem, Israel");
+  assert.equal(placeOf({ city: "Albany", state_prov: "NY" }), "Albany, NY"); assert.equal(placeOf({}), "");
 });
 test("dates", () => {
   assert.equal(eventDates(info("2026oncmp1")), "Apr 16\u201319"); assert.equal(eventDates(info("2026mil")), "Apr 29 \u2013 May 2"); assert.equal(eventDates(info("2026cmptx")), "May 2"); assert.equal(eventDates({}), "");

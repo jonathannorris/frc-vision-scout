@@ -10,7 +10,7 @@ import { esc, isHidden } from "./data.js";
 import { TBA, teamLink, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { loadSeason, loadFigures, RankTable, official, int, officialCount, ownEpa } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { seasonWeek } from "./eventnames.js";
+import { placeOf, seasonWeek } from "./eventnames.js";
 import { cueRows } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
 
@@ -135,7 +135,7 @@ export class EventView {
     const [season, figs] = await Promise.all([loadSeason(app.index).catch(() => null), loadFigures(app.index)]);
     const e = eventInfo(ek), rows = eventRows(app, ek), week = seasonWeek(ek, e.start_date);
     const nT = rows.filter((r) => r.t).length, nOff = officialCount(ek);
-    const where = [e.city, e.state_prov].filter(Boolean).join(", ");
+    const where = placeOf(e);
     const base = `/event/${encodeURIComponent(ek)}`;
     const scouted = !!(nT && season && season.events[ek]); // an event with nothing tracked opens with its matches
     tab = OLD_TABS[tab] || (["matches", "scouting", "rankings"].includes(tab) ? tab : scouted ? "scouting" : "matches");

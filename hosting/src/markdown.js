@@ -7,7 +7,7 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { eventLine, groupLines, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { eventLine, groupLines, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
 import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
@@ -145,7 +145,7 @@ async function event(x, ek) {
   const nameOf = (label, m) => (m ? `[${t(label)}](${x.site}/match/${m.id})` : `${t(label)} (no replay)`), side = (a) => (a.teams || []).join(", ");
   const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
   return page(`# ${t(e.name || ek)}`,
-    `${[week ? `Week ${week}` : "", fmtDates(e), [e.city, e.state_prov].filter(Boolean).map(t).join(", ")].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
+    `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${x.site}/data/downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : "No tracked matches at this event.",
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
