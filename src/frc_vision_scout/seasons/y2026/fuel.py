@@ -541,11 +541,11 @@ def kernel_loss(params, inp: Inputs, E_by_al: dict, groups=None, offsets=None) -
         for j in range(E.shape[0]):
             sh = 0 if offsets is None else offsets.get((al, j), 0)
             K = gamma_kernel(shape, scale, loc, shift=sh, trunc=False)
-            cols.append(np.convolve(E[j], K)[:inp.n])
+            cols.append(CG.explained(conv_k, E[j], K, CG.over(inp, al)))
         X = np.stack(cols)
         m = inp.counting[al]
         Xb = _binned(X * m)
-        yb = _binned(inp.inc[al] * m)
+        yb = _binned(CG.told(inp, al) * m)
         _, res = nnls(Xb.T, yb.astype(float))
         tot += res ** 2
     return float(tot)

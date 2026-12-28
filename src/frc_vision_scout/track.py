@@ -1855,7 +1855,8 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
     files += [work_dir(match_id, "track") / "appearance.npz"]
-    files += [p for p in (od / "box_colours.json",) if p.exists()]      # only where there is one: the other matches' fingerprints stay
+    files += [p for p in (od / f for f in ("box_colours.json", "match.json", "view_cameras.json", "view_detections.csv", "no_show_checks.json"))
+              if p.exists()]      # (only where there is one)
     if extra and source == "matcher":   # matcher first: the matcher reads and the code that made them
         files += [src / "identity_match.py", od / "match_reads.json"]
     elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too

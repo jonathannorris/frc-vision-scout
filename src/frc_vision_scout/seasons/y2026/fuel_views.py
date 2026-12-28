@@ -83,12 +83,12 @@ def count_launches(match_id: str) -> bool:
 
 
 def counts_current(match_id: str) -> bool:
-    """The counter's files are there and not older than the tracks they were counted with."""
+    """The counter's files are there and not older than the tracks and the field camera's launches they were counted with."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
     ps = [od / f for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE)]
-    return all(p.exists() for p in ps) and min(p.stat().st_mtime for p in ps) >= (od / "tracks.csv").stat().st_mtime
+    return all(p.exists() for p in ps) and min(p.stat().st_mtime for p in ps) >= max((od / f).stat().st_mtime for f in ("tracks.csv", "launches.csv"))
 
 
 def _al(slot: str) -> str:

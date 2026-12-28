@@ -145,6 +145,22 @@ def test_no_throw_and_no_lost_robots_attempt_reaches_across_a_gap():
         assert bool(FL.balls(inp, SimpleNamespace(W={"red": W}, cum={"red": cum}, K=K), {})) is want
 
 
+def test_the_lag_is_fitted_without_the_fuel_of_a_gap():
+    """The jump of a gap is explained by no attempt, at whatever lag: the fit must not chase it."""
+    n = 600
+    E, inc = np.zeros((1, n)), np.zeros(n, int)
+    at = [50, 90, 100, 130, 300, 320, 380]
+    E[0, at] = 1
+    inc[[a + 60 for a in at]] = 1
+    jump = inc.copy()
+    jump[200] = 40
+    skip = CG.jumped(np.zeros(n), 0, [{"frame": 200}], F)
+    of = lambda y, extra: SimpleNamespace(n=n, f0=0, inc={a: y for a in ("red", "blue")}, counting={a: np.ones(n, bool) for a in ("red", "blue")}, extra=extra)      # noqa: E731
+    loss = lambda inp: fuel.kernel_loss((8.0, 4.0, 28.0), inp, {a: E for a in ("red", "blue")})      # noqa: E731
+    with_gap = loss(of(jump, {"over": {a: skip for a in ("red", "blue")}}))
+    assert with_gap < 1.5 * loss(of(inc, {})) and loss(of(jump, {})) > 100 * with_gap
+
+
 def test_the_pages_sentence():
     g = {"frame": 1304, "clock": [129.0, 90.0], "missing_s": 39.0, "fuel": {"red": 45, "blue": 50}}
     assert CG.note(g) == ("39 seconds are missing from the recording (clock 2:09 to 1:30). The 45 red and 50 blue fuel scored in that time is not given "
