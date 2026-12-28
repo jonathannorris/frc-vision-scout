@@ -211,7 +211,7 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
-  small number reader, all other events with the large one.
+  small number reader, Green Country with its successor of 27 Dec 2026, all other events with the large one.
 - **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
   broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
   robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
@@ -289,6 +289,13 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
   0.6 to 14.6 seconds, so those robots have no starting place. In qualification 11 that is most of the autonomous period: what its robots did there is given as
   not known, not as 0. In qualification 69 two red robots were stuck behind the blue hub for a long time, so that match has the most time
   unseen. That 5125 (qualification 3), 3492 (42) and 5842 (63) were absent was judged by two Claude agents each; no person confirmed it.
+- **Green Country** (Oklahoma): 83 of 92 matches, the first event from Oklahoma, and the first one read with the new number reader of 27 Dec 2026. The broadcast hides the
+  near side of the field, about a quarter of the floor, behind the picture of the two side cameras. So red robots are out of sight 21% of the time and blue
+  robots 24%, and more names than usual stay open: 73% are confirmed and 19% unknown. Qualifications 1 to 5 and 8 to 10 are left out, because their
+  picture hides about half of the floor, and playoff 3, whose camera stood in a different place. All 166 alliance totals are exactly the official ones, and fuel per robot
+  fits the official ratings (correlation 0.94 over the qualification matches). Three blue robots were never seen: 10626 (qualification 36), 3465 (48) and 9007 (62). They may
+  have stood on the hidden part of the floor all match, so they are given as "may not have played", not as absent. 1832 stood still behind the hub for the whole of
+  qualification 42, so its numbers are left out. This was judged by Claude agents; no person confirmed it.
 - **Apollo** (a division of the Texas District Championship): the first event from Texas. Qualifications 60 and 88 are left out. In qualification 6 the
   main camera was black for the first 44 seconds, so what its robots did then is given as not known, not as 0. The
   numbers on the bumpers are small and blurred there, so more names than usual stay open: 78% are confirmed and 12% unknown. Of 40 confirmed stretches drawn by
