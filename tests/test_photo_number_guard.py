@@ -69,3 +69,13 @@ def test_another_crop_takes_the_place_and_the_mark_is_stored(tmp_path):
     IL._write_photos("2026xx_qm2", st, few, e, rows, pos, 10, {"source": "read"})
     P, _ = st.load("2026xx_qm2")
     assert len(P) == 4 and set(P.reads_as.dropna()) == {67}
+
+
+def test_what_was_read_in_a_broadcast_stall_refuses_nothing(tmp_path):
+    """Frames 100 to 199 show a replay: the crop at 90 lies beside a read of another robot in it."""
+    from frc_vision_scout.stalls import FrameMap
+
+    C = _crops([90, 300])
+    s = _scores(tmp_path / "s.csv", [(100, 67, 9.0, 0), (300, 67, 9.0, 0)])
+    rows, rec = IL.number_guard(_rows(C), C, s, {9771: 20}, FrameMap([(100, 200)]))
+    assert [r["frame"] for r in rows] == [90] and rec["refused"] == 1
