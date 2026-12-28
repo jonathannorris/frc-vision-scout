@@ -318,7 +318,7 @@ def _now() -> str:
 def record(m: str, decision: str, reasons: list[str], numbers: dict, cons: dict, group: str, p: dict,
            refit: dict | None = None) -> dict:
     """Write the rule's outcome into calibration_batch.json (created for a free fit check_camera refused)."""
-    from .config import OUT_DIR
+    from .config import OUT_DIR, write_atomic
 
     path = OUT_DIR / m / "calibration_batch.json"
     cb = _rj(path, {}) or {}
@@ -344,20 +344,20 @@ def record(m: str, decision: str, reasons: list[str], numbers: dict, cons: dict,
                       camera_position_m=c["camera"]["camera_position_m"], fx=c["camera"]["fx"],
                       residual_px=fs.get("residual_px"), heldout_px=fs.get("heldout_px"),
                       camera_check=c.get("camera_check"), pinned_to=None)
-    path.write_text(json.dumps(cb, indent=1, default=float))
+    write_atomic(path, json.dumps(cb, indent=1, default=float))      # a record cut off in the middle would read as none: a hand fit, trusted
     return rec
 
 
 def _update_copies(root: str, copies: list[str]) -> None:
     """Matches that reuse `root` get its new calibration (their own reuse check kept)."""
-    from .config import OUT_DIR
+    from .config import OUT_DIR, write_atomic
 
     new = _rj(OUT_DIR / root / "calibration.json")
     for m in copies:
         old = _rj(OUT_DIR / m / "calibration.json") or {}
         d = dict(new, reused_from=root, reuse_check=old.get("reuse_check"),
                  reuse_note=f"root re-fitted by {RULE} at {_now()}; the reuse check was made against the free fit")
-        (OUT_DIR / m / "calibration.json").write_text(json.dumps(d, indent=1, default=float))
+        write_atomic(OUT_DIR / m / "calibration.json", json.dumps(d, indent=1, default=float))
 
 
 def apply(ek: str, matches: list[str] | None = None, p: dict = PARAMS, refit: bool = True, dry_run: bool = False,

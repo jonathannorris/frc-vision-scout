@@ -825,6 +825,9 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                         field_landmarks.build_auto(m, trusted=trusted, trusted_source=src,
                                                    fit_prior="rectilinear_nofold" if label == NOFOLD_TRY else
                                                    "rectilinear")
+                    # before calibration.json: a run stopped before the whole record is written below leaves no fit without one, which would pass for a hand fit
+                    write_json_atomic(od / "calibration_batch.json", {"method": f"batch automatic calibration ({label}), stopped before its checks", "needs_review": True,
+                                                                      "approved": False, "at": now()})
                     c = field.run(m)
                     if peers and not c.get("pinned_to"):
                         ev_probs, ev_num = field.check_event_camera(
@@ -848,6 +851,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                         rf.replace(od / "calibration_refused_pinned.json")
                     print(f"refused: {e}", flush=True)
             if c is None:
+                (od / "calibration_batch.json").unlink(missing_ok=True)
                 if lm.exists() and tries[0][0] != "existing landmarks.json":   # a re-run starts afresh
                     lm.replace(od / "landmarks_refused.json")
                 res["calibration"] = stage_rec("needs_calibration", t0, clock, attempts=attempts,
