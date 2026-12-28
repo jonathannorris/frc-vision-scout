@@ -1216,7 +1216,19 @@ The alliance views show 16 to 40 of them, but the counter refused most of those 
   given to an opponent standing nearer and dropped. Now every robot is considered, for the passes only; the scoring attempts are counted as before.
   A flight of such a far robot that only one view saw still counts only if the field camera could show at most 25 frames of it.
 
-Tried and left out: short field-camera flights like the robot's own passes (one match left out: 3 right for 2 wrong), and balls side by side. In the simulated
+Since version 3.5 (part 10), made after the 165 misses of the fourth sealed test were traced one by one: most lie in series the counter knows already.
+
+- **Counted passes vouch for refused flights.** A refused flight counts when three counted passes of the same robot within 5 s were launched within 2 m/s
+  (6.6 ft/s) of it, if at least 8 balls of it were seen, it begins at the robot, on balls of its own, and 3 frames or more from the robot's other passes.
+  This is for an alliance view's flights with a hidden start or stretch, where the field camera could show at most 25 frames, and for flights that come down
+  more than 1.5 m (4.9 ft) past a side wall, in every camera (there within 3 m/s = 9.8 ft/s).
+- **Over the opponents' hub in series.** A flight may come within 2.5 m (8.2 ft) of that hub (4 m otherwise) when two others of the robot within 5 s do so too, alike.
+- The open share (below) is worked out after passes in stretches shown twice, and balls already counted as scoring attempts, are dropped.
+
+Tried and left out: the same vouching for field-camera flights with a hidden start or few balls (one match left out: 16 right for 7 wrong), and for flights of
+the alliance views that the field camera should have shown (most of the simulated false ones came from there).
+
+Tried and left out before: short field-camera flights like the robot's own passes (one match left out: 3 right for 2 wrong), and balls side by side. In the simulated
 matches the found spot's size and shape tell a pair from a single ball; in real pictures they do not, and a second flight on the left-over spots appears beside
 single balls as often as beside pairs.
 
@@ -1266,6 +1278,15 @@ version 3.3: 1,014) with 77 false ones (62). Looking at the clips where counter 
 robot's own hub taken for passes, streams nobody had noted, seconds shown twice. Against a corrected list, which a Claude agent made while looking at the
 counter's flights too, it is 1,080 of 1,250 (86.4%; before 82.9%) with 42 false ones (40). On the twelve simulated matches 90.1% are found and given to the
 right robot (88.0%), 42 are under a partner (55) and 29 never happened (33).
+
+The sealed test of version 3.4, on eight other whole matches (28 Dec 2026, 617 passes): 452 found and given to the right robot = 73.3% (bar 75%, missed),
+18 false ones.
+
+Version 3.5 was built on all 30 whole matches opened so far, so these are development figures and no test of it. Against the corrected lists it finds 1,585 of
+1,867 passes (84.9%; version 3.4: 1,532 = 82.1%), 27 under a partner (31), 61 false (60), 41 counted twice (32), no robot over 5 false. On the eight matches
+of the last sealed test alone 498 of 617 (80.7%, before 73.3%). With constants chosen on the other 29 matches each time, the gain is 44 right (not 53), with 2
+more false, 8 more counted twice and 3 fewer under a partner. Of the 53, 43 come from three matches with long series. The twelve simulated matches change little: 90.2% (90.0%), 31 that
+never happened (29). A range refitted with one match left out was worse, so it stays.
 
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
