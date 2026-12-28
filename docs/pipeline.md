@@ -1225,7 +1225,14 @@ Since version 3.5 (part 10), made after the 165 misses of the fourth sealed test
 - **Over the opponents' hub in series.** A flight may come within 2.5 m (8.2 ft) of that hub (4 m otherwise) when two others of the robot within 5 s do so too, alike.
 - The open share (below) is worked out after passes in stretches shown twice, and balls already counted as scoring attempts, are dropped.
 
-Tried and left out: the same vouching for field-camera flights with a hidden start or few balls (one match left out: 16 right for 7 wrong), and for flights of
+Since version 3.6 (part 11), made after the fifth sealed test, where one robot had 11 false passes.
+
+- **A pass rises, whichever camera saw it.** A robot parked at the exit of the opponents' hub gets the scored fuel over it, and the fuel bounces off homeward, ball after
+  ball, as alike as a series of passes. Those flights start at the floor and rise 0.4 to 0.5 m (1.2 to 1.8 ft), no higher than the robot. The field camera's flights always had to
+  rise 1.3 m (4.3 ft) to be a pass; now an alliance view's have to as well. A lower one vouches for nothing. Robots that do pass from beside that hub keep their passes:
+  those rise 1.4 m (4.8 ft) or more.
+
+Tried and left out in version 3.5: the same vouching for field-camera flights with a hidden start or few balls (one match left out: 16 right for 7 wrong), and for flights of
 the alliance views that the field camera should have shown (most of the simulated false ones came from there).
 
 Tried and left out before: short field-camera flights like the robot's own passes (one match left out: 3 right for 2 wrong), and balls side by side. In the simulated
@@ -1287,6 +1294,14 @@ Version 3.5 was built on all 30 whole matches opened so far, so these are develo
 of the last sealed test alone 498 of 617 (80.7%, before 73.3%). With constants chosen on the other 29 matches each time, the gain is 44 right (not 53), with 2
 more false, 8 more counted twice and 3 fewer under a partner. Of the 53, 43 come from three matches with long series. The twelve simulated matches change little: 90.2% (90.0%), 31 that
 never happened (29). A range refitted with one match left out was worse, so it stays.
+
+The sealed test of version 3.5, on eight other whole matches (28 Dec 2026, 400 passes): 353 found and given to the right robot = 88.2% (bar 75%, held), 0.44 false ones a
+robot and match (bar 1, held), 6 under a partner, the range held for 96% of the robots. Eight of the nine bars held. Missed: no robot over 5 false. One had 11, ten of them
+fuel that fell out of the opponents' hub onto it.
+
+Version 3.6 was built on all 38 whole matches opened so far, so again these are development figures. Against 3.5 on the same input (the older Durham matches without their
+second reading) it counts 67 false ones (78) and finds 1,910 of 2,267 passes (1,911); no robot is over 5 false. Simulated: 25 that never happened (31), the rest the same.
+Lines anywhere from 0.6 to 1.5 m differ by one pass, so the height was not fitted.
 
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot

@@ -133,6 +133,35 @@ def test_a_pass_of_one_view_starts_at_its_robot():
     assert PS.join(_flights((121, 0, 0.9, 0, (8, 6), HOME)), views, src).f.tolist() == [100, 121, 140]                        # another camera saw it too
 
 
+EXIT = (float(VL.HUBS[0, 0]) - 1.9, float(VL.HUBS[0, 1]))      # where a blue robot stands at the red hub's exit to the middle
+
+
+def _there(V, z, *f, view=1, p=0.95):
+    return _flights(*[(k, 3, p, view, EXIT, V) for k in f]).assign(az=z)
+
+
+def test_fuel_falling_out_of_the_opponents_hub_is_no_pass_of_the_robot_there():
+    out, throw = ((-6.0, 0.0, 2.9), 0.0), ((-5.0, 0.0, 6.5), 0.6)                               # bounces off the robot, up to 0.43 m; thrown, up to 2.75 m
+    src, f = _at(EXIT), (100, 111, 119, 130)
+    fuel, passes = _there(*out, *f), _there(*throw, *f)
+    assert PS.can_be(fuel).all() and not PS.thrown(fuel).any() and PS.thrown(passes).all()       # it goes where a pass goes
+    assert not len(PS.join(_flights(), fuel, src))
+    assert not len(PS.join(_flights(), pd.concat([fuel, _there(*out, *f, view=0)]), src))        # nor when both views saw it
+    assert PS.join(_flights(), passes, src).f.tolist() == list(f)                                # the same robot in the same place does throw
+    assert PS.join(_flights(), pd.concat([fuel, _there(*throw, 105, 125)]), src).f.tolist() == [105, 125]
+
+
+def test_such_fuel_vouches_for_nothing(monkeypatch):
+    fuel, weak = _there((-5.5, 0.0, 3.6), 0.0, 100, 110, 120), _there((-5.0, 0.0, 4.6), 0.6, 115, p=0.6)       # alike within 2 m/s
+    assert (PS.twins(weak, fuel, PS.STREAM, PS.TWIN) >= PS.BESIDES).all() and PS.thrown(weak).all()
+    assert not len(PS.join(_flights(), pd.concat([fuel, weak]), _at(EXIT)))
+    r, found = _refused(monkeypatch)
+    low = r | {"A": np.array([8.0, 4.0, 0.0]), "V": np.array([5.5, 0.0, 4.4])}                  # up to 1 m: like the robot's passes, yet none
+    assert found(low | {"A": np.array([8.0, 4.0, 0.6])}) == [115.0] and found(low) == []
+    near = _flights(*[(10 + 30 * k, 3, 0.9, 0, (14.0, 4.0), (-6.5, 0.0, 5.5)) for k in range(3)])
+    assert PS.could_be(near).all() and not PS.could_be(near.assign(az=[0.0, 0.0, 0.6], vz=[3.6, 3.6, 5.5]))[2]       # two low ones do not bring the third nearer
+
+
 def test_the_own_wall_stops_a_long_pass():
     far = _flights((10, 0, 0.9, 0, (12.0, 4.0), HOME), (10, 0, 0.9, 0, (13.0, 4.0), HOME), (10, 3, 0.9, 0, (12.0, 4.0), HOME), (10, 3, 0.9, 0, (4.5, 4.0), (-5.5, 0.0, 5.5)))
     assert PS.can_be(far).tolist() == [True, False, False, True]                               # 2 m past it; 3 m; the wrong way; blue, 2 m past its own

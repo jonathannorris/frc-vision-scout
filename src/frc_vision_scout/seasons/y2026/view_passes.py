@@ -27,6 +27,9 @@ and at some events most of a flight with it; the alliance views see those, often
   9. What the fourth sealed test showed (version 3.5, part 10): most missed balls lie in series the counter knows already. Three counted passes of the
      robot vouch for a refused flight like them (vouched()): one that comes down past a side wall, or one of an alliance view with a hidden start or
      stretch where the field camera could hardly show it. And who throws in series over the opponents' hub may come nearer to it (could_be()).
+ 10. What the fifth sealed test showed (version 3.6, part 11): fuel that falls out of the opponents' hub onto a robot parked at its exit bounces off homeward,
+     ball after ball, as alike as a series of passes. It never rises higher than that robot. An alliance view's flight counts only when it rises as
+     high as the field camera's flights always had to (OVER, thrown()), and a lower one vouches for nothing.
 Switch: FRC_VIEW_PASSES=1; off (the default) the counter runs without this and the passes of the export stay empty.
 Afterwards, without the video: `python -m frc_vision_scout.view_passes --match <id>` adds the passes to a match counted
 before, from the kept sightings (FRC_KEEP_SIGHTINGS); the shots stay as they are. Then export the match again.
@@ -52,7 +55,7 @@ from .shots import PASS_GAIN_M
 
 ENV = "FRC_VIEW_PASSES"
 AREA = VB.FIELD                      # the field camera's window in a canonical frame
-OVER = 1.3                           # m: a pass rises at least this high
+OVER = 1.3                           # m: a pass rises at least this high, whichever camera saw it (thrown())
 FLOOR, LONGEST = 0.3, 2.1            # m, s: a flight that meets no hub is followed down to here, at most this long
 SURE_GAIN, SURE_P, SURE_N = 1.5, 0.97, 18       # m, evidence, sightings: the homeward line for a flight clearly seen
 SPARE, HUB_FAR = 1.5, 4.0            # m: a pass comes down on the field with this to spare, this far from the opponents' hub
@@ -81,7 +84,7 @@ SURE_LEAD, PAUSE = 12.0, 2.0         # chi2 the next partner fits worse (as view
 COLUMNS = ["f", "i", "al", "p", "n", "view", "ax", "ay", "az", "vx", "vy", "vz"]
 
 
-METHOD = "view_passes_v5 (version 3.5: experiment 94, part 10)"
+METHOD = "view_passes_v6 (version 3.6: experiment 94, part 11)"
 
 
 def enabled() -> bool:
@@ -201,6 +204,17 @@ def down_at(d: pd.DataFrame, z: float) -> tuple:
     return d.ax + d.vx * s, d.ay + d.vy * s, root > 0
 
 
+def top(d: pd.DataFrame) -> pd.Series:
+    """How high the flights rise (m)."""
+    return d.az - d.vz.clip(lower=0) ** 2 / (2 * VL.G)
+
+
+def thrown(d: pd.DataFrame) -> np.ndarray:
+    """Does it rise as high as a throw (OVER)? The field camera's flights all do (Pane.over). An alliance view also follows lower ones: fuel that falls out of
+    a hub and bounces off a robot parked at its exit starts at the floor and stays under that robot's top."""
+    return (top(d) >= OVER).to_numpy()
+
+
 def homeward(d: pd.DataFrame) -> np.ndarray:
     """How much nearer the own wall the flights come down (m)."""
     x = down_at(d, ON_FLOOR)[0]
@@ -222,7 +236,7 @@ def can_be(d: pd.DataFrame, field: bool = False, side: float = SPARE, hub: float
 
 def could_be(d: pd.DataFrame, field: bool = False) -> np.ndarray:
     """can_be(), or nearer the opponents' hub (HUB_ALIKE) in a series: BESIDES others of the robot go there too, alike."""
-    near = can_be(d, field, hub=HUB_ALIKE)
+    near = can_be(d, field, hub=HUB_ALIKE) & thrown(d)
     return can_be(d, field) | near & (twins(d, d[near], BUSY, ALIKE) > BESIDES)
 
 
@@ -331,6 +345,7 @@ def join(field: pd.DataFrame, views: pd.DataFrame, src: "VL.Sources | None" = No
     two, other = left[0].loc[r].reset_index(drop=True), left[1].loc[c].reset_index(drop=True)
     two = two.where(two.p >= other.p, other)
     one = pd.concat([left[0].drop(index=r), left[1].drop(index=c)], ignore_index=True)
+    two, one = (x[thrown(x)].reset_index(drop=True) for x in (two, one))      # (after the pairing: a low flight still takes its own ball out)
     if src is not None and len(one):
         one = one[~(off_robot(one, src) > AT_ROBOT)].reset_index(drop=True)
     if pic is not None and len(one):
@@ -408,7 +423,7 @@ def vouched(c: "Weighed", v: "Weighed", sure: pd.DataFrame) -> pd.DataFrame:
         any_p = d.assign(p=1.0)
         inside = can_be(any_p)
         like = np.where(inside, twins(d, sure, BUSY, ALIKE), twins(d, sure, BUSY, ALIKE_OUT)) >= VOUCHERS
-        d = d[like & can_be(any_p, side=np.inf) & (d.n >= VOUCHED_N).to_numpy() & (w is v or ~inside)]
+        d = d[like & can_be(any_p, side=np.inf) & thrown(d) & (d.n >= VOUCHED_N).to_numpy() & (w is v or ~inside)]
         d = d[off_robot(d, src) <= AT_ROBOT]
         d = d[shown(field, d) <= SHOWN] if w is v else d
         keep = []
@@ -438,7 +453,7 @@ def burst(d: pd.DataFrame) -> np.ndarray:
     """Is it no hop? A ball that hops on the floor or in a robot, or bounces after somebody's pass, rises little and comes alone or unlike the others."""
     f, i, V = d.f.to_numpy(float), d.i.to_numpy(), d[["vx", "vy", "vz"]].to_numpy(float)
     like = (abs(f[:, None] - f) <= STREAM * VL.fps()) & (i[:, None] == i) & (np.linalg.norm(V[:, None] - V, axis=2) <= ALIKE)
-    return (d.az - d.vz.clip(lower=0) ** 2 / (2 * VL.G) >= LOW_TOP).to_numpy() | (like.sum(1) > BESIDES)
+    return (top(d) >= LOW_TOP).to_numpy() | (like.sum(1) > BESIDES)
 
 
 def settle(d: pd.DataFrame) -> pd.DataFrame:
