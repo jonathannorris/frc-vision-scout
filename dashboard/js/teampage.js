@@ -17,7 +17,7 @@ import { loadIcons, iconHtml } from "./teamicons.js";
 const $ = (id) => document.getElementById(id);
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 // one decimal first, as in season.json, so an average made here and the one stored there read the same
-const num = (x, v = Math.round(x * 10) / 10) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
+export const num = (x, v = Math.round(x * 10) / 10) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
 const TABS = [["scouting", "Scouting", ""], ["auto", "Autos", "/auto"], ["matches", "Matches", "/matches"]];
 const NO_DISTRICT = ["Regionals", "Other events"], isChamps = (ek) => /^\d{4}[a-z]{2}s?cmp\d?$|^\d{4}cancmp$/.test(ek);
 export const tabOf = (t) => (t === "auto" || t === "matches" ? t : "scouting"); // "compare", an old tab, opens Scouting
@@ -25,7 +25,7 @@ export const tabOf = (t) => (t === "auto" || t === "matches" ? t : "scouting"); 
 export function teamHeader(app, team, tab) {
   const has = !!app.index.teams[team], info = teamInfo(team) || {}, nick = nickname(team), base = `/team/${encodeURIComponent(team)}`;
   const where = [info.city, info.state_prov, info.country].filter(Boolean).join(", ");
-  $("teamHead").innerHTML = `
+  $("teamHead").innerHTML = `${has ? `<a class="cmp-link" href="/compare/${encodeURIComponent(team)}">Compare</a>` : ""}
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
     <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}</div>
     ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages")}`;
@@ -230,7 +230,10 @@ export function byStart(autos) {
   return [...m].map(([lane, list]) => { const f = list.map((a) => a.fuel).filter((v) => v !== null); return { lane, name: LANES[lane], list, fuel: f.length ? mean(f) : null }; }).sort((a, b) => b.list.length - a.list.length);
 }
 // the tracked autos of some matches, with the match's file of each
-const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
+export const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
+// { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)
+export function defenceCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
+export function defendedCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => fin(x.defd_s)); return { d: g.filter(C.wasDefended).length, n: g.length }; }
 // ------------------------------------------------------------------ the page
 export class TeamView {
   constructor(app) {
@@ -300,8 +303,8 @@ export class TeamView {
     if (groups.length) compare(this.group);
   }
 
-  wasDefended(evs) { const g = evs.flatMap((e) => e.games).filter((x) => fin(x.defd_s)); return { d: g.filter(C.wasDefended).length, n: g.length }; }
-  defence(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
+  wasDefended(evs) { return defendedCount(evs); }
+  defence(evs) { return defenceCount(evs); }
 
   // the event the maps and the autos are of: one choice for both tabs
   eventSeg(has) {

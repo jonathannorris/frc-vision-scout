@@ -260,6 +260,8 @@ export function matchHeaderBonus(meta) {
   }
 }
 
+// the match's six teams on the Compare page
+const compareLink = (row) => { const [r, b] = ["red", "blue"].map((a) => allianceOf(row, a).filter((x) => x.team).map((x) => encodeURIComponent(x.team)).join(",")); return r && b ? `<a class="cmp-link" href="/compare/${r}/${b}">Compare</a>` : ""; };
 export function matchHeader(app, id, tab) {
   const m = app.matchById.get(id), el = $("matchHead");
   if (!m) { el.innerHTML = ""; return; }
@@ -277,7 +279,7 @@ export function matchHeader(app, id, tab) {
   const result = !o ? `<span class="dim">no official result here</span>` : !isPlayed ? `<span class="dim">not played</span>` : o.winner ? "" : `<b>Tie</b>`;
   const pn = (r, dir) => r ? `<a class="pn" href="/match/${encodeURIComponent(r.t.id)}${tab !== "play" ? `/${tab}` : ""}" rel="${dir}" title="${dir === "prev" ? "Previous" : "Next"} tracked match at this event">${dir === "prev" ? "‹ " : ""}<span class="pn-l">${esc(r.label)}</span>${dir === "next" ? " ›" : ""}</a>`
     : `<span class="pn off">${dir === "prev" ? "‹ first" : "last ›"}</span>`;
-  el.innerHTML = `
+  el.innerHTML = `${compareLink(row)}
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span>${ek ? `<a href="/event/${encodeURIComponent(ek)}">${esc(eventName(ek, true))}</a><span aria-hidden="true">›</span>` : ""}<span>${esc(label)}</span></nav>
     <div class="mh-grid">
       <div class="mh-title"><h1>${esc(label)}</h1>${m.tba_match_key ? `<span class="mh-tba" title="This match on The Blue Alliance">${matchKeyLink(m.tba_match_key, "TBA")}</span>` : ""}

@@ -18,8 +18,8 @@ test("the form the sitemap protocol asks for", () => {
 });
 
 test("one address for each page, and the app knows it", () => {
-  assert.deepEqual(paths.slice(0, 4), ["/", "/events", "/teams", "/data"]);
-  for (const p of paths.slice(4)) {
+  assert.deepEqual(paths.slice(0, 5), ["/", "/events", "/teams", "/compare", "/data"]);
+  for (const p of paths.slice(5)) {
     assert.ok(isAppPath(p), p);
     assert.match(p, /^\/(event\/\d{4}[a-z0-9]+|team\/\d{1,5}[A-Z]?|match\/\d{4}[a-z0-9]+_(qm\d+|(sf|f)\d+m\d+))$/);
   }

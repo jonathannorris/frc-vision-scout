@@ -17,7 +17,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   each group repeats its rules. To refuse training, set `Disallow: /` in the training group and change to `ai-train=no` in all three
   Content-Signal lines; the signal alone is not enough, because ClaudeBot follows the rule that names it. The test and the
   file's comment change with it.
-- **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Data, and each event, team and
+- **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Compare (without teams), Data, and each event, team and
   match in `data/index.json`, one address each (no tabs, not `/training`, never `/review/`). `landing_bake.py` writes it on
   every run, so commit it together with `index.html` and `teams.json`; an event or match that is taken out leaves the list the same
   way. `python3 dashboard/sitemap.py` writes only this file. A test compares its counts with the ones on the homepage.
@@ -27,7 +27,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   `img/landing/`. It follows the same security policy as the app and loads nothing from another host.
 - **`app.html` is the app** (everything in "Site structure" below). Each of its pages has a plain address (`/events`,
   `/match/2026onwat_f1m2/play`, `/team/610`) since 22 Dec 2026. The server answers every address whose first word is
-  `events`, `event`, `match`, `teams`, `team` or `training` with `app.html`, and `js/route.js` shows the page (History
+  `events`, `event`, `match`, `teams`, `team`, `compare` or `training` with `app.html`, and `js/route.js` shows the page (History
   API). That list is in three places that must agree: `PAGES` in `js/route.js`, `APP_PAGES` in `server.py` (a test
   compares the two) and the hosted site's routing in `hosting/`. Because an address can have several parts, everything
   the app loads is asked for from the root (`/data/...`, `/js/...`). Its name link in the top bar goes to the landing
@@ -100,6 +100,7 @@ In the results of both searches a championship starts with its region ("ONT Prov
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
 | an event, team or match that is not here, or an unknown address | `js/missing.js`: a small animated picture of the field (the tracking box looks everywhere, the robot is always just behind it; still with reduced motion), a search button and all events. For an address outside the list of pages the host must send `app.html` (with status 404); `server.py` answers those with a plain 404 | nothing more |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
+| `/compare[/<red>[/<blue>]]` | Compare: up to three teams a side, split by commas (`/compare/610/1114`, `/compare/610,1114`; `-` is an empty red side). Opened by "Compare" on a team's page and on a match's | `season.json`, `season_matches.json`; near the end of the page the `meta.json` of one event per team |
 | `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
@@ -175,6 +176,12 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.
   - **Matches** (official): season record and EPA, then per event the rank, playoff result, EPA (or OPR for fuel) and every
     match with the team outlined, its W or L and the bonus ranking points. A team with no tracked match has this tab only.
+- **Compare** (`js/comparepage.js`, 27 Dec 2026): two sides with the site's team search, then a row per measure with a bar per team on one
+  scale (the three zones share theirs), the highest in yellow. The numbers are the team page's own: season averages from `season.json`,
+  `defenceCount` and `defendedCount` in `js/teampage.js`, and the sentence about the usual start from `eventWords`, for the event the team page
+  opens on. `tests/dashboard/compare_page.test.mjs` compares them with the team page's functions on the real files. A side of three gets
+  the sum of its fuel, worded as an estimate and never as a prediction. Teams under 8 matches are named above the rows; unknown and
+  repeated teams in the address are left out and named. Every change of a side is a new address, so Back undoes it.
 
 ## Training data: robot photos (`/training`)
 
@@ -908,6 +915,7 @@ dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
+dashboard/js/comparepage.js           the Compare page: up to three teams against three
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
 dashboard/js/touch.js                 timeline pointer handling (mouse and touch), tap-to-show tooltips
 dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,

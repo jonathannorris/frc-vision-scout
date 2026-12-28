@@ -7,6 +7,7 @@
 //                                   /match/<match>/auto?team=610 opens with that team's robot picked
 //   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
+//   /compare[/<red>[/<blue>]]        up to three teams a side, split by commas (js/comparepage.js)
 //   anything else, and an event, team or match that is not here: js/missing.js
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
@@ -26,6 +27,7 @@ import { showMissing } from "./missing.js";
 import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
+import { CompareView } from "./comparepage.js";
 import { loadTba, nickSpan, officialResult, teamInfo, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
 import { FieldView } from "./field3d.js";
@@ -33,10 +35,10 @@ import { FieldView } from "./field3d.js";
 const $ = (id) => document.getElementById(id);
 // view -> the section that shows it; the header shown above it; the top-bar tab that is lit
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
-const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training", data: "data", missing: "missing" };
+const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", compare: "compare", training: "training", data: "data", missing: "missing" };
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
 const APP_PAGES = [...PAGES, ...EXACT_PAGES];
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams" };
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", compare: "teams" };
 
 class App {
   constructor() {
@@ -71,6 +73,7 @@ class App {
     this.teamView = new TeamView(this);
     this.teamList = new TeamListView(this);
     this.search = new Search(this);
+    this.compare = new CompareView(this);
     this.training = new TrainingView(this);
     this.dataView = new DataView(this);
     installTapTips();
@@ -116,7 +119,8 @@ class App {
         const frame = /^\d{1,6}$/.test(at || "") ? +at : null;
         const team = new URLSearchParams(location.search).get("team"); // /match/<id>/auto?team=610
         await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame, team));
-      } else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
+      } else if (page === "compare") await this.page("compare", "", () => this.showCompare(arg, tab));
+      else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
       else if (page === "data") await this.page("data", "", () => this.showData());
       else if (!page || page === "app" || page === "app.html") { go("/events", { replace: true }); return; } // app.html by its own name
       else this.showMissing("page", ""); // no page of ours: the host sends app.html for these too
@@ -161,6 +165,7 @@ class App {
   }
   async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
   async showData() { this.setView("data"); document.title = "Data · FRC Vision Scout"; await this.dataView.show(); }
+  async showCompare(red, blue) { this.setView("compare"); document.title = "Compare teams · FRC Vision Scout"; await this.compare.show(red, blue); }
   async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Vision Scout"; await this.training.show(ek); }
 
   async showTeamPage(team, tab) {
