@@ -283,18 +283,24 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
         al_unsure = [e for e in unsure.get(al, []) if int(e["team"]) in {int(t) for t in teams[al]} - set(al_listed)]
         before = r
         if al_unsure:
-            drove = all(e.get("drove") is True for e in al_unsure)
-            dt, e, rule = sorted({int(e["team"]) for e in al_unsure}), al_unsure[0], r["cleared"]["rule_alone"] if "cleared" in r else r["decision"]
+            dt, rule = sorted({int(e["team"]) for e in al_unsure}), r["cleared"]["rule_alone"] if "cleared" in r else r["decision"]
+
+            def page(e):
+                return e.get("page_note") or (
+                    "On the field, but out of the camera's sight for most of the match. Its numbers are left out." if e.get("drove") is True else
+                    f"May not have played: a look at the video could not settle it (checked by {e.get('checked_by') or 'a Claude agent'}). Its numbers are left out.")
+
+            def entry(e):
+                return (f"possible_no_show: {int(e['team'])} listed as {'on the field, driving but mostly out of sight,' if e.get('drove') is True else 'doubtful'} in {LIST_FILE} (checked by "
+                        f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, {e.get('date') or 'no date'}; "
+                        f"{e.get('confirmation') or 'not confirmed by a person'}{'; ' + e['note'] if e.get('note') else ''}); "
+                        f"the rule alone gives '{rule}'")
             r = {"decision": "flag", "absent_team": None, "basis": "checked_doubtful", "evidence": ev, "doubtful_teams": dt,
-                 "note": e.get("page_note") or ("On the field, but out of the camera's sight for most of the match. Its numbers are left out." if drove else
-                                                f"May not have played: a look at the video could not settle it (checked by "
-                                                f"{e.get('checked_by') or 'a Claude agent'}). Its numbers are left out."),
-                 "reason": (f"possible_no_show: {', '.join(map(str, dt))} listed as {'on the field, driving but mostly out of sight,' if drove else 'doubtful'} in {LIST_FILE} (checked by "
-                            f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, {e.get('date') or 'no date'}; "
-                            f"{e.get('confirmation') or 'not confirmed by a person'}{'; ' + e['note'] if e.get('note') else ''}); "
-                            f"the rule alone gives '{rule}'")}
+                 "note": page(al_unsure[0]), "reason": entry(al_unsure[0])}
+            if len(al_unsure) > 1:      # two robots, two stories (2026mabos qm45): each its own
+                r["doubt_each"] = {int(e["team"]): {"note": page(e), "reason": entry(e)} for e in al_unsure}
         if al_listed:   # the list wins; the rule's own outcome is kept in the reason for the record
-            open_too = {"teams": r["doubtful_teams"], "note": r["note"], "reason": r["reason"]} if al_unsure else None
+            open_too = {"teams": r["doubtful_teams"], "note": r["note"], "reason": r["reason"], "each": r.get("doubt_each")} if al_unsure else None
             r = before
             rule = r["decision"]
             names = {**out_of_sight, **listed}

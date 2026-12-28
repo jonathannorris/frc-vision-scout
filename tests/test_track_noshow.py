@@ -273,6 +273,20 @@ def test_a_hidden_robot_that_drove_keeps_its_track_and_its_partners_their_number
     assert list(absent_teams(r)) == [222] and r["basis"] == "checked_hidden" and r["doubt"]["teams"] == [333]
 
 
+def test_two_robots_out_of_sight_in_one_alliance_each_keep_their_own_story():
+    """2026mabos qm45: the page told 5459's story for 5735 too."""
+    shares = {111: 0.8, 222: 0.3, 333: 0.3, 444: 0.9, 555: 0.9, 666: 0.9}
+    a = {"team": 333, "alliance": "red", "hidden": True, "drove": True, "page_note": "On the field, drove until 0:55.", "note": "at the bump"}
+    b = {"team": 222, "alliance": "red", "hidden": True, "drove": True, "page_note": "On the field, drove until 0:46.", "note": "at the trench"}
+    r = decide(_presence(0.3), TEAMS, {111, 222, 333, 444, 555, 666}, shares, unsure={"red": [a, b]})["red"]
+    assert r["doubtful_teams"] == [222, 333] and r["note"] == a["page_note"]
+    assert {t: x["note"] for t, x in r["doubt_each"].items()} == {333: a["page_note"], 222: b["page_note"]}
+    assert "at the trench" in r["doubt_each"][222]["reason"] and "at the bump" not in r["doubt_each"][222]["reason"]
+    assert all(x["reason"].startswith("possible_no_show") for x in r["doubt_each"].values())
+    one = decide(_presence(0.3), TEAMS, {111, 222, 333, 444, 555, 666}, shares, unsure={"red": [a]})["red"]
+    assert "doubt_each" not in one
+
+
 def test_an_unknown_word_in_the_checked_list_is_an_error(tmp_path):
     f = tmp_path / "no_show_checks.json"
     good = {"_doc": "x", "absent": [{"team": 1, "alliance": "red", "checked_by": "a", "date": "d", "method": "m", "confirmation": "c", "page_note": "p", "note": "n"}],
