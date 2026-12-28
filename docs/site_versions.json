@@ -24,6 +24,7 @@
     {"name": "UNH", "region": "New England", "events": ["2026nhdur"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Hartford", "region": "New England", "events": ["2026cthar"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Minnesota 10,000 Lakes", "region": "Minnesota", "events": ["2026mnmi"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
+    {"name": "St. Louis", "region": "Missouri", "events": ["2026mosl"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Ankara", "region": "Türkiye", "events": ["2026tuak"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Apollo", "region": "Texas", "events": ["2026txcmp2"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "Aptiv", "region": "Michigan", "events": ["2026micmp4"], "detector": "v4", "scoring": "two-way", "reader": "small"},
