@@ -31,6 +31,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 
+import bar_clean  # noqa: E402
 import field_model as FM  # noqa: E402
 import contact_sim as CS  # noqa: E402
 import fuel_sim as FS
@@ -525,6 +526,7 @@ def main():
                     help="use the named outlets, independent turret feeds and wide volleys in each profile with --aimed-fuel")
     ap.add_argument("--precise-flight-truth", action="store_true",
                     help="keep team shooter ball positions at motion key precision for later camera refits")
+    ap.add_argument("--raw-bar", action="store_true", help="keep the real bar's misread moments in the simulated score")
     ap.add_argument("--sim-targets", action="store_true",
                     help="advance the recorded fuel targets when the simulated fuel reaches each threshold")
     ap.add_argument("--sync-wall-clock", action="store_true",
@@ -1116,6 +1118,9 @@ def main():
             playoff_overlay(a.match, meta, overlay)
         if scoring is not None:                      # the bars count the simulated balls, not the real match's
             overlay["read"] = SP.bar_read(overlay.get("read"), shot_info)
+            if not a.raw_bar:                        # digits misread for a moment would show as jumps of the score
+                overlay["read"], left_out = bar_clean.clean(overlay["read"], overlay["events"]["match_end"])
+                print("score bar: misread moments left out:", left_out)
             overlay["fuel_from"] = "simulated"
             if a.sim_targets:
                 for al in ("red", "blue"):
