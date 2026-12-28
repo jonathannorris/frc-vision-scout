@@ -18,6 +18,7 @@
     {"name": "Rocket City", "region": "Alabama", "events": ["2026alhu"], "detector": "houston", "scoring": "two-way", "reader": "small"},
     {"name": "Green Country", "region": "Oklahoma", "events": ["2026oktu"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
     {"name": "New York Tech Valley", "region": "New York", "events": ["2026nytr"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
+    {"name": "Haliç", "region": "Türkiye", "events": ["2026tuhc"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "Apollo", "region": "Texas", "events": ["2026txcmp2"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "Aptiv", "region": "Michigan", "events": ["2026micmp4"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "DTE Energy Foundation", "region": "Michigan", "events": ["2026micmp1"], "detector": "v4", "scoring": "two-way", "reader": "small"},
