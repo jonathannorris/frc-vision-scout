@@ -22,4 +22,5 @@ test("a press opens the player in the page; with a key held the link stays a lin
 test("the simulated match is linked under the video and says that it is simulated", () => {
   const p = html.match(/<p class="film-sim">.*?<\/p>/s)[0];
   assert.match(p, /href="https:\/\/youtu\.be\/[\w-]{11}"/); assert.match(p, /simulated/); assert.match(p, /made up/);
+  assert.ok(html.indexOf(p) > html.indexOf('id="filmBox"'), "after the player: above it, the line reads as if it described that video");
 });
