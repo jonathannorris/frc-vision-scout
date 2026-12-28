@@ -31,7 +31,7 @@ test("a video of a play that was replayed: said, not compared", () => {
 test("the result screen in the video: used where the pipeline used it, and said", () => {
   const S = (red, blue) => ({ ...meta(210, 240), results_screen: { red, blue } }), ok = (n) => ({ auto: 20, teleop: n - 20, bar: n - 9, added: 9 });
   assert.deepEqual(matchCounts(S(ok(219), ok(249))).map((x) => [x.ours, x.screen]), [[219, true], [249, true]]);
-  assert.match(countsHtml(S(ok(219), ok(249))), /read from the result screen/); assert.doesNotMatch(countsHtml(S(ok(219), ok(249))), /buzzer/);
+  assert.match(countsHtml(S(ok(219), ok(249))), /same as the official count\. They are read from the result screen/); assert.doesNotMatch(countsHtml(S(ok(219), ok(249))), /<table|<h2/, "short when both agree"); assert.match(countsHtml(S(ok(219), ok(250))), /<table[\s\S]*read from the result screen/); assert.doesNotMatch(countsHtml(S(ok(219), ok(249))), /buzzer/);
   assert.deepEqual(ourCount(S(ok(219), { ...ok(400), why: "too many" }), "blue"), { n: 240, screen: false });
   assert.match(countsHtml(S(ok(219), { ...ok(400), why: "too many" })), /stops at the buzzer/);
   assert.deepEqual(ourCount({ ...meta(210, 240), results_screen: { why: "no results screen in the video" } }, "red"), { n: 210, screen: false });

@@ -153,6 +153,9 @@ export function robotRows(index, figs, ek = "", events = TBA.events) {
 export function teamRows(season, ek = "", name = nickname) {
   return Object.entries(season.teams).map(([team, t]) => ({ team, name: name(team) || "", s: ek ? (t.events || {})[ek] : t.season })).filter((r) => r.s && r.s.n).sort((a, b) => a.team - b.team);
 }
+// the team averages as a file, for this page and the Teams page
+export const teamsFile = (ek = "") => `frc-vision-scout-teams-${ek || "2026-season"}.csv`;
+export const teamsCsv = (teams) => toCsv(...table(TEAM_COLUMNS, teams));
 // a row per robot per video frame of one match, from its two files
 export function positionRows(meta, fr) {
   const start = (meta.events || {}).match_start ?? fr.tracks_f0, fps = meta.fps, h = fr.headings, out = [], phase = (fr.overlay || {}).phase || [];
@@ -194,7 +197,7 @@ export function zipState(zip, matches) {
   const newest = matches.reduce((a, m) => (m.exported_at > a ? m.exported_at : a), "");
   return { url: `/data/downloads/${encodeURIComponent(zip.file)}?v=${encodeURIComponent(zip.version)}`, mb: Math.max(1, Math.round(zip.bytes / 1e6)), matches: zip.matches, old: zip.matches !== matches.length || zip.newest !== newest };
 }
-function save(name, text) {
+export function save(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -321,11 +324,11 @@ export class DataView {
 
   sheets() {
     const ek = $("dtEvent").value, tag = ek || "2026-season", robots = robotRows(this.app.index, this.figs, ek), teams = teamRows(this.season, ek);
-    const csv = [toCsv(...table(ROBOT_COLUMNS, robots)), toCsv(...table(TEAM_COLUMNS, teams))], [a, b] = csv.map((t) => sizeOf(t.length));
+    const csv = [toCsv(...table(ROBOT_COLUMNS, robots)), teamsCsv(teams)], [a, b] = csv.map((t) => sizeOf(t.length));
     $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots.length)} rows, ${a}: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
       + item("Team averages", `${plural(teams.length, "team")}, ${b}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
     $("dtRobots").onclick = () => save(`frc-vision-scout-robots-${tag}.csv`, csv[0]);
-    $("dtTeams").onclick = () => save(`frc-vision-scout-teams-${tag}.csv`, csv[1]);
+    $("dtTeams").onclick = () => save(teamsFile(ek), csv[1]);
     const [head, rows] = table(ROBOT_COLUMNS, robots.slice(0, 6));
     $("dtPeek").innerHTML = `<table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === "number" ? ` class="n"` : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }

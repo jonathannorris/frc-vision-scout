@@ -4,7 +4,7 @@
 // new address here and in front-door.js, without a history entry.
 
 // the first word of every address that is a page of the app; the same list is in server.py (APP_PAGES) and hosting/
-export const PAGES = ["events", "event", "match", "teams", "team", "training"];
+export const PAGES = ["events", "event", "match", "teams", "team", "compare", "training"];
 // pages at one address only, with nothing under it: /data is the Data page, /data/... are the data files (EXACT_PAGES in server.py)
 export const EXACT_PAGES = ["data"];
 export const isAppPath = (path) => PAGES.includes(path.split("/")[1]) || EXACT_PAGES.includes(path.slice(1));
@@ -33,6 +33,9 @@ export function go(path, { replace = false } = {}) {
   shown = here();
   return onRoute();
 }
+
+// another address for the page as it stands (a choice made on it): no history entry, and nothing is built again
+export function setAddress(path) { history.replaceState(null, "", path); shown = here(); }
 
 // `show` is called for every address: following a link inside the app, Back and Forward
 export function startRouting(show) {

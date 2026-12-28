@@ -38,15 +38,32 @@ export function barHtml(v, range, full) {
   const x = (q) => ((q / (full || 1)) * 100).toFixed(1), [lo, hi] = range || [];
   return `<span class="eb-bar"><i style="width:${v && full ? Math.max(1.5, +x(v)) : 0}%"></i>${fin(lo) && hi > lo ? `<u style="left:${x(lo)}%;width:${x(hi - lo)}%" title="could be ${lo} to ${hi}"></u>` : ""}</span>`;
 }
+// the row under an alliance's robots: all its fuel, and what of it no robot in the rows above has, so that the rows add up to it.
+// null without a count (an older export)
+export function allianceTotal(meta, a) {
+  const r = (meta.tables.alliance_fuel || []).find((x) => x.alliance === a && x.period === "total");
+  if (!r) return null;
+  const n = r.counter_balls, mine = SLOTS.filter((s) => meta.robots[s].alliance === a && !isAbsent(meta, s) && !isDoubtful(meta, s));
+  if (!fin(n)) return { n: null, why: "Not known" };
+  if (mine.length && mine.every((s) => !fin((scoutRow(meta, s) || {}).total_fuel_est))) return { n, why: "Not known which robot scored how much" };
+  const parts = [["robot left out", r.robots_in_doubt], ["human player", r.human_player], ["not known", r.unattributed]].filter(([, v]) => v > 0).map(([name, v]) => `<span class="nb">${name} ${v}</span>`);
+  return { n, why: parts.length ? `with ${parts.join(", ")}` : "" };
+}
+function totalHtml(meta, a) {
+  const t = allianceTotal(meta, a);
+  return t ? `<div class="r tot ${a}"><b class="tm"><span class="sr">${a === "red" ? "Red" : "Blue"} alliance, </span>Total</b><b class="c"><span class="sr">Fuel </span>${t.n ?? "–"}</b><span class="why">${t.why}</span></div>` : "";
+}
+// narrower columns for the seconds of defence; on a phone no distance, and no passes when all seven columns are there (both are under "All numbers")
+const widths = (cols) => cols.map(([k]) => `minmax(0,${k === "def" || k === "defd" ? 0.78 : 1}fr)`).join(" ");
 export function compareHtml(meta, figs, sel) {
   const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]), has = (k) => rows.some(([, n]) => n && n[k] !== null), COLS = ALL.filter(([k]) => (k !== "att" && k !== "pass" && k !== "defd") || has(k));
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
   // the fuel columns are drawn to the highest any estimate could be, so every range fits
   const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
-  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}${COLS.length > 6 ? " most" : ""}" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span${k === "ft" || k === "pass" ? ` class="k-${k}"` : ""}>${name}</span>`).join("")}</div>
-    ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
+  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}${COLS.length > 6 ? " most" : ""}" style="--cols:${widths(COLS)};--cols-s:${widths(COLS.filter(([k]) => !(COLS.length > 5 && k === "ft") && !(COLS.length > 6 && k === "pass")))}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span class="k-${k}">${name}</span>`).join("")}</div>
+    ${rows.map(([s, n], i) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
       ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" || k === "pass" ? ` k-${k}` : ""}${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
-      : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : doubtShort(meta, s)}</span>`}</button>`).join("")}</div>`;
+      : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : doubtShort(meta, s)}</span>`}</button>${i % 3 === 2 ? totalHtml(meta, meta.robots[s].alliance) : ""}`).join("")}</div>`;
 }
 // what the reader of the table has to know, only about the columns that are there
 export function compareNote(meta, figs) {
