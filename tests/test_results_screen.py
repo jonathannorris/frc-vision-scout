@@ -96,6 +96,27 @@ def test_names(line, match, right):
     assert RS.names(head(np.full((1080, 1920, 3), 25, np.uint8), *line)[y0:y1, x0:x1], match) is right
 
 
+def test_the_turkish_screen():
+    """2026tuhc and 2026tuis5: "UZAKTAN KONTROL" is wider than "TELEOP", and a slash stands for "of"."""
+    f = np.zeros((1080, 1920, 3), np.uint8)
+    f[:] = screen(L, R, line=())
+    cv2.rectangle(f, (773, 496), (1148, 520), (40, 40, 40), -1)
+
+    def line(number, total):
+        g = f.copy()
+        x = _write(g, "head", number, _letters(g, 8, 700) + 14, *RS.HEAD[:2], dark=False) + 12
+        cv2.line(g, (x, 60), (x + 8, 24), (255, 255, 255), 3)
+        _write(g, "head", total, x + 8 + 14, *RS.HEAD[:2], dark=False)
+        return g
+
+    assert RS.sides(f) == ("red", "blue")
+    for n, total in (("1", "60"), ("11", "51"), ("20", "124")):
+        r = RS.read(line(n, total), f"2026tuhc_qm{n}")
+        assert r["named"] and r["red"]["score"] == L[0]
+        assert not RS.read(line(n, total), "2026tuhc_qm7")["named"]
+    assert not RS.read(line("52", "51"), "2026tuhc_qm52")["named"]
+
+
 def test_agrees_with_the_bar():
     r = RS.read(screen(L, R), "2026onxyz_qm20")
     assert RS.agrees(r, {"red": (51, 290), "blue": (19, 157)}) == ""

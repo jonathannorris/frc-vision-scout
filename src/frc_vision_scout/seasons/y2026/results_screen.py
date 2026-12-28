@@ -38,6 +38,7 @@ SCORE = (186, 308)
 HEAD = (16, 66, 600, 1610)            # y0, y1, x0, x1 of the line that names the match
 WHITE, GREY = ((395, 408), (447, 460), (556, 569), (609, 622)), ((338, 349), (500, 511), (660, 671))
 CLEAR = ((760, 860), (1060, 1160))    # columns without text in the rows
+BESIDE = ((750, 768), (1152, 1170))   # the same in the grey rows: Turkey's screen has "UZAKTAN KONTROL" (773 to 1148) where the others have "TELEOP"
 _templates: dict = {}
 
 
@@ -50,13 +51,13 @@ def sides(frame: np.ndarray) -> tuple[str, str] | None:
     if frame.shape[:2] != (1080, 1920):
         return None
     f = frame.astype(np.int16)
-    for x0, x1 in CLEAR:
+    for (x0, x1), (g0, g1) in zip(CLEAR, BESIDE):
         for y0, y1 in WHITE:
             q = f[y0:y1, x0:x1].reshape(-1, 3)
             if q.min(1).mean() < 236 or q.std(0).max() > 9:
                 return None
         for y0, y1 in GREY:
-            q = f[y0:y1, x0:x1].reshape(-1, 3).mean(0)
+            q = f[y0:y1, g0:g1].reshape(-1, 3).mean(0)
             if not (195 < q.min() and q.max() < 238 and q.max() - q.min() < 14):
                 return None
     out = []
@@ -105,7 +106,7 @@ def head_glyphs(img: np.ndarray) -> tuple[list, list[int]]:
 
 def names(img: np.ndarray, match_id: str) -> bool:
     """whether the line names this match: "Qualification 20 of 50", "Upper Bracket - Round 1 - Match 2", "Final 1", "Einstein Final 1",
-    "Final Tiebreaker". A space is 11 to
+    "Final Tiebreaker", in Turkey "Sıralama 20 / 50", "Alt Kademe - 2. Tur - Maç 5". A space is 11 to
     17 px, two ones stand up to 12 apart: so the glyphs are counted, not cut into words."""
     m = re.fullmatch(r"\d{4}[a-z0-9]+_(qm|sf|f)(\d+)(?:m(\d+))?", match_id)
     g, gap = head_glyphs(img)
@@ -121,10 +122,12 @@ def names(img: np.ndarray, match_id: str) -> bool:
     if level == "qm":
         a = wide[0] if wide else len(g)
         rest, w = g[a:], gap[a:]
-        if not k + 4 <= len(rest) <= k + 5 or not says(rest[:k], m[2]) or min(w[k - 1], w[k + 1]) < 11:
-            return False
-        s, worst = _digits(rest[k + 2:], img.shape[0], "head")                 # of how many
-        return worst <= REJECT and int(s) >= int(m[2])
+        for n in (2, 1):                                                       # "20 of 50", in Turkey "20 / 50"
+            if k + n + 2 <= len(rest) <= k + n + 3 and says(rest[:k], m[2]) and min(w[k - 1], w[k + n - 1]) >= 11:
+                s, worst = _digits(rest[k + n:], img.shape[0], "head")         # of how many
+                if worst <= REJECT and int(s) >= int(m[2]):
+                    return True
+        return False
     if level == "sf":
         return len(wide) >= 5 and gap[-k] >= 13 and says(g[-k:], m[2])
     if len(wide) not in (1, 2):                                                # "Einstein Final 1"
