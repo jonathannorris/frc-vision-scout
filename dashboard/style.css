@@ -883,6 +883,10 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ec-seg { display: flex; gap: 2px; width: fit-content; max-width: 100%; margin: 0 0 10px; padding: 2px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-radius: 8px; }
 .ec-seg button { flex: none; padding: 5px 11px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font-size: 13px; cursor: pointer; }
 .ec-seg button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.ec-seg { scroll-padding-inline: 40px; } .ec-seg:not(:has(> :nth-child(5))) { flex-wrap: wrap; } /* four choices or fewer: a second line instead of scrolling */
+/* a sideways scroller fades at the edge that has more (js/scrollcue.js) */
+.cue-l, .cue-r { --cl: 0px; --cr: 0px; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--cl), #000 calc(100% - var(--cr)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--cl), #000 calc(100% - var(--cr)), transparent); }
+.cue-l { --cl: 44px; } .cue-r { --cr: 44px; }
 .ec-rows .r { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 3.4rem; align-items: center; gap: 12px; min-height: 26px; color: var(--text); text-decoration: none; font-size: 13.5px; }
 .ec-rows a.r:hover { background: var(--surface); }
 .ec-rows .t { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-variant-numeric: tabular-nums; } .ec-rows .t b { font-weight: 600; min-width: 2.9em; }
