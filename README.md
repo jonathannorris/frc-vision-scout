@@ -15,8 +15,7 @@ score, and roughly how much fuel it scored.
 > **The numbers are estimates.** Fuel per robot comes with a low and a high, and some team numbers are wrong. Read the
 > [status and limits](#status-and-limits) before you rely on them.
 >
-> **This is a young project that changes often.** Data formats and code can change without notice. It is built and measured on
-> the 2026 game only, and has never run live at an event. The scoring part has to be built again for 2027.
+> **This is a young project that changes often.** Data formats and code can change without notice.
 >
 > **All of the code was written by AI,** with a person deciding what to build and checking the results.
 
