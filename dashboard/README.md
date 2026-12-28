@@ -768,7 +768,7 @@ Units: speeds are shown in ft/s and distances in feet everywhere in the page; th
 ### Keys
 
 Space/K play-pause · ←/→ or ,/. one frame · Shift+←/→ 1 s · J/L 5 s · PgUp/PgDn previous/next phase or shift
-start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previous/next 5 s mark) · [ ] speed · 1-6 select the robots in button order (red 1-3, blue 1-3) · Esc/0 clear · T N S layers
+start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previous/next 5 s mark) · [ ] speed · 1-6 select the robots in button order (red 1-3, blue 1-3; the order of the official teams, `slotOrder` in `js/data.js`) · Esc/0 clear · T N S layers
 (trails, names, shooting) · M sound. Local file only: O overlay on the video, B F its boxes and flights
 layers, V field camera / full frame.
 

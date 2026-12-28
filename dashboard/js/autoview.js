@@ -7,7 +7,7 @@
 // key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote, launchKind, mostlyPasses } from "./data.js";
+import { SLOTS, slotOrder, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, moveLabel, notSeenAt, notSeenText, zoneWord, throwsNote, launchKind, mostlyPasses } from "./data.js";
 import { STYLE, slotColor, slotShape, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane, SCORING, PASSING } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
@@ -325,7 +325,8 @@ export class AutoView {
   }
   renderPick() {
     const m = this.m;
-    $("aRobotPick").innerHTML = SLOTS.map((s) => `<button type="button" class="pick${isAbsent(m.meta, s) ? " dnp" : isDoubtful(m.meta, s) ? " maybe" : ""}" data-pick="${s}" title="${isAbsent(m.meta, s) ? `${esc(teamText(m.meta, s))}: not on the field this match` : `Select ${esc(teamText(m.meta, s))}`} (key ${SLOTS.indexOf(s) + 1})"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.5)}</svg>${esc(teamShort(m.meta, s))}${isAbsent(m.meta, s) ? ` <span class="pk-dnp">DNP</span>` : ""}</button>`).join("") +
+    const order = slotOrder(m.meta);
+    $("aRobotPick").innerHTML = order.map((s) => `<button type="button" class="pick${isAbsent(m.meta, s) ? " dnp" : isDoubtful(m.meta, s) ? " maybe" : ""}" data-pick="${s}" title="${isAbsent(m.meta, s) ? `${esc(teamText(m.meta, s))}: not on the field this match` : `Select ${esc(teamText(m.meta, s))}`} (key ${order.indexOf(s) + 1})"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.5)}</svg>${esc(teamShort(m.meta, s))}${isAbsent(m.meta, s) ? ` <span class="pk-dnp">DNP</span>` : ""}</button>`).join("") +
       `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)">Clear</button>`;
     this.renderPickState();
   }
@@ -489,7 +490,7 @@ export class AutoView {
     const lane = matchMedia("(pointer: coarse)").matches ? 24 : 20;
     let y = top;
     rows.axis = [y, 16]; y += 20;
-    for (const s of SLOTS) { rows[s] = [y, lane]; y += lane + 3; }
+    for (const s of slotOrder(this.m.meta)) { rows[s] = [y, lane]; y += lane + 3; }
     const A = this.auto, f0 = A.a0 - this.lead * A.fps, n = A.a1 - f0; // f0: the start of the match, before the first frame where the video begins late
     return { G, R, rows, H: y + 2, narrow, f0, x: (f) => G + ((f - f0) / Math.max(1, n - 1)) * (w - G - R), f: (x) => f0 + ((x - G) / (w - G - R)) * (n - 1) };
   }
@@ -544,7 +545,7 @@ export class AutoView {
     // the start of the match that the broadcast did not show: hatched over all lanes, with its name (upright where it is narrow)
     const no = matchNotShown(m.meta);
     if (no) {
-      const x0 = X(L.f0), x1 = X(L.f0 + no * A.fps), y0 = L.rows[SLOTS[0]][0], y1 = L.rows[SLOTS[5]][0] + L.rows[SLOTS[5]][1], bw = x1 - x0, bh = y1 - y0;
+      const x0 = X(L.f0), x1 = X(L.f0 + no * A.fps), order = slotOrder(this.m.meta), y0 = L.rows[order[0]][0], y1 = L.rows[order[5]][0] + L.rows[order[5]][1], bw = x1 - x0, bh = y1 - y0;
       g.save(); g.beginPath(); g.rect(x0, y0, bw, bh); g.clip(); g.strokeStyle = grid; g.lineWidth = 1; g.beginPath();
       for (let x = x0 - bh; x < x1; x += 7) { g.moveTo(x, y1); g.lineTo(x + bh, y0); }
       g.stroke(); g.font = "600 11px system-ui, sans-serif"; g.textAlign = "center"; g.fillStyle = text2;
@@ -577,7 +578,7 @@ export class AutoView {
     const m = this.m, A = this.auto;
     if (!A) return;
     const ok = (s) => A.robots[s] && A.robots[s].has_track && !isAbsent(m.meta, s) && !isDoubtful(m.meta, s), full = Math.max(1, ...SLOTS.filter(ok).map((s) => (A.robots[s].fuel || {}).fuel_high || 0));
-    $("aCards").innerHTML = SLOTS.map((s) => {
+    $("aCards").innerHTML = slotOrder(m.meta).map((s) => {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, fu = r.fuel || {}, why = this.noAuto(s);
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
@@ -595,7 +596,7 @@ export class AutoView {
   // ------------------------------------------------------------------ keyboard (same conventions as Playback)
   onKey(e, k) {
     if (!this.active()) return false;
-    const slotKeys = { 1: "R1", 2: "R2", 3: "R3", 4: "B1", 5: "B2", 6: "B3" };
+    const slotKeys = Object.fromEntries(slotOrder(this.m.meta).map((s, i) => [i + 1, s])); // 1-6: the robots in the order of their buttons
     const A = this.auto, handled = () => { e.preventDefault(); return true; };
     if (k === " " || k === "k" || k === "K") { this.togglePlay(); return handled(); }
     if (k === "ArrowLeft") { e.shiftKey ? this.seekSeconds(-1) : this.step(-1); return handled(); }

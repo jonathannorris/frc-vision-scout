@@ -12,7 +12,7 @@
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { SLOTS, slotOrder, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
@@ -319,7 +319,7 @@ class App {
     const k = e.key, pb = this.pb;
     if (this.view === "auto") { if (!this.av.onKey(e, k) && k === "Escape") this.select(null); return; }
     if (this.view !== "play" || !pb.m) { if (k === "Escape") this.select(null); return; }
-    const slotKeys = { 1: "R1", 2: "R2", 3: "R3", 4: "B1", 5: "B2", 6: "B3" };
+    const slotKeys = Object.fromEntries(slotOrder(pb.m.meta).map((s, i) => [i + 1, s])); // 1-6: the robots in the order of their buttons
     const handled = () => e.preventDefault();
     if (k === " " || k === "k" || k === "K") { handled(); pb.togglePlay(); }
     else if (k === "ArrowLeft") { handled(); e.shiftKey ? pb.seekSeconds(-1) : pb.step(-1); }
