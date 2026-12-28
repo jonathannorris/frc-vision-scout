@@ -1,5 +1,6 @@
 """The two side views of the Houston and California layout "cmp2026" (experiment 97). No video is read.
 Run: python -m pytest tests (or the repository's no-pytest runner)."""
+import io
 import json
 import types
 
@@ -284,6 +285,8 @@ def test_a_partners_number_in_the_crop_does_not_count():
     vote = side_checks(sc.assign(margin=4.2), np.arange(3), d, S, items, teams, {"blue": c}, tr)
     assert vote.tolist() == ["partner", "", ""]               # no read, but a vote for the name (identity_certainty.VOTE_LO)
     assert len(end_reads(sc, tr, 10.0)) == 3                  # the split layout has no such column: unchanged
+    back = pd.read_csv(io.StringIO(sc.assign(left_out=why).to_csv(index=False)))      # from a file the empty ones are NaN
+    assert back.left_out.isna().sum() == 2 and [(r["frame"], r["view"]) for r in end_reads(back, tr, 10.0)] == [(10, "blue"), (20, "blue")]
 
 
 def test_a_lone_read_against_the_name_or_one_under_the_mark_does_not_count():

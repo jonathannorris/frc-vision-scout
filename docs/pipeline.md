@@ -638,6 +638,15 @@ view pass use them with these rules:
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
    follows on the robot within 2 s. A crop marked `partner` or `graphic` does not count as a weak vote in the certainty
    grades either; those two are looked for from the votes' margin (4) up, `lone` from 5.
+   A crop marked `lone` stays a weak vote: it is the robot's own crop as far as anyone can tell, and to leave it out because it
+   disagrees would make the name look surer than it is.
+   The other check of lone reads (`FRC_IDENTITY_LONE`, [identity.md](identity.md#weak-reads-that-agree-experiment-111-24-dec-2026)) takes back a read of
+   any camera. A read of an alliance or side view says so with `"view"` in `auto_reads.json`; in files from before 27 Dec 2026, which do not
+   have it, the read is found by its frame, number and gap.
+   A number that the field camera and a side view read on one robot in the same frame is two reads: two pictures, each read by itself. Tried on
+   26 Dec 2026 as one read: in four events 28 of 2,112 robots fell from confirmed to probable for a few seconds; Claude looked at 20 of
+   them, and the name was right in all 20. With the alliance views in the tracker it is one (`identity_certainty.attach_reads`): there the
+   same crop comes twice, once through the identify stage and once through the tracker's view piece.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
