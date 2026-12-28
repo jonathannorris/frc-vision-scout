@@ -206,7 +206,7 @@ false boxes on single frames (59 against 27 on 372 frames), which did not turn i
 cases, with all 8 check cases right: none of version 4's 8 boxes used by the tracker was "no robot", and over 12 place and name cases version 4 was
 right 5 times, version 3 three times and 4 were undecided. Name confidence at the time: confirmed 2,093 against 1,969 s,
 unknown 4,470 against 4,178 s. Which version made the matches on the site
-is in the [README](../README.md#status-and-limits); version 3 is kept as `robot_pose_v3.pt`.
+is in the [status page](status.md); version 3 is kept as `robot_pose_v3.pt`.
 
 Version 3 (installed 2026-12-04) is YOLO11s-pose from the COCO weights, two
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac

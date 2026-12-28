@@ -14,7 +14,7 @@ for (const f of ["index.html", "app.html"]) test(`${f}: no shooting words`, () =
 });
 // The pages about the project that readers see. Code spans, code blocks other than drawings, links' targets and picture files are names.
 const prose = (s) => clean(s).replace(/```(?!mermaid)[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ").replace(/\]\([^)]*\)/g, "]").replace(/https?:\/\/\S+/g, " ").replace(/src="[^"]*"/g, " ").replace(/\b\w+\.py\b/g, " ");
-for (const f of ["README.md", "docs/architecture.md", "docs/architecture/index.html"]) test(`${f}: no shooting words`, () => {
+for (const f of ["README.md", "docs/status.md", "docs/architecture.md", "docs/architecture/index.html"]) test(`${f}: no shooting words`, () => {
   const out = prose(fs.readFileSync(new URL(`../../${f}`, import.meta.url), "utf8")).split(/\n|(?<=[.;])\s/).filter((t) => BAD.test(t));
   assert.deepEqual(out.map((t) => t.trim().slice(0, 160)), []);
 });
@@ -36,7 +36,7 @@ test("3D replay: no shooting words and no balls in the texts it shows", () => {
   assert.deepEqual(shown.filter((t) => BAD.test(t) || /\bballs?\b/i.test(t)).map((t) => t.trim().slice(0, 120)), []);
 });
 
-for (const f of ["README.md", "docs/architecture.md", "docs/architecture/index.html"]) test(`${f}: says fuel, not balls`, () => {
+for (const f of ["README.md", "docs/status.md", "docs/architecture.md", "docs/architecture/index.html"]) test(`${f}: says fuel, not balls`, () => {
   const out = prose(fs.readFileSync(new URL(`../../${f}`, import.meta.url), "utf8")).split(/\n|(?<=[.;])\s/).filter((t) => /\bballs?\b/i.test(t));
   assert.deepEqual(out.map((t) => t.trim().slice(0, 160)), []);
 });

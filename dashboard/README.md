@@ -582,7 +582,7 @@ how it was named. A slot with no team shows the slot label in italics with
 `frames.json`, `id_state` (`C` confirmed, `P` probable, `U` unknown, `-` none; one character per frame, indexed like
 `status`), `id_cert` (the class letter) and `id_ok`, and `meta.identity_certainty` (rule, bar, and per robot
 `named_s`, `confirmed_s`, `by_class_s`). Which events have them is in the
-[README](../README.md#status-and-limits).
+[status page](../docs/status.md).
 The grades are the software's, from its own evidence (bumper reads, the visual
 matcher); nobody checked them by hand, and the page says "confirmed by evidence", never confirmed by a person.
 - Moving labels (2D map, video overlay, Auto map; `drawLabel(..., name)` in `js/draw.js`, `moveLabel` in
@@ -643,7 +643,7 @@ the exports and every statistic are unchanged (they still count the estimated po
 
 **Seen in alliance camera** (19 Dec 2026, experiment 75, branch `feat/site-view-seen`; export fields in
 `docs/pipeline.md`, "Alliance views in the site data"). When a slot has `pos_state` (same length as `status`), `v`
-there counts as seen; without it (an event with "none" under alliance views in the [README](../README.md#status-and-limits), as a rule) the page works from `status` exactly as before
+there counts as seen; without it (an event with "none" under alliance views in the [status page](../docs/status.md), as a rule) the page works from `status` exactly as before
 (checked by hashing the Playback map, timeline, cards, picker, detail panel and key, and the Auto map, scrubber and
 key, against main on 2026onwat_qm22).
 - The rule: the state of slot s at frame f is read from `pos_state` if present, else `status`: `d` detected, `v` seen

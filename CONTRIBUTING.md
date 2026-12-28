@@ -44,7 +44,7 @@ You can train a detector of your own from your own labelled pictures with `src/f
 - **The website** (`dashboard/`, plain JavaScript without a build step): the easiest part to change and see at once. Phones come first.
 - **The fuel split and the statistics** (`src/frc_vision_scout/seasons/y2026/fuel*.py`, `src/frc_vision_scout/epa.py`): numbers in, numbers out, with tests.
 - **Next season**: [docs/seasons.md](docs/seasons.md) says what belongs to one year's game and what does not.
-- **Known limits**: the list in the [README](README.md#status-and-limits).
+- **Known limits**: [docs/status.md](docs/status.md).
 
 ## Sending a change
 

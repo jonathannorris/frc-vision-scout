@@ -44,7 +44,7 @@ def build(tmp_path: Path) -> Path:
     put(tmp_path / "docs/site_versions.json", {"rows": [
         {"name": "Alpha", "region": "Ontario", "events": ["2026aaa"], "detector": "v4", "scoring": "two-way"},
         {"name": "Beta", "region": "Houston", "events": ["2026bbb"], "detector": "houston", "scoring": "old"}]})
-    put(tmp_path / "README.md", "before\n<!-- site-counts:events (x) -->\nold\n<!-- /site-counts:events -->\nafter 1,967\n")
+    put(tmp_path / "docs/status.md", "before\n<!-- site-counts:events (x) -->\nold\n<!-- /site-counts:events -->\nafter 1,967\n")
     put(tmp_path / "docs/architecture/index.html",
         "const FACTS = [\n  /* site-counts:facts (x) */\n  /* /site-counts:facts */\n];\nconst STATUS = [\n"
         "  /* site-counts:status (x) */\n  old\n  /* /site-counts:status */\n  { kept: 1 }\n];\n")
@@ -56,7 +56,7 @@ class SiteCounts(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.repo = build(Path(tmp.name))
-        self.readme, self.page = self.repo / "README.md", self.repo / "docs/architecture/index.html"
+        self.status, self.page = self.repo / "docs/status.md", self.repo / "docs/architecture/index.html"
 
     def count(self):
         return SC.count(self.repo / "data/dashboard", seen=True)
@@ -67,7 +67,7 @@ class SiteCounts(unittest.TestCase):
         return out.getvalue()
 
     def texts(self):
-        return self.readme.read_text(encoding="utf-8"), self.page.read_text(encoding="utf-8")
+        return self.status.read_text(encoding="utf-8"), self.page.read_text(encoding="utf-8")
 
     def test_a_graded_event_without_a_second_of_named_time(self):
         p = self.repo / "data/dashboard/2026aaa_qm1/meta.json"
@@ -81,19 +81,19 @@ class SiteCounts(unittest.TestCase):
 
     def test_write_changes_only_its_markers_and_is_stable(self):
         self.write()
-        readme, page = self.texts()
-        self.assertTrue(readme.startswith("before\n<!-- site-counts:events (x) -->\n"))
-        self.assertTrue(readme.endswith("<!-- /site-counts:events -->\nafter 1,967\n"))
-        self.assertNotIn("\nold\n", readme)
-        self.assertIn("| Alpha | 1 of 1 | Version 4 | two-way | 1 | 1 | 1 | 60 / 30 / 10% | 0.0% |", readme)
-        self.assertIn("| Beta | 1 of 3 |", readme)
-        self.assertIn("| Houston weights | old | none | none | none | not graded | 50.0% |", readme)
-        self.assertIn("2 of 4 official matches (2 in Houston)", readme)
+        status, page = self.texts()
+        self.assertTrue(status.startswith("before\n<!-- site-counts:events (x) -->\n"))
+        self.assertTrue(status.endswith("<!-- /site-counts:events -->\nafter 1,967\n"))
+        self.assertNotIn("\nold\n", status)
+        self.assertIn("| Alpha | 1 of 1 | Version 4 | two-way | 1 | 1 | 1 | 60 / 30 / 10% | 0.0% |", status)
+        self.assertIn("| Beta | 1 of 3 |", status)
+        self.assertIn("| Houston weights | old | none | none | none | not graded | 50.0% |", status)
+        self.assertIn("2 of 4 official matches (2 in Houston)", status)
         self.assertIn("Made with detector version 4: Alpha; the weights for Houston's screen layout: Beta. Read with", page)
         self.assertIn("  { kept: 1 }\n];\n", page)
         self.assertNotIn("  old\n", page)
         self.assertEqual(self.write().count("unchanged"), 3)
-        self.assertEqual(self.texts(), (readme, page))
+        self.assertEqual(self.texts(), (status, page))
 
     def test_which_shortens_long_lists(self):
         every = ["A", "B", "C", "D", "E"]

@@ -10,9 +10,9 @@ python3 hosting/site_counts.py            # print them: about 10 seconds, read o
 python3 hosting/site_counts.py --write    # also put them into the docs: about 80 seconds
 ```
 
-`--write` fills three marked parts: the table and list in the README ("Status and limits"), and the facts line and four "Where
+`--write` fills three marked parts: the table and list in [status.md](status.md), and the facts line and four "Where
 things stand" entries of the architecture page. Do not edit between the markers, and do not type a count of the site
-anywhere else: point to the README's table. It counts the exported data on the Mac, so run it when that data is live.
+anywhere else: point to the table in status.md. It counts the exported data on the Mac, so run it when that data is live.
 
 Which detector and bumper scoring made an event cannot be counted. That is one row per event in
 [`site_versions.json`](site_versions.json), changed by hand; the script stops when an event has no row.
@@ -24,8 +24,8 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | What was done, tested and decided, by date | `RUNS` in `architecture/index.html` | nowhere |
 | Commands, settings, defaults, output files | [pipeline.md](pipeline.md) | skills `process-match`, `add-event` |
 | How robots are named | [identity.md](identity.md) | nowhere |
-| Which version made which events, and every count of the site | `site_versions.json` and the exported data | README and architecture page, by the script |
-| How well each stage measures | table in [architecture.md](architecture.md) | page `MODELS`; README, "Honest limits" |
+| Which version made which events, and every count of the site | `site_versions.json` and the exported data | status.md and architecture page, by the script |
+| How well each stage measures | table in [architecture.md](architecture.md) | page `MODELS`; [status.md](status.md), "Honest limits" |
 | Where the models can be downloaded, and their licences | [models.md](models.md) | README; the Hugging Face page |
 | Background queue, new venues | [season-queue.md](season-queue.md) | skills `add-event`, `process-match` |
 | Runs on rented machines, quality check | [vast-rematch.md](vast-rematch.md) | nowhere |
@@ -42,12 +42,12 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | **An event published or run again** | the steps below |
 | **The site's look** | the note under the README's pictures (or new pictures); dashboard/README.md |
 | **The site address** | hosting/README.md, README, architecture.md, dashboard/README.md, `publish-site`. Find the rest with `git grep -n frcscout.app`. The public architecture page names no address |
-| **Something the owner marked or judged** | "Who checked what" in identity.md, the README's last paragraph of limits, `report-results` |
+| **Something the owner marked or judged** | "Who checked what" in identity.md, the last paragraph of "Honest limits" in status.md, `report-results` |
 
 ### An event
 
 1. Change or add its row in `site_versions.json`.
-2. `python3 hosting/site_counts.py --write`, and read what it changed with `git diff`.
+2. Its notes, if it has any: "Notes on single events" in [status.md](status.md), not the README. Then `python3 hosting/site_counts.py --write`, and read what it changed with `git diff`.
 3. Add a `RUNS` entry in `architecture/index.html` and set `META.updated`.
 4. The homepage: `python3 dashboard/landing_bake.py`, commit, and have the site code deployed (after a new run of
    `2026onnob_sf7m1` run `dashboard/landing_clip.py` first).
@@ -73,7 +73,7 @@ file paths or personal names, and an agent's check is never called a person's.
 ## Before you commit
 
 - Words: scoring attempts, passes, fuel scored; never shots, shooting or launches, and fuel, not balls ("a piece of fuel", "8 fuel
-  off per robot"), where readers see it (README, `architecture.md`,
+  off per robot"), where readers see it (README, `status.md`, `architecture.md`,
   the architecture page with its older entries, the site). `node --test tests/dashboard/wording.test.mjs` checks it.
 - Every number comes from its source or the script, never from memory.
 - `git grep -n` the old number or name: apart from the counts, a fact can still stand in several places.

@@ -146,7 +146,7 @@ The older identity settings ("version C") are explained in `docs/pipeline.md#aut
    `setup` means the matcher's files are not in place. `no_reference` should be rare: since 24 Dec 2026 a team without a
    photo no longer stops the matcher for the others.
 4. Name grades: the shares of confirmed, probable and unknown time (`meta.json` `identity_certainty`), beside other events
-   (the table in `README.md`, "Status and limits").
+   (the table in `docs/status.md`).
 5. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
    `possible_no_show` means a team may not have played: its numbers are withheld from the site until the alliance
    is checked on stills (`docs/pipeline.md`, "Checking a possible no-show on stills").
