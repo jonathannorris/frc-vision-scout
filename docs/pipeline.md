@@ -450,6 +450,9 @@ the overlay stage from the last part of the video, as broadcast, five pictures a
 
 A screen counts only when it is fully shown, both columns add up to the big score, the line at the top names this match, its auto fuel is within 5 of the
 bar's and its total is not below the bar's. Otherwise the match stays as it is and `fuel_report.json` / `meta.json` `results_screen` say why.
+The Turkish screen (YAKIT, KULE, "Sıralama 11 / 51", "Maç 4") is read like the English one. One column may show the score 0 with fuel in its rows: a red card in
+the playoffs takes the score, not the fuel (2026tuhc_sf9m1); the other column still has to add up. At 2026tuhc 64 of 66 videos show the screen, and all 128
+alliance totals read from it are exactly the official count.
 
 The fuel stage adds what is missing in the 3 s after the end, where the attempts made before the buzzer should have counted by the usual delay, so the
 split between robots treats it like any other fuel. Nothing after the buzzer enters tracks, times or attempts; the page shows the addition in the closing
