@@ -11,13 +11,13 @@ import { isReplayed } from "./fuelcount.js";
 
 const $ = (id) => document.getElementById(id);
 export const REPO = "https://github.com/jonathannorris/frc-vision-scout";
-// the pages about the project: public artifacts, kept up to date (the README lists them too)
+// the pages about the project, [address, name, what]: public artifacts and one page of the repository, kept up to date (the README lists them too)
 export const PAGES_ABOUT = [
-  ["UjrL9TJNk6RH7gGhd6r3hW", "How it works", "every step from video to numbers"],
-  ["Fa1xqieDjpE6CW8d6sepD9", "Tracking on real video", "the data on match video"],
-  ["AghFgbcMYTcJBcuiqyyt3w", "The 3D replay", "what in it is simulated"],
-  ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
-  ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
+  ["https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW", "How it works", "every step from video to numbers"],
+  ["https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9", "Tracking on real video", "the data on match video"],
+  ["https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w", "The 3D replay", "what in it is simulated"],
+  ["https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
+  [`${REPO}/blob/main/hosting/README.md`, "Hosting", "how the site runs on Cloudflare"],
 ];
 // the big simulated downloads are listed on the simulated matches' own page (and in experiments/synthetic/DATA.md)
 const SIM_MORE = "https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM";
@@ -233,7 +233,7 @@ export class DataView {
       <h1>Data</h1>
       <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far.</p>
       <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><img src="/img/landing/github.svg" alt="" width="26" height="26"><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
-      <ul class="dt-about">${PAGES_ABOUT.map(([id, name, what]) => `<li><a href="https://claude.ai/artifact/${id}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
+      <ul class="dt-about">${PAGES_ABOUT.map(([url, name, what]) => `<li><a href="${url}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
 
       ${simList.length ? `${title("Simulated matches")}
       <p>${simList.length} matches drawn in Blender to test our software. The robots follow a real match, but the scoring is made up, so don't scout from these. The data is exact, because the video was drawn from it.</p>

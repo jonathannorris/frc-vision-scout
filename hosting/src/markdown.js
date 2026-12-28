@@ -244,7 +244,7 @@ async function data(x) {
   const lines = groupLines(Object.keys(zips).filter((k) => info[k]).map((k) => eventLine(k, info[k])), "district").flatMap(([, l]) => l);
   const columns = (cols) => list(cols.map(([k, what]) => `\`${k}\`: ${t(what)}`));
   return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
-    list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([id, name, what]) => `[${name}](https://claude.ai/artifact/${id}): ${what}`)]),
+    list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
     "## Raw match data", "One ZIP per event, with two JSON files for each match. A script has to send a User-Agent of its own: Python's default one is refused.",
     table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${x.site}/data/downloads/${z.file}?v=${z.version})`]; })),
     list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${x.site}/data/2026onnob_sf7m1/meta.json`,
