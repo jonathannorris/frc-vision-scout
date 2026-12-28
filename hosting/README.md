@@ -26,7 +26,7 @@ cached copies of the data files.
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | One R2 bucket (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
-| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 28 files, 1.1 GB, the largest 70 MB (24 Dec 2026). |
+| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 48 files, 2.0 GB (28 Dec 2026). |
 | Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
@@ -268,7 +268,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
   for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2.1 MB a match that is 8.6 GB for 4,223 matches (27 Dec 2026), and 1.9 GB of ZIPs beside them.
+  At about 2.1 MB a match that is 8.9 GB for 4,375 matches (28 Dec 2026), and 2.0 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
 ## Roll back
@@ -285,9 +285,9 @@ The event's row and the totals in the docs go on a branch, for the main session 
 
 ## Cost, alerts and the spend cap
 
-The site's data was 4,223 matches in 11,547 files, 8,635 MB, on 2026-12-27, and about 10.5 GB with the events' ZIPs (the bucket also keeps
+The site's data was 4,375 matches in 11,853 files, 8,934 MB, on 2026-12-28, and about 11.0 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
-`python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are now just over the 10 GB that R2 stores for free. That sets no limit
+`python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are now over the 10 GB that R2 stores for free. That sets no limit
 for new events: the same account holds about 1 TB of match videos, so storage is paid for anyway. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
