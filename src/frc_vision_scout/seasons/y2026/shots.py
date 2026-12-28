@@ -152,11 +152,14 @@ SEAM_ENV = "FRC_SHOTS_SEAM_MERGE"
 class RobotTable:
     """Per-slot lookup of robot field position / status by frame."""
 
-    def __init__(self, tracks: pd.DataFrame):
+    def __init__(self, tracks: pd.DataFrame, fm=None):
+        """fm: the match's stalls.FrameMap; the frames of a cut then do not make a robot's last sighting older."""
         self.f0 = int(tracks.frame.min())
         self.f1 = int(tracks.frame.max())
         self.tail = 0   # frames after f1 in which a ball tracklet may still start (detect_launches' flight tail)
         self.xy, self.det, self.team, self.alliance, self.age = {}, {}, {}, {}, {}
+        at = np.arange(self.f0, self.f1 + 1)
+        at = at if fm is None else fm.to_m(at)
         for s in SLOTS:
             d = tracks[tracks.slot == s].sort_values("frame")
             assert len(d) == self.f1 - self.f0 + 1, f"{s}: tracks.csv must have one row per frame"
@@ -172,13 +175,13 @@ class RobotTable:
                 if self.det[s][i]:
                     last = i
                 if last is not None:
-                    a[i] = i - last
+                    a[i] = at[i] - at[last]
             nxt = None
             for i in range(n - 1, -1, -1):
                 if self.det[s][i]:
                     nxt = i
                 if nxt is not None:
-                    a[i] = min(a[i], nxt - i)
+                    a[i] = min(a[i], at[nxt] - at[i])
             self.age[s] = a
         n = self.f1 - self.f0 + 1
         for s, (x, y) in list(HP_XY.items()) + list(HUBX_XY.items()):
@@ -965,10 +968,12 @@ def stream_window(match_id: str) -> tuple[int, int]:
 
 def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | None = None,
                     verbose: bool = True) -> tuple[pd.DataFrame, dict]:
+    from ... import stalls as ST
+
     cal = load_calibration(match_id)
     rm = RayModel(cal)
     tracks = load_tracks(match_id)
-    rob = RobotTable(tracks)
+    rob = RobotTable(tracks, ST.frame_map(match_id))
     ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
     n_video = video_frames(match_id)
     last = track_window(ev, n_video)[1]   # the last match frame (match_window.py)
@@ -1010,6 +1015,9 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
         rows = [classify(fl, rob, rm, ap=ap) if ap["low_camera"] else classify(fl, rob, rm) for fl in flights]
     for r in rows:
         r["stream_px"] = np.nan
+    # before a flight can settle an ambiguous one beside it, or be taken for the same ball
+    left = drop_stall_launches(match_id, pd.DataFrame(rows, columns=["launch_frame", "slot"]).reset_index(), stats)["index"].tolist()
+    flights, rows = [flights[i] for i in left], [rows[i] for i in left]
     if ap["stream"] == "on":
         resolve_by_stream(flights, rows, cal)
     else:
@@ -1031,9 +1039,7 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     late = L.launch_frame > last
     stats["match_window"] = {"last_match_frame": int(last), "after_buzzer_launches_dropped": int(late.sum()),
                              "after_buzzer_attributed_dropped": int((late & (L.slot.fillna("") != "")).sum())}
-    L = L[~late].reset_index(drop=True)
-    L = drop_stall_launches(match_id, L, stats)
-    return L, stats
+    return L[~late].reset_index(drop=True), stats
 
 
 def drop_stall_launches(match_id: str, L: pd.DataFrame, stats: dict) -> pd.DataFrame:
