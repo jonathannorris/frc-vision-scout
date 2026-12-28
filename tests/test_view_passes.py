@@ -336,6 +336,58 @@ def _with_fits(rows, fits):
     return d.assign(fits=pd.Series([{k: (c, r[0] + (k != r[1]), np.array([7.0, 3.0, 0.6]), np.array(HOME)) for k, c in x.items()} for r, x in zip(rows, fits)], dtype=object))
 
 
+@pytest.fixture
+def returning(monkeypatch):
+    """Two partners fit the descent. Only the second has sure passes in this stream."""
+    monkeypatch.setattr(VL.cfg, "FPS", 30.0)
+    pic = object.__new__(PS.FieldPicture)
+    pic.cam, pic.view, pic.d = CAM, 0, np.zeros((30, 4))
+    pic.pane = type("Pane", (), dict(over=PS.OVER))()
+    r = dict(k=0, n=10, det=np.arange(10), expected=21, missed=9, cover=10 / 21, late=28, rms=1.1, lead=2.0, r=6.0)
+
+    def found(*candidates, names=(1, 1), f=120, cost=2, where=(8, 4), scoring=False, rolling=False, used=(), drop=False, vel=HOME):
+        rows = [(90 + 10 * k, i, 0.2, 0, (8, 4), HOME) for k, i in enumerate(names)]
+        joined = _with_fits(rows, [{i: 0, 1-i: 20} for i in names])
+        if drop:
+            joined.fits.iloc[0][0] = (1, 90, None, None)
+        fits = {0: (0, f-1, np.array([8.2, 4, 0.6]), np.array(HOME)), 1: (cost, f, np.array([8, 4, 0.6]), np.array(vel))}
+        monkeypatch.setattr(PS, "partners", lambda *args: fits)
+        monkeypatch.setattr(VL, "rolls", lambda *args: rolling)
+        c = PS.Weighed([pic], _at(where, scoring))
+        c.rows = [dict(flight=dict(det=used))]
+        c.weighed = [(pic, x) for x in candidates]
+        passes = joined.drop(columns="fits").assign(seen_by="one alliance view")
+        return PS.returned(c, joined, passes).iloc[len(passes):]
+    return r, found
+
+
+def test_return_needs_two_sure_passes_and_no_competing_partner(returning):
+    r, found = returning
+    x = found(r)
+    assert x.i.tolist() == [1] and x.f.tolist() == [120] and x.ax.tolist() == [8]
+    assert x.seen_by.tolist() == ["field camera"] and x.p.iloc[0] < PS.EVIDENCE
+    assert found(r, names=()).empty and found(r, names=(1,)).empty and found(r, drop=True).empty
+    assert found(r, names=(1, 1, 0)).empty and found(r, cost=PS.SURE_LEAD+1).empty
+    assert found(r, f=155).empty and found(r, vel=(5.5, 2.5, 5.5)).empty
+    assert found(r, r | {"det": np.arange(10, 20)}, names=(1,)).empty
+
+
+def test_return_needs_a_clear_late_segment_from_a_passer(returning):
+    r, found = returning
+    assert found(r | {"late": 3}).empty and found(r | {"expected": 25}).empty
+    assert found(r | {"rms": 2.1}).empty and found(r | {"n": 7, "expected": 16, "det": np.arange(7)}).empty
+    assert found(r, rolling=True).empty and found(r, scoring=True).empty and found(r, where=(10, 4)).empty
+    assert found(r, vel=(4.0, 0, 3.6)).empty
+
+
+def test_returns_need_their_own_sightings_and_room_between_counted_passes(returning):
+    r, found = returning
+    assert found(r, f=102).empty and found(r, used=range(3)).empty
+    assert len(found(r, used=range(2))) == 1
+    assert len(found(r, r | {"det": np.arange(4, 14)})) == 1
+    assert len(found(r, r | {"det": np.arange(10, 20)})) == 2
+
+
 def test_an_unclear_ball_goes_to_the_partner_who_is_passing():
     rows = [(f, i, 0.9, 0, (8, 4), HOME) for f, i in ((100, 0), (110, 0), (120, 1), (130, 1), (900, 1))]
     sure, unsure, other = {0: 50.0, 1: 90.0}, {0: 55.0, 1: 50.0}, {0: 90.0, 1: 50.0}

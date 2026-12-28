@@ -30,6 +30,9 @@ and at some events most of a flight with it; the alliance views see those, often
  10. What the fifth sealed test showed (version 3.6, part 11): fuel that falls out of the opponents' hub onto a robot parked at its exit bounces off homeward,
      ball after ball, as alike as a series of passes. It never rises higher than that robot. An alliance view's flight counts only when it rises as
      high as the field camera's flights always had to (OVER, thrown()), and a lower one vouches for nothing.
+ 11. A ball can leave the field picture above the banner and come back on the way down (version 3.7, part 12). Judge the visible stretch from its
+     first sighting. The descent alone may fit two partners. Count it only when two sure passes in the same stream support one name and no such
+     pass supports a rival (returned()). These additions cannot vouch for one another.
 Switch: FRC_VIEW_PASSES=1; off (the default) the counter runs without this and the passes of the export stay empty.
 Afterwards, without the video: `python -m frc_vision_scout.view_passes --match <id>` adds the passes to a match counted
 before, from the kept sightings (FRC_KEEP_SIGHTINGS); the shots stay as they are. Then export the match again.
@@ -84,7 +87,7 @@ SURE_LEAD, PAUSE = 12.0, 2.0         # chi2 the next partner fits worse (as view
 COLUMNS = ["f", "i", "al", "p", "n", "view", "ax", "ay", "az", "vx", "vy", "vz"]
 
 
-METHOD = "view_passes_v6 (version 3.6: experiment 94, part 11)"
+METHOD = "view_passes_v7 (version 3.7: experiment 94, part 12)"
 
 
 def enabled() -> bool:
@@ -456,6 +459,12 @@ def burst(d: pd.DataFrame) -> np.ndarray:
     return (top(d) >= LOW_TOP).to_numpy() | (like.sum(1) > BESIDES)
 
 
+def sure_names(d: pd.DataFrame) -> np.ndarray:
+    """Which flights place every other partner at least SURE_LEAD behind the named robot?"""
+    return np.array([all(v[0] >= fits[i][0] + SURE_LEAD for k, v in fits.items() if k != i)
+                     for i, fits in zip(d.i, d.fits)], bool)
+
+
 def settle(d: pd.DataFrame) -> pd.DataFrame:
     """Names between partners who stand close together: where another one fits nearly as well (SURE_LEAD) and the named robot has no sure pass in
     the alliance's unbroken stream (PAUSE), the ball is of the partner with the most sure passes in it, if there are BESIDES."""
@@ -465,7 +474,7 @@ def settle(d: pd.DataFrame) -> pd.DataFrame:
         q = q[np.argsort(f[q], kind="stable")]
         stream[q] = np.cumsum(np.diff(f[q], prepend=f[q[:1]]) > PAUSE * VL.fps()) * 2 + al
     chi = [{k: v[0] for k, v in x.items()} for x in d.fits]
-    sure = np.array([all(v >= c[k] + SURE_LEAD for j, v in c.items() if j != k) for c, k in zip(chi, i)], bool)
+    sure = sure_names(d)
     for n in np.flatnonzero(~sure):
         c, k = chi[n], i[n]
         there = {j: int((sure & (i == j) & (stream == stream[n])).sum()) for j in c}
@@ -474,6 +483,47 @@ def settle(d: pd.DataFrame) -> pd.DataFrame:
             _, f0, A, V = d.fits.iloc[n][new]
             out.loc[d.index[n], ["f", "i", "ax", "ay", "az", "vx", "vy", "vz"]] = [f0, new, *A, *V]
     return out.astype({"i": int})
+
+
+def returned(c: Weighed, joined: pd.DataFrame, passes: pd.DataFrame) -> pd.DataFrame:
+    """Field flights first seen late. Only the stretch from the first ball must have normal coverage. Keep the original evidence.
+    Require two independently named passes alike in time and velocity. Even one like pass of a plausible partner leaves the name open."""
+    counted = set(zip(passes.i, passes.f))
+    sure = joined[sure_names(joined) & burst(joined) & np.array([(i, f) in counted for i, f in zip(joined.i, joined.f)], bool)]
+    if len(sure) < BESIDES:
+        return passes
+    taken = {int(b) for x in c.rows if x["flight"] is not None for b in x["flight"]["det"]}
+    rows = []
+    for no, (pic, r) in enumerate(c.weighed):
+        if (r["late"] <= VL.MAX_MISSED or r["rms"] > SEEN_RMS or r["n"] < VOUCHED_N
+                or r["n"] < VL.MIN_COVER * (r["expected"] - r["missed"])):
+            continue
+        balls = r["det"]
+        if sum(b not in taken for b in balls) < UNTAKEN * len(balls) or VL.rolls(pic.cam, pic.d[balls], r["rms"]):
+            continue
+        fits = partners(pic, balls, c.src, r["k"])
+        best = min(v[0] for v in fits.values())
+        p = VL.evidence(r["n"], r["expected"], r["rms"], r["cover"], r["late"], r["lead"], r["r"])
+        for i, (chi, f, A, V) in fits.items():
+            if chi <= best + SURE_LEAD and pic.flies(A, V) and not c.src.scoring(i, f, A, V):
+                rows.append((f, i, i // 3, p, r["n"], pic.view, *A, *V, no, r["rms"]))
+    if not rows:
+        return passes
+    d = pd.DataFrame(rows, columns=[*COLUMNS, "no", "rms"])
+    d["like"] = twins(d, sure, PAUSE, ALIKE)
+    d = d[d.like > 0]
+    d = d[(d.like >= BESIDES) & ~d.no.duplicated(keep=False)]
+    d = d[can_be(d.assign(p=1.0)) & (off_robot(d, c.src) <= AT_ROBOT)]
+    # Exclude earlier readings in any camera. Two new balls in this one picture can leave together on distinct sightings.
+    d = d[~counted_there(passes, d, c.pics[0].cam)]
+    keep = []
+    for x in d.sort_values(["n", "rms"], ascending=[False, True], kind="stable").itertuples():
+        balls = c.weighed[x.no][1]["det"]
+        if (abs(passes.f[passes.al == x.al] - x.f) < CLEAR_OF).any() or sum(b not in taken for b in balls) < UNTAKEN * len(balls):
+            continue
+        taken.update(balls)
+        keep.append(x.Index)
+    return pd.concat([passes, d.loc[keep, COLUMNS].assign(seen_by="field camera")], ignore_index=True) if keep else passes
 
 
 def open_share(pic: VL.Picture, passes: pd.DataFrame) -> np.ndarray:
@@ -527,6 +577,7 @@ def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], 
     again = vouched(c, views, out)
     if len(again):                                                # (the names and the hops are settled once more with them)
         out = decide(joined, pd.concat([x for x in (more, again) if len(x)], ignore_index=True))
+    out = returned(c, joined, out)
     out = out.sort_values(["f", "i"], ignore_index=True)
     return out[(out.f.round() >= start) & (out.f.round() < end)].reset_index(drop=True), pic
 
