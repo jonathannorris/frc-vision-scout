@@ -405,7 +405,7 @@ def test_end_views_without_a_card(monkeypatch):
     out = []
     for det in (Fast(), Plain()):
         ev = EV.EndViews.__new__(EV.EndViews)
-        ev.det, ev.geo, ev.network_s, ev.rows, ev.crops = det, {"split": (955, 965), "hidden": None, "rows": (540, 1080), "side": False}, 0.0, [], []
+        ev.det, ev.geo, ev.network_s, ev.rows, ev.crops = det, {"split": (955, 965), "hidden": [], "rows": (540, 1080), "side": False}, 0.0, [], []
         ev.buf_i, ev.buf_f = [(5, np.zeros((1080, 1920, 3), np.uint8))], [np.zeros((544, 1920, 3), np.uint8)]
         ev._flush()
         out.append(ev.rows)
