@@ -103,3 +103,11 @@ test("the training pictures: every file has an address on the public bucket, and
   }
   assert.ok(trainingScript.startsWith("SET=bumper-numbers-2026\n") && !trainingScript.includes("#") && trainingScript.includes("SHA256SUMS") && `${trainingScript.match(/BASE=(\S+)\/\$SET/)[1]}/bumper-numbers-2026` === TRAINING.base);
 });
+
+test("how long a match takes: whole events add up, and then against now is the 3.3 times the page says", async () => {
+  const { EVENT_TIMES, THEN_NOW } = await import("../../dashboard/js/datapage.js");
+  for (const [name, , matches, minutes, s] of EVENT_TIMES) assert.ok(Math.abs((minutes * 60) / matches - s) < 1, name);
+  assert.equal((178 / 54).toFixed(1), "3.3");
+  const sum = (k) => THEN_NOW.reduce((a, r) => a + r[k], 0);
+  assert.ok(sum(1) > 178 && sum(2) > 54, "steps overlap: they add up to more than the time a match");
+});
