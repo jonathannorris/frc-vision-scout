@@ -1,4 +1,5 @@
 // The Events page (/events): an index of every event, one short line each, in columns by district or by week of the season.
+// The events that are not processed yet (queue.js) come in with "All": /events?show=all. Without a queue there is no such choice.
 // Made for a full season (about 200 events). Reads index.json, the TBA event files and season.json, all loaded already or
 // by home.js.
 import { esc } from "./data.js";
@@ -6,6 +7,8 @@ import { TBA } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
 import { loadSeason, officialCount, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
+import { isWorking, lineOf, stageWords } from "./queue.js";
+import { setAddress } from "./route.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -52,22 +55,36 @@ export class EventsView {
     const inSeason = new Set(season.match_ids || []), missing = [...tracked].filter((id) => !inSeason.has(id)).length, gone = [...inSeason].filter((id) => !tracked.has(id)).length;
     body.innerHTML = `
       <div class="evs-top">
-        <p>${int(tracked.size)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(this.lines.length, "event")}, with ${int(all.teams)} teams.</p>
+        <p>${int(tracked.size)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(this.lines.length, "event")}, with ${int(all.teams)} teams. <a href="/queue">Which events come next?</a></p>
+        <div class="evs-segs"><div class="seg" id="evsShow" role="group" aria-label="Which events">
+          <button type="button" data-show="site">On the site</button><button type="button" data-show="all" disabled>All events</button></div>
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
-          <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div>
+          <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div></div>
       </div>
       <div id="evsList"></div>
       ${missing || gone ? `<p class="note diff">The numbers below cover ${plural(inSeason.size, "match", "matches")}; the match list has ${int(tracked.size)}. They match again after the next export.</p>` : ""}
       ${seasonFigures(all)}`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem("eventsBy", this.by); } catch { /* no storage */ } this.list(); };
+    this.soon = []; this.all = new URLSearchParams(location.search).get("show") === "all";
+    $("evsShow").onclick = (e) => { const b = e.target.closest("[data-show]"); if (!b) return; this.all = b.dataset.show === "all"; setAddress(this.all ? "/events?show=all" : "/events"); this.list(); };
     this.list();
+    const box = $("evsShow"); // the page as it stands now: the queue may come when the visitor has left
+    this.app.waiting().then((soon) => {
+      if (!box.isConnected) return;
+      if (!soon.length) { box.remove(); this.all = false; return; }
+      this.soon = soon.map(lineOf);
+      const b = box.querySelector("[data-show=all]"); b.disabled = false; b.textContent = `All ${int(this.lines.length + soon.length)}`;
+      if (this.all) this.list();
+    });
   }
 
   list() {
+    const lines = this.all ? [...this.lines, ...this.soon] : this.lines;
+    for (const b of document.querySelectorAll("#evsShow [data-show]")) { const on = (b.dataset.show === "all") === this.all; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
     for (const b of document.querySelectorAll("#evsBy [data-by]")) { b.classList.toggle("on", b.dataset.by === this.by); b.setAttribute("aria-pressed", String(b.dataset.by === this.by)); }
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     // a full season is a long scroll on a phone: there the first group is open, and the others open at a tap
-    const groups = groupLines(this.lines, this.by), heads = groups.map(([h]) => h), fold = this.lines.length > 40 && window.matchMedia("(max-width: 700px)").matches;
+    const groups = groupLines(lines, this.by), heads = groups.map(([h]) => h), fold = lines.length > 40 && window.matchMedia("(max-width: 700px)").matches;
     const open = fold ? openGroups(heads, this.opened[this.by]) : new Set(heads);
     $("evsList").className = this.by; // the district's name needs a wider column than the week's number
     $("evsList").innerHTML = groups.map(([head, lines]) => `<details${open.has(head) ? " open" : ""}><summary><h2>${esc(head)}</h2><span class="c">${plural(lines.length, "event")}</span><span class="m">Matches</span></summary>
@@ -84,6 +101,7 @@ export class EventsView {
 
   line(l, scale) {
     const mid = this.by === "week" ? (isHouston(l) ? "" : l.district) : whenOf(l);
+    if (l.queued) return `<li><a class="soon" href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span class="q">${isWorking(l.queued) ? "Being worked on" : stageWords(l.queued)}</span><span class="mid">${esc(mid)}</span></a></li>`;
     return `<li><a href="/event/${encodeURIComponent(l.key)}"${l.official ? ` title="${int(l.n)} of ${int(l.official)} matches tracked"` : ""}><b>${esc(l.name)}</b>${spark(l.bars, scale)}<span class="mid">${esc(mid)}</span><span class="n">${int(l.n)}</span></a></li>`;
   }
 }

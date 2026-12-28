@@ -48,8 +48,8 @@ CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; 
        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 # the first word of every address that is a page of the app (js/route.js has the same list, and so must hosting/)
 APP_PAGES = {"events", "event", "match", "teams", "team", "compare", "training"}
-# pages at one address only: /data is the Data page, /data/... are the data files (EXACT_PAGES in js/route.js)
-EXACT_PAGES = {"data"}
+# pages at one address only: /data is the Data page, /data/... are the data files; /queue is the processing queue (EXACT_PAGES in js/route.js)
+EXACT_PAGES = {"data", "queue"}
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 

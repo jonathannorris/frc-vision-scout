@@ -8,6 +8,7 @@
 //   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /compare[/<red>[/<blue>]]        up to three teams a side, split by commas (js/comparepage.js)
+//   /queue[?q=177]                  what is processed next, and when an event's turn comes (js/queuepage.js)
 //   anything else, and an event, team or match that is not here: js/missing.js
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
@@ -27,6 +28,9 @@ import { Search } from "./search.js";
 import { showMissing } from "./missing.js";
 import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
+import { QueueView } from "./queuepage.js";
+import { loadQueue, waiting } from "./queue.js";
+import { showSoon } from "./soonpage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
 import { CompareView } from "./comparepage.js";
 import { loadTba, nickSpan, officialResult, teamInfo, periodComparison } from "./tba.js";
@@ -36,10 +40,10 @@ import { FieldView } from "./field3d.js";
 const $ = (id) => document.getElementById(id);
 // view -> the section that shows it; the header shown above it; the top-bar tab that is lit
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
-const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", compare: "compare", training: "training", data: "data", missing: "missing" };
+const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", compare: "compare", training: "training", data: "data", queue: "queue", missing: "missing" };
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
 const APP_PAGES = [...PAGES, ...EXACT_PAGES];
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", compare: "teams" };
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", queue: "events", teamlist: "teams", team: "teams", compare: "teams" };
 
 class App {
   constructor() {
@@ -77,6 +81,7 @@ class App {
     this.compare = new CompareView(this);
     this.training = new TrainingView(this);
     this.dataView = new DataView(this);
+    this.queueView = new QueueView(this);
     installTapTips();
     document.addEventListener("keydown", (e) => this.onKey(e));
     startRouting(() => this.route());
@@ -104,7 +109,7 @@ class App {
     try {
       // a match or event page needs one event's TBA file; every other page reads across events (missing files are tolerated)
       const mEv = page === "match" ? (this.matchById.get(arg) || {}).event_key : null;
-      await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : APP_PAGES.includes(page) ? null : []);
+      await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : []);
       if (turn !== this.turn) return;
       if (page === "events") await this.page("events", "", () => this.showEventsHome());
       else if ((page === "event" || page === "match") && !arg) this.showMissing("page", "");
@@ -122,6 +127,7 @@ class App {
         await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame, team));
       } else if (page === "compare") await this.page("compare", "", () => this.showCompare(arg, tab));
       else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
+      else if (page === "queue") await this.page("queue", "", () => this.showQueue());
       else if (page === "data") await this.page("data", "", () => this.showData());
       else if (!page || page === "app" || page === "app.html") { go("/events", { replace: true }); return; } // app.html by its own name
       else this.showMissing("page", ""); // no page of ours: the host sends app.html for these too
@@ -155,24 +161,37 @@ class App {
   async showEventsHome() { this.setView("events"); document.title = "Events · FRC Vision Scout"; await this.eventsView.show(); }
   async showEvent(ek, tab) {
     const known = (this.index.events || {})[ek] || this.index.matches.some((m) => m.event_key === ek);
-    if (!known) { this.showMissing("event", ek); return; }
+    if (!known) { // index.json wins: only an event it does not have is looked for in the queue
+      const turn = this.turn, soon = (await this.waiting()).find((e) => e.key === ek);
+      if (turn !== this.turn) return;
+      if (!soon) { this.showMissing("event", ek); return; }
+      this.setView("event"); document.title = `${soon.name} · FRC Vision Scout`; showSoon(this, $("view-event"), soon);
+      return;
+    }
     this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`;
   }
+  // the events that are not on the site yet, with their places in line (js/queue.js); none when there is no queue.json
+  async waiting() { return waiting(await loadQueue(), this.index); }
   // an address with nothing behind it; kind: event, team, match or page
-  showMissing(kind, id) {
+  showMissing(kind, id, soon = []) {
     if (this.pageKey !== location.pathname) { this.pageKey = location.pathname; window.scrollTo(0, 0); }
     this.setView("missing");
-    document.title = `${showMissing(this, $("view-missing"), kind, id)} · FRC Vision Scout`;
+    document.title = `${showMissing(this, $("view-missing"), kind, id, soon)} · FRC Vision Scout`;
   }
   async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
   async showData() { this.setView("data"); document.title = "Data · FRC Vision Scout"; await this.dataView.show(); }
+  async showQueue() { this.setView("queue"); document.title = "Processing queue · FRC Vision Scout"; await this.queueView.show(); }
   async showCompare(red, blue) { this.setView("compare"); document.title = "Compare teams · FRC Vision Scout"; await this.compare.show(red, blue); }
   async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Vision Scout"; await this.training.show(ek); }
 
   async showTeamPage(team, tab) {
     const has = !!(team && this.index.teams[team]);
     if (!team) { go("/teams", { replace: true }); return; }
-    if (!has && !teamInfo(team)) { this.showMissing("team", team); return; }
+    if (!has && !teamInfo(team)) {
+      const turn = this.turn, soon = (await this.waiting()).filter((e) => e.teams.includes(team));
+      if (turn === this.turn) this.showMissing("team", team, soon);
+      return;
+    }
     this.team = team;
     document.title = `Team ${team} · FRC Vision Scout`;
     if (tab !== "matches" && !has) tab = "matches";

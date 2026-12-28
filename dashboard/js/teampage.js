@@ -2,6 +2,7 @@
 // page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
 // with Statbotics' rating. Matches reads season.json and season_matches.json only; Scouting (its maps, js/heat.js) and Autos also
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
+import { soonLinks } from "./queue.js";
 import { hasCounts, countSeg, countKey, isReplayed } from "./fuelcount.js";
 import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
@@ -29,8 +30,10 @@ export function teamHeader(app, team, tab) {
   const where = [info.city, info.state_prov, info.country].filter(Boolean).join(", ");
   $("teamHead").innerHTML = `${has ? `<a class="cmp-link" href="/compare/${encodeURIComponent(team)}">Compare</a>` : ""}
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
-    <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}</div>
+    <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}<p id="tSoon" class="dim" hidden></p></div>
     ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages")}`;
+  // its events that are still in the queue: added when the queue is here, the page does not wait for it
+  app.waiting().then((all) => { const el = $("tSoon"), soon = all.filter((e) => e.teams.includes(String(team))); if (el && app.team === team && soon.length) { el.innerHTML = `Not processed yet: ${soonLinks(soon)}.`; el.hidden = false; } });
   loadIcons().then((I) => { const el = $("tIcon"); if (el && app.team === team) el.outerHTML = iconHtml(I, team); });
 }
 

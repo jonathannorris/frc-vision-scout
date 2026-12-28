@@ -3,7 +3,7 @@
     python3 dashboard/sitemap.py [--data path/or/url/of/the/data/folder]
 
 landing_bake.py writes it too, so it is made anew with the homepage after every event. It lists the homepage, the Events, Teams, Compare
-(without teams) and Data pages, and every event, team and match of the published index.json: one address for each page, not its tabs. An event or match
+(without teams), Data and Queue pages, and every event, team and match of the published index.json: one address for each page, not its tabs. An event or match
 taken out of index.json leaves the list on the next run. The addresses are the ones js/route.js uses.
 
 Not in it: the robot photos page (a page for checking training data) and pages that are not linked from the site; this file is
@@ -22,7 +22,7 @@ from xml.sax.saxutils import escape
 
 OUT = Path(__file__).resolve().parent / "sitemap.xml"
 SITE = "https://frcscout.app"
-FIXED = ["/", "/events", "/teams", "/compare", "/data"]
+FIXED = ["/", "/events", "/teams", "/compare", "/data", "/queue"]
 MAX_URLS, MAX_BYTES = 50_000, 50_000_000  # the protocol's limits for one file
 
 
