@@ -11,7 +11,7 @@ timing.json. Always run again without --prefetch to validate every part.
 """
 import argparse
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 import hashlib
 import json
@@ -128,32 +128,47 @@ def digest(fn):
     return hashlib.sha256(fn.read_bytes()).hexdigest()
 
 
-def batches(todo, hashes, hs, host, nbytes=0, chunk=480, packed=None):
-    """Keep partial progress after a disconnect. One writer per tag."""
+def batches(todo, hashes, hs, host, nbytes=0, chunk=480, packed=None, streams=1):
+    """Keep partial progress after a disconnect. One writer per tag. A far host gives each connection about 5 MB/s:
+    several streams carry that many batches at once, each with its own books, joined here."""
     free = shutil.disk_usage(hs.parent).free
     need = sum(2_000_000 if f.name.startswith('beauty') else
                100_000 if f.name.startswith('id') else 1_200_000 for f in todo.values())
     if free < need + 5_000_000_000:
         raise OSError(f'Need at least {need + 5_000_000_000} free bytes, got {free}')
     names = list(todo)
-    for b in range(0, len(todo), chunk):
-        batch = {n: todo[n] for n in names[b:b+chunk]}
-        t = time.perf_counter()
+
+    def one(b):
+        batch, sums, records = {n: todo[n] for n in names[b:b+chunk]}, {}, None if packed is None else {}
+        error = None
         try:
-            transfer(batch, hashes, host, packed)
-        finally:
+            transfer(batch, sums, host, records)
+        except Exception as e:
+            error = e
+        return batch, sums, records, error
+
+    done, t, sent = 0, time.perf_counter(), 0
+    with ThreadPoolExecutor(streams) as pool:
+        for future in as_completed([pool.submit(one, b) for b in range(0, len(todo), chunk)]):
+            batch, sums, records, error = future.result()
+            hashes.update(sums)
             if packed is not None:
+                packed.update(records)
                 tmp = hs.with_name('packed.partial')
                 tmp.write_text(json.dumps(packed,sort_keys=True))
                 tmp.replace(hs.with_name('packed.json'))
             tmp = hs.with_suffix('.partial')
             tmp.write_text(json.dumps(hashes, sort_keys=True, indent=1))
             tmp.replace(hs)
-        size = sum(f.stat().st_size for f in batch.values())
-        nbytes += size
-        sent = size if packed is None else sum(packed[f.name][1] for f in batch.values())
-        print('checked', b+len(batch), '/', len(todo), 'PNGs', round(nbytes/1e9, 3), 'GB on disk',
-              round(sent/1e6/(time.perf_counter()-t),2),'MB/s transferred',flush=True)
+            if error:
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise error
+            done += len(batch)
+            size = sum(f.stat().st_size for f in batch.values())
+            nbytes += size
+            sent += size if packed is None else sum(packed[f.name][1] for f in batch.values())
+            print('checked', done, '/', len(todo), 'PNGs', round(nbytes/1e9, 3), 'GB on disk',
+                  round(sent/1e6/(time.perf_counter()-t),2),'MB/s transferred',flush=True)
     return nbytes
 
 
@@ -223,6 +238,7 @@ def main():
     ap.add_argument('--prefetch', choices=PASSES[1:])
     ap.add_argument('--native', action='store_true', help='prefetch ba.render.sequence paths (0.7.5). '
                     'A complete pull detects these from the worker records')
+    ap.add_argument('--streams', type=int, default=3, help='connections at once')
     a = ap.parse_args()
     if a.keep_records and not (a.webp and a.colour_only and not a.window):
         ap.error('--keep-records needs a complete --colour-only --webp range')
@@ -329,7 +345,7 @@ def main():
     count = len(frames)
     if mapping:
         raise ValueError('Prefetched files from another range')
-    nbytes = batches(todo,hashes,hs,a.host,nbytes,packed=packed)
+    nbytes = batches(todo,hashes,hs,a.host,nbytes,packed=packed,streams=a.streams)
     prelog = rd/'prefetch.jsonl'
     early = [json.loads(row) for row in prelog.read_text().splitlines()] if prelog.exists() else []
     perf = dict(count=count, parts=k, wall_s=seconds, wall_per_frame=seconds/count, busy_pct=busy,

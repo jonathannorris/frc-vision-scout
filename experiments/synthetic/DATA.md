@@ -13,10 +13,10 @@ and the scoreboard in these videos repeats the real match's. Made by `past_seaso
 
 | Match | Video | Data | MB |
 |---|---|---|---:|
-| 2025 Houston, Einstein, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_data.zip) | 0.8 |
+| 2025 Championship, Einstein, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_data.zip) | 0.8 |
 | 2025 Ontario provincials, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_data.zip) | 0.7 |
 | 2025 Ontario provincials, final 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_data.zip) | 0.7 |
-| 2024 Houston, Einstein, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_data.zip) | 0.8 |
+| 2024 Championship, Einstein, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_data.zip) | 0.8 |
 | 2024 Ontario provincials, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_data.zip) | 0.8 |
 | 2024 Ontario provincials, final 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_data.zip) | 0.7 |
 
@@ -33,18 +33,23 @@ masks, cameras, and the full record of robots and fuel. No real match video or p
 | Humber, qualification 48 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_training_dec22.zip) | 207 |
 | Durham, qualification 55 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_training_dec22.zip) | 176 |
 | Waterloo, qualification 10 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_training_dec22.zip) | 171 |
-| Windsor, qualification 61 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_training_dec22.zip) | 172 |
+| Windsor Essex, qualification 61 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_training_dec22.zip) | 172 |
 | Georgian, qualification 46 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_training_dec22.zip) | 218 |
 | Niagara, qualification 7 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_training_dec22.zip) | 202 |
 | Niagara, semifinal 11 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_sf11m1_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_sf11m1_training_dec22.zip) | 212 |
 | Ontario provincials, Science, qualification 60 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_training_dec22.zip) | 209 |
 | Ontario provincials, Science, semifinal 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf1m1_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf1m1_training_dec22.zip) | 190 |
 | Ontario provincials, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_training_dec22.zip) | 189 |
-| Houston, Daly, qualification 45 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_training_dec22.zip) | 202 |
-| Houston, Einstein, semifinal 5 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_training_dec22.zip) | 222 |
+| Championship, Daly, qualification 45 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_training_dec22.zip) | 202 |
+| Championship, Einstein, semifinal 5 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_training_dec22.zip) | 222 |
 
 Keep each match whole on one side of a split. Three of them follow real matches that we keep back for testing our own tracker (McMaster 59, Science
 semifinal 1, Niagara semifinal 11).
+
+## One match ready to draw
+
+[Waterloo, qualification 9](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm9_ready_to_draw_dec28.zip) (110 MB): the whole scene as data, so you can draw
+it in Blender yourself, change the cameras, and get the exact answers for your own pictures. [How](RENDER_YOURSELF.md). Made by `public_packs.py example`.
 
 ## Bumper pictures with random numbers
 
@@ -71,8 +76,7 @@ If you use both, count each picture once. In 3,061 of the 25,811 the robots stan
 - **FIRST's logos and field photos** for `--art`: also from FIRST. Without them the field's signs stay plain.
 - **Real match videos.** None are in these downloads.
 
-Rendering a match from a fresh copy of this repository has not been tried yet: some scripts still expect our own folders, and a few prepared files for each
-match are not in the repository.
+[RENDER_YOURSELF.md](RENDER_YOURSELF.md) goes through drawing one match from a fresh copy of this repository, step by step.
 
 ## Rights
 

@@ -643,6 +643,8 @@ def main():
                 layers = refine.layers(layers, extra)
             if 'title_bounds' in layers:
                 job['overlay']['title_bounds'] = layers['title_bounds']
+            if 'shift_box' in layers:                    # false: this broadcast has no shift counter under its clock
+                job['overlay']['shift_box'] = layers['shift_box']
             if 'bar_style' in layers:
                 job['overlay']['bar_style'] = layers['bar_style']
                 if 'featured_team' in layers:

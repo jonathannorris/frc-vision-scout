@@ -1374,7 +1374,8 @@
             "banners": [
               1.87,
               14.54
-            ]
+            ],
+            "flag": false
           },
           "curtain": {
             "start": -3,
@@ -1383,7 +1384,27 @@
             "back": -4.18,
             "material": "gym_curtain"
           }
-        }
+        },
+        "flags": [
+          {
+            "which": "canada",
+            "x": 8.2,
+            "y": -6.36,
+            "z": 5.9,
+            "w": 3.37,
+            "h": 1.685,
+            "light": 3.5
+          },
+          {
+            "which": "ontario",
+            "x": 5.1,
+            "y": -6.36,
+            "z": 6.4,
+            "w": 1.2,
+            "h": 0.62,
+            "light": 3.5
+          }
+        ]
       },
       "field": {
         "hardware": {

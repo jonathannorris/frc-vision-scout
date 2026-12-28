@@ -318,4 +318,7 @@ def apply(job, cfg, dst):
         if obj['kind'] != 'person' and obj['mat'] not in job['materials']:
             raise KeyError(obj['mat'])
     job['static'].extend(objects)
+    if 'flags' in cfg:
+        import flags
+        flags.put(job,cfg['flags'],dst)
     return dict(board_sha256=digest, sideline_meshes=len(objects))

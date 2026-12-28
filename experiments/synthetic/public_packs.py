@@ -3,9 +3,10 @@
     python3 public_packs.py matches --from FOLDER_WITH_PACKAGES --out FOLDER      (training_archive.py's zips, one per match)
     python3 public_packs.py bumpers --from FOLDER_WITH_SET1_AND_SET2 --out FOLDER
     python3 public_packs.py people  --from people_kit --out FOLDER
+    python3 public_packs.py example --from JOB_FOLDER --people people_kit --out FOLDER      (one match ready to draw, see RENDER_YOURSELF.md)
 
 A match's package leaves out broadcast.mp4 (it is public under its own name) and the private package's read-me. Upload the
-results to the public bucket and list them in VIDEOS.md. Names on the bucket are never used twice. Standard library only.
+results to the public bucket and list them in VIDEOS.md. Names on the bucket are never used twice. The first three need only the standard library.
 """
 import argparse
 import hashlib
@@ -94,15 +95,23 @@ def write(z, name, data, store=False):
     z.writestr(info, data)
 
 
+REDONE = {("2026onbar_qm60", "dec28"): "dec28b", ("2026onnob_qm36", "dec28"): "dec28b"}   # drawn again with proper flags; bucket names are never reused
+
+
 def matches(src, out):
     for p in sorted(src.glob("*_synthetic_*.zip")):
         match, day = p.stem.split("_synthetic_")
-        assert day == "20261222", p
-        target = out/f"sim_{match}_training_dec22.zip"
+        day = {"20261222": "dec22", "20261228": "dec28"}[day]
+        day = REDONE.get((match, day), day)
+        target = out/f"sim_{match}_training_{day}.zip"
         with zipfile.ZipFile(p) as a, zipfile.ZipFile(target, "w") as z:
             sums = {b: h for h, b in (line.split(maxsplit=1) for line in a.read(f"{match}_synthetic/SHA256SUMS").decode().splitlines())}
-            top = 0 if match.split("_")[0].startswith("2026on") else 160
-            read = MATCH.format(match=match, top=top, video=f"{BUCKET}sim_{match}_dec22_broadcast_1080p.mp4", data=f"{BUCKET}sim_{match}_data.zip").encode()
+            full = json.loads(a.read(f"{match}_synthetic/truth.json"))["render"].get("full_frame") or {}
+            top = full.get("window_y0", 0)                       # Houston 160, Humber's one-camera screen 251, else 0
+            text = MATCH
+            if not any("/alliance/" in n for n in a.namelist()):  # a broadcast without the two end cameras
+                i = text.index("alliance/  "); text = text[:i] + text[text.index("matcher/  "):]
+            read = text.format(match=match, top=top, video=f"{BUCKET}sim_{match}_{day}_broadcast_1080p.mp4", data=f"{BUCKET}sim_{match}_data.zip").encode()
             write(z, f"sim_{match}/README.txt", read)
             lines, n = [f"{hashlib.sha256(read).hexdigest()}  README.txt"], 0
             for i in a.infolist():
@@ -153,14 +162,68 @@ def people(src, out):
     print(target.name, len(files), target.stat().st_size)
 
 
+EXAMPLE = """FRC Vision Scout: one simulated match, ready to draw in Blender: {match}
+https://github.com/jonathannorris/frc-vision-scout/blob/main/experiments/synthetic/RENDER_YOURSELF.md
+
+job.json               the scene: field, robots, people, lights, cameras, and where everything is in each of {n:,} pictures
+tags/                  the field's AprilTags and signs. The signs are plain ones made for this download: the finished video
+                       at {video}
+                       shows FIRST's artwork, which we may not pass on
+surfaces/              the carpet, and the clothes and faces of the people
+truth3d.json           the same movement for finish.py, which writes the answers for the pictures you draw
+scoring_truth.json     every piece of fuel sent, by whom, and what became of it
+PEOPLE_LICENSE.md      the licence of the people: Microsoft's Rocketbox avatars, MIT; it has to stay with them
+
+FIRST's field model is not in here. The guide says where to get it.
+The robots carry the numbers of real teams and roughly follow a real match, but what they score is made up.
+""" + RIGHTS
+
+
+def example(src, out, people_kit):
+    import cv2
+    import numpy as np
+    job = json.loads((src/"job.json").read_bytes())
+    match = job["match"]
+    job["cad"]["path"] = "field.glb"
+    target, root = out/f"sim_{match}_ready_to_draw_dec28.zip", f"sim_{match}"
+
+    def plain(name):
+        """A sign of the same size without anybody's artwork."""
+        h, w = cv2.imread(str(src/"tags"/name)).shape[:2]
+        img = np.full((h, w, 3), {"art_sponsor.png": (30, 30, 30), "venue_board.png": (225, 225, 225)}.get(name, (205, 193, 116)), np.uint8)
+        ink = (225, 225, 225) if name == "art_sponsor.png" else (40, 40, 40)
+        n = 6 if w > 4*h else 1
+        size = .6*w/n/cv2.getTextSize("SIMULATED", cv2.FONT_HERSHEY_DUPLEX, 1, 2)[0][0]
+        for i in range(n):
+            tw = cv2.getTextSize("SIMULATED", cv2.FONT_HERSHEY_DUPLEX, size, 2)[0][0]
+            cv2.putText(img, "SIMULATED", (int((i+.5)*w/n - tw/2), int(h*.58)), cv2.FONT_HERSHEY_DUPLEX, size, ink, max(2, int(size*2)), cv2.LINE_AA)
+        return cv2.imencode(".png", img)[1].tobytes()
+
+    pictures = [p for d in ("tags", "surfaces") for p in sorted((src/d).rglob("*.png"))]
+    used = json.dumps(job)
+    with zipfile.ZipFile(target, "w") as z:
+        write(z, f"{root}/README.txt", EXAMPLE.format(match=match, n=len(job["source_frames"]), video=f"{BUCKET}sim_{match}_dec28_broadcast_1080p.mp4"))
+        write(z, f"{root}/PEOPLE_LICENSE.md", (people_kit/"LICENSE.md").read_bytes())
+        write(z, f"{root}/job.json", json.dumps(job, separators=(",", ":")))
+        for name in ("truth3d.json", "scoring_truth.json"):
+            write(z, f"{root}/{name}", (src/name).read_bytes())
+        for p in pictures:
+            assert p.name in used, p                              # nothing that the scene does not use
+            drawn = p.name.startswith("art_") or p.name == "venue_board.png"
+            assert drawn or p.name.startswith("tag") or p.name == "floor.png" or p.parent.name == "people", p
+            write(z, f"{root}/{p.relative_to(src)}", plain(p.name) if drawn else p.read_bytes(), store=True)
+    print(target.name, len(pictures), target.stat().st_size)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=("matches", "bumpers", "people"))
+    ap.add_argument("what", choices=("matches", "bumpers", "people", "example"))
     ap.add_argument("--from", dest="src", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--people", type=Path, help="example: the folder with the people's licence")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    globals()[a.what](a.src, a.out)
+    globals()[a.what](a.src, a.out, *([a.people] if a.what == "example" else []))
 
 
 if __name__ == "__main__":

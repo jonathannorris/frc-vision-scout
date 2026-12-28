@@ -251,9 +251,8 @@ def do_frame(i, slots, source_frame, motion=None):
                 pics[v["name"]] = degrade(pic, c["rng"]) if c["degrade"] else pic
                 if c.get("follow"):
                     ids = cv2.imread(os.path.join(rd, f"id_{v['name']}_{i:05d}.png"), cv2.IMREAD_COLOR)
-                    if (ids is not None and ids.shape != pic.shape and c["job"].get("layout") == "cmp2026"
-                            and list(ids.shape[1::-1]) == v["lens"]["render_size"]):
-                        # Workbench returns a full sensor. Some input series are already cropped.
+                    if ids is not None and ids.shape != pic.shape and list(ids.shape[1::-1]) == v["lens"]["render_size"]:
+                        # The mask covers the whole lens picture. Some input series are already cropped.
                         ids = BC.view_picture(ids, v, 1.)
                     if ids is None or ids.shape != pic.shape:
                         raise OSError(f"--follow-robots needs the ID picture of {v['name']} at {i} (render with view_ids)")
@@ -539,7 +538,9 @@ def main():
         if built and not (clock_rec and clock_rec.get("gaps")):
             clock_rec = json.loads(json.dumps(built))
         clock_rec = clock_rec or dict(gaps=[], frames_changed=0, shift="no clock readings or events in the job")
-        rd_ = (job.get("overlay") or {}).get("read") or {}
+        rd_ = dict((job.get("overlay") or {}).get("read") or {})
+        if (job.get("overlay") or {}).get("shift_box") is False:
+            rd_.update(shift_num=None, shift_total=None, shift_timer_s=None)
         first_src = job["source_frames"][0]
         for g in clock_rec["gaps"]:
             g["filled_video_frames"] = [f - first_src for f in g["filled_source_frames"]]

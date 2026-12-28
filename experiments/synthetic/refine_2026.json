@@ -2106,7 +2106,7 @@
    "cameras": {
     "view_exposure": {
      "view_red": -5.055,
-     "view_blue": -3.93
+     "view_blue": -4.73
     },
     "exposure": -4.795
    },
@@ -2245,8 +2245,8 @@
    ],
    "cameras": {
     "view_exposure": {
-     "view_red": -4.349,
-     "view_blue": -4.704
+     "view_red": -4.849,
+     "view_blue": -5.354
     },
     "exposure": -4.734
    },

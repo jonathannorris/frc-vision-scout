@@ -24,6 +24,7 @@ return (async () => {
 //         fuel_slots (true with fuel_instances): when building, keep the number of balls drawn the same in every frame
 //         people_instances (true with fuel_instances): when building, draw the people's moving pieces from tables, not as animated objects
 //         sample_floor_curves (false): when building with fuel_instances, preserve the ungrouped floor keys
+//         cad_path: the field mesh on this computer, in place of the path written in the job
 //         cad_rules ([]): extra [part-name pattern, surface] rules for the CAD, tried before the job's own
 //         materials ({}): changes to the job's surfaces by name, e.g. {"red_glow": {"emission": 6}}, for trying a look
 //         cad_split (false): join the CAD's light-giving parts into a mesh of their own (see importCad)
@@ -75,6 +76,7 @@ const LOOK = JOB.event_look ?? {};
 // opt-in, so existing jobs keep the exact setting from the launcher.
 const FIELD_EV = P.field_ev ?? LOOK.exposure ?? P.exposure;
 for (const [k, v] of Object.entries(P.materials ?? {})) JOB.materials[k] = {...JOB.materials[k], ...v};   // try a surface without rebuilding the job
+if (P.cad_path && JOB.cad) JOB.cad.path = P.cad_path;                // the field mesh is wherever this computer keeps it
 if (P.cad_rules && JOB.cad) JOB.cad.rules = [...P.cad_rules, ...(JOB.cad.rules ?? [])];   // tried first, before the job's own
 if (P.log_level) await ba.config.set({log_level: P.log_level});      // the daemon's log, for looking into a slow render
 const TAG = P.tag || `baku_${P.engine === 'CYCLES' ? 'cycles' : 'eevee'}_${P.lens}_${P.mode}_s${P.samples}`;
@@ -468,7 +470,7 @@ function makeMaterial(name, spec) {
 
 const TEXT = {};        // text objects by name, for the ones the job changes frame by frame (dynamic_text)
 
-function imageMaterial(name, path) {
+function imageMaterial(name, path, light = 0) {
   const m = D.materials.new(name);
   const [nt, b] = principled(m);
   const tex = nt.nodes.new('ShaderNodeTexImage');
@@ -492,6 +494,11 @@ function imageMaterial(name, path) {
   if (LOOK.tag_gain && /\/tag\d+\.png$/.test(path)) {
     nt.links.new(tex.outputs.get('Color'), b.inputs.get('Emission Color'));
     b.inputs.get('Emission Strength').default_value = LOOK.tag_gain;
+  }
+  if (light) {                               // cloth lit by a hall that is not lit itself (flags.py)
+    nt.links.new(ink, b.inputs.get('Emission Color'));
+    b.inputs.get('Emission Strength').default_value = light;
+    attempt('emission_sampling', () => { m.cycles.emission_sampling = 'NONE'; });
   }
   return m;
 }
@@ -1180,7 +1187,7 @@ function build(field = null) {
     register(ob, role, idkey ?? 'ball', MATS[mat]);
     return ob;
   }
-  function addQuad(name, corners, mat, role, idkey) {
+  function addQuad(name, corners, mat, role, idkey, opts = {}) {
     const m = meshFrom(name, corners, [[3, 2, 1, 0]]);        // bl, br, tr, tl: counter-clockwise from the front
     const uv = m.uv_layers.new({name: 'uv'});
     const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -1188,6 +1195,8 @@ function build(field = null) {
     const ob = D.objects.new(name, m);
     col.objects.link(ob);
     register(ob, role, idkey ?? null, mat);
+    if (opts.views_only) ob['views_only'] = 1;
+    if (opts.camera_only) for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) attempt('camera_only ' + k, () => { ob[k] = false; });
     return ob;
   }
   // any solid given as corner points and faces. opts.smooth: rounded shading (people); opts.instance: a second user
@@ -1256,7 +1265,7 @@ function build(field = null) {
   if (LOOK.detail?.field) finishField(cadInfo, LOOK.detail.field);
   for (const s of JOB.static) {
     if (s.kind === 'box') addBox(s.name, s.loc, s.size, s.yaw ?? 0.0, s.mat, s.role);
-    else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`) : MATS[s.mat], s.role, s.idkey);
+    else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`, s.light) : MATS[s.mat], s.role, s.idkey, s);
     else if (s.kind === 'mesh') addMesh(s.name, s.verts, s.faces, s.mat, s.role, null, null, s);
     else if (s.kind === 'ball') addBall(s.name, s.loc, s.r, s.mat, s.role, 'none');
     else if (s.kind === 'text') addText(s.name, s.body, s.height, s.matrix, s.mat, s.role, null, null);

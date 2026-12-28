@@ -150,6 +150,8 @@ def state(job: dict, frame: int) -> dict:
             s["timer_s"] = 140
         else:
             s["timer_s"] = max(int(np.ceil((ev["match_end"] - frame) / fps)), 0)
+    if ov.get("shift_box") is False:                 # a broadcast without the shift counter under its clock
+        s.update(shift_num=None, shift_total=None, shift_timer_s=None)
     return s
 
 
