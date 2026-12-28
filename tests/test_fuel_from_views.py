@@ -1,6 +1,7 @@
 """Fuel split from the launches counted in the alliance views (fuel_views.py, FRC_FUEL_FROM_VIEWS, experiment 103).
 Drawn tables, no video. Run with pytest."""
 import json
+import os
 
 import numpy as np
 import pandas as pd
@@ -340,6 +341,34 @@ def test_a_failed_counter_leaves_no_old_files(match, monkeypatch):
     monkeypatch.setattr(VL, "run", lambda mid: 1 / 0)
     assert FV.count_launches(m) is False
     assert FV.read(m, None, 0, N - 1)["alliances"] == []
+
+
+def test_counts_older_than_the_field_cameras_attempts_are_not_current(match):
+    m, views = match
+    views()
+    od = cfg.out_dir(m)
+    (od / VL.REPORT_FILE).write_text("{}")
+    at = lambda f, t: os.utime(od / f, (t, t))      # noqa: E731
+    for f, t in (("tracks.csv", 100), ("launches.csv", 200), (VL.EVENTS_FILE, 300), (VL.ROBOTS_FILE, 300), (VL.REPORT_FILE, 300)):
+        at(f, t)
+    assert FV.counts_current(m)
+    at("launches.csv", 400)
+    assert not FV.counts_current(m)
+
+
+def test_a_missing_video_stops_the_count(match, monkeypatch):
+    """no video, and kept sightings that do not fit: the match would get the field camera's split, and look finished"""
+    from frc_vision_scout.seasons.y2026 import shots_detect as SD
+
+    m, views = match
+    views()
+
+    def run(mid):
+        raise SD.no_picture(mid, "view_ball_sightings.npz")
+
+    monkeypatch.setattr(VL, "run", run)
+    with pytest.raises(SD.NoPicture, match="no video"):
+        FV.count_launches(m)
 
 
 def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and_a_wider_high(match, monkeypatch):

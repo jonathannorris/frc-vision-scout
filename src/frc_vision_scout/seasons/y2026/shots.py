@@ -128,7 +128,6 @@ STREAM_RATIO = 2.0          # every other candidate must be this many times fart
 # is kept as one launch (the fragment with more points); see dedupe_rows.
 EARLY_F = 10
 DUP_DFL = 3
-RATE_WIN = 30               # frames (1 s) box window for rates
 BURST_GAP = 30              # frames
 BURST_PAD = 8               # frames
 BURST_MIN = 2               # launches: a lone launch (often a bounce or a misattributed fragment) is not shooting
@@ -772,7 +771,8 @@ def _spread(a: np.ndarray, k: np.ndarray) -> np.ndarray:
     return np.convolve(np.pad(a, (0, max(0, len(k) - len(a)))), k, mode="same")[:len(a)]
 
 
-def box_rate(counts: np.ndarray, win: int = RATE_WIN) -> np.ndarray:
+def box_rate(counts: np.ndarray) -> np.ndarray:
+    win = int(round(cfg.FPS))      # 1 s at the match's own rate
     return _spread(counts, np.ones(win) / (win / cfg.FPS))
 
 
@@ -880,7 +880,7 @@ def _mean_conf(L: pd.DataFrame, n: int, f0: int, at=None) -> np.ndarray:
         if 0 <= i < n:
             s[i] += r.conf
             c[i] += 1
-    k = np.ones(2 * RATE_WIN + 1)
+    k = np.ones(2 * int(round(cfg.FPS)) + 1)
     S, C = _spread(s, k), _spread(c, k)
     return np.where(C > 0, S / np.maximum(C, 1e-9), 0.0)
 

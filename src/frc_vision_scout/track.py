@@ -1038,6 +1038,7 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
     passes: list = []
     for k in range(TV.MAX_PASSES + 1):
         TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL, TJ.LAST_USED = frozenset(), {}, frozenset(), {}
+        TV.DETAILS.clear()
         last = every is not None
         this = one(every if last else drop)
         if k == 0 and TV.DETAILS:   # the seen-twice measures of the first views-on pass, for checking the check
@@ -1079,7 +1080,7 @@ def run_passes(match_id: str, use_appearance: bool = True, sheet: bool = True, s
             every = drop | all_obs                              # many passes: tracked without any view observation
     rep = this.finish()
     rep.setdefault("pipeline_log", {}).setdefault("views_tracker", {})["passes"] = passes
-    rep["pipeline_log"]["views_tracker"]["top_speed_without_views_mps"] = {s: round(v, 3) for s, v in ref.items()}
+    rep["pipeline_log"]["views_tracker"]["top_speed_without_views_mps"] = {s: round(v, 3) for s, v in ref.items() if np.isfinite(v)}      # (none for a robot that did not play)
     (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
     if sheet:
         from .track_appearance import identity_sheet
@@ -1783,7 +1784,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         rep = verify(match_id, tr_kept, d, cal, ev, feats, slot_dets, log)
         if reads:
             rep["identity"]["read_holdout"] = read_holdout(tracks_m, tl_m, d_m, f_lo, f_end, commodities, reads_m, teams,
-                                                           feats, use_appearance, view_pairs)
+                                                           feats, use_appearance, view_pairs, tl_core)
         else:
             rep["identity"]["read_holdout"] = {"skipped": "no bumper reads"}
         if auto is not None:
@@ -1854,7 +1855,8 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
     files += [work_dir(match_id, "track") / "appearance.npz"]
-    files += [p for p in (od / "box_colours.json",) if p.exists()]      # only where there is one: the other matches' fingerprints stay
+    files += [p for p in (od / f for f in ("box_colours.json", "match.json", "view_cameras.json", "view_detections.csv", "no_show_checks.json"))
+              if p.exists()]      # (only where there is one)
     if extra and source == "matcher":   # matcher first: the matcher reads and the code that made them
         files += [src / "identity_match.py", od / "match_reads.json"]
     elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too
@@ -1886,13 +1888,18 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     return out
 
 
-def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, use_appearance, pairs=None) -> dict:
+def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, use_appearance, pairs=None, core=None) -> dict:
     """Identity check that does not grade the reads with themselves: split the reads into two halves
     by alternating 20 s time blocks, re-solve the stitching with one half (constraints + appearance
     references from that half only), and check every read of the other half: is the detection it
     was read on part of the chain of the right team? Also done with no reads at all (pure motion
     + no appearance), where each chain is named after the team most of its reads belong to."""
-    from .track_milp import solve
+    from .track_joint import relaxed
+    from .track_milp import Relax, solve
+
+    def stitch(robots, labels, cost):      # the rules of the solve that is checked: by the strict ones two pieces read alike at one time can leave a robot without any
+        return solve(tracks, tl, d, f_lo, f_end, robots, labels, cost, {}, extra_pairs=pairs, core=core,
+                     relax=Relax(weight=dict.fromkeys(labels, 3.0)) if relaxed() else None)      # (a hand read weighs 3: track_joint.weigh_reads)
 
     def det_of(r):
         s = d[d.frame == r["frame"]]
@@ -1930,12 +1937,12 @@ def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, u
         ac = None
         if use_appearance and feats is not None:
             ac, _ = team_appearance_cost(tracklet_appearance(tracks, d, feats), tracks, rt, commodities)
-        paths = solve(tracks, tl, d, f_lo, f_end, commodities, rt, ac, {}, extra_pairs=pairs)
+        paths = stitch(commodities, rt, ac)
         out[f"train_half_{half}"] = score(paths, test, {k: c[1] for k, c in enumerate(commodities)})
         out[f"train_half_{half}"]["n_train_reads"] = len(train)
     # no reads, no appearance
     lbl = [(al, f"{al}{j}") for j, (al, _) in enumerate(commodities)]      # as many robots as played
-    paths = solve(tracks, tl, d, f_lo, f_end, lbl, {}, None, {}, extra_pairs=pairs)
+    paths = stitch(lbl, {}, None)
     owner = {i: k for k, p in paths.items() for t in p for i in tracks[t]["dets"]}
     from collections import Counter
     votes = {k: Counter() for k in paths}

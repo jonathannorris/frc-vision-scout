@@ -64,13 +64,17 @@ def enabled() -> bool:
 
 def count_launches(match_id: str) -> bool:
     """The launch counter before the fuel stage (batch). A failure is printed and leaves no files, so the match is split
-    from the field camera's launches as without the switch."""
+    from the field camera's launches as without the switch. Not when the video is gone and the kept sightings do not fit: a
+    match counted before would get other fuel, and look finished."""
     from . import view_launches as VL
+    from .shots_detect import NoPicture
 
     for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):   # never the files of an earlier run on other tracks
         (out_dir(match_id) / f).unlink(missing_ok=True)
     try:
         return VL.run(match_id) is not None
+    except NoPicture:
+        raise
     except Exception as e:  # noqa: BLE001 - the fuel stage has its fallback
         print(f"  view launches: skipped, fuel from the field camera's launches ({type(e).__name__}: {e})", flush=True)
         for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):
@@ -79,12 +83,12 @@ def count_launches(match_id: str) -> bool:
 
 
 def counts_current(match_id: str) -> bool:
-    """The counter's files are there and not older than the tracks they were counted with."""
+    """The counter's files are there and not older than the tracks and the field camera's launches they were counted with."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
     ps = [od / f for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE)]
-    return all(p.exists() for p in ps) and min(p.stat().st_mtime for p in ps) >= (od / "tracks.csv").stat().st_mtime
+    return all(p.exists() for p in ps) and min(p.stat().st_mtime for p in ps) >= max((od / f).stat().st_mtime for f in ("tracks.csv", "launches.csv"))
 
 
 def _al(slot: str) -> str:

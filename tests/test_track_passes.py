@@ -110,3 +110,21 @@ def test_the_fingerprint_covers_the_code_that_makes_the_tracks(tmp_path, monkeyp
     src = inspect.getsource(T)
     for f in ("track_joint.py", "track_views.py", "track_noshow.py", "stalls.py", "native.py", "track_milp.py"):
         assert f'"{f}"' in src
+
+
+def test_the_fingerprint_covers_the_view_pictures_and_the_checks(tmp_path, monkeypatch):
+    """A tracker run after a new no-show check or new boxes in the views said "not identical to the previous run with the same code and inputs"."""
+    from frc_vision_scout import config as cfg
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(cfg, "WORK_DIR", tmp_path / "work")
+    m = "2026zzz_qm1"
+    od = cfg.out_dir(m)
+    od.mkdir(parents=True, exist_ok=True)
+    (od / "tracks.csv").write_text("t")
+    of = lambda: T.reproducibility(m, od / "tracks.csv")["code_and_inputs_sha256"]      # noqa: E731
+    seen = {of()}
+    for f in ("no_show_checks.json", "view_detections.csv", "view_cameras.json", "match.json"):
+        (od / f).write_text("1")
+        seen.add(of())
+    assert len(seen) == 5
