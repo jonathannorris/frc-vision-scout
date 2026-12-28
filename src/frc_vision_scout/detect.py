@@ -36,6 +36,7 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_HALF      --half     on|off: FP16 (CUDA/ROCm only). Default on with the fast path, off with predict()
     FRC_DETECT_BATCH     --batch    frames per network call (default 16 on the fast path, 8 otherwise)
     FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
+    FRC_DETECT_AHEAD     how many frames that thread may keep ready, 6 MB each at 1080p (default 40). Fewer save memory where two finders share a machine
     FRC_DETECT_TWICE     batches of a match that go through the network twice and must come out the same (10 on the fast path)
     FRC_DETECT_FILL      on: a short last batch is filled up to the usual size and the answers for the filling are dropped, so that the card
                                     never meets a new size (fast path; default off, and not for a run that must give the same bytes: other last digits, and with them now
@@ -299,7 +300,7 @@ class YoloRobotDetector:
             if where is not None and self.half:
                 self.compiled = detect_compiled.Compiled(self, where, sha)
         self.settings = dict(device=self.device, fast_path=self.fast, half=self.half,
-                             cudnn_enabled=bool(torch.backends.cudnn.enabled), torch=torch.__version__,
+                             cudnn_enabled=bool(torch.backends.cudnn.enabled), torch=str(torch.__version__),      # torch's own type would make the batch's main process load all of torch to read a worker's answer: 0.4 GB
                              # not asked on CPU/MPS: on ROCm the query alone opens /dev/kfd (GPU kept untouched)
                              cuda_available=None if self.device in ("cpu", "mps") else bool(torch.cuda.is_available()),
                              torch_threads=torch.get_num_threads(),
@@ -435,13 +436,22 @@ class YoloRobotDetector:
                 for a, e, f, g, q, p, u, v in zip(*(z.tolist() for z in (x0, y0, x1, y1, k, c, bx, by)))]
 
 
-def _prefetched(it, depth: int = 40):
+AHEAD = 40      # frames kept ready for the network
+
+
+def ahead() -> int:
+    """FRC_DETECT_AHEAD, else AHEAD. The boxes do not depend on it."""
+    v = os.environ.get("FRC_DETECT_AHEAD", "").strip()
+    return max(1, int(v)) if v else AHEAD
+
+
+def _prefetched(it, depth: int | None = None):
     """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
-    network. Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
+    network, depth frames ahead (None: ahead()). Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
     keeps its frames in memory (experiment 105)."""
     from .parallel import prefetch
 
-    yield from prefetch(it, depth, "pictures on their way to the network (processor time of its thread)")
+    yield from prefetch(it, depth or ahead(), "pictures on their way to the network (processor time of its thread)")
 
 
 def other_camera_frames(match_id: str) -> set[int]:

@@ -633,7 +633,7 @@ def test_score_bars_are_read_beside_the_detections(tmp_path):
     c = json.loads((root / "queue.json").read_text())
     c["events"][0]["seed_until"] = "cameras"
     (root / "queue.json").write_text(json.dumps(c))
-    code = "import sys; from frc_vision_scout import season_queue as S; S.POLL_S = 0.05; S.mem_available_gb = lambda: 9.0; sys.exit(S.main(sys.argv[1:]))"
+    code = "import sys; from frc_vision_scout import season_queue as S; S.POLL_S = 0.05; S.os.sync = lambda: None; S.mem_available_gb = lambda: 9.0; sys.exit(S.main(sys.argv[1:]))"
     p = subprocess.Popen([sys.executable, "-c", code, "--root", str(root), "run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "PYTHONPATH": str(SRC)})
     log = lambda: (root / "logs/queue.log").read_text() if (root / "logs/queue.log").exists() else ""      # noqa: E731
     until(lambda: any(x.startswith(MS[0] + " detect") for x in did(root)))

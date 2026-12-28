@@ -127,7 +127,10 @@ LARGE_FULL_TOP_ROWS = (0, 256)   # the bar's last row is 254; 255 is a blended r
 # tall and too low for the templates (distance 0.29-0.42, limit 0.30) and two thirds of the frames had no shift reading. This one keeps
 # the text's height and place as in the small bar: 180 frames of three matches all read, worst distance 0.24
 LARGE_FULL_TOP_SHIFT = (849, 92, 1069, 149)
-SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()},
+# The clock of the large bar at the bottom: in the middle of its white field. LARGE's box begins at column 850, where the red field's edge can still show
+# as a thin dark stroke, read as one more "1" ("11:51" is no time): a third to a half of the pictures of 2026orwil and 2026orsal had no clock (28 Dec 2026).
+LARGE_TIMER = (856, 988, 1070, 1074)
+SOURCE = {"large": {**LARGE, "timer": LARGE_TIMER}, "large_top": {k: _top(v) for k, v in LARGE.items()},
           "large_full_top": {**{k: (x0, y0 + LARGE_FULL_TOP_DY, x1, y1 + LARGE_FULL_TOP_DY)
                                 for k, (x0, y0, x1, y1) in LARGE.items()}, "shift": LARGE_FULL_TOP_SHIFT},
           "small_top": {k: (x0, y0 + SMALL_TOP_DY, x1, y1 + SMALL_TOP_DY) for k, (x0, y0, x1, y1) in CANON.items()}}
