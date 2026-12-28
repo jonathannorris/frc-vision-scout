@@ -199,7 +199,11 @@ def render_border(camera: dict, percentage: int, guard: int = 16):
         # Removing whole 32-pixel strips also keeps denoising aligned.
         rect = [0,0,w-(w-rect[2])//32*32,h-(h-rect[3])//32*32]
     raster_maps(mx,my,plan,(w,h),rect)
-    return dict(percentage=percentage,raster_px=[w,h],border_px=rect,guard=guard)
+    result=dict(percentage=percentage,raster_px=[w,h],border_px=rect,guard=guard)
+    if camera.get("source_ranges"):
+        import timed_field
+        timed_field.expand(camera,plan,result)
+    return result
 
 
 def polynomial_maps(cam: dict, lens: dict, raster: tuple[int, int], out_size=(OUT_W, OUT_H)):

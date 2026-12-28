@@ -40,7 +40,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | full-frame camera (`small` or `large` bar) | some matches of Durham and Humber, Kentwood | at the bottom | none |
 | `cmp2026` | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City | small, at the top, blue on the left | two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default) below the field |
 | `cmp2026_full` | single matches of the same events | the same | switched off |
-| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it |
+| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it, and a robot cut off at the last of them counts as cut |
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
@@ -206,7 +206,7 @@ false boxes on single frames (59 against 27 on 372 frames), which did not turn i
 cases, with all 8 check cases right: none of version 4's 8 boxes used by the tracker was "no robot", and over 12 place and name cases version 4 was
 right 5 times, version 3 three times and 4 were undecided. Name confidence at the time: confirmed 2,093 against 1,969 s,
 unknown 4,470 against 4,178 s. Which version made the matches on the site
-is in the [README](../README.md#status-and-limits); version 3 is kept as `robot_pose_v3.pt`.
+is in the [status page](status.md); version 3 is kept as `robot_pose_v3.pt`.
 
 Version 3 (installed 2026-12-04) is YOLO11s-pose from the COCO weights, two
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
@@ -332,7 +332,8 @@ replayed boxes match at the clock's own delay and clearly worse a few frames bes
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
-match frames. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
+match frames. Robots' names do not come from the cut frames either: no weak read, no matcher picture and no picture
+for the event's photo store is taken there. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
@@ -344,7 +345,8 @@ A stretch of 5 seconds or more also gets a sentence for the match page in the st
 entry gives the sentence itself. Fuel scored while no picture is shown goes to no robot. The same entry serves a black or broken picture anywhere in the match.
 When the field is first shown more than half a second after the match start, because of such a stretch or because the video begins late, the auto view gives
 no starting place (`start.not_shown_s` says how long), and the pages say so:
-the first place seen later is not where a robot started. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
+the first place seen later is not where a robot started. A video that begins within the first two seconds counts as well (27 Dec 2026): until then
+its first frame was taken for the match start, up to 1.8 s late. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
 into the match (Durham qualifications 29, 30, 33, 38, 39 and 42; Humber 19, 23, 24, 26, 28 and 31 to 40); nothing else in them changed. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
@@ -630,7 +632,8 @@ view pass use them with these rules:
 6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
    quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
-   follows on the robot within 2 s.
+   follows on the robot within 2 s. A crop marked `partner` or `graphic` does not count as a weak vote in the certainty
+   grades either.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
@@ -1836,7 +1839,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Defaults of the batch runner and of the single-match command: `identity.PIPELINE_DEFAULTS` in
   `src/frc_vision_scout/identity.py` holds them, and `identity.apply_pipeline_defaults()` puts each one into the
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
-  `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
+  `cli.main` calls it for `frc-vision-scout identify` and for `run` and `track` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
   `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`, `FRC_IDENTITY_WEAK=1`. To keep an old value, set the variable explicitly
   (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`

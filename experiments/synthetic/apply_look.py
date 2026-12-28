@@ -67,7 +67,7 @@ def ledger(events, job):
         raise ValueError('Frames outside pickup record or out of order')
     inventory = {s: np.zeros(len(src), dtype=int) for s in events['teams']}
     for s in inventory:
-        inventory[s][0] = events['preload']
+        inventory[s][0] = events.get('preload_by_slot', {}).get(s, events['preload'])
     seen = set()
     for field, weight in [('pickups',1), ('launches',-1)]:
         for f, slot, ball in events[field]:
@@ -278,9 +278,27 @@ def joint_keys(robot, poses, job, events, desc, launches):
             s, fps = robot['slot'], job['fps']
             frames = [f for f,slot,_ in events['pickups'] if s==slot]
             collecting = np.isin(job['source_frames'],frames).astype(float)
+            # Optional observed deployments, even when a real sweep found no
+            # simulated fuel. Preserve proximity limits and the normal fold rate.
+            observed = desc[str(robot['team'])].get('pickup_windows')
+            envelope = poses
+            if observed and observed['match'] == job['match']:
+                clock = np.asarray(job['source_frames'])
+                for first, last in observed['down']:
+                    collecting[(clock >= first) & (clock <= last)] = 1.
+                if observed.get('front_half'):
+                    # Sweep only the forward half of the chassis. A neighbour
+                    # behind the centre cannot block this front hinge.
+                    envelope = dict(poses)
+                    envelope[s] = []
+                    for row in rows:
+                        shift = row['outer']/4
+                        envelope[s].append(dict(row,outer=2*shift,
+                            x=row['x']+shift*np.cos(row['yaw']),
+                            y=row['y']+shift*np.sin(row['yaw'])))
             down = gaussian_filter1d(maximum_filter1d(collecting,round(1.9*fps)),.115*fps)
             travel = joint['travel']
-            end = motor_limit(slide_limit(poses,s,desc,travel),fps)
+            end = motor_limit(slide_limit(envelope,s,desc,travel),fps)
             limit = np.arccos(np.clip(1.-(travel-end)/joint['length'],0.,1.))
             data = np.c_[data,-np.maximum(limit,1.39*(1.-down))]
         else:
@@ -443,9 +461,10 @@ def envelope(robot, poses, motion, cam, exact, above_trench=False, ball_mesh=(12
         world = shape @ R.T + origin
         if above_trench:
             check_tall_clearance(world, robot['slot'], i)
-        uv = SC.project(cam, world)
+        active_cam = cam[i] if isinstance(cam,list) else cam
+        uv = SC.project(active_cam, world)
         q['box_amodal'] = [*uv.min(0).tolist(), *uv.max(0).tolist()]
-        body_uv = SC.project(cam, [R @ [0,0,.10] + origin])[0]
+        body_uv = SC.project(active_cam, [R @ [0,0,.10] + origin])[0]
         errors.append(float(np.max(abs(body_uv - np.array(q['bumper_uv'])))))
     if max(errors) > .00001:
         raise ValueError(f'Bumper projection mismatch {max(errors)} px')
@@ -526,7 +545,11 @@ def reskin(job, truth, events, desc, exact=False, refine=None):
         above_trench = spec.get('above_trench', False)
         if live:
             stage_feeders(robot, spec['shooter'], motion, job, truth['launches'],above_trench)
-        envelope(robot,rows,motion,truth['camera'],exact,above_trench,
+        camera = truth['camera']
+        if truth.get('source_ranges'):
+            import timed_field
+            camera=[timed_field.select(camera,truth['source_ranges'],n) for n in src]
+        envelope(robot,rows,motion,camera,exact,above_trench,
                  refine['balls']['mesh'] if refine and 'balls' in refine else (12,8))
         summary[s] = dict(team=team, min=min(counts[s]), max=max(counts[s]), end=counts[s][-1],
                           capacity=capacity, first=counts[s][0],
@@ -606,6 +629,13 @@ def main():
         import event_look
         rec['event'] = event_look.apply(job,truth,args.event,args.settings,dst/'tags',args.venue_cache,args.dashboard,
                                         arena=args.venue_detail=='arena', stands=(extra or {}).get('stands'))
+        # Propagate optional timed destinations here. The event module's
+        # source bytes participate in the archived arena provenance key.
+        fits = rec['event'].get('view_fits', {})
+        for view in job.get('views', []):
+            ranges = fits.get(view['name'], {}).get('aim_ranges')
+            if ranges:
+                view['aim_ranges'] = ranges
         if args.venue_detail:
             import arena_detail
             layers = load_json(args.settings)[args.event]['detail']

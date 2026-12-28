@@ -157,6 +157,10 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
   nets and panels, and per-event foam, carpet and light. Use it for new renders once the owner has accepted the look;
   for a new event fit its block first with `refine_fit.py --suggest` (README, "A third realism pass"). Leave it out to
   rebuild an older job to the byte. No whole match has been rendered with it yet.
+- **Before paying for a whole match:** draw three stills of it and put them beside the broadcast at the same moments (the
+  field view, both alliance views, the score bar). On 27 December that showed a rail across two events' alliance views and a
+  score bar that jumped. A Houston job also wants `crowd_mute.py <job>`; the title and match label come from the broadcast
+  with `broadcast_marks.py --words VIDEO JOB --out MARKS`.
 - **Render:** `vast/realism_range.sh` in place of `start_parts.sh`, with `BAKU_VERSION=0.7.5` (it writes a private
   Baku configuration with `gpu_slots` and `max_gpu_sessions` equal to the worker count; never rely on 0.7.5's
   installed limit of three sessions, and never pass `"require_optix":true` or `--persist` under 0.7.5). Five workers

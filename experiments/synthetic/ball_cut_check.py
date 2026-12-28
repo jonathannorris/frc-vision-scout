@@ -292,6 +292,8 @@ def main():
     ap.add_argument("--cad-cache", default=None, help="an .npz to keep the CAD's voxels in between runs")
     ap.add_argument("--out", default=None, help="write the full result (worst frames included) as JSON")
     ap.add_argument("--no-robots", action="store_true")
+    ap.add_argument("--radius-bins", action="store_true",
+                    help="Group CAD triangles by bounding radius for the exact-distance search")
     a = ap.parse_args()
     jd = Path(a.job)
     job = json.loads((jd / "job.json").read_text())
@@ -408,11 +410,23 @@ def main():
         t = tris.astype(float)
         cen = t.mean(1)
         rad = np.linalg.norm(t - cen[:, None], axis=2).max(1)
-        tree = cKDTree(cen)
+        if a.radius_bins:
+            # The longest triangle in the whole field is a very loose bound for a tiny bolt.
+            # The second, per-triangle test and point/face distances below are unchanged.
+            bins = np.searchsorted([.015, .04, .10, .20, .40, .80, 1.6, 3.2], rad)
+            trees = []
+            for size in np.unique(bins):
+                ix = np.flatnonzero(bins == size)
+                trees.append((ix, cKDTree(cen[ix]), R + rad[ix].max()))
+        else:
+            tree = cKDTree(cen)
         dmin = np.full(len(up), np.inf)
         gmin = np.full(len(up), -1)
         for q in range(len(up)):
-            c = np.array(tree.query_ball_point(up[q], R + rad.max()), int)
+            if a.radius_bins:
+                c = np.concatenate([ix[tree_.query_ball_point(up[q], reach)] for ix, tree_, reach in trees])
+            else:
+                c = np.array(tree.query_ball_point(up[q], R + rad.max()), int)
             if not len(c):
                 continue
             c = c[np.linalg.norm(cen[c] - up[q], axis=1) < R + rad[c]]

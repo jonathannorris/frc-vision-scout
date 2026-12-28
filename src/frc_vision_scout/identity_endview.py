@@ -34,6 +34,7 @@ crop is scored as before. identity.run can also pass tracks made inside the stag
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -96,7 +97,7 @@ def detector(match_id: str | None = None):
 
     w = DEFAULT_WEIGHTS if match_id is None else weights_for(match_id)
     if w not in _DET:
-        _DET[w] = YoloRobotDetector(w, conf=0.01, device="auto", fast=True)
+        _DET[w] = YoloRobotDetector(w, conf=0.01, device=os.environ.get("FRC_DETECT_DEVICE") or "auto")
     return _DET[w]
 
 
@@ -474,7 +475,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
 def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     A = A[(A.margin >= margin) & (A["assign"] == "ok")]
     if "left_out" in A:
-        A = A[A.left_out == ""]
+        A = A[A.left_out.isna() | (A.left_out == "")]      # read back from the file, an empty mark is NaN
     tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
     out = []
     for r in A.itertuples():
@@ -486,7 +487,7 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
                     "team": int(r.pred), "margin": round(float(r.margin), 2), "alliance": r.alliance,
                     "det_conf": round(float(t.det_conf), 3),
                     "box": [round(float(t.x0), 1), round(float(t.y0), 1), round(float(t.x1), 1), round(float(t.y1), 1)],
-                    "source": "automatic", **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
+                    "source": "automatic", "view": str(r.view), **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
     return out
 
 

@@ -51,11 +51,17 @@ def project(view, xyz):
     return [p.tolist() if ok else None for p, ok in zip(uv, valid)]
 
 
-def make_labels(job_dir, render, final):
+def make_labels(job_dir, render, final, championship_marks=None):
     rd = job_dir/render
     fd = rd/final
     cv2.setNumThreads(1)
     job = json.loads((job_dir/"job.json").read_bytes())
+    if championship_marks is not None:
+        import broadcast_marks
+        if job.get("layout") not in ("cmp2026", "cmp2026_einstein"):
+            raise ValueError("Championship marks require a Houston layout")
+        _, job["bar_marks"] = broadcast_marks.load(championship_marks,job)
+        job["compact_bars"] = True
     legend = json.loads((fd/"masks/index.json").read_bytes())
     truth = json.loads((fd/"truth.json").read_bytes())
     timing = truth["render"]["timing"]
@@ -91,6 +97,8 @@ def make_labels(job_dir, render, final):
                     "It may lie outside the image and is null beyond lens coverage. Empty mask means zero visible pixels. "
                     "Look up x,y,z,yaw and pitch,roll by job index and slot in truth.json.",
                frames=[])
+    if any(v.get("aim_ranges") for v in views):
+        out["note"] += " For timed ends use the camera in aim_ranges at source_frame for bumper_uv and the visible mask."
     counts = Counter()
     last, occlusion = None, None
     for j, (row, frame, check) in enumerate(zip(truth["frames"], legend["frames"], timing["frames"])):
@@ -134,7 +142,15 @@ def make_labels(job_dir, render, final):
             tags = {}
             pixels = 0
             eye = np.array(v["matrix_world"])[:3,3]
-            for bot, center, uv in zip(rs, xyz, project(v,xyz)):
+            fitted = v["fitted"]
+            centres = project(v,xyz)
+            if v.get("aim_ranges"):
+                import timed_end
+                fitted = timed_end.timed_field.select(None, v["aim_ranges"], src)
+                color = timed_end.aim(color,v,src,ids=True)
+                centres = [pt.tolist() if np.isfinite(pt).all() and ok is not None else None
+                           for pt,ok in zip(camera.project(fitted,xyz),centres)]
+            for bot, center, uv in zip(rs, xyz, centres):
                 slot = bot["slot"]
                 code, bgr = codes[slot]
                 active = cv2.inRange(color, bgr, bgr)
@@ -149,8 +165,8 @@ def make_labels(job_dir, render, final):
                     counts[name+"_"+slot] += 1
                     # Independent plausibility check using the fitted camera, including cropped robots.
                     # All robot surfaces must lie within ~4 ft of this point. Check all four pixel extrema.
-                    ref = camera.project(v["fitted"], [center])[0]
-                    limit = 1.6*max(v["fitted"]["fx"],v["fitted"]["fy"])/np.linalg.norm(center-eye)+5
+                    ref = camera.project(fitted, [center])[0]
+                    limit = 1.6*max(fitted["fx"],fitted["fy"])/np.linalg.norm(center-eye)+5
                     if np.max(abs(np.array(bounds)-np.tile(ref,2))) > limit:
                         raise ValueError((i,name,slot,"ID too far from keyed robot",ref,bounds,limit))
                 pixels += n
@@ -181,9 +197,12 @@ if __name__ == "__main__":
     ap.add_argument("--render", required=True)
     ap.add_argument("--final", default="final")
     ap.add_argument("--bar-marks", type=Path, help="Use district end labels and the local score marks")
+    ap.add_argument("--championship-marks",type=Path,help="Use Houston broadcast marks and export registered alliance labels")
     args = ap.parse_args()
     timing = json.loads((args.job / args.render / "timing.json").read_bytes())
-    if args.bar_marks or timing.get("view_ids") == ["id_view_red", "id_view_blue"]:
+    if args.championship_marks:
+        make_labels(args.job, args.render, args.final, args.championship_marks)
+    elif args.bar_marks or timing.get("view_ids") == ["id_view_red", "id_view_blue"]:
         from district_alliance_truth import export
         export(args.job, args.render, args.final, args.bar_marks)
     else:

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { attemptsOf, doubtShort, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS, shootingAt, shootingKept, isHidden, throwsNote } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
-import { compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
+import { allianceTotal, compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
 import { averageAt } from "../../dashboard/js/teampage.js";
 import { teamGames, strips } from "../../dashboard/js/eventcharts.js";
 
@@ -23,10 +23,25 @@ test("attempts of a robot: the total row alone, null where not counted, a floor 
 });
 test("the comparison: attempts and passes are columns only where they exist, and the notes say only what is there", () => {
   const old = compareHtml(meta(), figs(4), "R1"), m = meta([row("R1", 60), row("R3", 12, { attempts_low: true })]), now = compareHtml(m, figs(null), "R1");
-  assert.match(old, /<span[^>]*>Passes<\/span>/); assert.doesNotMatch(old, /<span>Attempts<\/span>/); assert.match(compareNote(meta(), figs(4)), new RegExp(PASS_NOTE));
-  assert.match(now, /<span>Attempts<\/span>/); assert.doesNotMatch(now, /<span[^>]*>Passes<\/span>/); assert.doesNotMatch(compareNote(m, figs(null)), /Passes/);
+  assert.match(old, /<span[^>]*>Passes<\/span>/); assert.doesNotMatch(old, /<span[^>]*>Attempts<\/span>/); assert.match(compareNote(meta(), figs(4)), new RegExp(PASS_NOTE));
+  assert.match(now, /<span[^>]*>Attempts<\/span>/); assert.doesNotMatch(now, /<span[^>]*>Passes<\/span>/); assert.doesNotMatch(compareNote(m, figs(null)), /Passes/);
   assert.match(now, /at least <\/span>12<small>\+/); assert.match(now, /title="not counted"/);
   assert.match(compareNote(m, figs(null)), /at least that many.*A dash: not counted/);
+});
+test("an alliance's total: what in it no robot above has, so that the rows add up to it", () => {
+  const T = (o) => { const m = meta(); m.tables.alliance_fuel = [{ alliance: "red", period: "auto", counter_balls: 5 }, { alliance: "red", period: "total", counter_balls: 170, robots_est: 150, human_player: 11, unattributed: 9, ...o }]; return m; };
+  const words = (m) => { const t = allianceTotal(m, "red"); return [t.n, t.why.replace(/<[^>]+>/g, "")]; };
+  assert.deepEqual(words(T()), [170, "with human player 11, not known 9"]);
+  assert.deepEqual(words(T({ counter_balls: 150, human_player: 0, unattributed: 0 })), [150, ""], "nothing to explain");
+  const doubt = T({ robots_in_doubt: 50 }); doubt.robots.R3.doubtful = true;
+  assert.deepEqual(words(doubt), [170, "with robot left out 50, human player 11, not known 9"]);
+  assert.deepEqual(words(T({ counter_balls: null, human_player: null, unattributed: null })), [null, "Not known"]);
+  const dark = T(); for (const r of dark.tables.scouting_summary) r.total_fuel_est = null;
+  assert.deepEqual(words(dark), [170, "Not known which robot scored how much"]);
+  assert.equal(allianceTotal(T(), "blue"), null);
+  const html = compareHtml(T({ counter_balls: null }), figs(4), "R1");
+  assert.equal(html.split('class="r tot').length - 1, 1); assert.doesNotMatch(html, />null|undefined/);
+  assert.ok(html.indexOf("R3") < html.indexOf('class="r tot') && html.indexOf('class="r tot') < html.indexOf('data-slot="B1"'), "under its own three");
 });
 test("the matches behind a number, from season files of both ages", () => {
   assert.equal(behind({ n: 12, pass_n: 9, dead_n: 12, extras_n: 0 }, "dead_s"), 12);

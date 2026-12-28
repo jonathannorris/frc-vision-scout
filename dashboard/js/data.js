@@ -1,5 +1,14 @@
 // Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
+// the six slots in the order the page names their teams above the match (the official one, meta.tba): red three, then blue three.
+// A slot whose team is not in the official list, or a match without one, keeps the places that are left, in slot order
+export function slotOrder(meta) {
+  return ["red", "blue"].flatMap((a, i) => {
+    const official = (((meta.tba || {})[a] || {}).teams || []).map(String), left = SLOTS.slice(3 * i, 3 * i + 3), out = [null, null, null];
+    for (const s of [...left]) { const at = official.indexOf(String(((meta.robots || {})[s] || {}).team ?? "")); if (at >= 0 && at < 3 && !out[at]) { out[at] = s; left.splice(left.indexOf(s), 1); } }
+    return out.map((s) => s || left.shift());
+  });
+}
 export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
 // The periods a match's fuel tables have. Matches limited to the match window (export meta.match_window, records from
 // the start of autonomous to the buzzer) have no "post" rows (balls by launch time after the buzzer), so they get no

@@ -140,6 +140,9 @@ def test_slot_method_matcher_in_combined(tmp_path, monkeypatch):
     out = TID.assign_identities("m", tr, slot_team, slot_paths, read_team, [], tracks, auto=auto)
     assert out["R1"]["method"] == "auto_read" and out["R1"]["read_labelled_tracklets_matcher"] == 1
     assert out["R2"]["method"] == "matcher" and out["R3"]["method"] == "elimination"
+    # R3's chain holds a piece read as R1's number, which the chain overruled: that is no read of R3 (docstring: "of that team")
+    out = TID.assign_identities("m", tr, slot_team, slot_paths, {**read_team, 3: 11}, [], tracks, auto={**auto, "read_source": {**src, 3: "auto"}})
+    assert out["R3"]["method"] == "elimination" and out["R3"]["team"] == 13 and out["R3"]["read_labelled_tracklets"] == 0
     # the same labels without the combined source: matcher labels count as automatic reads (method auto_read)
     auto2 = {**auto, "source": None}
     out2 = TID.assign_identities("m", tr, slot_team, slot_paths, read_team, [], tracks, auto=auto2)

@@ -147,3 +147,14 @@ def test_a_video_that_starts_in_auto_and_lost_0_19_of_teleop_too():
     ov.loc[ov.timer_s == 19, "timer_s"] = np.nan
     e = OV.derive_phases(ov)[1]
     assert e["match_start"] == whole["match_start"] == -230 and "video starts during auto" in e["match_start_note"] and e["teleop_start"] == whole["teleop_start"]
+
+
+def test_a_video_that_starts_within_the_first_second_of_the_match():
+    """115 published matches (98 of 2026mrcmp) had match_start 0, up to 1.8 s late: frame 0 is not where the match began"""
+    whole = B.build()[0]
+    ev = OV.derive_phases(whole.assign(shift_num=np.nan))[1]
+    for cut in (0, 10, 20, 29, 30, 45, 55):                # 0:19 comes up at frame 30 of the match
+        ov = whole[whole.frame >= cut].assign(frame=lambda d: d.frame - cut, shift_num=np.nan).reset_index(drop=True)
+        e = OV.derive_phases(ov)[1]
+        assert (e["match_start"], e["teleop_start"], e["match_end"]) == (-cut, TS - cut, ev["match_end"] - cut), (cut, e)
+        assert cut == 0 or "video starts during auto" in e["match_start_note"]

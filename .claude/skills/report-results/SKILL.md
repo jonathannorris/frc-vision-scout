@@ -63,7 +63,7 @@ quoted. No personal names beyond what `LICENSE` states.
    - identity work: `docs/identity.md` (keep its "live against experiment" table true);
    - a changed command, switch or output: `docs/pipeline.md`;
    - an event added or run again: its row in `docs/site_versions.json`, then `python3 hosting/site_counts.py --write`, which
-     fills the table in `README.md` and the counts on the architecture page. Never type those counts by hand;
+     fills the table in `docs/status.md` and the counts on the architecture page. Never type those counts by hand;
    - a changed command or default: also the skill in `.claude/skills/` that uses it.
    Keep relative links working.
 4. If the architecture explainer is republished from `docs/architecture/index.html`, do that after the file is

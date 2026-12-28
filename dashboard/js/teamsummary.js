@@ -11,13 +11,17 @@ const n0 = (v) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round
 
 // the season in words. s: its season numbers; list: its place among the others (teampage.js standing); typical: the share of
 // robots that play defence in a match; def: { d, n } matches with defence, of those it was counted in;
-// got, usual: the same for being defended itself
-export function seasonWords(team, s, list, def, typical, got = null, usual = null) {
+// got, usual: the same for being defended itself; played: { n: its tracked matches, missed: those it did not play }
+export const FEW = 8; // fewer tracked matches than this: the summary starts with that
+export function seasonWords(team, s, list, def, typical, got = null, usual = null, played = null) {
   const at = (k) => list.find((m) => m.k === k), above = (m) => (m && m.of >= 20 ? (m.of - m.rank) / m.of : null); // the share of teams it is better than
   const out = [], f = above(at("fuel")), T = `<b>${esc(team)}</b>`;
+  const few = played && played.n > 0 && played.n < FEW, missed = (played && played.missed) || 0;
+  if (few) out.push(`<b>Only ${played.n} ${played.n === 1 ? "match" : "matches"}.</b>${missed >= 2 ? ` It did not play in ${missed} others.` : ""} These numbers can still move a lot.`);
   if (fin(s.fuel)) {
     out.push(`${T} scores about ${jump("tpMatch", `${n0(s.fuel)} fuel a match`, "fuel")}${f !== null && f >= 0.1 ? `, more than ${jump("tpAgainst", `${Math.floor(f * 100)}% of the teams`)} here` : ""}${fin(s.auto) && s.auto >= 1 ? `, with ${jump("tpMatch", `${n0(s.auto)} of it in auto`, "auto")}` : ""}.`);
   }
+  if (!few && missed >= 2) out.push(`It did not play in ${missed} other matches.`);
   if (fin(s.z_own)) {
     const mid = (s.z_mid || 0) + (s.z_bump || 0), opp = s.z_opp || 0, z = (t) => jump("tpZones", t);
     out.push(opp >= 0.2 ? `It is often in the opponents' zone, ${z(`${pct(opp)} of its time`)}.`
@@ -50,11 +54,11 @@ export function favouriteSpot(field, heat) {
   const [spot, dense] = Object.keys(t).map((k) => [k, t[k] / all / (cells[k] / heat.frames.length)]).sort((a, b) => b[1] - a[1])[0];
   return { spot, share: t[spot] / all, dense };
 }
-// one event (or the season) in words. starts: teampage.js byStart; autos: how many; heat: heat.js teleopHeat
-export function eventWords(team, where, field, { starts, autos, heat }) {
+// one event (or the season) in words. starts: teampage.js byStart; autos: how many; heat: heat.js teleopHeat; query: "?event=..." for the link to its autos
+export function eventWords(team, where, field, { starts, autos, heat, query = "" }) {
   const out = [], top = starts[0];
   if (top && autos >= 3) {
-    const r = top.list.length / autos, name = top.lane === "hub" ? "in front of the hub" : `at the ${LANES[top.lane].toLowerCase()}`, a = (t) => `<a class="jump" href="/team/${encodeURIComponent(team)}/auto">${t}</a>`;
+    const r = top.list.length / autos, name = top.lane === "hub" ? "in front of the hub" : `at the ${LANES[top.lane].toLowerCase()}`, a = (t) => `<a class="jump" href="/team/${encodeURIComponent(team)}/auto${query}">${t}</a>`;
     out.push(r >= 0.4 ? `it ${r === 1 ? "always started" : r >= 0.6 ? "usually started" : "most often started"} ${name}, ${a(`${top.list.length} of ${autos} autos`)}` : `it started its autos ${a("in different places")}`);
   }
   const S = heat.matches >= 3 ? favouriteSpot(field, heat) : null;

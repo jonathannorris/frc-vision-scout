@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { tabOf, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
+import { tabOf, askedEvent, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
 import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
@@ -14,6 +14,11 @@ test("autos open on the newest event with a fair number of them", () => {
   assert.deepEqual([firstEvent([e("a", 12), e("b", 9), e("c", 2)]), firstEvent([e("a", 3), e("b", 5), e("c", 2)])], ["b", "b"]);
 });
 
+test("the event in the address: one the team has tracked matches at, or all of several; else as without it", () => {
+  const two = [{ ek: "2026a" }, { ek: "2026b" }];
+  assert.deepEqual(["?event=2026a", "?event=all", "?event=2026zz", "?event=", "", "?x=1"].map((s) => askedEvent(s, two)), ["2026a", "all", null, null, null, null]);
+  assert.equal(askedEvent("?event=all", [two[0]]), null);
+});
 test("standing: among teams with enough matches; for time stopped less is better", () => {
   const t = (n, fuel, dead_s = null) => ({ season: { n, fuel, dead_s }, events: { e: {} } }), season = { min_matches: 3, teams: { 1: t(5, 100, 4), 2: t(5, 150, 9), 3: t(2, 900, 0), 4: t(9, 50) } };
   assert.deepEqual(standing(season, "1").map((m) => [m.k, m.rank, m.of]), [["fuel", 2, 3], ["dead_s", 1, 2]]);

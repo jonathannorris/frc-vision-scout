@@ -21,7 +21,7 @@ def locs(index):
 
 
 def test_every_page_once_in_a_fixed_order():
-    want = ["/", "/events", "/teams", "/data", "/event/2026arc", "/event/2026onwat", "/team/610", "/team/1114",
+    want = ["/", "/events", "/teams", "/compare", "/data", "/event/2026arc", "/event/2026onwat", "/team/610", "/team/1114",
             "/match/2026arc_f1m1", "/match/2026onwat_qm2", "/match/2026onwat_qm10"]
     assert locs(INDEX) == ["https://frcscout.app" + p for p in want]
     turned = {"events": dict(reversed(INDEX["events"].items())), "teams": dict(reversed(INDEX["teams"].items())), "matches": INDEX["matches"][::-1]}

@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord, shiftName } from "./data.js";
+import { SLOTS, slotOrder, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord, shiftName } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
@@ -58,6 +58,8 @@ export function buildVideoControls(p, view, { layers = LAYERS } = {}) {
   id("playBtn").onclick = () => view.togglePlay();
   id("cropBtn").onclick = () => view.toggleCrop();
   id("muteBtn").onclick = () => view.player.toggleMute();
+  // phones: the bar is one row; this opens a second one above it with the frame and phase (5 s mark) buttons
+  id("moreBtn").onclick = () => id("moreBtn").setAttribute("aria-expanded", String(id("transport").classList.toggle("more")));
 }
 export function syncVideoControls(p, view) {
   const id = (s) => $(p ? p + s[0].toUpperCase() + s.slice(1) : s);
@@ -160,7 +162,6 @@ export class Playback {
     this.m = m; this.tlStatic = null;
     this.frame = startFrame ?? Math.max(0, (m.meta.events.match_start ?? m.f0) - Math.round(m.fps));
     this.player.setMatch(m, this.frame);
-    $("tEnd").textContent = fmtVideoTime((m.n - 1) / m.fps);
     this.renderMapKey();
     this.renderPick();
     this.layout();
@@ -382,7 +383,7 @@ export class Playback {
     const marks = [];
     for (const s of SLOTS) {
       if (!this.visible(s)) continue;
-      let cur = trackAt(m, s, f), ns = null, fEnd = f;
+      let cur = trackAt(m, s, f) || startPlace(m, s, f), ns = null, fEnd = f;
       if (cur && cur.notSeen) {   // not seen (a gap over a second, data.js notSeenAt): faint, held at the last seen position, trail frozen
         ns = notSeenAt(m, s, f);
         if (!ns || !ns.last || !Number.isFinite(ns.last.x)) continue;
@@ -411,7 +412,7 @@ export class Playback {
     }
     if (this.layers.labels) {
       const fs = Math.max(9, Math.min(13, T.s * 0.34));
-      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
+      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, Math.max(f, m.f0)), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
       items.forEach((it, i) => { ctx.globalAlpha = (sel && sel !== it.s ? 0.55 : 1) * (marks[i].ns ? NOT_SEEN_LABEL_ALPHA : 1); drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
@@ -442,7 +443,7 @@ export class Playback {
     rows.phase = [y, 18]; y += 22;
     rows.red = [y, 9]; y += 11;
     rows.blue = [y, 9]; y += 15;
-    SLOTS.forEach((s) => { rows[s] = [y, lane]; y += lane + 2; });
+    slotOrder(this.m.meta).forEach((s) => { rows[s] = [y, lane]; y += lane + 2; });
     y += 6;
     rows.fuel = [y, narrow ? 60 : 70]; y += narrow ? 64 : 74;
     rows.axis = [y, 16]; y += 18;
@@ -605,10 +606,19 @@ export class Playback {
   // while playing, at once on a seek or when paused)
   renderReadouts() {
     const m = this.m, f = this.frame;
-    $("tNow").textContent = fmtVideoTime(f / m.fps);
     const L = liveAt(m, f);
     $("liveStrip").innerHTML = liveStripHtml(L);
   }
+}
+
+// Before the match the data has no positions: a robot waits where its track begins, at the first frame of the match.
+// null: the match is on, or its starting place is not known (no track, the camera first saw it more than a second into
+// the match, or the video joined the match late)
+export function startPlace(m, s, f) {
+  const ms = (m.meta.events || {}).match_start;
+  if (f >= m.f0 || (Number.isFinite(ms) && m.f0 - ms > m.notSeenN)) return null;
+  const t = trackAt(m, s, m.f0);
+  return t && !t.notSeen && Number.isFinite(t.x) ? t : null;
 }
 
 // what a robot is doing at a frame, for the detail panel: {now, kind (its class), speed}
@@ -674,10 +684,10 @@ export function shapeSvg(s, cx, cy, r, filled = true) {
 // measured position in the match (dimmed, as the 3D view's own buttons; still selectable)
 export function pickHtml(meta, noTrack = new Set()) {
   // a team that did not play (no-show): crossed out, "DNP" under the number, still selectable (the detail says why)
-  const dnp = (s) => isAbsent(meta, s), maybe = (s) => isDoubtful(meta, s);
-  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${dnp(s) ? " dnp" : maybe(s) ? " maybe" : noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="${dnp(s) ? `${esc(teamText(meta, s))}: not on the field this match` : maybe(s) ? `${esc(teamText(meta, s))}: its track is drawn dashed; numbers left out` : `Select ${esc(teamText(meta, s))}`} (key ${SLOTS.indexOf(s) + 1})${!dnp(s) && noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span>${dnp(s) ? `<span class="pk-dnp">DNP</span>` : ""}</button>`;
+  const order = slotOrder(meta), dnp = (s) => isAbsent(meta, s), maybe = (s) => isDoubtful(meta, s);
+  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${dnp(s) ? " dnp" : maybe(s) ? " maybe" : noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="${dnp(s) ? `${esc(teamText(meta, s))}: not on the field this match` : maybe(s) ? `${esc(teamText(meta, s))}: its track is drawn dashed; numbers left out` : `Select ${esc(teamText(meta, s))}`} (key ${order.indexOf(s) + 1})${!dnp(s) && noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span>${dnp(s) ? `<span class="pk-dnp">DNP</span>` : ""}</button>`;
   const group = (a, slots) => `<span class="pk-al ${a}" role="group" aria-label="${a === "red" ? "Red" : "Blue"} alliance">${slots.map(btn).join("")}</span>`;
-  return group("red", SLOTS.slice(0, 3)) + group("blue", SLOTS.slice(3)) +
+  return group("red", order.slice(0, 3)) + group("blue", order.slice(3)) +
     `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>`;
 }
 

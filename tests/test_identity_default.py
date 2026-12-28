@@ -207,6 +207,17 @@ def test_unset_is_combined_with_certainty(tmp_path, monkeypatch):
     assert ICERT.load_inputs(M)["D"] is not None      # combined: the grades use the matcher's answers too
 
 
+def test_the_readers_names_are_not_graded_on_an_earlier_matcher_run(tmp_path, monkeypatch):
+    """A match named with both is named again by the reader alone: the matcher's files still lie in the work folder."""
+    _dirs(tmp_path, monkeypatch)
+    _inputs(monkeypatch)
+    _track(monkeypatch)
+    assert ICERT.load_inputs(M)["D"] is not None
+    _track(monkeypatch, FRC_IDENTITY_MODE="reader")
+    got = ICERT.load_inputs(M)
+    assert got["D"] is None and got["C"] is None and got["reads"]
+
+
 # ------------------------------------------------------------------------------------------ (c) fallbacks
 def _reader_names(tmp_path, monkeypatch):
     _track(monkeypatch, FRC_IDENTITY_MODE="reader")

@@ -3,35 +3,43 @@
 // matches across the season):
 //   /events                         every event (js/events.js EventsView)
 //   /event/<event>[/<tab>]          event page: scouting (default), matches, rankings (js/pages.js EventView)
-//   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there
+//   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there;
+//                                   /match/<match>/auto?team=610 opens with that team's robot picked
 //   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
+//   /compare[/<red>[/<blue>]]        up to three teams a side, split by commas (js/comparepage.js)
+//   anything else, and an event, team or match that is not here: js/missing.js
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { SLOTS, slotOrder, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
-import { AutoView } from "./autoview.js";
+import { AutoView, slotOfTeam } from "./autoview.js";
 import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
-import { go, startRouting, fromHash, partsOf } from "./route.js";
-import { EventView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
+import { go, startRouting, fromHash, partsOf, PAGES, EXACT_PAGES } from "./route.js";
+import { cueRows } from "./scrollcue.js";
+import { EventView, matchHeader, matchHeaderBonus } from "./pages.js";
+import { Search } from "./search.js";
+import { showMissing } from "./missing.js";
 import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
-import { loadTba, nickSpan, officialResult, periodComparison } from "./tba.js";
+import { CompareView } from "./comparepage.js";
+import { loadTba, nickSpan, officialResult, teamInfo, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
 import { FieldView } from "./field3d.js";
 
 const $ = (id) => document.getElementById(id);
 // view -> the section that shows it; the header shown above it; the top-bar tab that is lit
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
-const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training", data: "data" };
+const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", compare: "compare", training: "training", data: "data", missing: "missing" };
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams" };
+const APP_PAGES = [...PAGES, ...EXACT_PAGES];
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", compare: "teams" };
 
 class App {
   constructor() {
@@ -40,6 +48,7 @@ class App {
   }
 
   async init() {
+    if (/^\/teams\/?$/.test(location.pathname)) document.body.dataset.view = "teamlist"; // that page has no search in the top bar: not even while it loads
     try {
       [this.index, this.field] = await Promise.all([loadIndex(), loadField()]);
     } catch (e) {
@@ -65,6 +74,7 @@ class App {
     this.teamView = new TeamView(this);
     this.teamList = new TeamListView(this);
     this.search = new Search(this);
+    this.compare = new CompareView(this);
     this.training = new TrainingView(this);
     this.dataView = new DataView(this);
     installTapTips();
@@ -94,9 +104,10 @@ class App {
     try {
       // a match or event page needs one event's TBA file; every other page reads across events (missing files are tolerated)
       const mEv = page === "match" ? (this.matchById.get(arg) || {}).event_key : null;
-      await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : null);
+      await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : APP_PAGES.includes(page) ? null : []);
       if (turn !== this.turn) return;
       if (page === "events") await this.page("events", "", () => this.showEventsHome());
+      else if ((page === "event" || page === "match") && !arg) this.showMissing("page", "");
       else if (page === "event") await this.page("event", arg, () => this.showEvent(arg, tab));
       else if (page === "teams" && /^\d{1,5}$/.test(arg || "")) { go(`/team/${arg}${tab ? `/${tab}` : ""}`, { replace: true }); return; } // easily typed instead of /team/610
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
@@ -107,10 +118,13 @@ class App {
         if (/^\d{1,6}$/.test(tab || "")) { at = tab; tab = "play"; }
         tab = ["play", "robots", "auto"].includes(tab) ? tab : "play";
         const frame = /^\d{1,6}$/.test(at || "") ? +at : null;
-        await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame));
-      } else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
+        const team = new URLSearchParams(location.search).get("team"); // /match/<id>/auto?team=610
+        await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame, team));
+      } else if (page === "compare") await this.page("compare", "", () => this.showCompare(arg, tab));
+      else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
       else if (page === "data") await this.page("data", "", () => this.showData());
-      else { go("/events", { replace: true }); return; } // app.html by its own name
+      else if (!page || page === "app" || page === "app.html") { go("/events", { replace: true }); return; } // app.html by its own name
+      else this.showMissing("page", ""); // no page of ours: the host sends app.html for these too
     } catch (e) {
       if (turn !== this.turn) return;
       console.error(e);
@@ -139,14 +153,26 @@ class App {
 
   // ---------------------------------------------------------------- list pages (light files only)
   async showEventsHome() { this.setView("events"); document.title = "Events · FRC Vision Scout"; await this.eventsView.show(); }
-  async showEvent(ek, tab) { this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`; }
+  async showEvent(ek, tab) {
+    const known = (this.index.events || {})[ek] || this.index.matches.some((m) => m.event_key === ek);
+    if (!known) { this.showMissing("event", ek); return; }
+    this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`;
+  }
+  // an address with nothing behind it; kind: event, team, match or page
+  showMissing(kind, id) {
+    if (this.pageKey !== location.pathname) { this.pageKey = location.pathname; window.scrollTo(0, 0); }
+    this.setView("missing");
+    document.title = `${showMissing(this, $("view-missing"), kind, id)} · FRC Vision Scout`;
+  }
   async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
   async showData() { this.setView("data"); document.title = "Data · FRC Vision Scout"; await this.dataView.show(); }
+  async showCompare(red, blue) { this.setView("compare"); document.title = "Compare teams · FRC Vision Scout"; await this.compare.show(red, blue); }
   async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Vision Scout"; await this.training.show(ek); }
 
   async showTeamPage(team, tab) {
     const has = !!(team && this.index.teams[team]);
     if (!team) { go("/teams", { replace: true }); return; }
+    if (!has && !teamInfo(team)) { this.showMissing("team", team); return; }
     this.team = team;
     document.title = `Team ${team} · FRC Vision Scout`;
     if (tab !== "matches" && !has) tab = "matches";
@@ -155,17 +181,16 @@ class App {
     await this.teamView.show(team, tab);
   }
 
-  async showMatchPage(id, tab, frame) {
+  async showMatchPage(id, tab, frame, team = null) {
     if (!this.matchById.has(id)) {
-      this.setView("event"); // an empty page with the message
-      $("view-event").innerHTML = `<p class="error">No tracked match "${esc(id || "")}" on this site. <a href="/events">All events</a></p>`;
+      this.showMissing("match", id);
       return;
     }
     const m = this.matchById.get(id);
     document.title = `${m.tba_label || id} · FRC Vision Scout`;
     matchHeader(this, id, tab); // light (index + TBA file); shown by setView once the match's files have loaded
     if (tab === "robots") await this.showRobots(id);
-    else if (tab === "auto") await this.showAuto(id, frame);
+    else if (tab === "auto") await this.showAuto(id, frame, team);
     else await this.showPlay(id, frame);
     if (this.matchById.has(id)) loadMeta(id).then((meta) => { if (this.matchId === id) matchHeaderBonus(meta); }).catch(() => {});
   }
@@ -262,6 +287,7 @@ class App {
     $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s);
     $("robotsNote").textContent = compareNote(meta, this.robotsFigs);
     $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
+    cueRows($("robotOne"));
     this.robotShown = s;
     for (const b of $("robotsMaps").querySelectorAll("[data-slot]")) { b.classList.toggle("on", b.dataset.slot === s); b.setAttribute("aria-pressed", String(b.dataset.slot === s)); }
     this.drawRobotMap();
@@ -270,7 +296,7 @@ class App {
   drawRobotMap() { const c = $("rbMap"); if (c) drawRobotMap(c, this.field, this.robotsMeta, this.robotShown, this.mapMode); }
 
   // ---------------------------------------------------------------- auto (one match)
-  async showAuto(id, frame = null) {
+  async showAuto(id, frame = null, team = null) {
     $("loading").classList.remove("hidden");
     const turn = this.turn;
     const m = await loadMatch(id);
@@ -278,7 +304,10 @@ class App {
     this.setView("auto");
     this.matchId = id;
     if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
+    const slot = slotOfTeam(m.meta, team);
+    if (slot) this.selected = slot; // a link from a team's page opens with that robot picked
     await this.av.showMatch(id, frame);
+    if (slot && turn === this.turn) this.av.fv.onPageSelect(slot);
   }
 
   // ---------------------------------------------------------------- keyboard
@@ -290,7 +319,7 @@ class App {
     const k = e.key, pb = this.pb;
     if (this.view === "auto") { if (!this.av.onKey(e, k) && k === "Escape") this.select(null); return; }
     if (this.view !== "play" || !pb.m) { if (k === "Escape") this.select(null); return; }
-    const slotKeys = { 1: "R1", 2: "R2", 3: "R3", 4: "B1", 5: "B2", 6: "B3" };
+    const slotKeys = Object.fromEntries(slotOrder(pb.m.meta).map((s, i) => [i + 1, s])); // 1-6: the robots in the order of their buttons
     const handled = () => e.preventDefault();
     if (k === " " || k === "k" || k === "K") { handled(); pb.togglePlay(); }
     else if (k === "ArrowLeft") { handled(); e.shiftKey ? pb.seekSeconds(-1) : pb.step(-1); }

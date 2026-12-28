@@ -61,6 +61,7 @@ export function countsHtml(meta) {
   const read = l.filter((x) => x.ours !== null), from = !read.length ? "The score in this video could not be read to the end."
     : read.every((x) => x.screen) ? "Our count is read from the result screen in the video, which shows the official result."
     : "Our count is read from the score on the broadcast. It stops at the buzzer, so it is usually a little lower.";
+  if (l.every((x) => x.ours === x.off)) return `<p class="note small">Both totals are the same as the official count. They are read from the ${read.every((x) => x.screen) ? "result screen in the video" : "score on the broadcast"}. This checks an alliance's total, not how we share it between the robots.</p>`;
   return `<h2 class="rb-h">Fuel, official and our count</h2>
     <table class="fc"><thead><tr><td></td><th scope="col">Official</th><th scope="col">Our count</th><td></td></tr></thead><tbody>${l.map((x) => `<tr class="${x.a}"><th scope="row">${x.name}</th><td>${x.off}</td><td>${x.ours ?? "–"}</td><td class="d">${x.ours === null ? "not read" : diffWords(x.off, x.ours)}</td></tr>`).join("")}</tbody></table>
     <p class="note small">${from}${read.length ? " This checks how well we read an alliance's total, not how we share it between the robots." : ""}</p>`;

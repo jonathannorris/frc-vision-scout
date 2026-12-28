@@ -192,3 +192,28 @@ def test_a_read_that_gave_way_to_a_hand_read_stays_away():
     # a free piece of an alliance view shows the same robot at the same time: its label stays
     out, *_ = J.weigh_reads(auto, tr, d, teams, read, src, {"auto_reads": alog}, None, {4: [(60, 1, False)] * 3})
     assert out[4] == 1
+
+
+def test_automatic_reads_beside_hand_reads_that_differ_or_a_doubted_label():
+    from frc_vision_scout.track import merge_auto_reads
+
+    # piece 0: by hand 1. Piece 1, at the same time: one doubted read of 2, and an end camera read 1 there twice, through a tie. Piece 2: by hand 2 and 3
+    d, tr = pieces([(0, 99, 4, 6, 3, 1.0), (50, 150, 9, 11, 5, 1.0), (200, 299, 4, 6, 3, 1.0)])
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    at = lambda t, k, tm, **q: {"frame": tr[t]["frames"][k], "u": d.bx[tr[t]["dets"][k]], "v": d.by[tr[t]["dets"][k]], "team": tm, **q}      # noqa: E731
+    auto = [at(1, 10, 2, doubt=1)] + [at(2, k, tm) for k, tm in ((5, 1), (15, 1), (25, 1), (35, 2))]
+    log = {"bumper_reads": {"tracklets_with_conflicting_reads": {2: [2, 3]}}}
+    read, src, log["auto_reads"] = merge_auto_reads(auto, {0: 1}, log["bumper_reads"], tr, d, teams)
+    out, src, w, _ = J.weigh_reads(auto, tr, d, teams, read, src, log, [(1, 60, 1, False), (1, 70, 1, False)])
+    assert out == {0: 1, 1: 2} and w[1] == J.DOUBT_MAX            # it kept a whole read's weight of 1; piece 2 became team 1's
+
+
+def test_doubted_reads_alone_stay_weak_in_every_camera():
+    d, tr = pieces([(0, 99, 4, 6, 3, 1.0)])
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    more = [(0, f, 2, True) for f in range(12)]                    # read twelve times by an end camera, through a tie
+    free = {1: [(f, 3, True) for f in range(4)]}                   # and on a piece only the end camera saw
+    out, _, w, _ = J.weigh_reads([], tr, d, teams, {}, {}, {}, more, free)
+    assert out == {0: 2, 1: 3} and w[0] == w[1] == J.DOUBT_MAX
+    _, _, w, _ = J.weigh_reads([], tr, d, teams, {}, {}, {}, more + [(0, 50, 2, False)], {1: free[1] + [(9, 3, False)]})
+    assert w[0] > 1 and w[1] == 2.0                                # one clear read, and the others help it

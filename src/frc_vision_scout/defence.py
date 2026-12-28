@@ -35,7 +35,7 @@ import os
 import sys
 from pathlib import Path
 
-RULE = 4                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 5                 # raise it when the rule changes: every cached result is then worked out again
 CLOSE_FT, GAP_S, STALL_S = 5.0, 2.0, 1.3
 STOPPED_S, STOPPED_FT = 15.0, 1.0
 MIN_USABLE = 0.6         # of teleop
@@ -69,7 +69,7 @@ def _stopped(x, y, use, fps):
 
 
 def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dict[str, dict]:
-    """{slot: {"def_s", "defd_s", "usable"}}: seconds of close defence, seconds it was defended itself, and the share of teleop its position was usable for. `neutral` is
+    """{slot: {"def_s", "defd_s", "usable"}}: seconds of close defence, seconds it was defended itself, and the share of teleop (while the video ran) its position was usable for. `neutral` is
     the neutral zone's (low, high) x in metres; the blue alliance's side is below it, the red one's above."""
     import numpy as np
     fps, f0, ev = float(meta["fps"]), int(frames["tracks_f0"]), meta["events"]
@@ -87,6 +87,7 @@ def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dic
         b = steps[i + 1][0] if i + 1 < len(steps) else f0 + n
         if v is not None and b > f0:
             clock[max(0, a - f0):b - f0] = v
+    clock[~teleop] = np.nan             # each phase and each side of a cut by itself: 2:20 stands before teleop too, and a cut holds the clock
     live = teleop.copy()
     edge = np.flatnonzero(np.concatenate([[True], ~(clock[1:] == clock[:-1]), [True]]))
     for a, b in zip(edge[:-1], edge[1:]):
@@ -107,7 +108,7 @@ def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dic
             if (b - a) / fps <= GAP_S and a > 0 and b < n:
                 use[k, a:b] = True
         use[k] &= np.isfinite(x[k]) & np.isfinite(y[k])
-    out, whole, got = {}, max(1, int(teleop.sum())), np.zeros((6, n), bool)      # got: an opponent defends it
+    out, whole, got = {}, max(1, int(live.sum())), np.zeros((6, n), bool)      # got: an opponent defends it
     with np.errstate(invalid="ignore"):
         for k, s in enumerate(SLOTS):
             theirs = (x < neutral[0]) if k < 3 else (x > neutral[1])

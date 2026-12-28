@@ -36,8 +36,9 @@ export FRC_IDENTITY_ENDVIEW=1                # also read bumpers in the two alli
 - **`.pt` files can run code when opened.** The reader, the matcher and the angle model are opened in PyTorch's safe mode, the robot finders cannot be: Ultralytics stores whole Python
   objects. Check them against `SHA256SUMS`. There are no safetensors copies, because the code could not load them.
 - **The empty photo library** means that an event's first matches have no photos to compare with. The season queue uses a library of earlier events' photos, which is not on the page.
-- **Not on the page:** the adapter for the large text model (the fallback reader) and the reader of 25 Dec 2026, because both learned partly from strips with painted numbers. Where
+- **Not in the current version:** the adapter for the large text model (the fallback reader) and the reader of 25 Dec 2026, because both learned partly from strips with painted numbers. Where
   `small_bumper_reader.pt` is missing, the large model reads without an adapter (`uv run hf download microsoft/trocr-large-str`); leave `FRC_IDENTITY_ADAPTER` unset.
+  The page's versions of 23 Dec 2026 still hold the adapter; do not use it.
 - **The compiled detector** (`FRC_DETECT_COMPILED`) is `robot_pose.pt` translated for one graphics card, no model of its own.
 
 A new version: put the file in the page's folder, bring `SHA256SUMS`, `LICENSE.md`, the page's README and the table above up to date, and look through the file for paths and names first.

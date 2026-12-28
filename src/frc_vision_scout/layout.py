@@ -289,9 +289,10 @@ def open_end_views(spec: Spec) -> bool:
 
 
 def over_views(spec: Spec) -> list[tuple[int, int, int, int]]:
-    """Graphics drawn over the views of open_end_views, in canonical pixels: nothing in 2026, in another season what its bar says; with views_rows the event's name and the stone between the views."""
+    """Graphics drawn over the views of open_end_views, in canonical pixels: nothing in 2026, in another season what its bar says; with views_rows the event's name, the stone between the views and the rows below them that the broadcast does not show."""
     if spec.views_rows:
-        return [(x0, y0 - spec.views_rows[0] + FIELD_ROWS, x1, y1 - spec.views_rows[0] + FIELD_ROWS) for x0, y0, x1, y1 in VIEWS_COVERED]
+        a, b = spec.views_rows
+        return [(x0, y0 - a + FIELD_ROWS, x1, y1 - a + FIELD_ROWS) for x0, y0, x1, y1 in VIEWS_COVERED] + [(0, FIELD_ROWS + b - a, 1920, 1080)]      # last: the black under them, where a robot's box is cut off
     boxes = game.BARS[spec.bar]["over_views"] if spec.bar in game.BARS else []
     if spec.views_swap:          # the halves change places, a box across the middle falls in two
         boxes = [(max(x0, a) - a + b, y0, min(x1, a + 960) - a + b, y1) for x0, y0, x1, y1 in boxes for a, b in ((0, 960), (960, 0)) if max(x0, a) < min(x1, a + 960)]

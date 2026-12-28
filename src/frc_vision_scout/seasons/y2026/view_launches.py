@@ -1400,7 +1400,8 @@ FIELD_ENOUGH, VIEW_ENOUGH = 12.0, 15.0            # frames of the longest unbrok
 
 
 def throw_shown(cam, pane: Pane, al: int) -> float:
-    """Frames of the longest unbroken piece of a typical throw of this alliance's human player in the picture: in smaller pieces no arc is found."""
+    """Frames (at 30 a second, as FIELD_ENOUGH and VIEW_ENOUGH) of the longest unbroken piece of a typical throw of this alliance's human player in the
+    picture: in smaller pieces no arc is found."""
     A = np.array([*HP_XY[("HP_red", "HP_blue")[al]], PERSON[1]])
     out = []
     for up in THROW_UP:
@@ -1412,7 +1413,7 @@ def throw_shown(cam, pane: Pane, al: int) -> float:
             run = run + 1 if ok else 0
             best = max(best, run)
         out.append(best)
-    return float(np.mean(out))
+    return float(np.mean(out)) * USUAL_FPS / fps()
 
 
 def throws_from(field: float, view: float | None) -> str:

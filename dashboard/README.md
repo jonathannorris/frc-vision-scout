@@ -17,7 +17,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   each group repeats its rules. To refuse training, set `Disallow: /` in the training group and change to `ai-train=no` in all three
   Content-Signal lines; the signal alone is not enough, because ClaudeBot follows the rule that names it. The test and the
   file's comment change with it.
-- **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Data, and each event, team and
+- **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Compare (without teams), Data, and each event, team and
   match in `data/index.json`, one address each (no tabs, not `/training`, never `/review/`). `landing_bake.py` writes it on
   every run, so commit it together with `index.html` and `teams.json`; an event or match that is taken out leaves the list the same
   way. `python3 dashboard/sitemap.py` writes only this file. A test compares its counts with the ones on the homepage.
@@ -27,7 +27,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   `img/landing/`. It follows the same security policy as the app and loads nothing from another host.
 - **`app.html` is the app** (everything in "Site structure" below). Each of its pages has a plain address (`/events`,
   `/match/2026onwat_f1m2/play`, `/team/610`) since 22 Dec 2026. The server answers every address whose first word is
-  `events`, `event`, `match`, `teams`, `team` or `training` with `app.html`, and `js/route.js` shows the page (History
+  `events`, `event`, `match`, `teams`, `team`, `compare` or `training` with `app.html`, and `js/route.js` shows the page (History
   API). That list is in three places that must agree: `PAGES` in `js/route.js`, `APP_PAGES` in `server.py` (a test
   compares the two) and the hosted site's routing in `hosting/`. Because an address can have several parts, everything
   the app loads is asked for from the root (`/data/...`, `/js/...`). Its name link in the top bar goes to the landing
@@ -87,17 +87,20 @@ change there; `tests/hosting/markdown.test.mjs` compares the two.
 ## Site structure
 
 All of this is the app, `app.html`. Top bar on every page: the site title (links to the landing page), **Events**, **Teams**, a search box (team number or nickname,
-event name; Enter opens the first result, arrow keys move through the list; it searches `index.json` and the TBA
-event files already loaded, no extra request), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
+event; `js/search.js`; Enter opens the first result, arrow keys move through the list; not on `/teams`, which has its own box). Events are found by the
+short name the site shows, the official name, the district or the key, a typed word being the start of a word (`searchEvent`, `findEvents` in `js/eventnames.js`, also used by the homepage).
+In the results of both searches a championship starts with its region ("ONT Provincials, Science", "MI State, DTE Energy"; the owner's wish, 27 Dec 2026), with the official name and dates below; the other lists keep their names), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
 23 Dec 2026; the keyboard keys still work and are listed below.)
 
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
-| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
+| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups fold on a phone: the first is open, and the ones a visitor opens are remembered in the browser. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
+| an event, team or match that is not here, or an unknown address | `js/missing.js`: a small animated picture of the field (the tracking box looks everywhere, the robot is always just behind it; still with reduced motion), a search button and all events. For an address outside the list of pages the host must send `app.html` (with status 404); `server.py` answers those with a plain 404 | nothing more |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
+| `/compare[/<red>[/<blue>]]` | Compare: up to three teams a side, split by commas (`/compare/610/1114`, `/compare/610,1114`; `-` is an empty red side). Opened by "Compare" on a team's page and on a match's | `season.json`, `season_matches.json`; near the end of the page the `meta.json` of one event per team |
 | `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
@@ -113,8 +116,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   in a grid, from 1000 px on two columns of them; phones: red over blue, with the match name on the left;
   no sideways scrolling. (Until 22 Dec 2026 the rows also had "Fuel, video", the score bar's fuel: removed as unneeded.)
   Above the list: *Every score*, a bar for every match, red up and blue down, the winner bright (touch or point to read a
-  match), and *Playoffs*, the double elimination bracket (`BRACKET` in `js/eventcharts.js`: which match feeds which; it scrolls
-  sideways on a phone). The alliance numbers come from round 1's fixed pairings, because the TBA file here has no alliance
+  match), and *Playoffs*, the double elimination bracket (`BRACKET` in `js/eventcharts.js`: which match feeds which; where it does not
+  fit it scrolls sideways, with a faded edge and buttons to each round). The alliance numbers come from round 1's fixed pairings, because the TBA file here has no alliance
   list. An event with finals only lists its matches instead.
   Yellow dots at a qualification score (also on team pages) are bonus ranking points: the total less 3 for a win or 1 for a
   tie. The event file does not say which bonuses they were; the match page does.
@@ -122,7 +125,13 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   Matches = official results; Scouting = this project's video tracking (yellow marks what to look at, grey-blue is the rest: `--scout`, `--bar`, `--bar-po` in style.css); Rankings = official ranks and ratings
   worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in
   `tests/dashboard/event_charts.test.mjs`. No request beyond `season.json` and `season_matches.json`.
-- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto
+- **Rows that scroll sideways** (`js/scrollcue.js`, 27 Dec 2026): a row of choices (`.ec-seg`) or another scroller fades at the edge that has more.
+  Call `cueRows(root)` after drawing rows of choices, and again after a redraw; `cueEdges(el)` for one other scroller. Rows of four choices
+  or fewer wrap onto a second line instead (style.css alone).
+- **The event a visitor came from** (27 Dec 2026): team links on an event's page carry `?event=<key>` (`inEvent` in `js/pages.js`). The team page opens
+  Scouting and Autos with that event chosen, keeps it in the links of its tabs, and writes another choice into the address without a history entry
+  (`setAddress` in `js/route.js`); `?event=all` is the season. Without it, or with an event the team has no tracked match at, the newest is chosen.
+- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average with its unit, a band over the middle half, with a key above; fuel, auto
   fuel, passes, distance or stopped time; a measure no match here has is left out), *As the event went on* (first against second half of
   a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Where they spend the match* (own zone,
   middle with the bumps, opponents' zone; press a zone to order by it), *How much defence is
@@ -158,7 +167,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **Team page** (`js/teampage.js`, 22 Dec 2026): three tabs, one source of numbers each, as on the event page. It replaced
   Matches, Compare matches and Auto routines; `/team/<n>/compare` opens Scouting.
   - **Scouting** (default, our video): the team in a few sentences (`js/teamsummary.js`, 23 Dec 2026), written by fixed rules from the
-    numbers below, each linked to its place on the page: the season first, then the chosen event's usual auto start and favourite
+    numbers below, each linked to its place on the page: with fewer than 8 tracked matches, that first; two or more matches it did not play; the season, then the chosen event's usual auto start and favourite
     place in teleop (the most time for its size). Never what is not measured: loading, climbing, how well it defends. Then *Where it plays* (23 Dec 2026, `js/heat.js`), for one event or the season: teleop as a heat
     map, added up in the browser from the paths in `meta.json` (own wall left; out of sight for over 2 seconds is left out),
     beside all its autos as paths; *Match by match*, a bar per tracked match in groups by event with each event's average
@@ -171,8 +180,14 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.
-  - **Matches** (official): season record and EPA, then per event the rank, playoff result, EPA (or OPR for fuel) and every
+  - **Matches** (official): season record and EPA, buttons to each event, then per event, the newest first, the rank, playoff result, EPA (or OPR for fuel) and every
     match with the team outlined, its W or L and the bonus ranking points. A team with no tracked match has this tab only.
+- **Compare** (`js/comparepage.js`, 27 Dec 2026): two sides with the site's team search, then a row per measure with a bar per team on one
+  scale (the three zones share theirs), the highest in yellow. The numbers are the team page's own: season averages from `season.json`,
+  `defenceCount` and `defendedCount` in `js/teampage.js`, and the sentence about the usual start from `eventWords`, for the event the team page
+  opens on. `tests/dashboard/compare_page.test.mjs` compares them with the team page's functions on the real files. A side of three gets
+  the sum of its fuel, worded as an estimate and never as a prediction. Teams under 8 matches are named above the rows; unknown and
+  repeated teams in the address are left out and named. Every change of a side is a new address, so Back undoes it.
 
 ## Training data: robot photos (`/training`)
 
@@ -389,7 +404,8 @@ events, one district's or Houston's (`places`, `ranking`: teams with fewer than 
 own numbers by the rules of `season.json`, `averageAt` and `matchNumbers` in `js/teampage.js`, here and on the team page) drives
 two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
-fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
+fold is opened: 50 rows and a button for more, in a box of its own that keeps the column names and the team in view, with the Data page's file of team averages above it.
+On phones the regions are a dropdown. Enter in the search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
 `team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
@@ -401,6 +417,9 @@ Files are in metres, spreadsheets in feet. Passes are left out of the spreadshee
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
 itself, because Cloudflare refuses Python's default name.
 
+Every title on the page is a link to itself (`title()` in `js/datapage.js`; its id is the title in lower case with hyphens), so `/data#spreadsheets` opens the page there. The homepage
+links to `/data#how-long-a-match-takes`: change that title and the homepage's link has to change too.
+
 **Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
 real match it follows. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
 --from FOLDER --out FOLDER [--stills]`. The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
@@ -409,11 +428,13 @@ Below them the finals of 2025 and 2024 (`img/landing/sim_past.json`, from `pytho
 match's, and "Real match" goes to The Blue Alliance. The bigger downloads (training packages, bumper pictures) are one link to the simulated matches' public page; the full list is
 [experiments/synthetic/DATA.md](../experiments/synthetic/DATA.md).
 
-**Train your own model** (after the script): the public training pictures of the bumper-number reader, `TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
+**Train your own model** (after the script): the public training pictures of our models, `TRAINING` and `MORE_TRAINING` in `js/datapage.js`; also in the markdown version of the page. The files are on
 the public clip bucket ([docs/training-data.md](../docs/training-data.md)), not on the site.
 
 **How long a match takes** (below the spreadsheets): a table of the steps with seconds a match, typed in as `STEPS` in `js/datapage.js`, not generated. One column
 for the home PC (RX 9070 XT, 85 matches of a whole event) and one for a Mac mini M4 (six matches, one at a time), both of 27 Dec 2026; the comment above `STEPS` says how they were measured.
+Above it: `EVENT_TIMES`, whole events on the home PC (31 s a match with the field camera only, 54 s for Waterloo with both alliance cameras), and `THEN_NOW`, the same five
+Waterloo matches with the pipeline of 23 Dec 2026 and now (178 s and 54 s). Do not say the cameras alone make the difference between the two events: an event with them run by itself also overlaps its steps less.
 
 **The ZIPs** are made by `python3 dashboard/event_zips.py`, after an export and before `hosting/sync.py`: `data/dashboard/downloads/<event>.zip`
 and the list of them, `downloads/index.json` (version = hash of the file, asked for with `?v=`). A rerun makes only the events that
@@ -464,8 +485,11 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   the local file plays); the Field 3D | 2D switch and the **field (3D view, or the 2D map and its key)**; the robot
   buttons (then, on matches with name certainty, the closed key to the name labels); the timeline; the selected robot's detail; the
   official result.
-  The transport (step buttons, play, time, speed, Loop, sound) is docked at the bottom of the screen as one compact
-  block (when the window is at least 521 px tall; on shorter, landscape phones it follows the map). On a 375 x 812
+  The transport is docked at the bottom of the screen as one row (when the window is at least 521 px tall; on shorter,
+  landscape phones it follows the map). On phones (under 560 px, 47 px high) it holds 5 s back, play, 5 s forward, speed,
+  sound and ⋯ (`#moreBtn`), which opens a second row above it with the one-frame and previous / next phase buttons
+  (`.t-more`). There is no video time in it: the match clock is in the score strip, and the timeline's tooltip gives the
+  video time. On a 375 x 812
   phone the match header, the video and the whole map fit on the first screen with the transport below them.
 - Wide screens (> 1100 px): two columns, the video on the left with the score strip and transport under it, the field on the right next to the video with the switch, the robot buttons and the selected
   robot's detail under it; then the timeline and the official result across the full width. The match header is one
@@ -477,7 +501,9 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   in a window at least 1600 px wide and about 64% for the video in a narrower one. The split is kept in
   this browser (`localStorage` key `frcdash.playSplit`, every access in try/catch). Phones and portrait tablets have
   no divider and keep their own layout.
-- The robot buttons' clear button (✕, and "Clear" on the Auto tab) is disabled while no robot is selected.
+- The robot buttons' clear button (✕, and "Clear" on the Auto tab) is disabled while no robot is selected. Phones have
+  none, it took a row of its own: a second tap on the picked robot clears, and so does the ✕ on the 3D view's label. The six
+  Playback buttons fit one row there.
 - The video (YouTube, untouched; or the local file, see above). With the local file and "Overlay on video" on
   (field camera only, or the full frame with the hub views and score bar: `V`), a canvas overlay locked to the
   displayed frame: detection box (alliance colour), marker at the tracked position (shape per
@@ -487,7 +513,9 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   estimate treats as false). Optional "Flights" layer: each detected launch as a straight line from its launch
   point to the end of its detected flight (not the real arc), with a dot moving along it.
 - Top-down field map in the camera's orientation (red end left, far side on top), same markers and trails; the
-  selected robot's whole path so far is drawn faintly.
+  selected robot's whole path so far is drawn faintly. Before the match, where the data has no positions, each robot waits
+  at its starting place (`startPlace`: where its track begins); one that the camera first saw more than a second into the
+  match is left out, as it is after the start.
 - Score strip (`#liveStrip`, `js/playback.js` `liveAt` / `liveStripHtml`), one line under the video: red score, match
   clock, period (with the shift and its countdown in teleop, e.g. `TELEOP · Shift 2 · 0:18`), blue score, each score
   on its alliance colour; **HUB** is filled white on the alliance whose hub is counting now, faint when it is not and
@@ -520,7 +548,9 @@ before, most were missed). Until a counter is good enough, no page highlights, s
 (`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
 
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,
-passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), a small heat map of each (`mapsHtml`; press one to pick it), then the picked one, at first the one with the most
+passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), under each
+alliance its total with the fuel no robot in the rows has (human player, not known, a robot left out: `allianceTotal`), the check against the
+official count (one sentence when both agree), a small heat map of each (`mapsHtml`; press one to pick it), then the picked one, at first the one with the most
 fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (time
 spent, or its path), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game
@@ -552,7 +582,7 @@ how it was named. A slot with no team shows the slot label in italics with
 `frames.json`, `id_state` (`C` confirmed, `P` probable, `U` unknown, `-` none; one character per frame, indexed like
 `status`), `id_cert` (the class letter) and `id_ok`, and `meta.identity_certainty` (rule, bar, and per robot
 `named_s`, `confirmed_s`, `by_class_s`). Which events have them is in the
-[README](../README.md#status-and-limits).
+[status page](../docs/status.md).
 The grades are the software's, from its own evidence (bumper reads, the visual
 matcher); nobody checked them by hand, and the page says "confirmed by evidence", never confirmed by a person.
 - Moving labels (2D map, video overlay, Auto map; `drawLabel(..., name)` in `js/draw.js`, `moveLabel` in
@@ -613,7 +643,7 @@ the exports and every statistic are unchanged (they still count the estimated po
 
 **Seen in alliance camera** (19 Dec 2026, experiment 75, branch `feat/site-view-seen`; export fields in
 `docs/pipeline.md`, "Alliance views in the site data"). When a slot has `pos_state` (same length as `status`), `v`
-there counts as seen; without it (an event with "none" under alliance views in the [README](../README.md#status-and-limits), as a rule) the page works from `status` exactly as before
+there counts as seen; without it (an event with "none" under alliance views in the [status page](../docs/status.md), as a rule) the page works from `status` exactly as before
 (checked by hashing the Playback map, timeline, cards, picker, detail panel and key, and the Auto map, scrubber and
 key, against main on 2026onwat_qm22).
 - The rule: the state of slot s at frame f is read from `pos_state` if present, else `status`: `d` detected, `v` seen
@@ -664,7 +694,10 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
   dashed and thinner; faint = still to come, bold = driven so far; arrowheads for direction, white dots every 5 s,
   start = marker in a white/black ring (hollow when the start position was estimated), end = cross, rays where it sent
   fuel off: yellow for scoring, light grey for passing, the timeline's colours). A scrubber in seconds of auto has
-  the same lanes as Playback's timeline. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
+  the same lanes as Playback's timeline. A line under the map says when the picked robot scores and passes (`#aTimes`,
+  `autoTimesLine`). On phones the bar at the bottom is one row as in Playback, with Loop, and without the auto seconds (the
+  scrubber shows them). `/match/<match>/auto?team=610` opens with that team's robot picked; a team that is not in the match
+  is ignored. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
   wall on the left), with its fuel and that estimate's range (`barHtml`), where it started, when it scored and when it passed (`autoWords`).
 - Scoring or passing, one rule (`mostlyPasses` in `js/data.js`): a stretch in which a robot sent fuel off is passing when it holds more passes than
   scores (`launchKind`), else scoring. `autoBursts` gives the sentence and the maps the timeline's answer; a stretch the export joined from several is what
@@ -735,12 +768,12 @@ Units: speeds are shown in ft/s and distances in feet everywhere in the page; th
 ### Keys
 
 Space/K play-pause · ←/→ or ,/. one frame · Shift+←/→ 1 s · J/L 5 s · PgUp/PgDn previous/next phase or shift
-start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previous/next 5 s mark) · [ ] speed · 1-6 select the robots in button order (red 1-3, blue 1-3) · Esc/0 clear · T N S layers
+start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previous/next 5 s mark) · [ ] speed · 1-6 select the robots in button order (red 1-3, blue 1-3; the order of the official teams, `slotOrder` in `js/data.js`) · Esc/0 clear · T N S layers
 (trails, names, shooting) · M sound. Local file only: O overlay on the video, B F its boxes and flights
 layers, V field camera / full frame.
 
 Everything has a touch path: the transport buttons (⏮ −5 s ⟨ ▶ ⟩ +5 s ⏭ = previous phase, 5 s, one frame,
-play, ...), the robot buttons under the map (select / clear), tapping a robot on the map, its row or its timeline
+play, ...; on phones some are behind ⋯), the robot buttons under the map (select, and a second tap clears), tapping a robot on the map, its row or its timeline
 lane, and tapping anything that shows a tooltip with a mouse (chart bars, table headers, tags).
 
 ### Phones and tablets
@@ -875,9 +908,11 @@ dashboard/js/app.js                   routing (and old-link redirects), selectio
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
 dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text under the event index
-dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
+dashboard/js/eventnames.js            event names, districts and weeks (Events page), and the names both searches find
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
-dashboard/js/pages.js                 event page, match header, top-bar search
+dashboard/js/pages.js                 event page, match header
+dashboard/js/search.js                the search box in the top bar
+dashboard/js/missing.js               the page for an event, team, match or address that is not here
 dashboard/js/datapage.js              Data page: spreadsheets, an event's ZIP, one match's files, the script
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
@@ -888,7 +923,9 @@ dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
+dashboard/js/comparepage.js           the Compare page: up to three teams against three
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
+dashboard/js/scrollcue.js             the faded edge of rows that scroll sideways
 dashboard/js/touch.js                 timeline pointer handling (mouse and touch), tap-to-show tooltips
 dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,
                                       shared with Auto), field map, timeline, live cards

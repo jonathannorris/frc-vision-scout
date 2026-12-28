@@ -135,7 +135,12 @@ def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
     video = not kw.get("no_video", False) and kw.get("preview") is None
     outs = stage_outputs(stage, match_id, video=video)
     explicit = any(kw.get(k) is not None for k in ("preview", "start", "end", "tracks"))
-    if not force and not explicit and all(p.exists() for p in outs):
+    there = all(p.exists() for p in outs)
+    if stage == "identify" and there:
+        from .identity import read_whole
+
+        there = read_whole(match_id)
+    if not force and not explicit and there:
         print(f"[{stage}] skipped: outputs exist ({', '.join(p.name for p in outs)}); use --force to re-run",
               flush=True)
         return False
@@ -159,6 +164,7 @@ def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
         from . import identity
 
         identity.run(match_id, force=True)
+        (_od(match_id) / "track_report.json").unlink(missing_ok=True)      # tracks from before these reads, perhaps those of the tracker pass inside the reading: `track` makes its own
     elif stage == "shots":
         from .seasons.y2026 import shots
 
@@ -258,7 +264,7 @@ def main(argv=None) -> None:
         import os
 
         os.environ["FRC_IDENTITY_AUTO"] = "1"   # read by track.run and cmd_run (identity.enabled)
-    if a.cmd == "identify" or (a.cmd == "run" and _identity_on()):
+    if a.cmd == "identify" or (a.cmd in ("run", "track") and _identity_on()):
         from .identity import apply_pipeline_defaults
 
         apply_pipeline_defaults()   # reader defaults where not set (identity.PIPELINE_DEFAULTS), as in the batch

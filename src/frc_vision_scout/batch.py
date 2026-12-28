@@ -452,6 +452,10 @@ def stage_done(st: dict, stage: str) -> bool:
         return True   # matcher first: a decided skip has no outputs
     outs = stage_outputs(st["match"], stage)
     have = bool(outs) and all(p.exists() for p in outs)
+    if rec is None and have and stage == "identify":
+        from .identity import read_whole
+
+        have = read_whole(st["match"])
     if rec and rec.get("status") in DONE:
         if (rec.get("result") or {}).get("partial"):
             return False   # --detect-stop debug run: never counts as done
@@ -1365,11 +1369,12 @@ def event_roots(ek: str) -> list[str]:
 
 
 def nearest(m: str, roots: list[str], order: dict[str, int]) -> list[str]:
-    def dist(r):
-        if m in order and r in order:
-            return (abs(order[m] - order[r]), order[r])
-        return (10 ** 6, 0)
-    return sorted(roots, key=dist)
+    """roots, the nearest to m in match order first. order holds the matches of this run; a run over part of an event has calibrated matches outside it, and those
+    count at their own place too (before, they came last, in the order the disk gave them)."""
+    known = {m, *roots}
+    if not known <= set(order):
+        order = {x: i for i, x in enumerate(sorted(known | set(order), key=match_order_key))}
+    return sorted(roots, key=lambda r: (abs(order[m] - order[r]), order[r]))
 
 
 def trusted_roots(roots: list[str]) -> list[str]:

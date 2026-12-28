@@ -218,6 +218,11 @@ def sew(k, spec, outer, team, alliance, rng, materials, refine=None):
         for text, center in chunks:
             face_scale = mark.get('scale', [1.]*4)[face]
             dh = mark.get('lift', [0.]*4)[face]
+            if mark.get("number_patch"):
+                half=(len(text)*(width+spacing)-spacing)*face_scale/2+.023
+                for lo,hi in zip(profiles[1:8],profiles[2:9]):
+                    k.sheet("vinyl",[surface(face,center+sign*half,z,.002) for sign,z in
+                                      [(-1,lo[0]),(1,lo[0]),(1,hi[0]),(-1,hi[0])]])
             for j, char in enumerate(text):
                 u0 = center + (j-.5*(len(text)-1))*(width+spacing)*face_scale
                 dy = rng.uniform(-.0018, .0018)
@@ -233,4 +238,4 @@ def sew(k, spec, outer, team, alliance, rng, materials, refine=None):
                         if not points or np.linalg.norm(p-points[-1]) > .00005:
                             points.append(p)
                     if len(points) >= 3:
-                        k.sheet('vinyl', points)
+                        k.sheet(mark.get('number_patch','vinyl'), points)

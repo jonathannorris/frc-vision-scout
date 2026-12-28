@@ -111,8 +111,8 @@ def required_names(timing, job, field_only=False):
     return names
 
 
-def to_field(img, nearest=False):
-    c = CTX
+def to_field(img, nearest=False, context=None):
+    c = context if context is not None else CTX
     if c["lens"] == "pinhole":
         maps = (c["mx"], c["my"]) if nearest else c["beauty_maps"]
         return cv2.remap(img, *maps, cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR,
@@ -149,7 +149,9 @@ def _steady_results(rows, ctx, poses, reuse=None):
 
         def ready():
             for i, (img, *rest), (named, data) in centred(stream(), moving=True):
-                yield i, img, (dict(zip(named, rest, strict=True)) if named else None, *data)
+                # An empty map still requests a full broadcast for a single field camera.
+                compose = named or ctx["job"].get("single_field")
+                yield i, img, (dict(zip(named, rest, strict=True)) if compose else None, *data)
         frames = ready()
     else:
         frames = centred((i, img, quiet_labels(labels, poses, i), data[:-1]) for i, img, labels, data in rows)
@@ -173,6 +175,10 @@ def do_frame(i, slots, source_frame, motion=None):
     """Everything for frame i that does not depend on other frames. Returns the field picture, the whole frame (or
     None), each robot slot's (visible pixels, visible box), how many tags were redrawn, and the time per stage."""
     c = CTX
+    for l,r,extra in c.get("field_ranges",()):
+        if l<=source_frame<r:
+            c={**c,**extra}
+            break
     rd, fd, names, W, H = c["rd"], c["fd"], c["names"], c["W"], c["H"]
     t = {}
     t0 = time.perf_counter()
@@ -190,13 +196,13 @@ def do_frame(i, slots, source_frame, motion=None):
                           (c["check_size"] and raw.shape[1::-1] != c["check_size"])):
         raise ValueError(f"Bad field or label size at {i}: {raw.shape} / {idraw.shape}")
     if raw.shape[2] == 4:                              # composite render over a real background
-        rgb, al = to_field(raw[:, :, :3]), to_field(raw[:, :, 3]).astype(np.float32)[:, :, None] / 255
+        rgb, al = to_field(raw[:, :, :3], context=c), to_field(raw[:, :, 3], context=c).astype(np.float32)[:, :, None] / 255
         bgimg = c["bgimg"]
         base = bgimg[:H, :W].astype(np.float32) if bgimg is not None else np.zeros((H, W, 3), np.float32)
         img = np.clip(rgb.astype(np.float32) * al + base * (1 - al), 0, 255).astype(np.uint8)   # straight alpha
     else:
-        img = to_field(raw)
-    idimg = to_field(idraw, nearest=True) if idraw is not None else None
+        img = to_field(raw, context=c)
+    idimg = to_field(idraw, nearest=True, context=c) if idraw is not None else None
     whole, y0 = None, c.get("y0")
     if y0 is not None:            # a layout's taller field picture: the truth's window is rows y0 .. y0 + H of it
         whole, img = img, img[y0:y0 + H]
@@ -224,7 +230,7 @@ def do_frame(i, slots, source_frame, motion=None):
     t4 = time.perf_counter(); t["write_png"] = t4 - t3
     full = None
     seen = {}                                          # the end cameras' robots, when their ID pictures are here
-    if c["views"]:
+    if c["views"] or c["job"].get("single_field"):
         pics = {}
         for v in c["views"]:
             vn = f"{v['name']}_{i:05d}.png"
@@ -235,6 +241,9 @@ def do_frame(i, slots, source_frame, motion=None):
                     raise OSError(f"Cannot decode {vn}")
                 t["read"] += time.perf_counter() - ta
                 pic = BC.view_picture(vraw, v, c["view_scale"])
+                if v.get("aim_ranges"):
+                    import timed_end
+                    pic = timed_end.aim(pic, v, source_frame)
                 if c["event_finish"]:
                     ta = time.perf_counter()
                     pic = FC.finish_view(pic,c["event_finish"],v["name"],source_frame)
@@ -242,8 +251,14 @@ def do_frame(i, slots, source_frame, motion=None):
                 pics[v["name"]] = degrade(pic, c["rng"]) if c["degrade"] else pic
                 if c.get("follow"):
                     ids = cv2.imread(os.path.join(rd, f"id_{v['name']}_{i:05d}.png"), cv2.IMREAD_COLOR)
+                    if (ids is not None and ids.shape != pic.shape and c["job"].get("layout") == "cmp2026"
+                            and list(ids.shape[1::-1]) == v["lens"]["render_size"]):
+                        # Workbench returns a full sensor. Some input series are already cropped.
+                        ids = BC.view_picture(ids, v, 1.)
                     if ids is None or ids.shape != pic.shape:
                         raise OSError(f"--follow-robots needs the ID picture of {v['name']} at {i} (render with view_ids)")
+                    if v.get("aim_ranges"):
+                        ids = timed_end.aim(ids, v, source_frame, ids=True)
                     marks = seen[v["name"]] = np.zeros(ids.shape[:2], np.uint8)
                     for s in slots:
                         marks[robot_mask(ids, c["id_cols"]["robot_" + s])] = c["steady"][s]
@@ -265,7 +280,7 @@ def do_frame(i, slots, source_frame, motion=None):
             stats[s] = (int(n), box)
     t["mask"] = time.perf_counter() - t6
     if labels is not None:
-        return i, img, labels, (pics if c["views"] else None, source_frame, stats, tags, t, whole, seen)
+        return i, img, labels, (pics if c["views"] or c["job"].get("single_field") else None, source_frame, stats, tags, t, whole, seen)
     return i, img, full, stats, tags, idimg is not None, t
 
 
@@ -466,7 +481,8 @@ def main():
     views = [v for v in (job.get("views") or []) if any(fnmatch.fnmatchcase(n, f"{v['name']}_[0-9]*.png") for n in names)]
     view_scale = float(timing.get("view_scale", scale))
     n_have = sum(1 for i in range(len(truth["frames"])) if f"beauty_{i:05d}.png" in names)
-    keep_full = bool(views) and n_have <= 120
+    single = bool(screen and screen["layout"] == "wide" and not job.get("views"))
+    keep_full = (bool(views) or single) and n_have <= 120
     fps_i = str(int(round(job["fps"])))
 
     lo, hi = 0, len(truth["frames"])
@@ -499,7 +515,7 @@ def main():
     broadcast_enc, frames_enc = [], []
     if a.reuse_broadcast:
         broadcast_enc.append(Encoder(fd / "broadcast.mp4", (BC.W, BC.H), fps_i, "yuv420p", 21, ontario=a.ontario_video))
-    elif views and a.video:
+    elif (views or single) and a.video:
         # Use exactly the RGB input of the reference PNG encode for both
         # Ontario streams. The BGR conversion path rounds chroma differently.
         full_fmt = "rgb24" if a.ontario_video else "bgr24"
@@ -536,6 +552,8 @@ def main():
               + "".join(f"; source {g['filled_source_frames'][0]}-{g['filled_source_frames'][1]} (after {g['last_reading']})"
                         for g in clock_rec["gaps"]) + f"; shift: {clock_rec.get('shift')}")
     slim_job = {k: job[k] for k in ("views", "overlay", "fps", "layout") if k in job}
+    if single:
+        slim_job["single_field"] = True
     if a.compact_bars:
         slim_job['compact_bars'] = True
     marks = None
@@ -554,6 +572,16 @@ def main():
                view_scale=view_scale, job=slim_job, keep_full=keep_full, id_cols=id_cols)
     if screen:
         ctx.update(y0=int(screen["window_y0"]), FW=int(screen["size"][0]), FH=int(screen["size"][1]))
+    if job["camera"].get("source_ranges"):
+        import timed_field
+        if lens!="pinhole" or timing.get("ray_plan") or not corrected:
+            raise ValueError("Timed field requires the standard integer pinhole raster")
+        ctx["field_ranges"]=[]
+        for row in job["camera"]["source_ranges"]:
+            fit=row["camera"]
+            uv=SC.raster_maps(*timed_field.maps(plan,screen,fit),plan,raw_size,border)
+            tags=TR.plan(job,jd,fit,(W,H)) if tag_plan else []
+            ctx["field_ranges"].append((row["first"],row["end"],dict(mx=uv[0],my=uv[1],beauty_maps=uv,tag_plan=tags)))
     if timing.get("packed_beauty"):
         from vast.field_records import FieldRecords
         if workers != 1 or not a.reuse_broadcast:
@@ -647,7 +675,7 @@ def main():
     t_main["finish_encoders"] += time.perf_counter() - te
     truth["frames"] = frames_out
     if a.strict and a.video:
-        truth["video"] = dict(field="frames.mp4",broadcast="broadcast.mp4" if views or a.reuse_broadcast else None,
+        truth["video"] = dict(field="frames.mp4",broadcast="broadcast.mp4" if views or single or a.reuse_broadcast else None,
                               frame_index="video_frame is zero based, job_index selects the raw passes",
                               field_pngs=not a.no_field_pngs)
         if a.ontario_video:
@@ -655,7 +683,7 @@ def main():
                                               crf=ONTARIO_CRF, deblock=False)
     truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing,
                            full_frame=dict(size=[BC.W, BC.H], views=[dict(name=v["name"], place=v["place"], size=v["size"]) for v in views],
-                                           note="field view at the top left; truth pixels are the same in the full frame") if views else None)
+                                           note="field view at the top left; truth pixels are the same in the full frame") if views or single else None)
     if corrected:
         truth["render"]["registration"] = dict(raster_px=raw_size, border_px=border,
                                                  horizontal_fit=True, mask_sampling="nearest")

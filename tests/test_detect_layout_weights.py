@@ -87,3 +87,11 @@ def test_batch_keeps_one_detector_per_weights_file():
     from frc_vision_scout import batch
 
     assert isinstance(batch._DET, dict)
+
+
+def test_a_change_later_in_the_match_keeps_the_layouts_weights(monkeypatch, tmp_path):
+    full = {**L.COMPOSITES["cmp2026_full"].as_dict(), "later": {"from_frame": 3000}}
+    models = _setup(monkeypatch, tmp_path, {"m": full, "n": {**CMP, "later": {"from_frame": 3000}}})
+    assert detect.layout_name("m") == "cmp2026_full" and detect.layout_name("n") == "cmp2026"
+    monkeypatch.setenv(detect.LAYOUT_WEIGHTS_ENV, "require")
+    assert detect.weights_for("m") == models / "robot_pose_cmp2026.pt"
