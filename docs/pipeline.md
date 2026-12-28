@@ -773,7 +773,8 @@ only, `c` estimated, empty when absent. `view_positions.csv` lists every view ob
 
 Readers that need to know `pos_state`: anything that treats coasted frames as "not seen" must count `v` frames as
 seen. The review video (`render.py`: `pos_coasted`, `not_seen_mask`), the site's match page, its 3D view and the overlay
-videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The
+videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The paths
+in `meta.json` (team heat maps) and the auto page have one code for both cameras: `path.status` is `d` for seen, `c` for estimated. The
 statistics (distance, zones, season totals) still go by the tracked position, seen or not.
 
 ### All views as equal witnesses (`FRC_VIEWS_JOINT`, on with `FRC_VIEWS_TRACKER` since 22 Dec 2026)
