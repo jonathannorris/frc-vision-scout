@@ -178,7 +178,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   200 a minute: 2,449 photos in 12 minutes), and the bucket's record is saved after every batch, so a run that stops
   can simply be started again. The sync also stops if a library file lists a photo that is missing or whose `?v=`
   does not match the file.
-- **ZIPs.** An event's ZIP goes up in the same run as its matches: after them, then `downloads/index.json`, then
+- **ZIPs.** An event's ZIP goes up in the same run as its matches: after them, then `downloads/index.json`, the two season files and
   `index.json`, so the page never offers a file that is not there. The sync stops before anything is uploaded if an
   event has no ZIP, if a ZIP is older than its match files or is not the one the list names (run
   `dashboard/event_zips.py`), or if a ZIP holds anything but its event's match files as they are here, `field.json`
@@ -197,7 +197,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - `--hold-unchecked` leaves out matches where a team was named by software alone (automatic read, elimination,
   fill) or an alliance is flagged for a check, and uploads an index without them. Off by default: such matches are
   published; the dashboard gives those teams a small grey "A" mark in headings and tables.
-  With matches held back, `season.json` is left out too (it was built from every match), and the home page says
+  With matches held back, `season.json` and `season_matches.json` are left out too, also ones of an earlier build (they were built from every match), and the home page says
   the season numbers are not available. The photo library and the ZIPs are left out as well, for the same reason (ZIPs
   already in the bucket stay there).
 - `season.json`, `season_matches.json` and `index.json` must be written together (`write_index()` does all three);
@@ -250,7 +250,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - `--from-dir <folder>...` takes the match folders from folders on this Mac instead of the PC, for example an
   experiment's export folder on the NAS (read only there). `--only <match id>...` limits either source to the named
   matches, so a folder that also holds matches not ready to publish can be used as it is: every named match must be
-  found, in exactly one folder. Everything is checked before the first file is copied. A match folder already in
+  found, on the PC or in exactly one folder. Everything is checked before the first file is copied. A match folder already in
   `data/dashboard` with different contents stops the run unless `--replace` is given. Used on 2026-12-14 for 25
   recovered Durham and Humber matches:
   `add_event.py 2026onosh 2026ontor --from-dir ".../runs/durham/dashboard" ".../runs/humber/dashboard" --only <25 ids>`.

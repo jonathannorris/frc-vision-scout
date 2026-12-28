@@ -294,12 +294,11 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
                   "bucket stay there")
         gone = set(held)
         for name in HASHED:
-            entry = index.get(name) or {}
+            # built from every match, the held ones included: do not publish it at all, also one that is left from an earlier build
+            entry = index.pop(name, None) or {}
+            for key in {entry.get("file"), f"{name}.json", f"replay3d/{name}.json"} & set(files):
+                del files[key]
             if entry.get("file"):
-                # built from every match, the held ones included: do not publish it at all
-                if entry["file"] in files:
-                    del files[entry["file"]]
-                del index[name]
                 print(f"--hold-unchecked: {entry['file']} left out (it includes the held matches); the pages will "
                       "say those numbers are not available")
         index["matches"] = [m for m in index["matches"] if m["id"] not in gone]
@@ -665,8 +664,9 @@ def main(argv=None) -> int:
     manifest = json.loads(raw) if raw else {"files": {}}
     known: dict[str, dict] = manifest.get("files", {})
     todo = [k for k in files if a.force or known.get(k, {}).get("sha256") != digest[k]]
-    # photos first, then the matches' files, the rest, the ZIPs, the list of the ZIPs, and index.json last
-    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 5 if k == "index.json" else 4 if k == ZIP_LIST
+    # photos first, then the matches' files, the rest, the ZIPs, the list of the ZIPs, and the season files with index.json last: until the
+    # index is there, the pages do not take the new ones (home.js, ofIndex)
+    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 6 if k == "index.json" else 5 if k in ("season.json", "season_matches.json") else 4 if k == ZIP_LIST
                              else 3 if k.endswith(".zip") else 1 if MATCH_FILE_RE.match(k) else 2, k))
     stale = sorted(k for k in known if k not in files and not NOT_OURS_RE.match(k))
 

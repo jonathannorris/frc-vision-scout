@@ -2,7 +2,7 @@
 // page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
 // with Statbotics' rating. Matches reads season.json and season_matches.json only; Scouting (its maps, js/heat.js) and Autos also
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
-import { hasCounts, countSeg, countKey } from "./fuelcount.js";
+import { hasCounts, countSeg, countKey, isReplayed } from "./fuelcount.js";
 import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
@@ -44,7 +44,7 @@ export function teamEvents(app, team, figs) {
   return [...eks].sort((a, b) => (eventInfo(a).start_date || "9999").localeCompare(eventInfo(b).start_date || "9999") || a.localeCompare(b)).map((ek) => {
     const all = eventRows(app, ek), rows = all.filter((r) => (r.t && slots.has(r.t.id)) || (r.o && sideOf(r.o))), byId = new Map(rows.filter((r) => r.t).map((r) => [r.t.id, r]));
     const games = (C.teamGames(rows, figs).get(String(team)) || []).map((g) => {
-      const o = byId.get(g.id).o, a = o && played(o) ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
+      const o = byId.get(g.id).o, a = o && played(o) && !isReplayed(figs.matches[g.id]) ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
       return { ...g, slot: slots.get(g.id), lo: f.fuel_lo, hi: f.fuel_hi, res: a ? (o.winner === a ? "won" : o.winner ? "lost" : "tied") : null, score: a ? `${o[a].score}–${o[a === "red" ? "blue" : "red"].score}` : "" };
     });
     return { ek, name: eventLine(ek, eventInfo(ek)).name, rows, games, all };
@@ -234,6 +234,8 @@ export function byStart(autos) {
   return [...m].map(([lane, list]) => { const f = list.map((a) => a.fuel).filter((v) => v !== null); return { lane, name: LANES[lane], list, fuel: f.length ? mean(f) : null }; }).sort((a, b) => b.list.length - a.list.length);
 }
 // the tracked autos of some matches, with the match's file of each
+// the meta.json of a team's matches; null where it did not load, or is a newer export with another team in the slot
+export const metasOf = (games, team) => Promise.all(games.map((g) => loadMeta(g.id).then((m) => (String(m.robots[g.slot].team) === String(team) ? m : null)).catch(() => null)));
 export const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
 // { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)
 export function defenceCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
@@ -343,7 +345,7 @@ export class TeamView {
     box.innerHTML = `<h2>Where it plays</h2>${seg}<div class="tp-maps">${[["teleop", "Teleop"], ["auto", "Auto"]].map(([id, name]) => `<figure><canvas data-map="${id}" role="img" aria-label="${name}: where the robot was, its own wall on the left"></canvas><figcaption><b>${name}</b><span id="tpCap-${id}">Loading.</span></figcaption></figure>`).join("")}</div>
       <p class="note small">Its own wall is on the left and the outpost at the bottom, whichever alliance it was on. Time out of the camera's sight for more than ${GAP_S} seconds is left out of the teleop map.</p>`;
     if (seg) this.bindEventSeg(() => this.maps(box, team, evs));
-    const games = has.filter((e) => ek === "all" || e.ek === ek).flatMap((e) => e.games), metas = await Promise.all(games.map((g) => loadMeta(g.id).catch(() => null)));
+    const games = has.filter((e) => ek === "all" || e.ek === ek).flatMap((e) => e.games), metas = await metasOf(games, team);
     if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
@@ -360,7 +362,7 @@ export class TeamView {
     el.innerHTML = `<p class="ec-src scout">From our video tracking. Fuel for one robot is an estimate.</p>${seg}<div id="tpAutos"><p class="dim">Loading the autos.</p></div>`;
     if (seg) this.bindEventSeg(() => { this.open = false; this.autos(el, team, evs); });
     const ek = this.ek, shown = has.filter((e) => ek === "all" || e.ek === ek);
-    const games = shown.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name }))), metas = await Promise.all(games.map((g) => loadMeta(g.id).catch(() => null)));
+    const games = shown.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name }))), metas = await metasOf(games, team);
     if (this.app.view !== "team" || this.app.team !== team || this.ek !== ek || !$("tpAutos")) return; // the visitor moved on while loading
     const autos = autosOf(games, metas);
     if (!autos.length) { $("tpAutos").innerHTML = `<p class="dim">No tracked autos here.</p>`; return; }

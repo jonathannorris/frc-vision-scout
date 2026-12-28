@@ -28,8 +28,8 @@ const slot = (n) => [n, n, n, n, null, null, n, n, "A", n, n, n, n, 0, n];
 const small = {
   "index.json": { generated_at: "2026-12-26T00:00:00+00:00", matches: [{ id: "2026aa_qm1", exported_at: "2026-12-26T00:00:00+00:00", youtube_id: "abc", teams: { R1: "1", R2: "2", R3: "3", B1: "4", B2: "5", B3: "6" }, event_key: "2026aa", tba_match_key: "2026aa_qm1", tba_label: "Qual 1" }],
     teams: { 1: [{ match: "2026aa_qm1", slot: "R1", alliance: "red" }] }, events: { "2026aa": { file: "tba/2026aa.json", name: "Aa Regional", short_name: "Aa", start_date: "2026-03-05", end_date: "2026-03-07" } }, season: { file: "season.json", version: "s1" }, season_matches: { file: "season_matches.json", version: "m1" } },
-  "season.json": { generated_at: "x", min_matches: 3, match_ids: ["2026aa_qm1"], season: { matches: 1, levels: { qm: 1, playoff: 0 }, totals: {}, teams: 1, events: 1 }, events: { "2026aa": { matches: 1, name: "Aa Regional", teams: 1 } }, teams: { 1: { season: { n: 1, fuel: null, fuel_lo: null, fuel_hi: null, auto: null, tele: null }, events: { "2026aa": { n: 1, fuel: null, fuel_lo: null, fuel_hi: null, auto: null, tele: null } } } } },
-  "season_matches.json": { slots: SLOTS, fields: ["fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s", "att", "att_lo", "att_hi", "att_few", "defd_s"], matches: { "2026aa_qm1": { bar: [1, 2], s: [slot(null), slot(1), slot(2), slot(3), slot(4), slot(5)] } } },
+  "season.json": { generated_at: "x", version: "s1", min_matches: 3, match_ids: ["2026aa_qm1"], season: { matches: 1, levels: { qm: 1, playoff: 0 }, totals: {}, teams: 1, events: 1 }, events: { "2026aa": { matches: 1, name: "Aa Regional", teams: 1 } }, teams: { 1: { season: { n: 1, fuel: null, fuel_lo: null, fuel_hi: null, auto: null, tele: null }, events: { "2026aa": { n: 1, fuel: null, fuel_lo: null, fuel_hi: null, auto: null, tele: null } } } } },
+  "season_matches.json": { version: "m1", slots: SLOTS, fields: ["fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s", "att", "att_lo", "att_hi", "att_few", "defd_s"], matches: { "2026aa_qm1": { bar: [1, 2], s: [slot(null), slot(1), slot(2), slot(3), slot(4), slot(5)] } } },
   "tba/2026aa.json": { event: { name: "Aa Regional" }, teams: { 1: { nickname: "A | [b](http://x) <i>*c*" } }, matches: [], rankings: null },
 };
 const mini = (space) => site((k) => small[k] && JSON.stringify(small[k], null, space));
@@ -59,7 +59,7 @@ test("a request that ranks HTML higher gets the page, one that never named markd
 
 test("unknown pages are a 404 in markdown, and say nothing of what they are", async () => {
   const S = mini();
-  for (const p of ["/x", "/review/", "/review", "/training", "/data/", "/data/index.json", "/event", "/event/2026zz", "/event/2026AA", "/event/2026aa/x", "/team/2", "/team/01", "/team/1x", "/match/2026aa_qm2", "/match/2026aa", "/match/2026aa_qm1/x", "/team/%", "/teams/1", '/match/2026aa_qm1","x'])
+  for (const p of ["/x", "/review/", "/review", "/training", "/data/", "/data/index.json", "/event", "/event/2026zz", "/event/2026AA", "/event/2026aa/x", "/team/2", "/team/01", "/team/1x", "/match/2026aa_qm2", "/match/2026aa", "/match/2026aa_qm1/x", "/constructor", "/toString", "/__proto__", "/constructor/x", "/team/%", "/teams/1", '/match/2026aa_qm1","x'])
     { const r = await S.ask(p); assert.deepEqual([r.status, r.headers.get("content-type")], [404, "text/markdown; charset=utf-8"], p); assert.doesNotMatch(await r.text(), /review/i); }
   // a match whose file is in the bucket but which the site does not list
   const hidden = site((k) => (k === "2026aa_qm9/meta.json" ? "{}" : small[k] && JSON.stringify(small[k])));
@@ -85,6 +85,15 @@ test("without the data: 503; season numbers held back: the page without them", a
   assert.match(await (await S.ask("/team/1")).text(), /No numbers from video/);
   assert.ok(!S.asked.includes("season.json"));
   for (const p of ["/", "/events", "/teams", "/event/2026aa"]) assert.equal((await S.ask(p)).status, 200, p);
+});
+
+test("numbers of another build than the index's are not put beside its teams, nor a replay's score beside the first play's", async () => {
+  const other = (k) => site((n) => small[n] && JSON.stringify(n === k ? { ...small[n], version: "new" } : small[n]));
+  assert.match(await (await other("season.json").ask("/team/1")).text(), /No numbers from video/);
+  assert.doesNotMatch(await (await other("season_matches.json").ask("/team/1")).text(), /Match by match/);
+  const o = { key: "2026aa_qm1", label: "Qual 1", comp_level: "qm", set: 1, number: 1, winner: "red", red: { teams: [1, 2, 3], surrogates: [], score: 130 }, blue: { teams: [4, 5, 6], surrogates: [], score: 110 } };
+  const team = async (more) => { const f = structuredClone(small); f["tba/2026aa.json"].matches = [o]; Object.assign(f["season_matches.json"].matches["2026aa_qm1"], more); return (await site((k) => f[k] && JSON.stringify(f[k])).ask("/team/1")).text(); };
+  assert.match(await team({}), /won 130–110/); assert.doesNotMatch(await team({ video_of_replayed_play: true }), /130/);
 });
 
 // ------------------------------------------------------------------ the real files

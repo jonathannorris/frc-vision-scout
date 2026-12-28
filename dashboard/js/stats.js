@@ -27,7 +27,7 @@ function fuelByPeriod(meta, s) {
 // one robot's numbers; null where there is none (no figures, or the robot's numbers are left out)
 export function robotNumbers(meta, s, figs) {
   if (isAbsent(meta, s) || isDoubtful(meta, s)) return null;
-  const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {}, at = attemptsOf(meta, s);
+  const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s, meta.exported_at)) || {}, at = attemptsOf(meta, s);
   const n = (v) => (fin(v) ? v : null), ft = +ftNum(sm.distance_m ?? sc.distance_m);
   return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high], att: at && !at.few ? [at.lo, at.hi] : null }, att: at && at.n, few: !!(at && at.few), pass: n(f.pass_own), def: n(f.def_s), defd: n(f.defd_s), ft: n(ft) };
 }

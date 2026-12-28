@@ -105,7 +105,7 @@ const WINNER = { red: "Red", blue: "Blue" };
 
 // ------------------------------------------------------------------ the pages: each gives the text, or null for a page that does not exist
 // x: { site, index (text), read(name, version) -> text or null, asset(path) -> text or null }
-const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && await x.read(p.file, p.version); return s ? compact(s) : null; };
+const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && compact(await x.read(p.file, p.version) || "{}"); return s && (/"version":"([^"]*)"/.exec(s.slice(0, 200)) || [])[1] === p.version ? s : null; }; // not another build's (home.js, ofIndex)
 const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
 const eventFile = async (x, ek, e) => { const s = e && e.file && await x.read(e.file, generated(x)); return s ? JSON.parse(s) : null; };
 
@@ -183,7 +183,7 @@ async function team(x, number) {
     const rows = [...found.values()].filter((m) => m.event_key === ek).map((m) => { const o = byKey.get(m.tba_match_key) || null; return { o, label: (o && o.label) || m.tba_label || m.id, playoff: !!o && o.comp_level !== "qm", t: { id: m.id, teams: { [slots.get(m.id)]: number } } }; })
       .sort((a, b) => (a.o && b.o ? order(a.o, b.o) : !a.o - !b.o));
     const lo = (g) => figs.get(g.id, slots.get(g.id));
-    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
+    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) && !isReplayed(figs.matches[g.id]) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
     return { ek, name: eventLine(ek, info[ek] || {}).name, games, rank: ((files[i] && files[i].rankings && files[i].rankings.teams) || {})[number], of: files[i] && files[i].rankings && files[i].rankings.count };
   });
   const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
@@ -212,7 +212,7 @@ async function match(x, id) {
   if (!at) return null;
   const m = at.v, info = indexEvents(x.index)[ek] || {}, [file, f, ev] = await Promise.all([x.read(`${id}/meta.json`, m.exported_at), seasonFile(x, "season_matches"), eventFile(x, ek, info)]);
   if (!file) return null;
-  const meta = JSON.parse(file), figs = figuresOf(f, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
+  const meta = JSON.parse(file), figs = figuresOf(meta.exported_at === m.exported_at ? f : null, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
   const extra = [["Tower", "tower_points"], ["Fouls", "foul_points"], ["Adjustment", "adjust_points"]].filter(([, k]) => T && (T.red[k] || T.blue[k]));
   const parts = T ? PARTS.filter(([, k]) => fin((T.red.hub || {})[k]) && fin((T.blue.hub || {})[k])) : [], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((o) => /_sf\d/.test(o.key));
   const counts = isReplayed(meta) ? [] : matchCounts(meta), first = firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);
@@ -267,8 +267,8 @@ export function pageOf(path) {
   try { p = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { return null; }
   const [name, arg, ...tab] = p;
   if (!name) return (x) => home(x);
-  if (p.length === 1 && path !== "/data/") return { events, teams, data }[name] || null;
-  const one = { event, team, match }[name];
+  if (p.length === 1 && path !== "/data/") return { __proto__: null, events, teams, data }[name] || null;
+  const one = { __proto__: null, event, team, match }[name];
   return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
 }
 

@@ -119,6 +119,28 @@ def test_held_matches_keep_the_zips_back(site):
     assert not any(k.startswith(("downloads/", "2026aa_qm1/")) for k in bucket) and "2026aa_qm2/meta.json" in bucket
 
 
+def test_season_files_of_an_earlier_build_are_held_back_too(site):
+    data, bucket, order = site          # the season build failed: the index names none, the last build's files are still there
+    assert "season_matches" not in json.loads((data / "index.json").read_text())
+    for name in ("season.json", "season_matches.json"):
+        (data / name).write_text('{"version": "old"}')
+    (data / "2026aa_qm1" / "meta.json").write_text(json.dumps(
+        {"id": "2026aa_qm1", "exported_at": "2026-12-01T00:00:00+00:00", "robots": {"R1": {"team": 1, "identity_method": "auto"}}}))
+    assert sync.main(["--hold-unchecked"]) == 0
+    assert "index.json" in bucket and not {"season.json", "season_matches.json"} & set(bucket)
+
+
+def test_the_season_files_go_up_right_before_the_index(site):
+    data, bucket, order = site
+    index = json.loads((data / "index.json").read_text())
+    for name in ("season", "season_matches"):
+        (data / f"{name}.json").write_text('{"version": "a"}')
+        index[name] = {"file": f"{name}.json", "version": "a"}
+    (data / "index.json").write_text(json.dumps(index))
+    assert sync.main([]) == 0
+    assert uploads(order)[-4:] == ["downloads/index.json", "season.json", "season_matches.json", "index.json"]
+
+
 def test_a_match_folder_the_index_does_not_name_is_held_back_too(site, capsys):
     data, bucket, order = site
     (data / "2026aa_qm3").mkdir()

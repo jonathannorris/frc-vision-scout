@@ -59,6 +59,15 @@ def test_an_own_export_made_after_a_download_is_left_alone_too(tool):
     assert (tool.OUT / "index.json").read_text() == "mine"
 
 
+def test_the_mark_of_the_first_version_does_not_give_an_own_export_away(tool):
+    tool.main("2026x")
+    tool.MARK.write_text("Files here come from frcscout.app (dashboard/get_data.py).\n")
+    (tool.OUT / "index.json").write_text("mine")
+    with pytest.raises(SystemExit, match="holds an export"):
+        tool.main("2026x")
+    assert (tool.OUT / "index.json").read_text() == "mine"
+
+
 def test_a_list_cannot_name_a_file_outside_the_folder(tool, tmp_path):
     with pytest.raises(SystemExit, match="not a file of the site"):
         tool.save("../elsewhere.json")
