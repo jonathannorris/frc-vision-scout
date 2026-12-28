@@ -531,6 +531,18 @@ Three rules of the stitching threw away robots the detector sees plainly (experi
 4. **Unclear bumper crops count a little** (`track_joint.weak_cost`). Crops too unclear for a read (margin 3 to 10) are a
    small cost against the teams they do not name. Of two ways to join pieces that fit the motion about equally well, the
    one the crops agree with wins. This also works at events without a photo store.
+5. **A piece is cut where its number changes for good** (`track.split_at_reads`). When a robot drives behind the hub and a
+   partner comes out, the box goes over to the partner: one piece of `2026chcmp_qm27` was read as 888 and later as 1908, and
+   all of it was 888. Both teams need two clear reads on their side of the cut, and at most a tenth of the reads may be on
+   the wrong side. The cut is where the box jumps most in place and size between the last read of the one and the first of
+   the other. 8 of 64 matches had such a piece. `track_report.json` lists the cuts (`tracklets_split_at_reads`).
+6. **One robot, one bonus** (`track_views.known`). An alliance view may place a robot 1 to 2 m (3 to 7 ft) off, and its piece
+   is then not tied to the field camera's. Read as the same team, both earned the bonus, and two short view pieces pushed
+   out a long field piece (`2026chcmp_qm32`, 1262 for 146 frames). Within 3 m (10 ft) of a field piece of its team with at
+   least as much read weight, a view piece earns none.
+7. **A robot may end on a view piece with its own number.** A chain had to end on a field piece, so a robot that stood out of
+   the field camera's sight until the end took a partner's last piece (`2026chcmp_qm12`: 122 was 5549 for 1.7 s). It still
+   has to begin on one.
 
 ### Position offset correction (`FRC_POSITION_OFFSET_M`)
 
