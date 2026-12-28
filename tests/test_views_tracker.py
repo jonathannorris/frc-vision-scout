@@ -351,3 +351,16 @@ def test_seen_twice_refuses_a_view_box_that_is_another_robot():
     assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, big, slot_dets, d, {"red": po}, lay, {}) == (set(), set())
     part = pd.concat([far.iloc[:2], dv.iloc[2:3]], ignore_index=True)    # 1 of 3 explained: only that one refused
     assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, part, slot_dets, d, {"red": po}, lay, {}) == (set(), {2})
+
+
+def test_a_view_piece_takes_no_frame_of_the_field_camera():
+    """Pieces of one robot may share up to 12 frames: the view's box replaced the field detection there, and refusing the piece took the frame away."""
+    tracks = [{"dets": [0, 1, 2], "frames": [10, 11, 12]}, {"dets": [100, 101, 102], "frames": [12, 13, 14]}, {"dets": [103, 104], "frames": [14, 15]}]
+    dets = {10: 0, 11: 1, 12: 2}
+    v = TV.by_frame([0, 1, 2], tracks, 1, 100, dets)
+    assert v == {13: 1, 14: 3, 15: 4}
+    meas = dict.fromkeys(range(10, 16), "place")
+    assert TV.forget([(12, 0), (13, 1), (14, 2)], v, meas, {}) == {0, 1, 2}
+    assert v == {14: 3, 15: 4} and sorted(meas) == [10, 11, 12, 14, 15]
+    TV.forget([(14, 3), (15, 4)], v, meas, {15: [9]})
+    assert not v and sorted(meas) == [10, 11, 12, 15]

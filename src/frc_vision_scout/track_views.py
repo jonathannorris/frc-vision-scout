@@ -469,6 +469,23 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
     return out
 
 
+def by_frame(path: list, tracks: list, n_field: int, n_det: int, dets: dict) -> dict:
+    """{frame: dv row} of the view tracklets on a slot's chain. Pieces of a chain may share frames (track_milp.Relax): in a frame of dets, the field
+    camera's detections of the chain, the view's box is left out, as the field camera places a robot better."""
+    return {f: i - n_det for tid in path if tid >= n_field for i, f in zip(tracks[tid]["dets"], tracks[tid]["frames"]) if f not in dets}
+
+
+def forget(obs: list, vdets: dict, meas: dict | None = None, tied=()) -> set:
+    """Take a refused view tracklet's observations [(frame, dv row)] out of by_frame()'s table and the slot's measured places, but nothing that
+    the field camera, another piece or a tied view box has at its frames. -> the dv rows refused."""
+    for f, j in obs:
+        if vdets.get(f) == j:
+            del vdets[f]
+            if meas is not None and f not in tied:
+                meas.pop(f, None)
+    return {j for _, j in obs}
+
+
 def seen_twice(pieces: dict, dv: pd.DataFrame, slot_dets: dict, d: pd.DataFrame, fits: dict, lay: dict | None,
                log: dict) -> tuple[set, set]:
     """Strict mode: view observations that are another robot seen twice. A view observation placed on slot X is
