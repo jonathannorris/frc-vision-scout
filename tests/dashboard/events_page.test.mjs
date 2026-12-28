@@ -1,7 +1,7 @@
 // The Events page's index (dashboard/js/events.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bars } from "../../dashboard/js/events.js";
+import { bars, openedFrom, openGroups } from "../../dashboard/js/events.js";
 import { eventLine, groupLines, seasonWeek } from "../../dashboard/js/eventnames.js";
 
 test("weeks as The Blue Alliance counts them in 2026", () => {
@@ -36,4 +36,11 @@ test("bars: played matches in order, tracked or not, playoffs marked", () => {
   const m = (key, comp_level, number, red, blue, played = true) => ({ key, comp_level, set: 1, number, played, winner: red > blue ? "red" : "blue", red: { score: red }, blue: { score: blue } });
   assert.deepEqual(bars([m("f1", "f", 1, 80, 200), m("q2", "qm", 2, 10, 300), m("q1", "qm", 1, 100, 50), m("q3", "qm", 3, -1, -1, false)], new Set(["q1", "f1"])),
     [{ top: 100, cls: "red" }, { top: 300, cls: "none" }, { top: 200, cls: "blue po" }]);
+});
+
+test("the open groups on a phone: the first one at the start, then what the visitor left open", () => {
+  assert.deepEqual([...openGroups(["Ontario", "Texas"], undefined)], ["Ontario"]);
+  assert.deepEqual([...openGroups(["Ontario", "Texas"], ["Texas", "Gone"])], ["Texas"]); assert.deepEqual([...openGroups(["Ontario"], [])], []);
+  assert.deepEqual(openedFrom('{"district":["Texas",3],"week":"x","other":[]}'), { district: ["Texas"] });
+  for (const bad of [null, "", "{", "null", "4", "[]"]) assert.deepEqual(openedFrom(bad), {});
 });

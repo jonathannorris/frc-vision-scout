@@ -176,6 +176,8 @@ section.say { margin-top: 0; }
 #teamList .main { min-width: 3em; }
 .list .name { flex: 0 1 auto; min-width: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list .side { flex: none; margin-left: auto; font-size: 13.5px; color: var(--text-2); white-space: nowrap; }
+/* an event: its short name, and under it the official name with the dates */
+.list a.two { flex-wrap: wrap; gap: 0 12px; } .list .two .main { flex: 1 0 100%; } .list .two .name { flex: 1 1 0; font-size: 13.5px; color: var(--text-2); }
 /* the search button of the team field: the page's first thing to do */
 .seek { position: absolute; right: 6px; top: 6px; width: 40px; height: 40px; padding: 10px; border: 0; border-radius: 4px; background: var(--fuel); cursor: pointer; }
 .seek::before { content: ""; position: absolute; inset: -6px; } /* the whole end of the field takes a tap */

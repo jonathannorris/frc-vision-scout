@@ -1,5 +1,5 @@
 // Events as people know them: short name, district and week of the season, and the groups made of them. Used by the Events page
-// (events.js) and the landing page's event search (landing.js); it imports nothing, so the landing page stays light.
+// (events.js) and the two search fields (search.js, landing.js); it imports nothing, so the landing page stays light.
 // a district event's name starts with its district: "ONT District North Bay Event"
 const DISTRICTS = { ONT: "Ontario", CA: "California", FCH: "Chesapeake", FIN: "Indiana", ISR: "Israel", FIM: "Michigan", FMA: "Mid-Atlantic", NE: "New England", FNC: "North Carolina",
   PNW: "Pacific Northwest", PCH: "Peachtree", FSC: "South Carolina", FIT: "Texas", WIN: "Wisconsin" };
@@ -50,5 +50,45 @@ export function groupLines(lines, by) {
 }
 
 export const isHouston = (line) => line.district === CHAMPS;
+
+// ------------------------------------------------------------------ the search fields (top bar, js/search.js; homepage, js/landing.js)
+// In a list of results the region comes first, so that two championships are told apart at a glance: "ONT Provincials, Science",
+// "MI State, DTE Energy", "TX District Champs, Apollo". The other lists keep the names of eventLine.
+const REGION = { on: "ONT", ca: "CA", ch: "FCH", ga: "PCH", in: "IN", is: "ISR", mi: "MI", mr: "FMA", nc: "NC", ne: "NE", pn: "PNW", sc: "SC", tx: "TX", wi: "WI" };
+function regionName(key, name, all) {
+  const code = key.slice(4), m = /^([a-z]{2})s?cmp(\d?)$/.exec(code), at = code === "cancmp" ? "ca" : m && m[1], region = REGION[at];
+  if (!region) return null;
+  const half = /\b(Northern|Southern) State\b/.exec(name), part = / - (.+?) Division/.exec(name);
+  const what = at === "on" ? "Provincials" : half ? half[0] : /\bState Championship\b/.test(name) ? "State" : "District Champs";
+  // the last matches of a championship with divisions are an event of their own: the same key without a number
+  const last = m && !m[2] && all.some((k) => k !== key && k.startsWith(key) && /^\d$/.test(k.slice(key.length)));
+  return `${region} ${what}${part ? `, ${part[1].replace(/ (Foundation|Semiconductor)$/, "")}` : last ? ", Finals" : ""}`;
+}
+const wordsOf = (...texts) => texts.join(" ").normalize("NFD").replace(/[\u0300-\u036f']/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export function eventDates({ start_date: a, end_date: b }) {
+  if (!a) return "";
+  if (!b || a === b) return shortDay(a);
+  return a.slice(0, 7) === b.slice(0, 7) ? `${shortDay(a)}\u2013${+b.slice(8)}` : `${shortDay(a)} \u2013 ${shortDay(b)}`;
+}
+// one event as the search fields show and find it. names: words of the names people use; also: words of the official name and the
+// city. all: the keys of every event here
+export function searchEvent(key, info, all = []) {
+  const line = eventLine(key, info), full = info.name || key, region = regionName(key, full, all), name = region || line.name, prefix = /^([A-Z]{2,4}) District /.exec(full);
+  const extra = isHouston(line) ? "Championship champs worlds" : region ? `${CMP[key.slice(4, 6)]} champs championship districts dcmp${/State|Provincial/.test(name) ? " states" : ""}` : prefix ? prefix[1] : "";
+  return { key, line, name, full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(full, info.city || "") };
+}
+// how well an event fits what was typed: 2 every typed word begins a word of its names, 1 with the official name and the city too, 0 not
+export function eventFit(ev, text) {
+  const typed = wordsOf(text), all = (list) => typed.every((w) => list.some((x) => x.startsWith(w)));
+  return !typed.length ? 0 : all(ev.names) ? 2 : all([...ev.names, ...ev.also]) ? 1 : 0;
+}
+// the events that fit, the best first; for "champs" Houston's come before the districts'
+export function findEvents(events, text) {
+  const champs = /^champ/i.test(text.trim());
+  const byDate = (a, b) => (isHouston(a) && isHouston(b) ? a.order - b.order : a.start.localeCompare(b.start));
+  return events.map((ev) => ({ ev, fit: eventFit(ev, text) })).filter((x) => x.fit).sort((a, b) => b.fit - a.fit || (champs ? isHouston(b.ev.line) - isHouston(a.ev.line) : 0)
+    || byDate(a.ev.line, b.ev.line) || a.ev.name.localeCompare(b.ev.name)).map((x) => x.ev);
+}
+
 // what stands beside the name: the week, or the date of an event outside the weeks; nothing for Houston's, under their heading
 export const whenOf = (l) => (l.week ? `Week ${l.week}` : isHouston(l) || !l.start ? "" : shortDay(l.start));
