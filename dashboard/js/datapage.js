@@ -233,7 +233,7 @@ export class DataView {
     const simList = sims.filter((r) => this.app.matchById.has(r.match)).map((r) => { const m = this.app.matchById.get(r.match); return simItem(r, eventLine(m.event_key, eventInfo(m.event_key)).name, m.tba_label || r.match); });
     el.innerHTML = `<div class="dt">
       <h1>Data</h1>
-      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far.</p>
+      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far. <a href="/queue">Which events come next?</a></p>
       <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><img src="/img/landing/github.svg" alt="" width="26" height="26"><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
       <ul class="dt-about">${PAGES_ABOUT.map(([url, name, what]) => `<li><a href="${url}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
 

@@ -273,6 +273,15 @@ let teamRows = null; // [{ num, name, n }] once data/index.json is here
 let teamNames = {};
 let icons; // the teams' own icons, asked for when the team field is first used; undefined until they are here
 let eventGroups = null; // [[district, events as the search shows them (eventnames.js searchEvent)]], once data/index.json is here
+// the events that are not processed yet and the teams that are only there (queue.js), asked for when a field is first used
+let soonEvents = [], soonTeams = [];
+const wantSoon = () => Promise.all([import("./queue.js"), indexed]).then(async ([Q, index]) => {
+  const all = Q.waiting(await Q.loadQueue(), index), keys = all.map((e) => e.key), teams = new Map();
+  soonEvents = all.map((e) => ({ ...searchEvent(e.key, Q.infoOf(e), [...Object.keys(index.events || {}), ...keys]), soon: Q.stageWords(e) }));
+  for (const e of all) for (const t of e.teams) if (!(index.teams || {})[t]) teams.set(t, [...(teams.get(t) || []), e]);
+  soonTeams = [...teams].map(([num, at]) => ({ num, name: `Not processed yet: ${at.map((e) => Q.lineOf(e).name).join(", ")}`, href: at.length === 1 ? `/event/${encodeURIComponent(at[0].key)}` : `/queue?q=${num}` }));
+  fields.refresh();
+}).catch(() => {});
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
 function fillSite(index) {
@@ -360,12 +369,14 @@ function finder() {
       const digits = /^\d+$/.test(q), starts = (t) => (teamNames[t.num] || "").toLowerCase().startsWith(q);
       const hits = teamRows.filter((t) => (digits && t.num.startsWith(q)) || (q.length > 1 && (teamNames[t.num] || "").toLowerCase().includes(q)));
       hits.sort((a, b) => (digits ? b.num.startsWith(q) - a.num.startsWith(q) : starts(b) - starts(a)) || a.num - b.num);
-      return hits.slice(0, touch ? 5 : 8).map((t) => line(t.num, matchCount(t.n)));
+      const most = touch ? 5 : 8, exact = soonTeams.filter((t) => t.num === q), later = !digits ? [] : soonTeams.filter((t) => t.num !== q && t.num.startsWith(q)), soon = (t) => ({ href: t.href, main: t.num, name: t.name, side: "" });
+      return [...exact.map(soon), ...hits.map((t) => line(t.num, matchCount(t.n))), ...later.map(soon)].slice(0, most);
     },
     none: (text) => (!teamRows || (text.length < 2 && !/\d/.test(text)) ? "" : `No matches for \u201c${text}\u201d yet.`),
   });
   const wantIcons = () => loadIcons().then((I) => { if (icons === undefined) { icons = I; teams.refresh(); } });
   for (const on of ["focus", "input"]) input.addEventListener(on, wantIcons, { once: true });
+  for (const field of [input, eventInput]) field.addEventListener("focus", () => { if (!soonEvents.length) wantSoon(); });
   // every event, by district as on the Events page
   const events = combo({
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,
@@ -376,6 +387,9 @@ function finder() {
         const hits = (text ? findEvents(list, text) : list).map((e) => ({ href: `/event/${encodeURIComponent(e.key)}`, main: e.name, name: e.full, side: e.dates, two: true }));
         if (hits.length) rows.push({ head }, ...hits);
       }
+      const line = (e) => ({ href: `/event/${encodeURIComponent(e.key)}`, main: e.name, name: e.full, side: e.soon, two: true }), later = text ? findEvents(soonEvents, text) : [];
+      if (later.length) rows.push({ head: "Not processed yet" }, ...later.map(line));
+      else if (!text && soonEvents.length) rows.push({ head: "Not processed yet" }, { href: "/queue", main: `${soonEvents.length} more events`, side: "See the queue" });
       return rows;
     },
     none: (text) => `No event matches \u201c${text}\u201d.`,

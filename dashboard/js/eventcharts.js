@@ -5,7 +5,7 @@
 //   both, to check one against the other: agreement
 // Each has a plain function that works the numbers out (tested in tests/dashboard/event_charts.test.mjs) and one that draws.
 import { esc, toFt, PASS_NOTE } from "./data.js";
-import { TBA, nickname } from "./tba.js";
+import { TBA, nickname, teamLink } from "./tba.js";
 import { fin, fx } from "./home.js";
 import { cueEdges } from "./scrollcue.js";
 
@@ -26,7 +26,7 @@ const isPlayed = (o) => !!o && fin(o.red.score) && fin(o.blue.score) && o.red.sc
 
 // ------------------------------------------------------------------ official: every match, red up and blue down
 export function skyline(rows) {
-  return rows.filter((r) => isPlayed(r.o)).map((r) => ({ label: r.label, red: r.o.red.score, blue: r.o.blue.score, winner: r.o.winner || "", playoff: r.playoff, href: matchHref(r) }));
+  return rows.filter((r) => isPlayed(r.o)).map((r) => ({ label: r.label, red: r.o.red.score, blue: r.o.blue.score, winner: r.o.winner || "", playoff: r.playoff, href: matchHref(r), soon: r.soon }));
 }
 export const SKY_MIN = 6; // fewer matches than this make no picture
 export function skylineHtml(list) {
@@ -50,7 +50,7 @@ export function bindSkyline(root, list) {
     cur = i;
     const m = list[i], s = (a) => `<span class="${a}${m.winner === a ? " w" : ""}">${m[a]}</span>`;
     at.style.left = `${((i + 0.39) / list.length) * 100}%`;
-    read.innerHTML = `${first ? "Highest score: " : ""}${m.href ? `<a href="${m.href}">${esc(m.label)}</a>` : `<b>${esc(m.label)}</b>`} ${s("red")} ${s("blue")}${m.href ? "" : ` <span class="dim">not tracked</span>`}`;
+    read.innerHTML = `${first ? "Highest score: " : ""}${m.href ? `<a href="${m.href}">${esc(m.label)}</a>` : `<b>${esc(m.label)}</b>`} ${s("red")} ${s("blue")}${m.href || m.soon ? "" : ` <span class="dim">not tracked</span>`}`;
   };
   const pick = (e) => { const b = plot.getBoundingClientRect(); show(Math.max(0, Math.min(list.length - 1, Math.floor(((e.clientX - b.left) / b.width) * list.length)))); };
   plot.addEventListener("pointermove", pick);
@@ -75,16 +75,16 @@ export function bracket(rows, { seeds = true } = {}) {
   const find = (teams) => alliances.find((a) => same(a.teams, teams)) || null;
   for (const n of [1, 2, 3, 4]) if (sf.has(n)) ["red", "blue"].forEach((c, i) => alliances.push({ id: alliances.length, seed: seeds ? ROUND1[n][i] : null, teams: sf.get(n).o[c].teams }));
   const side = (r, c) => { const a = find(r.o[c].teams); return { color: c, id: a ? a.id : null, seed: a ? a.seed : null, teams: r.o[c].teams, score: r.o[c].score, won: r.o.winner === c }; };
-  const games = Object.keys(BRACKET).filter((n) => sf.has(+n)).map((n) => ({ n: +n, col: BRACKET[n][0], y: BRACKET[n][1], from: BRACKET[n].slice(2), href: matchHref(sf.get(+n)), sides: ["red", "blue"].map((c) => side(sf.get(+n), c)) }));
+  const games = Object.keys(BRACKET).filter((n) => sf.has(+n)).map((n) => ({ n: +n, col: BRACKET[n][0], y: BRACKET[n][1], from: BRACKET[n].slice(2), href: matchHref(sf.get(+n)), soon: sf.get(+n).soon, sides: ["red", "blue"].map((c) => side(sf.get(+n), c)) }));
   let final = null;
   if (finals.length) {
     const first = finals[0], sides = ["red", "blue"].map((c) => ({ ...side(first, c), scores: finals.map((r) => { const o = same(r.o.red.teams, first.o[c].teams) ? "red" : "blue"; return { score: r.o[o].score, won: r.o.winner === o }; }) }));
     for (const x of sides) { x.wins = x.scores.filter((g) => g.won).length; x.won = x.wins >= 2; }
-    final = { sides, games: finals.map((r, i) => ({ label: `F${i + 1}`, name: r.label, href: matchHref(r) })) };
+    final = { sides, games: finals.map((r, i) => ({ label: `F${i + 1}`, name: r.label, href: matchHref(r), soon: r.soon })) };
   }
   return { complete: games.length === 13 && !!final, games, final };
 }
-const listOf = (t) => t.map((x) => `<a class="teamlink" href="${teamHref(x)}">${esc(x)}</a>`).join(", ").replace(/, ([^,]*)$/, " and $1");
+const listOf = (t) => t.map((x) => TBA.index && !(TBA.index.teams || {})[x] ? teamLink(x) : `<a class="teamlink" href="${teamHref(x)}">${esc(x)}</a>`).join(", ").replace(/, ([^,]*)$/, " and $1");
 export function championHtml(B) {
   const w = B.final && B.final.sides.find((x) => x.won), l = B.final && B.final.sides.find((x) => x !== w);
   if (!w) return "";
@@ -102,7 +102,7 @@ export function bracketHtml(B) {
   const cards = B.games.map((g) => {
     const lost = g.from.filter((f) => f[0] === "L").map((f) => f.slice(1)), sub = lost.length === 2 ? `losers of ${lost.join(" and ")}` : lost.length ? `with the loser of ${lost[0]}` : "";
     const inner = `<span class="h">Match ${g.n}${sub ? `<small>${sub}</small>` : ""}</span>${g.sides.map((x) => sd(x, `<b>${x.score}</b>`)).join("")}`, at = `class="gm" style="left:${X(g.col)}px;top:${Y(g.y)}px"`;
-    return g.href ? `<a ${at} href="${g.href}">${inner}</a>` : `<div ${at} title="not tracked">${inner}</div>`;
+    return g.href ? `<a ${at} href="${g.href}">${inner}</a>` : `<div ${at}${g.soon ? "" : ` title="not tracked"`}>${inner}</div>`;
   }).join("");
   const F = B.final;
   // the rounds are the columns; the buttons show only where the bracket does not fit (bindBracket)
@@ -110,7 +110,7 @@ export function bracketHtml(B) {
   return `${rounds}<div class="ec-br" tabindex="0" role="group" aria-label="Playoff bracket, scrolls sideways"><div class="in" style="width:${W}px;height:${H}px">
     <svg width="${W}" height="${H}" aria-hidden="true"><path d="${lines}"/></svg>
     <p class="hd" style="top:0">Upper bracket</p><p class="hd" style="top:${Y(4)}px;width:${CW}px">Lower bracket<small>Teams with one loss. Another one and they are out.</small></p>
-    ${cards}<div class="gm fin" style="left:${fin.x}px;top:${fin.y}px"><span class="h">Final<span class="gs">${F.games.map((g) => (g.href ? `<a href="${g.href}" aria-label="${esc(g.name)}">${g.label}</a>` : `<span title="${esc(g.name)}, not tracked">${g.label}</span>`)).join("")}</span></span>${F.sides.map((x) => sd(x, x.scores.map((k) => `<b class="${k.won ? "k" : ""}">${k.score}</b>`).join(""))).join("")}</div></div></div>`;
+    ${cards}<div class="gm fin" style="left:${fin.x}px;top:${fin.y}px"><span class="h">Final<span class="gs">${F.games.map((g) => (g.href ? `<a href="${g.href}" aria-label="${esc(g.name)}">${g.label}</a>` : `<span title="${esc(g.name)}${g.soon ? "" : ", not tracked"}">${g.label}</span>`)).join("")}</span></span>${F.sides.map((x) => sd(x, x.scores.map((k) => `<b class="${k.won ? "k" : ""}">${k.score}</b>`).join(""))).join("")}</div></div></div>`;
 }
 // the faded edge and the buttons to a round; pointing at an alliance marks it in every match it played
 export function bindBracket(root) {

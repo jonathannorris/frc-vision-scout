@@ -178,3 +178,22 @@ test("the site's words, no word of the review page, and no broken values", { ski
     assert.doesNotMatch(s, /\b(shots?|shooting|launch(?:es|ed)?|balls?|AI)\b/, p); assert.doesNotMatch(s, /undefined|NaN|\[object|\bnull\b/, p); assert.doesNotMatch(s, /review/i, p);
   }
 });
+
+test("/queue in markdown: the line without the events on the site, and a plain sentence without the file", async () => {
+  const ev = (event, stage) => ({ event, name: `${event} | Regional`, start: "2026-03-05", place: "MI, USA", stage, matches: 80, expected: 80, view: "weak", teams: [1] });
+  const queue = { updated: "2026-12-28T09:42-05:00", processed: 1, expected_total: 4, queue: [ev("2026aa", "waiting"), ev("2026bb", "waiting"), ev("2026cc", "novideo")] };
+  const text = (file) => M.pageOf("/queue")({ site: SITE, index: JSON.stringify(small["index.json"]), read: async (name) => (name === "queue.json" ? file : null) }), md = await text(JSON.stringify(queue));
+  assert.match(md, /25% of the 2026 season/); assert.match(md, /\| 1 \| \[2026bb \\\| Regional\]/); assert.doesNotMatch(md, /event\/2026aa\)/); assert.match(md, /2026cc.*no match videos/);
+  for (const bad of [null, "[]"]) assert.match(await text(bad), /not available/);
+});
+
+test("an event that is still in the queue has a markdown page; one that is on the site keeps its own", async () => {
+  const queue = JSON.stringify({ queue: [{ event: "2026bb", name: "Bb Regional", start: "2026-03-05", place: "MI, USA", stage: "waiting", matches: 80, expected: 80, view: "good", teams: [1, 2] }, { event: "2026aa", name: "Old", stage: "waiting", teams: [1] }] });
+  const ask = (path) => M.pageOf(path)({ site: SITE, index: JSON.stringify(small["index.json"]), asset: async () => null, read: async (name) => (name === "queue.json" ? queue : small[name] ? JSON.stringify(small[name]) : null) });
+  const bb = await ask("/event/2026bb"); assert.match(bb, /# Bb Regional/); assert.match(bb, /first in line/); assert.match(bb, /1, 2/); assert.doesNotMatch(bb, /undefined|NaN/);
+  const files = { ...small, "queue.json": JSON.parse(queue), "tba/2026bb.json": { event: { name: "Bb Regional" }, teams: { 1: { nickname: "One" } }, matches: [{ key: "2026bb_qm1", comp_level: "qm", set: 1, number: 1, label: "Qual 1", played: true, red: { teams: [1, 2, 3], score: 5 }, blue: { teams: [4, 5, 6], score: 4 }, winner: "red" }], rankings: null } };
+  const r = await site((k) => files[k] && JSON.stringify(files[k])).ask("/event/2026bb"), md = await r.text(); assert.equal(r.status, 200); // through the Worker, which has to serve both files
+  for (const want of ["| Qual 1 | 1, 2, 3 | 4, 5, 6 | 5–4 | Red |", "/data/tba/2026bb.json", `${SITE}/queue`]) assert.ok(md.includes(want), want);
+  assert.match(await ask("/event/2026aa"), /# Aa Regional/); assert.equal(await ask("/event/2026zz"), null);
+  assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); assert.match(await ask("/events"), /1 more event/);
+});
