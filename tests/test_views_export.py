@@ -122,6 +122,8 @@ def test_pos_state_view_boxes_and_meta_record():
     assert f0 + k70[0] == 70 and r1["pos_view"] == "r" * len(k70)
     assert r1["pos_vbox"][0] == [170, 700, 250, 760]                  # video pixels, rounded
     assert frames["tracks"]["B2"]["pos_view"][0] == "b" and frames["tracks"]["B2"]["pos_vbox"][0][1] == 651
+    p = meta["robots"]["R1"]["path"]                                  # the paths (team heat maps, auto page): seen by any camera
+    assert {(c, _pos_state(p["f0"] + i * p["step"], 0)) for i, c in enumerate(p["status"])} == {("d", "d"), ("d", "v"), ("c", "c")}
     av = meta["alliance_views"]
     assert av["setting"] == "on" and av["fits"] == {"red": "own", "blue": "borrowed"}
     assert av["borrowed_from"] == {"blue": "2026test_qm9"} and av["vbox_frame"] == [1920, 1080]

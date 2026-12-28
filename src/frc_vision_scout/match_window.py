@@ -624,14 +624,17 @@ def _regrade_period(e: dict, C: list, lowprec: set, fm, nr: list) -> None:
 
 # ============================================================================ one match
 def _decode(frames: dict, n: int) -> tuple[dict, dict, dict]:
-    """per-frame track arrays (length n) from frames.json: per[s][k], status[s], zone[s]"""
+    """per-frame track arrays (length n) from frames.json: per[s][k], status[s] (seen by any camera, else estimated: dashboard_export.seen_codes), zone[s]"""
+    from . import dashboard_export as E
+
     f0 = frames.get("tracks_f0") or 0
     per = {s: {k: [None] * n for k in TRACK_KEYS} for s in SLOTS}
     status = {s: ["-"] * n for s in SLOTS}
     zone = {s: ["-"] * n for s in SLOTS}
     for s in SLOTS:
         t = (frames.get("tracks") or {}).get(s) or {}
-        for i, c in enumerate(t.get("status") or ""):
+        pos = t.get("pos_state") or ""
+        for i, c in enumerate(E.seen_codes(pos) if len(pos) == len(t.get("status") or "") else t.get("status") or ""):
             f = f0 + i
             if 0 <= f < n:
                 status[s][f] = c
