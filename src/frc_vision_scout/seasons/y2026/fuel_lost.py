@@ -29,11 +29,11 @@ def outside(inp, slot, frame) -> np.ndarray:
 
 def maybe(inp, slot: str, partner: str, frame) -> np.ndarray:
     """Can the partner be the robot that fired at these frames? When it stood near the lost robot's carried position (their names may have been
-    swapped: 2026hop_qm35, 2026dal_qm5) or was lost itself. A partner seen elsewhere is not."""
+    swapped: 2026hop_qm35, 2026dal_qm5) or was lost itself. A partner seen elsewhere is not, nor one that did not play (it has no place at all)."""
     q = np.clip(np.asarray(frame, int) - inp.f0, 0, inp.n - 1)
     a, b = inp.extra["xy"][slot][q], inp.extra["xy"][partner][q]
     found = inp.extra.get("found")
-    return (np.hypot(*(a - b).T) <= SWAP_M) | (~found[partner][q] if found else False)
+    return (np.hypot(*(a - b).T) <= SWAP_M) | (~found[partner][q] & np.isfinite(b).all(1) if found else False)
 
 
 def rows(inp):
