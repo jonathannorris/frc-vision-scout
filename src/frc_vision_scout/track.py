@@ -148,6 +148,8 @@ APP_W = 50.0            # weight of the team-appearance cost in the stitching
 MAX_SKIP = 6            # frames a tracklet may skip
 SPLIT_MIN_N = 8         # a tracklet this long starting/ending next to another one is a merge/emerge event
 SPLIT_R = 1.0           # x box width: how close that start/end must be to the other tracklet
+SWITCH_N, SWITCH_OFF = 2, 0.1   # split_at_reads: clear reads of each team on its side of the cut; share of all reads on the wrong side
+SWITCH_JUMP = 0.3       # ... box widths moved plus change of size (log) from one detection to the next: the box went over there
 PRE_FRAMES = 60         # track from this many frames before match start (robots placed, static), never before frame 0
 
 
@@ -493,6 +495,47 @@ def split_at_events(tracks: list[dict], d: pd.DataFrame, log: dict) -> list[dict
     log["tracklets_split"] = len(cuts)
     log["split_rule"] = (f"cut a tracklet where a same-alliance tracklet of >= {SPLIT_MIN_N} detections "
                          f"starts or ends within {SPLIT_R} box widths of it (merge/emerge of two robots)")
+    return out
+
+
+def split_at_reads(tracks: list[dict], reads: list[dict], d: pd.DataFrame, teams: dict, log: dict) -> list[dict]:
+    """Cut a tracklet where its bumper numbers change for good from one team to another: the box went over from one robot to its
+    partner. Each team needs SWITCH_N clear reads on its side of the cut, and at most SWITCH_OFF of all reads may lie on the wrong side
+    (both numbers are read while both robots are in the box). A single other number is a misread or a passer-by: no cut.
+    Between the two reads the cut is where the box jumps most in place and size (SWITCH_JUMP widths at least), else in the middle."""
+    B = np.c_[d[["bx", "by", "w"]], (d.y1 - d.y0).clip(lower=1)].astype(float)
+    at: dict = {}
+    for r, t in zip(reads, attach_reads(reads, tracks, d, teams)):
+        if t is not None and not r.get("doubt"):
+            at.setdefault(t, []).append((int(r["frame"]), int(r["team"])))
+    out, cuts = [], []
+    for k, t in enumerate(tracks):
+        rs, best = sorted(at.get(k, ())), []
+        if len({tm for _, tm in rs}) == 2:
+            f, tm = np.array(rs).T
+            for i in np.flatnonzero(np.diff(f)) + 1:
+                a, b = (np.unique(x, return_counts=True) for x in (tm[:i], tm[i:]))
+                x, y = a[0][a[1].argmax()], b[0][b[1].argmax()]
+                off = len(tm) - a[1].max() - b[1].max()
+                if x != y and min(a[1].max(), b[1].max()) >= SWITCH_N and off <= SWITCH_OFF * len(tm):
+                    best.append((int(off), int(f[i - 1]), int(f[i]), int(x), int(y)))
+        best = [b for b in best if b[0] == min(best)[0]]
+        j = 0
+        if best:
+            off, a, b, x, y = best[len(best) // 2]           # several as good: both robots are in the box between them
+            lo, hi = (int(np.searchsorted(t["frames"], q, side="right")) for q in (a, b))      # the cut can be before any of lo..hi-1
+            j = int(np.searchsorted(t["frames"], (a + b + 1) // 2))
+            if 0 < lo < hi:
+                q, r = B[t["dets"][lo - 1:hi - 1]], B[t["dets"][lo:hi]]
+                step = np.hypot(*(r - q)[:, :2].T) / np.minimum(q[:, 2], r[:, 2]) + np.abs(np.log(r[:, 2:] / q[:, 2:])).sum(1)
+                if step.max() >= SWITCH_JUMP:
+                    j = lo + int(step.argmax())
+        if 0 < j < len(t["frames"]):
+            out += [{**t, "dets": t["dets"][:j], "frames": t["frames"][:j]}, {**t, "dets": t["dets"][j:], "frames": t["frames"][j:]}]
+            cuts.append({"frame": int(t["frames"][j]), "teams": [x, y], "reads_off": off})
+        else:
+            out.append(t)
+    log["tracklets_split_at_reads"] = cuts
     return out
 
 
@@ -866,15 +909,18 @@ def merge_auto_reads(auto_reads: list[dict], read_team: dict, hand_log: dict, tr
     return out, src, auto_log
 
 
-def _piece_reads(match_id: str, tracks, d: pd.DataFrame, auto_identity: bool, fm) -> dict:
-    """{piece: team} from bumper reads (hand and automatic), for track_joint: pieces read as two teams are never joined."""
+def _bumper_reads(match_id: str, auto_identity: bool, fm) -> list[dict]:
+    """The bumper reads, hand and automatic, in match frames."""
     from .identity import load_auto
 
-    teams = load_summary(match_id)["teams"]
-    reads = list(fm.reads_kept(load_reads(match_id)))
     auto = _kept_auto(load_auto(match_id), fm) if auto_identity else None
-    reads += auto["reads"] if auto else []
-    return reads_to_tracklets(fm.reads_to_match(reads), tracks, d, teams)[0] if reads else {}
+    return fm.reads_to_match(list(fm.reads_kept(load_reads(match_id))) + (auto["reads"] if auto else []))
+
+
+def _piece_reads(match_id: str, tracks, d: pd.DataFrame, auto_identity: bool, fm) -> dict:
+    """{piece: team} from bumper reads, for track_joint: pieces read as two teams are never joined."""
+    reads = _bumper_reads(match_id, auto_identity, fm)
+    return reads_to_tracklets(reads, tracks, d, load_summary(match_id)["teams"])[0] if reads else {}
 
 
 def _view_reads(match_id: str, dv: pd.DataFrame, tracks_m, n_field: int, n_det: int, teams: dict, auto: dict,
@@ -1180,6 +1226,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     TM.mark("alliance views in the tracker")
     if not tracks:
         raise RuntimeError(f"{match_id}: no robot seen in the match's frames ({f_lo}-{f_end}): look at detections.csv and the camera fit")
+    if split and auto_identity and TJ.relaxed():
+        tracks = split_at_reads(tracks, _bumper_reads(match_id, auto_identity, fm), d, load_summary(match_id)["teams"], log)
     joint, jo, jlog = None, None, {}
     use_joint = TJ.active(match_id)
     if use_joint:   # all views as equal witnesses (track_joint.py): field pieces a view shows to be one robot joined
@@ -1365,6 +1413,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         from .track_milp import Relax
 
         relax = Relax(weight=rw, sure=rsure)
+        if n_field < len(tracks_m):
+            relax.known = TV.known(tracks_m, n_field, d_m, read_team, rw)
+            relax.ends = {t for t in read_team if t >= n_field and rw.get(t, 1.0) >= 1}
+            log["views_tracker"]["named_beside_a_field_piece"] = len(relax.known)
     TM.mark("joining the tracklets (solver)")
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
                   relax=relax, held=joint.held if joint is not None else None,

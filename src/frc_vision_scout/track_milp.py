@@ -57,6 +57,10 @@ Relaxed rules (Relax, experiment 100; used by track.run only where asked, None =
   - two tracklets of one robot may share up to `overlap` frames (a robot boxed twice while two boxes part): the later
     one follows the earlier one, at overlap_cost a frame. A chain could not hold both before, so one was thrown away.
   - the jump limit is `slack` m wider, at slack_cost per metre over the old limit.
+  - the bonus is paid once for one sight: a view tracklet beside a field tracklet read as the same team gets none. Two short ones
+    were worth more than the long field tracklet they stand for (2026chcmp_qm32).
+  - a robot may end on a view tracklet with its own number. It had to end on a field tracklet, so one that the field camera
+    never saw again took a partner's (2026chcmp_qm12).
 Constraints that only involve u (node capacity, coincident pairs, track_views exclusive pairs) do not touch the
 network part; tracklets that cannot begin or end a chain (track_views: no seed) simply have no s/e variable.
 """
@@ -95,7 +99,7 @@ class Relax:
                  slack_cost: float = 8.0, read_pen: float = 40.0, read_pen_each: float = 8.0,
                  read_pen_max: float = 300.0, bonus0: float = 60.0, bonus_each: float = 70.0,
                  jump: float = 0.6, weight: dict | None = None,
-                 sure: set | None = None):
+                 sure: set | None = None, known: set | None = None, ends: set | None = None):
         self.overlap, self.overlap_share, self.overlap_cost = overlap, overlap_share, overlap_cost
         self.slack, self.slack_cost = slack, slack_cost
         self.read_pen, self.read_pen_each, self.read_pen_max = read_pen, read_pen_each, read_pen_max
@@ -103,12 +107,16 @@ class Relax:
         self.sure = sure or set()    # tracklets whose number moves along with the robot: no other robot may have them
         self.near: set = set()       # links among a tracklet's K_LINKS cheapest (candidate_links); see _build
         self.weight = weight or {}   # tracklet -> weight of the reads behind its label (track_joint.weigh_reads)
+        self.known = known or set()  # view tracklets whose name a field tracklet beside them has already: no bonus (track_views.known)
+        self.ends = ends or set()    # view tracklets with a clear read: the robot of the read may end on one
 
     def pen(self, i: int) -> float:
         w = self.weight.get(i, 1.0)
         return min(self.read_pen * min(w, 1.0) + self.read_pen_each * w, self.read_pen_max)
 
     def bonus(self, i: int) -> float:
+        if i in self.known:
+            return 0.0
         w = self.weight.get(i, 1.0)
         return min(self.bonus0 * min(w / 0.25, 1.0) + self.bonus_each * w, READ_BONUS)
 
@@ -288,6 +296,7 @@ def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of
             U[i, g] = add(-reward + ac - bonus, 1)
             if i in seeded and p[i] >= 0.5:
                 S[i, g] = add(LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS, 0)
+            if (i in seeded or relax is not None and i in relax.ends and read_team.get(i) == team) and p[i] >= 0.5:
                 E[i, g] = add(LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS, 0)
         nth = np.full(size, -1)    # a piece's place among the u variables of all groups, -1: not for this group
         mine = [i for i, g2 in U if g2 == g]
@@ -586,6 +595,7 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
             U[i, k] = add("u", k, i, None, -reward + ac - bonus)
             if i in seeded and p[i] >= 0.5:
                 S[i, k] = add("s", k, i, None, LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS)
+            if (i in seeded or relax is not None and i in relax.ends and read_team.get(i) == team) and p[i] >= 0.5:
                 E[i, k] = add("e", k, i, None, LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS)
         for a, b, c in links:      # (with relax: the far links as in _build, only for the robot of the read)
             if (a, k) in U and (b, k) in U and (relax is None or (a, b) in relax.near or team in (read_team.get(a), read_team.get(b))):

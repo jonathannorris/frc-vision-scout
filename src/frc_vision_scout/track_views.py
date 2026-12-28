@@ -34,8 +34,8 @@ go into the tracker itself, before robots are joined into chains:
 4. They join the field tracklets in the stitching (track_milp.solve) as ordinary tracklets: a chain can go field
    tracklet -> view tracklet -> field tracklet, so the join across a gap is decided with what the view saw, and the
    robot keeps observed positions through the gap. Their reward is VIEW_REWARD x a field tracklet's; they never begin
-   or end a chain (no seed); a view tracklet that runs on the same spot as a field tracklet or another view tracklet
-   (median distance over their common frames under PAIR_M) cannot be used together with it (exclusive pairs, as
+   a chain (no seed) and end one only for the robot whose number was read on them; a view tracklet that runs on the
+   same spot as a field tracklet or another view tracklet (median distance over their common frames under PAIR_M) cannot be used together with it (exclusive pairs, as
    track_milp.coincident_pairs for field tracklets). They carry no colour histogram and no appearance cost.
 5. Smoothing: the chain's view observations are measurements with their own covariance, gated like field detections.
 6. Output: tracks.csv keeps `status` (detected | coasted | absent) exactly as before: a frame placed from a view is
@@ -84,6 +84,8 @@ CLAIM_CHI2 = 9.21          # chi-square, 2 degrees of freedom, 99 %
 CLAIM_ANY_M = 0.6
 VIEW_REWARD = 0.5
 PAIR_M = 1.0
+KNOWN_M = 3.0             # m between a view tracklet and a field tracklet read as the same team: one robot (88 of 92
+                          # such pairs in 64 matches lie below it)
 READ_PX = 25.0
 STATIC_CLAIMED_MAX = 0.2  # a fixed view spot (views.static_spots) with less than this share claimed and a median
 STATIC_CONF_MAX = 0.6     # confidence (all stored rows of the spot) under this is dropped: a robot parked against its
@@ -674,8 +676,30 @@ def exclusive_pairs(tracks: list[dict], n_field: int, D: pd.DataFrame) -> list[t
     return sorted(set(pairs))
 
 
+def known(tracks: list[dict], n_field: int, D: pd.DataFrame, read_team: dict, weight: dict) -> set[int]:
+    """View tracklets read as the team that a field tracklet with at least as much read weight has within KNOWN_M of them (median over
+    their common frames): one robot, put down a little off by the view's camera fit, so its number is no second piece of evidence."""
+    F = D[["fx", "fy"]].to_numpy(float)
+    by: dict = {}
+    for i, tm in read_team.items():
+        if i < n_field:
+            by.setdefault(tm, []).append(dict(zip(tracks[i]["frames"], tracks[i]["dets"])) | {"id": i})
+    out = set()
+    for v, tm in read_team.items():
+        if v < n_field:
+            continue
+        at = dict(zip(tracks[v]["frames"], tracks[v]["dets"]))
+        for b in by.get(tm, ()):
+            common = [f for f in at if f in b]
+            if common and weight.get(b["id"], 1.0) >= weight.get(v, 1.0) and \
+                    np.median(np.hypot(*(F[[at[f] for f in common]] - F[[b[f] for f in common]]).T)) < KNOWN_M:
+                out.add(int(v))
+    return out
+
+
 def summarise(tl: pd.DataFrame, n_field: int) -> pd.DataFrame:
-    """View tracklets in the tracklet table: reward x VIEW_REWARD, no seed (never begin or end a chain)."""
+    """View tracklets in the tracklet table: reward x VIEW_REWARD, no seed (never begin a chain; end one only for the robot whose
+    number was read on them: track_milp.Relax.ends)."""
     tl = tl.copy()
     v = tl.tid >= n_field
     tl.loc[v, "sumc"] = tl.loc[v, "sumc"] * VIEW_REWARD

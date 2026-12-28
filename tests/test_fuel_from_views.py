@@ -604,6 +604,28 @@ def test_a_count_of_too_few_is_kept_where_the_older_launches_explain_less(match,
     assert split(m)[0].extra["views"]["low"] == ["red"]
 
 
+def test_a_robot_that_did_not_play_has_no_attempts_at_all(match, monkeypatch, tmp_path):
+    """2026onwel_qm17: far fewer attempts than fuel, and the high of the robot that was not there was all of its alliance's fuel, 75."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views([(100 + 7 * i, "R1", "own_hub", 0) for i in range(35)] + [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)])
+    p = tmp_path / m / "tracks.csv"
+    t = pd.read_csv(p)
+    assert fuel.LOST.absent(split(m)[0]) == set()
+    t.loc[t.slot == "R3", ["x_m", "y_m"]] = np.nan
+    t.loc[t.slot == "R3", "status"] = "absent"
+    t.to_csv(p, index=False)
+    inp = split(m)[0]
+    assert fuel.LOST.absent(inp) == {"R3"}
+    v = {**inp.extra["views"], "low": ["red"], "alliances": ["blue"]}
+    kw = dict(bar={("red", n): 25 for n, _, _ in inp.periods}, unseen={("R3", "total"): 9}, lost={("R3", "total"): (0, 4)})
+    old, new = ({(r["slot"], r["period"]): r for r in FV.robot_launches(v, inp.periods, inp.teams, **kw, **k)} for k in ({}, dict(absent={"R3"})))
+    assert old["R3", "teleop"]["shots_high"] > 0
+    gone = [r for (s, _), r in new.items() if s == "R3"]
+    assert len(gone) == sum(s == "R3" for s, _ in old) and all((r["shots"], r["shots_low"], r["shots_high"], r["shots_added"]) == (0, 0, 0, 0) for r in gone)
+    assert {k: r for k, r in new.items() if k[0] != "R3"} == {k: r for k, r in old.items() if k[0] != "R3"}
+
+
 def test_an_attempt_belongs_to_the_alliance_of_its_robot(match, monkeypatch):
     """The shots stage may give a flight to a robot of the other alliance than its best fit's. With counts for one alliance only it was in both, or in none."""
     m, views = match

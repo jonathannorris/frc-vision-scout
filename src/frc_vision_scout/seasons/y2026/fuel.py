@@ -1529,7 +1529,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
                 (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
             bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb),
-            lost=LOST.attempts(inp))
+            lost=LOST.attempts(inp), absent=LOST.absent(inp))
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     (od / SS.FILE).unlink(missing_ok=True)      # never the bar of an earlier run
     if bar := inp.extra.get("bar"):

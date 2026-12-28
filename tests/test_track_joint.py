@@ -5,7 +5,8 @@ import pandas as pd
 from frc_vision_scout import identity_certainty as IC
 from frc_vision_scout import track_joint as J
 from frc_vision_scout import track_milp as M
-from frc_vision_scout.track import summarise_tracklets
+from frc_vision_scout import track_views as TV
+from frc_vision_scout.track import split_at_reads, summarise_tracklets
 
 COMM = [("red", 1), ("red", 2), ("red", 3), ("blue", 4), ("blue", 5), ("blue", 6)]
 
@@ -65,6 +66,73 @@ def test_held_link_decides_a_crossing():
     reads = {0: 2, 4: 1, 5: 3}
     assert chain(solve(spec, reads, M.Relax()), 1) == [4, 6]
     assert chain(solve(spec, reads, M.Relax(), held=[(4, 7), (5, 6)]), 1) == [4, 7]
+
+
+def with_views(spec, n_field, reads, monkeypatch=None, **relax):
+    """solve() where the pieces from n_field on are view pieces: no seed, little value"""
+    d, tr = pieces(spec)
+    tl = summarise_tracklets(tr, d)
+    tl.loc[tl.tid >= n_field, "nseed"] = 0
+    tl.loc[tl.tid >= n_field, "sumc"] *= 0.1
+    return d, tr, lambda **k: M.solve(tr, tl, d, 0, 299, COMM, reads, None, {}, relax=M.Relax(**relax, **k))
+
+
+def test_two_short_view_pieces_do_not_push_out_the_field_piece_of_the_same_robot():
+    """2026chcmp_qm32: 1262's field piece of 131 boxes went, and 14 view boxes placed 1.5 to 1.9 m off stood for it."""
+    spec = FULL + [(0, 99, 8, 8, 2, 1.0), (100, 230, 8, 9, 2, 1.0), (240, 299, 9, 9, 2, 1.0), (110, 116, 8, 8, 3.5, 1.0), (150, 160, 8.2, 8.2, 3.5, 1.0),
+                   (200, 206, 8.6, 8.6, 3.5, 1.0)]
+    reads, w = {0: 1, 1: 2, 5: 3, 6: 3, 7: 3, 8: 3, 9: 3, 10: 3}, {6: 6.0, 8: 2.0, 9: 3.0, 10: 2.0}
+    d, tr, run = with_views(spec, 8, reads, weight=w)
+    assert chain(run(), 3) == [5, 8, 9, 10, 7]
+    known = TV.known(tr, 8, d, reads, w)
+    assert known == {8, 9, 10} and chain(run(known=known), 3) == [5, 6, 7]
+    assert TV.known(tr, 8, d, {**reads, 9: 2}, w) == {8, 10}                     # another team's number
+    assert TV.known(tr, 8, d, reads, {**w, 8: 7.0}) == {9, 10}                   # read better than the field piece
+    far = d.assign(fy=np.where(d.index >= tr[8]["dets"][0], 5.2, d.fy))
+    assert TV.known(tr, 8, far, reads, w) == set()                           # another place: one of the two names is wrong
+
+
+def test_a_robot_seen_only_in_a_view_at_the_end_does_not_take_its_partners_piece():
+    """2026chcmp_qm12: 5549 stood behind the hub, read in the alliance view; to end on a field piece it took 122's last 51 boxes."""
+    spec = FULL + [(0, 99, 8, 8, 2, 1.0), (200, 299, 11, 11.5, 5.5, 1.0)] + [(a, a + 9, 8, 8, 2, 1.0) for a in (110, 130, 150)]
+    spec[1] = (0, 189, 14, 11.2, 6, 1.0)
+    reads = {0: 1, 1: 2, 5: 3, 6: 2, 7: 3, 8: 3, 9: 3}
+    _, _, run = with_views(spec, 7, reads, weight={6: 1.0, 7: 3.0, 8: 3.0, 9: 3.0})
+    assert chain(run(), 3) == [5, 7, 8, 9, 6] and chain(run(), 2) == [1]
+    p = run(ends={7, 8, 9})
+    assert chain(p, 3) == [5, 7, 8, 9] and chain(p, 2) == [1, 6]
+
+
+def test_the_older_model_has_the_same_ends(monkeypatch):
+    spec = FULL + [(0, 99, 8, 8, 2, 1.0), (110, 119, 8, 8, 2, 1.0)]
+    _, _, run = with_views(spec, 6, {0: 1, 1: 2, 5: 3, 6: 3})
+    want = run(ends={6})
+    monkeypatch.setenv(M.FAST_ENV, "0")
+    assert chain(want, 3) == [5, 6] == chain(run(ends={6}), 3) and chain(run(), 3) == [5]
+
+
+def test_a_piece_is_cut_where_its_number_changes_for_good():
+    """2026chcmp_qm27: one box, 58 times 888 and then 18 times 1908, was 888 for all of its 33 s."""
+    d, tr = pieces([(0, 299, 2, 3, 1, 1.0), (0, 299, 2, 3, 6, 0.0)])
+    d["y0"], d["y1"] = d.by - 60, d.by
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    at = lambda f, team, **k: dict(frame=f, team=team, u=float(d.bx[f]), v=float(d.by[f]), **k)      # noqa: E731
+
+    def cut(*reads):
+        log = {}
+        out = split_at_reads(tr, [at(f, tm, **(k[0] if k else {})) for f, tm, *k in reads], d, teams, log)
+        assert sorted(j for t in out for j in t["dets"]) == list(range(len(d))) and all(len(t["dets"]) == len(t["frames"]) for t in out)
+        return [x["frame"] for x in log["tracklets_split_at_reads"]]
+
+    assert cut((10, 1), (50, 1), (100, 2), (150, 2)) == [75]
+    assert cut((10, 1), (50, 1), (100, 2)) == [] == cut((10, 1), (50, 2), (90, 1), (130, 1))        # one other number: a misread
+    assert cut((10, 1), (50, 1), (100, 2), (150, 2, dict(doubt=1))) == []
+    assert cut((10, 1), (50, 1), (100, 2), (150, 2), (200, 1), (250, 1)) == []                     # not for good
+    both = [(f, 1) for f in range(10, 90, 10)] + [(65, 2)] + [(f, 2) for f in range(90, 200, 10)]
+    assert cut(*both) == [85]                                                                       # both in the box for a while
+    assert cut((10, 1), (50, 1), (100, 2), (150, 2), (200, 3)) == []
+    d.loc[59:299, "w"] = 120.0                                                                     # the box is another size from there on
+    assert cut((10, 1), (50, 1), (100, 2), (150, 2)) == [59]
 
 
 def view_table(spec, d, noise=0.05):
