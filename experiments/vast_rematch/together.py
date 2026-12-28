@@ -78,7 +78,8 @@ def renamed(m: str, A: Path, B: Path, least_s: float = 1.0) -> list[dict]:
 
 
 def lacking(site: Path, d: Path) -> list[str]:
-    """What the site's files have for this match and these lack (top level, per robot track, tables)."""
+    """What the site's files have for this match and these lack (top level, per robot track, tables). Names that begin with "_" are the pipeline's own notes, which no
+    page reads: older files carry some of them, newer ones do not."""
     out = []
     for f in ("meta.json", "frames.json"):
         a, b = (json.loads((x / f).read_text()) for x in (site, d))
@@ -89,7 +90,7 @@ def lacking(site: Path, d: Path) -> list[str]:
         else:
             ta, tb = next(iter(a["tracks"].values())), next(iter(b["tracks"].values()))
             out += [f"{f}: tracks.{k}" for k in ta if k not in tb] + [f"{f}: launches.{k}" for k in a["launches"]["fields"] if k not in b["launches"]["fields"]]
-    return out
+    return [x for x in out if not x.rsplit(".", 1)[-1].startswith("_")]
 
 
 def report(a) -> None:
