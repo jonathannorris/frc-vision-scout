@@ -1238,7 +1238,7 @@ def match_window(tr: pd.DataFrame, ev: dict, start: int | None, end: int | None)
 
 
 def match_time(tr: pd.DataFrame, match_id: str) -> pd.DataFrame:
-    """without the frames cut from match time (a frozen or replayed broadcast, stalls.py): nobody drove in them. The heat maps and zone times count rows"""
+    """without the frames cut from match time (a frozen or replayed broadcast, stalls.py): nobody drove in them. Distances, heat maps, zone times and the lengths of the periods count rows"""
     from . import stalls
 
     fm = stalls.frame_map(match_id)
@@ -1445,12 +1445,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int
     res: dict = {"tracks": str(tpath)}
     print(f"tracks: {tpath}  ({len(tr)} rows, frames {tr.frame.min()}-{tr.frame.max()})", flush=True)
     if preview is None:
-        ov = load_overlay(match_id)
-        win = match_window(tr, ev, start, end)
+        ov, win = match_time(load_overlay(match_id), match_id), match_time(match_window(tr, ev, start, end), match_id)
         title = f"{match_id}: frames {win.frame.min()}-{win.frame.max()}   (tracks: {tpath.name})"
         TM.mark("picture of the paths")
         plot_paths(win, ev, teams, od / "paths.png", title)
-        win = match_time(win, match_id)
         TM.mark("heat maps")
         plot_heatmaps(win, teams, od / "heatmaps.png", title)
         TM.mark("picture of the zones")

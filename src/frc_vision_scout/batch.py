@@ -959,7 +959,8 @@ def task_detect(m: str, stop: int | None) -> dict:
             with TM.part("counting the detections"):
                 n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
-            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings,
+            ev = detect.match_events(m)
+            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings, "match_frames": {k: ev.get(k) for k in ("match_start", "match_end")},
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     **({"one_pass": shared} if shared else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
@@ -1539,20 +1540,22 @@ class Runner(MatcherFirstMixin):
         self.ran[m].add(stage)
         S = self.st[m]["stages"]
         for k in after(stage) - self.ran[m]:
-            if (S.get(k) or {}).get("status") in ("ok", "adopted"):
+            if (S.get(k) or {}).get("status") in ("ok", "adopted") or k not in S and any(p.exists() for p in stage_outputs(m, k)):      # files without a record, made by hand
                 S[k] = {"status": OUTDATED, "at": now(), "note": f"{stage} was done again after it"}
 
     def window_moved(self, m: str) -> None:
         """The score bar was read again: a detection that looked at the frames around another match time is done again when it lacks some of the match."""
-        old = ((self.st[m]["info"].get("overlay") or {}).get("events") or {})
+        rec = self.st[m]["stages"].get("detect") or {}
+        res = rec.get("result") or {}
+        old = res.get("match_frames") or ((self.st[m]["info"].get("overlay") or {}).get("events") or {})      # a detection older than "match_frames": the bar as it was read last
         new = (read_json(OUT_DIR / m / "overlay_summary.json", {}) or {}).get("events") or {}
         a, b, c, d = (x.get(k) for x in (old, new) for k in ("match_start", "match_end"))
-        rec = self.st[m]["stages"].get("detect") or {}
         if None in (a, b, c, d) or rec.get("status") not in ("ok", "adopted"):
             return
-        from .detect import AROUND
+        from .detect import AROUND, ENDS_EARLY
 
-        if c < a - AROUND or d > b + AROUND:
+        views = (res.get("one_pass") or {}).get("views") == "ok"      # the same pass saw the alliance views, and those only up to the buzzer (views.window)
+        if c < a - AROUND or d > b + (ENDS_EARLY if views else AROUND):
             self.st[m]["stages"]["detect"] = {"status": OUTDATED, "at": now(), "note": f"looked at the frames around {a} to {b}, the match is {c} to {d}"}
 
     def update(self, m: str, result: dict) -> None:

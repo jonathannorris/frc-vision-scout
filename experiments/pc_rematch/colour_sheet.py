@@ -6,11 +6,11 @@ for l in open(log):
     if (a := re.match(r"(\S+): \d+ pieces", l)): m = a[1]
     if (a := re.match(r"  frames (\d+) to (\d+): (\w+) -> (\w+) \((\w+)\), number (\d+)", l)): L.append(dict(m=m, f0=int(a[1]), f1=int(a[2]), frm=a[3], to=a[4], why=a[5], number=int(a[6])))
 P = pd.DataFrame(L); top = P.number.mode()[0]; a = P[(P.why == "full") | ~P.number.isin([0, top])]; b = P.drop(a.index); Q = pd.concat([a.sample(min(len(a), n), random_state=5), b.sample(min(len(b), max(0, n - len(a))), random_state=5)]).sample(frac=1, random_state=9).reset_index(drop=True); Q.to_csv(out + "_key.csv"); print(len(P), "pieces, drawn", len(Q))
-sys.path.insert(0, str(Path(os.environ.get("CODE", R / "code_first")) / "src")); from frc_vision_scout import config as cfg, track as TR; from frc_vision_scout.field import load_calibration; from frc_vision_scout.overlay import load_summary
+sys.path.insert(0, str(Path(os.environ.get("CODE", R / "code_first")) / "src")); from frc_vision_scout import config as cfg, track as TR; from frc_vision_scout.field import load_calibration; from frc_vision_scout.overlay import load_summary; from frc_vision_scout.video import open_video
 T = {}
 for m, g in Q.groupby("m"):
     cfg.use_match(m); od = cfg.out_dir(m); e = load_summary(m)["events"]; d = TR.prepare_detections(m, int(e["match_start"]), int(e["match_end"]) - 1, load_calibration(m), {}, raw=pd.read_csv(od / "detections.csv")); t = TR.split_at_events(TR.build_tracklets(d), d, {}); t0 = {(int(d.frame.iloc[x["dets"]].min()), int(d.frame.iloc[x["dets"]].max())): x["dets"] for x in t}
-    tm = json.load(open(od / "match.json")); Y = tm["broadcast"]["field_y0"]; v = cv2.VideoCapture(str(next((Path.home() / "nas/Backup/FRC Match Tracker Data/videos_r2_2026").glob(f"{ev} -*/{m}.mp4")))); st = max(1, round(v.get(5) / 30))
+    tm = json.load(open(od / "match.json")); Y = tm["broadcast"]["field_y0"]; v = open_video(next((Path.home() / "nas/Backup/FRC Match Tracker Data/videos_r2_2026").glob(f"{ev} -*/{m}.mp4"))); st = max(1, round(v.get(5) / 30))
     for r in g.itertuples():
         q = d.iloc[t0[r.f0, r.f1]]; q = q[q.conf >= .5]; I = []
         for k in (.1, .5, .9):

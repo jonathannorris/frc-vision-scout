@@ -53,7 +53,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import timing as TM
-from .seasons import AFTER_TRACK
+from .seasons import AFTER_TRACK, YEAR
 
 POLL_S = 2.0
 GRACE_S = 4.0
@@ -433,6 +433,8 @@ class Queue:
         return self.root / "staged" / (self.rid(ev) if ev else m.split("_", 1)[0]) / m
 
     def staged(self, m: str, ev: dict | None = None) -> bool:
+        if "export" not in FINAL_STAGES:              # a season whose runs end with the tracks (docs/seasons.md): nothing for the site
+            return self.ok(m, *FINAL_STAGES)
         d = self.staged_dir(m, ev)
         return (d / "meta.json").exists() and (d / "frames.json").exists()
 
@@ -600,7 +602,7 @@ class Queue:
     def env(self, gpu: bool, extra: dict | None = None) -> dict:
         e = {k: v for k, v in os.environ.items() if not k.startswith("FRC_")
              and k not in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")}
-        e.update({k: str(v) for k, v in self.cfg["env"].items()})
+        e.update({k: str(v) for k, v in self.cfg["env"].items()}, FRC_SEASON=str(YEAR))      # the steps work on this process's season
         t = self.root / "tmp"
         for d in (t, t / "mpl", t / "yolo", self.out, self.work, self.dash):
             d.mkdir(parents=True, exist_ok=True)
@@ -753,6 +755,18 @@ class Queue:
         if why:
             raise Halt(why)
 
+    def records(self, ms: list[str], stages) -> dict:
+        return {(m, s): self.status_of(m).get(s) or {} for m in ms for s in stages}
+
+    def check_records(self, was: dict) -> None:
+        """The same for what a batch step wrote since records() gave `was`: a stage's error goes into the match's record, not into the step's output, and the driver's log does not
+        have every fault. A GPU process that died is no proof of one (memory): that stays a failed try."""
+        for (m, s), old in was.items():
+            r = self.status_of(m).get(s) or {}
+            hit = GPU_LOG_RE.search(str(r.get("error"))) if r != old and r.get("status") == "failed" else None
+            if hit and not hit[0].lower().startswith("the gpu process"):
+                raise Halt(f"{m}, {s}: {hit[0]}")
+
     # ----------------------------------------------------------------- a second process beside the names
     def as_entry(self, ev: dict, fn):
         """fn() as if ev were the entry being run (its settings, its folders in staged/)."""
@@ -835,9 +849,10 @@ class Queue:
         extra = {"FRC_IDENTITY_END_PRETRACK": "always"} if kind == "identify" else {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0", **self.crops_env(len(ms))}     # the reader's settings as in both()
         env, mode = self.as_entry(ev, lambda: self.env(True, extra)), ["--identity-mode", "reader"] if kind == "identify" else []
         self.save(open_beside={"boot": boot_id(), "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}})
+        was = self.records(ms, (kind,))
         p = subprocess.Popen(["nice", "-n", str(int(self.cfg["beside_nice"])), *self.batch("run", "--identity", *mode, "--until", kind, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
                              stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, cwd=self.root, start_new_session=True)
-        self.two = {"p": p, "ev": ev, "ms": ms, "kind": kind, "at": path.stat().st_size, "t0": time.time(), "fh": fh}
+        self.two = {"p": p, "ev": ev, "ms": ms, "kind": kind, "was": was, "at": path.stat().st_size, "t0": time.time(), "fh": fh}
         self.log(f"beside: {'read' if kind == 'identify' else kind} {ms[0]}..{len(ms)}")
 
     def beside_done(self) -> None:
@@ -850,6 +865,7 @@ class Queue:
             fh.seek(t["at"])
             text = fh.read().decode(errors="replace")
         self.check_gpu(t["t0"], text)
+        self.check_records(t["was"])
         self.fallback_check(text)
         good = [m for m in t["ms"] if self.ok(m, t["kind"])]
         self.two_tried |= set(t["ms"]) - set(good)
@@ -1096,7 +1112,7 @@ class Queue:
         def done():
             return sum(self.ok(m, x) for m in ms for x in stages)
 
-        before = done()
+        before, was = done(), self.records(ms, stages)
         self.open_step(name, ms)
         try:
             _, text = self.step(f"{name} {ms[0]}..{len(ms)}", self.batch(
@@ -1108,6 +1124,7 @@ class Queue:
             raise
         finally:
             self.close_step()
+        self.check_records(was)
         # the batch writes a stage's error into the match's own log and status, not into its output
         self.fallback_check("\n".join([text, *(str((self.status_of(m).get(s) or {}).get("error")) for m in ms for s in stages)]))
         for m in ms:
@@ -1328,11 +1345,15 @@ class Queue:
         gaps = (meta.get("clock_gaps") if isinstance(meta, dict) else None) or []
         return " ".join(str(g.get("note") or f"{g['missing_s']} s missing") for g in gaps if g.get("missing_s", 0) > GAP_LOOK_S)
 
+    def folders(self, ev: dict) -> list[str]:
+        """The entry's own folders in out/ and work/: another entry may work on further matches of the event, or keep them."""
+        return [str((b / m).relative_to(self.data)) for b in (self.out, self.work) for m in self.matches(ev) if (b / m).is_dir()]
+
     def pack(self, ev: dict) -> None:
         """A finished event's out/ and work/ folders into packs/<event>.tar.gz; the folders go only after tar has compared
         every file in the pack with the one on disk. staged/ and the photo library stay. cfg "pack_direct": written straight into
         packs_to (the NAS) and compared there, for a disk without room for a second copy; never over a pack that is there."""
-        e, ek = self.rid(ev), ev["event"]
+        e = self.rid(ev)
         direct = bool(self.cfg.get("pack_direct") and self.cfg.get("packs_to"))
         home = Path(self.cfg["packs_to"]) if direct else self.root / "packs"
         p, tmp = home / f"{e}.tar.gz", home / f".{e}.tmp"
@@ -1340,7 +1361,7 @@ class Queue:
         if direct and p.exists() and e not in self.state["packed"]:
             self.log(f"{e}: not packed, {p} is there already; the folders stay")
             return
-        dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{ek}_*"))]
+        dirs = self.folders(ev)
         while dirs:
             self.wait_clear()
             try:
@@ -1428,11 +1449,10 @@ class Queue:
             if not self.state["to_pack"] or time.time() < self.pack_wait:
                 return
             e = self.state["to_pack"][0]
-            ek = next((x["event"] for x in self.cfg["events"] if self.rid(x) == e), e)
             direct = bool(self.cfg.get("pack_direct") and self.cfg.get("packs_to"))
             home = Path(self.cfg["packs_to"]) if direct else self.root / "packs"
             p, tmp = home / f"{e}.tar.gz", home / f".{e}.tmp"
-            dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{ek}_*"))]
+            dirs = self.folders(next((x for x in self.cfg["events"] if self.rid(x) == e), {"event": e}))
             if p.exists() or not dirs:
                 self.log(f"{e}: not packed, " + (f"{p} is there already" if p.exists() else "no folders") + "; the folders stay")
                 return self.save(to_pack=self.state["to_pack"][1:])
@@ -1685,7 +1705,7 @@ class Queue:
         self.clocked("copying the inputs", lambda: self.seed(ev))
         self.tune()
         # one field camera: no match waits for another's alliance-view fit, so the event can go group by group, each detected while the one before is named
-        grouped = self.cfg["overlap"] and ev.get("one_camera") and ev.get("seed_from")
+        grouped = self.cfg["overlap"] and ev.get("one_camera") and ev.get("seed_from") and self.matches(ev)      # no list yet: detected() makes it
         if not grouped:
             self.detected(ev)
             self.views(ev)
@@ -1703,12 +1723,11 @@ class Queue:
             if not self.crowded() or i + n >= len(ms):   # else what is left goes into the next group's hold
                 self.final(ms[:i + n])
             self.page()
-        times = self.event_times(ev)                  # before the folders go
+        times, d = self.event_times(ev), [m for m in ms if self.staged(m)]      # before the folders go
         if ev.get("pack") and ev.get("keep_folders") and self.cfg["pack_beside"]:
             self.save(to_pack=[x for x in self.state["to_pack"] if x != e] + [e])
         elif ev.get("pack"):
             self.pack(ev)
-        d = [m for m in ms if self.staged(m)]
         self.state["events_done"][e] = {"at": now(), "done": len(d),
                                         "left_out": {m: self.state["left_out"][m] for m in ms if self.left_out(m)}}
         self.save()

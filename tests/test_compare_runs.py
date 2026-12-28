@@ -49,3 +49,14 @@ def test_boxes_without_one_pair_give_no_number(tmp_path):
     b = a.assign(x0=100, x1=109)
     share, med, q, *_ = C.match_boxes(a, b, ["frame"])
     assert share == 0 and np.isnan(med) and np.isnan(q)
+
+
+def test_each_run_has_its_own_views_folder(tmp_path):
+    a, b = export(tmp_path / "a", 0, [1.0]), export(tmp_path / "b", 0, [1.0])
+    for r, x in ((a, 0.0), (b, 0.5)):
+        for n in ("out", "views"):
+            r[n] = r["dash"] + "_" + n
+            Path(r[n]).mkdir()
+        (Path(r["out"]) / "auto_reads.json").write_text("{}")
+        (Path(r["views"]) / "view_cameras.json").write_text(json.dumps({"cameras": {"red": {"ok": True, "camera_xyz_m": [x, 0, 0]}}}))
+    assert C.compare({"match": "m", "a": a, "b": b})["view_cam_m"] == "red:0.500"

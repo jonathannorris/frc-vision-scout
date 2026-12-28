@@ -21,12 +21,12 @@ if [ -s "$T/want" ]; then mkdir "$T/f"; ssh -o BatchMode=yes "$PC" "cd ~/$RR && 
   ( cd "$T/f" && grep -Ff "$T/want" "$T/SHA256" | shasum -a 256 --quiet -c - ); ( cd "$T/f" && find . -type d -exec mkdir -p "$TO/{}" \; && find . -type f -exec mv {} "$TO/{}" \; ); fi
 if [ "${2:-}" = whole ] || [ "${2:-}" = results ]; then for f in queue.json state.json; do      # the run goes on and rewrites them: as they are now, in one piece
   ssh -n -o BatchMode=yes "$PC" "cat ~/$RR/$f" > "$T/$f"; python3 -c "import json,sys;json.load(open(sys.argv[1]))" "$T/$f"; mv "$T/$f" "$TO/$f"; ( cd "$TO" && shasum -a 256 $f ) >> "$T/SHA256"; done; fi
-if [ "${2:-}" = whole ] || [ "${2:-}" = results ]; then python3 - "$TO" "$E" <<'P'      # every match of the entry is here with its export, or was left out there
+if [ "${2:-}" = whole ] || [ "${2:-}" = results ]; then python3 - "$TO" "$E" "$T/all" <<'P'      # every match of the entry came now with its export, or was left out there; what lies here from an earlier call does not count
 import json,sys
 from pathlib import Path
-to,run=Path(sys.argv[1]),sys.argv[2]; q,s=(json.loads((to/f).read_text()) for f in ("queue.json","state.json"))
+to,run,came=Path(sys.argv[1]),sys.argv[2],set(open(sys.argv[3]).read().split("\n")); q,s=(json.loads((to/f).read_text()) for f in ("queue.json","state.json"))
 ms=next((e.get("matches") or [] for e in q["events"] if (e.get("run") or e["event"])==run),[])
-bad=[m for m in ms if m not in s.get("left_out",{}) and not all((to/f).exists() for f in (f"staged/{run}/{m}/meta.json",f"staged/{run}/{m}/frames.json",f"data/out/{m}/status.json"))]
+bad=[m for m in ms if m not in s.get("left_out",{}) and not came >= {f"staged/{run}/{m}/meta.json",f"staged/{run}/{m}/frames.json",f"data/out/{m}/status.json"}]
 sys.exit(f"{run} is not whole: {len(bad)} of {len(ms)} matches without export or record, {bad[:5]}" if bad else 0)
 P
 fi

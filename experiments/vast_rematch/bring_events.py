@@ -57,6 +57,11 @@ def warnings(d: dict, seen: dict) -> list[str]:
     return out
 
 
+def at_home(d: Path, run: str, e: dict, left_out) -> bool | None:
+    """Is the event home? None: a folder of its name is there and lacks one of its matches, so it is another run's (a lane knows further matches of an event by the event's own name)."""
+    return False if not d.exists() else True if all((d / "staged" / run / m / "frames.json").exists() for m in e["names"] if m not in left_out) else None
+
+
 def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path, copy: Path | None = None, matches=()) -> int:
     """One event; returns the number of files. What the safety copy already has with the same hash is taken from there, only the rest crosses the line.
     Raises when a file is not the same, or when one of the matches has no whole export or no record there: the machine's copy may be gone soon."""
@@ -70,9 +75,10 @@ def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path, copy: Path | 
     want = {x[66:]: x[:64] for x in s.stdout.splitlines()}
     if s.returncode or len(want) < 10:
         raise RuntimeError(f"no list of files: {s.stderr[-300:]}")
-    lacks = [m for m in matches if not {f"staged/{run}/{m}/meta.json", f"staged/{run}/{m}/frames.json", f"data/out/{m}/status.json"} <= set(want)]
+    there = {*want, *("/".join(f.split("/")[:3]) for f in want if f.startswith("data/work/"))}
+    lacks = [m for m in matches if not {f"staged/{run}/{m}/meta.json", f"staged/{run}/{m}/frames.json", f"data/out/{m}/status.json", f"data/work/{m}"} <= there]
     if lacks:
-        raise RuntimeError(f"{run} is not whole there: {len(lacks)} of {len(matches)} matches without export or record, {lacks[:5]}")
+        raise RuntimeError(f"{run} is not whole there: {len(lacks)} of {len(matches)} matches without export, record or work files, {lacks[:5]}")
     for f, h in want.items():
         c = copy / f if copy else None
         if c and c.is_file() and hashlib.sha256(c.read_bytes()).hexdigest() == h:
@@ -123,6 +129,8 @@ def main() -> int:
     while True:
         try:
             s, still = state(b, a.lanes), 0
+            if not s["lanes"]:
+                raise RuntimeError(f"no lane in {a.lanes} there")
             for lane, d in s["lanes"].items():
                 for m, why in d["left_out"].items():
                     if m not in told:
@@ -133,10 +141,14 @@ def main() -> int:
                     say(f"HALTED {lane}")
                 for x in warnings(d, seen.setdefault(lane, {})):
                     say(f"{x} ({lane})")
+                home = {run: at_home(a.home / run, run, e, d["left_out"]) for run, e in d["events"].items()}
                 for run, e in d["events"].items():
-                    if (a.home / run).exists():
+                    if home[run]:
                         continue
-                    if run not in d["done"]:
+                    if home[run] is None and run not in told:
+                        told.add(run)
+                        say(f"NOT HOME {run}: {a.home / run} is there without some of this lane's matches, another run's? Bring this one into another home folder")
+                    if home[run] is None or run not in d["done"]:
                         still += 1
                         continue
                     if shutil.disk_usage(a.home).free < a.least_gb * 1e9:
@@ -144,14 +156,15 @@ def main() -> int:
                         return 1
                     t = time.time()
                     n = bring(b, a.lanes, lane, run, e["event"], a.home, kept / lane, [m for m in e["names"] if m not in d["left_out"]])
+                    home[run] = True
                     k = len(list((a.home / run / "staged" / run).glob("*/frames.json")))
                     say(f"HOME {run}: {k} of {e['matches']} matches, {n} files compared, {time.time() - t:.0f} s")
-                if all((a.home / run).exists() for run in d["events"]):
+                if all(home.values()):
                     shutil.rmtree(kept / lane, ignore_errors=True)
             if a.snap and time.time() - last > a.snap * 60:
                 t, last = time.time(), time.time()
                 for lane, d in s["lanes"].items():
-                    if not all((a.home / run).exists() for run in d["events"]):
+                    if not all(at_home(a.home / run, run, e, d["left_out"]) for run, e in d["events"].items()):
                         snap(b, a.lanes, lane, kept / lane)
                 say(f"safety copy of the unfinished lanes, {time.time() - t:.0f} s")
             if not still:

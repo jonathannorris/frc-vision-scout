@@ -18,6 +18,15 @@ import first_matches as FM  # noqa: E402
 M = "2026demo_qm1"
 
 
+# pack_work.py with stand-ins for what only Linux has: a read past the cache
+STAND_INS = """
+import builtins, os, sys
+script = sys.argv[1]; sys.argv = sys.argv[1:]
+if not hasattr(os, "O_DIRECT"): os.O_DIRECT = 0
+exec(compile(open(script).read(), script, "exec"))
+"""
+
+
 def run(home: Path, script: str, *args, opt=(), **env):
     return subprocess.run([sys.executable, *opt, str(EXP / script), *args], env={**os.environ, "HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1", **env}, capture_output=True, text=True)
 
@@ -80,6 +89,38 @@ def test_the_checks_before_removing_do_not_depend_on_assert(pc, tmp_path):
     assert (N / "2026demo_work.tar").read_text() == "the whole one" and (pc / "data/work" / M / "keep").exists()
 
 
+def test_only_the_run_s_own_folders_are_packed_and_removed(pc, tmp_path):
+    more = "2026demo_qm2"                                        # further matches of the event, a run of their own that goes on
+    (pc / "data/work" / more).mkdir()
+    (pc / "queue.json").write_text(json.dumps({"events": [{"event": "2026demo", "matches": [M]}, {"event": "2026demo", "run": "2026demo-more", "matches": [more]}]}))
+    N = tmp_path / "nas/Backup/FRC Match Tracker Data/exp91_season_queue_20261221/pc_work_20261224"
+    N.mkdir(parents=True)
+    r = run(tmp_path, "pc_rematch/pack_work.py", "2026demo", opt=("-c", STAND_INS), COPYFILE_DISABLE="1")
+    assert r.returncode == 0, r.stderr
+    assert not (pc / "data/work" / M).exists() and (pc / "data/work" / more).exists()
+
+
+def test_the_version_before_is_kept_whole_or_made_again(tmp_path):
+    old, before = tmp_path / "old", tmp_path / "before/m"
+    old.mkdir()
+    (old / "meta.json").write_text("1")
+    (tmp_path / "before/.m.part").mkdir(parents=True)            # a copy that was cut off
+    (tmp_path / "before/.m.part/half").write_text("")
+    FM.keep_before(before, **{".": old})
+    assert [p.name for p in before.iterdir()] == ["meta.json"] and [p.name for p in before.parent.iterdir()] == ["m"]
+    (old / "meta.json").write_text("2")
+    FM.keep_before(before, **{".": old})
+    assert (before / "meta.json").read_text() == "1"
+    FM.keep_before(tmp_path / "b", out=old, staged=old)
+    assert sorted(str(p.relative_to(tmp_path / "b")) for p in (tmp_path / "b").rglob("*.json")) == ["out/meta.json", "staged/meta.json"]
+
+
+def test_the_kit_s_code_folder_is_a_name_not_a_path(tmp_path):
+    (tmp_path / "other").mkdir()
+    r = subprocess.run(["bash", str(EXP / "vast_rematch/make_kit.sh"), str(tmp_path / "kit"), "main", "../other"], capture_output=True, text=True, env={**os.environ, "HOME": str(tmp_path)})
+    assert r.returncode == 1 and (tmp_path / "other").exists()
+
+
 def test_a_take_that_was_cut_off_goes_on(pc, tmp_path):
     B2 = tmp_path / "frc-rematch2/data/out" / M
     B2.mkdir(parents=True)                                       # work/ was handed over, out/ was not
@@ -137,6 +178,72 @@ def test_an_event_that_is_not_whole_does_not_come_home(tmp_path):
     assert hashlib.sha256(got).hexdigest() in (home / "2026demo/SHA256").read_text()
 
 
+def watch(tmp_path, monkeypatch, home, *more):
+    said = []
+    monkeypatch.setattr(B.remote, "Box", lambda *a: Shell(tmp_path))
+    monkeypatch.setattr("builtins.print", lambda *a, **k: said.append(" ".join(map(str, a))))
+    monkeypatch.setattr(sys, "argv", ["bring_events.py", "--work", str(tmp_path), "L", str(tmp_path / "lanes"), str(home), "--least-gb", "0", *more])
+    return B.main(), "\n".join(said)
+
+
+def finished_lane(tmp_path, ms):
+    L = lane(tmp_path, ms)
+    (L / "queue.json").write_text(json.dumps({"events": [{"event": "2026demo", "matches": ms}]}))
+    (L / "state.json").write_text(json.dumps({"events_done": {"2026demo": {}}}))
+    for f in (L / "ENDED", L.parent / "DONE"):
+        f.write_text("")
+    return L
+
+
+def test_another_run_s_folder_does_not_make_an_event_home(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    finished_lane(tmp_path, ["2026demo_qm2"])
+    for d in (home / "2026demo/staged/2026demo" / M, home / ".snap/L/L"):      # the matches of an earlier run, and this lane's safety copy
+        d.mkdir(parents=True)
+        (d / "frames.json").write_text("the earlier run")
+    code, said = watch(tmp_path, monkeypatch, home)
+    assert code == 1 and "NOT HOME 2026demo" in said and "every event is home" not in said
+    assert (home / ".snap/L/L/frames.json").exists() and (home / "2026demo/staged/2026demo" / M / "frames.json").exists()
+    (home / "2026demo").rename(home / "2026demo-first")
+    (tmp_path / "bin/xargs").unlink(), (tmp_path / "bin").rmdir()
+    code, said = watch(tmp_path, monkeypatch, home)
+    assert code == 0 and "every event is home" in said and (home / "2026demo/staged/2026demo/2026demo_qm2/frames.json").exists() and not (home / ".snap/L/L").exists()
+
+
+def test_no_lane_is_not_every_event_home(tmp_path, monkeypatch):
+    (tmp_path / "lanes").mkdir()
+    code, said = watch(tmp_path, monkeypatch, tmp_path / "home")
+    assert code == 1 and "no lane" in said and "every event is home" not in said
+
+
+def test_an_event_without_a_match_s_work_files_is_not_whole(tmp_path):
+    import shutil
+
+    ms = [M, "2026demo_qm2"]
+    L = lane(tmp_path, ms)
+    shutil.rmtree(L / "data/work" / M)
+    with pytest.raises(RuntimeError, match="1 of 2 matches without"):
+        B.bring(Shell(tmp_path), str(tmp_path / "lanes"), "L", "2026demo", "2026demo", tmp_path / "home", matches=ms)
+
+
+def test_a_list_of_hashes_that_broke_off_proves_nothing(tmp_path, monkeypatch):
+    import remote as R
+
+    far = tmp_path / "far"
+    far.mkdir()
+    for n in "ab":
+        (far / n).write_text(n)
+    first = f"{hashlib.sha256(b'a').hexdigest()}  ./a\n"
+
+    class Box:
+        ssh = staticmethod(lambda: ["bash", "-c"])
+        run = staticmethod(lambda cmd: subprocess.CompletedProcess(cmd, 255, first, "connection closed"))
+    popen = subprocess.Popen
+    monkeypatch.setattr(R.subprocess, "Popen", lambda cmd, **k: popen(["tar", "-czf", "-", "-C", str(far), "."], **k) if cmd[0] == "bash" else popen(cmd, **k))
+    with pytest.raises(SystemExit, match="connection closed"):
+        R.bring(type("A", (), {"local": str(tmp_path / "to"), "remote": "x", "no_pictures": False}), Box())
+
+
 def test_a_second_controller_touches_no_lane(tmp_path, monkeypatch):
     import run_lanes as RL
 
@@ -191,3 +298,47 @@ def test_the_pieces_of_a_part_stay_until_all_have_arrived(tmp_path):
     (crops / "3.png").write_text("x")
     r = feed()
     assert r.returncode == 0 and not (S / "work_3").exists() and len(list((S / "part03").glob("*.png"))) == 4, r.stdout + r.stderr
+
+
+def test_a_part_waits_for_a_piece_whose_copy_failed(tmp_path):
+    """Two pieces drawn, the machine has ended, the first copy of one breaks off: the part is not finished without it."""
+    S, q = tmp_path / "set2", [f"2026demo_qm1-{i}" for i in range(2)]
+    (S / "jobs/2026demo_qm1").mkdir(parents=True)
+    (S / "vast_plan.json").write_text(json.dumps([q]))
+    crops = S / "work_3" / q[0] / "crops"
+    crops.mkdir(parents=True)
+    for f, x in (("sheet.jpg", ""), ("0.png", "x"), ("labels.jsonl", "{}\n")):
+        (crops / f).write_text(x)
+    (S / "jobs/2026demo_qm1/part1.txt").write_text("1")
+    b = tmp_path / "bin"
+    b.mkdir()
+    for name, text in (("ssh", f"echo {q[0]}/render_r/DONE; echo {q[1]}/render_r/DONE; echo ENDED"), ("rsync", f"echo x >> {tmp_path}/tried; exit 1"), ("sleep", f"[ $(wc -l < {tmp_path}/tried) -lt 3 ] || kill $PPID")):
+        (b / name).write_text("#!/bin/bash\n" + text + "\n")
+        (b / name).chmod(0o755)
+    r = subprocess.run(["bash", str(EXP / "synthetic/vast/bumper_feed.sh"), "0"], env={**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "BUMPERS": str(tmp_path), "HOST": "x"}, capture_output=True, text=True)
+    assert r.stdout.count("copy failed") == 3 and not (S / "part03").exists() and (crops / "0.png").exists()
+
+
+def test_a_match_from_an_earlier_call_does_not_make_the_event_whole(pc, tmp_path):
+    """bring.sh: a match that lies here already and is gone from staged/ on the PC is missing from what came."""
+    b, ms = tmp_path / "bin", [M, "2026demo_qm2"]
+    b.mkdir()
+    for name, text in (("ssh", 'for x; do :; done; exec bash -c "$x"'), ("nice", 'shift 2; exec "$@"'),
+                       ("xargs", f"exec {sys.executable} -c 'import hashlib, sys\nfor f in sys.stdin.read().splitlines(): print(hashlib.sha256(open(f, chr(114) + chr(98)).read()).hexdigest() + chr(32) * 2 + f)'")):
+        (b / name).write_text("#!/bin/bash\n" + text + "\n")
+        (b / name).chmod(0o755)
+    to = tmp_path / "to"
+    (pc / "queue.json").write_text(json.dumps({"events": [{"event": "2026demo", "matches": ms}]}))
+    for root, m in ((pc, M), (to / "2026demo", ms[1])):
+        for f in (f"staged/2026demo/{m}/meta.json", f"staged/2026demo/{m}/frames.json", f"data/out/{m}/status.json"):
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_text("{}")
+    env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{b}:{os.environ['PATH']}", "FVS_TO": str(to), "COPYFILE_DISABLE": "1"}
+    bring = lambda: subprocess.run(["bash", str(EXP / "pc_rematch/bring.sh"), "2026demo", "results"], env=env, capture_output=True, text=True)      # noqa: E731
+    r = bring()
+    assert r.returncode and "is not whole: 1 of 2" in r.stderr and not (to / "2026demo/SHA256").exists(), r.stdout + r.stderr
+    for f in (f"staged/2026demo/{ms[1]}/meta.json", f"staged/2026demo/{ms[1]}/frames.json", f"data/out/{ms[1]}/status.json"):
+        (pc / f).parent.mkdir(parents=True, exist_ok=True)
+        (pc / f).write_text("{}")
+    r = bring()
+    assert r.returncode == 0 and "2 matches" in r.stdout, r.stdout + r.stderr
