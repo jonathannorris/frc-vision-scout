@@ -69,6 +69,7 @@ import pandas as pd
 
 from . import timing as TM
 from .config import WORK_DIR, load_match_info, out_dir, work_dir
+from .layout import LAYOUT_WEIGHTS
 from .video import iter_frames, iter_frames_selected, match_video_info
 
 COLUMNS = ["frame", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]
@@ -166,19 +167,17 @@ def detect_band(match_id: str, from_calibration: bool | None = None) -> tuple[in
 # A composite broadcast layout (layout.COMPOSITES) may have its own detector weights, in the same models folder as
 # robot_pose.pt. Experiment 49: "cmp2026" (2026 Championship, Houston) uses weights fine-tuned on Houston frames
 # labelled by a Claude agent. Every other match (the standard layout, the Ontario variants) keeps robot_pose.pt.
-# "cmp2026_full" is the same broadcast and field camera with the two side views switched off.
+# "cmp2026_full" is the same broadcast and field camera with the two side views switched off, "cmp2026_red_left" the same screen with red on the left.
 # FRC_DETECT_LAYOUT_WEIGHTS=off turns this off (every match uses robot_pose.pt / --weights); =require makes a missing
 # file an error instead of a printed note (the season queue sets it, so an event is never detected with the wrong one).
-LAYOUT_WEIGHTS = {"cmp2026": "robot_pose_cmp2026.pt", "cmp2026_full": "robot_pose_cmp2026.pt"}
 LAYOUT_WEIGHTS_ENV = "FRC_DETECT_LAYOUT_WEIGHTS"
 
 
 def layout_name(match_id: str) -> str | None:
     """Name of the match's composite layout (layout.COMPOSITES key), None for any other layout."""
-    from .layout import COMPOSITES, match_spec, plain
+    from .layout import composite_name, match_spec
 
-    spec = plain(match_spec(match_id))
-    return next((name for name, s in COMPOSITES.items() if s == spec), None)
+    return composite_name(match_spec(match_id))
 
 
 def weights_for(match_id: str, default: Path | None = None) -> Path:
