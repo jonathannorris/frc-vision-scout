@@ -350,6 +350,8 @@ def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m
         x0, y0, x1, y1 = lay["views"][v]
         e = views.EDGE_PX
         g = vd[(vd.view == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
+        for mx0, my0, mx1, my1 in lay["masks"]:   # bottom hidden by a graphic: no ground point
+            g = g[~((g.y1 >= my0 - e) & (g.y1 <= my1 + e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
         uv = g[["bx", "by"]].to_numpy(float) - [x0, y0]
         fr = g.frame.to_numpy(int)
         best = None

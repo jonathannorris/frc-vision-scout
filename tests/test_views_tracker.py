@@ -240,6 +240,24 @@ def test_event_cameras_borrow(tmp_path, monkeypatch):
     assert V.event_cameras("2026ev_qm4", "cmp2026") == {}                                  # only itself in that layout
 
 
+def test_a_box_behind_a_graphic_does_not_choose_the_borrowed_camera(tmp_path, monkeypatch):
+    """Its lower edge is the graphic's, not the floor (views.observations and settled_cameras leave such boxes out)."""
+    from frc_vision_scout import config as cfg
+    from frc_vision_scout import views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    m = "2026ev_qm9"
+    row = lambda f, y1: dict(frame=f, view="red", x0=400, y0=y1 - 60, x1=460, y1=y1, bx=430, by=y1 - 5, conf=0.9)      # noqa: E731
+    pd.DataFrame([row(f, 700) for f in range(5)] + [row(f, 799) for f in range(5, 20)]).to_csv(cfg.out_dir(m) / V.DETECTIONS_FILE, index=False)
+    monkeypatch.setattr(V, "match_views", lambda _: {"name": "split", "views": {"red": (0, 540, 960, 1080)}, "masks": [(300, 800, 600, 900)]})
+    monkeypatch.setattr(V, "event_camera_pool", lambda *a: {"red": [("2026ev_qm1", {"ok": True})]})
+    seen = []
+    monkeypatch.setattr(TV, "_agree", lambda c, uv, fr, *a: seen.append(list(fr)) or (len(fr), 1.0, 0.1))
+    d = pd.DataFrame(dict(frame=range(20), fx=5.0, fy=4.0))
+    got = TV.pick_borrowed(m, 0, 19, d, 0.0, {}, {"cameras": {"red": {"ok": False}}})
+    assert got["red"]["borrowed_from"] == "2026ev_qm1" and seen == [[0, 1, 2, 3, 4]]
+
+
 def test_static_spots():
     from frc_vision_scout import views as V
 
