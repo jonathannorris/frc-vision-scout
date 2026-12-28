@@ -55,6 +55,9 @@ of it, with its own certainty.
 - **In the pipeline** (unless `FRC_HEADINGS=0`): with one reading of the video (`FRC_ONE_PASS=1`, the season queue) the looks are taken in the robot detector's
   pass, also where there are no alliance views. Without it the alliance-view pass takes them in the frames it decodes anyway, and a match
   without alliance views gets a decode of its own. The batch turns the looks into headings just before the export.
+  In the detector's pass the robots are cut group by group, and the pictures are used when they are those that `detections.csv` would give: the same frames, positions and
+  scales equal to a millionth of a pixel (`headings.SAME_PX`), every robot cut at the same whole pixels, so the pictures are equal to the byte. Until 28 Dec 2026 the
+  computed scales had to be equal to the last digit; rounding of 1e-13 refused the pictures of most matches, and the video was read once more for the same ones.
   Cost on the home PC with two cores, before the one reading: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
   (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
 - **In the season queue:** put the two files into the queue's own `data/work/models/headings/`, or name them under `env` in `queue.json`:

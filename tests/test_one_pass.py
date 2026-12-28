@@ -126,6 +126,65 @@ def test_headings_cut_live_equal_cut_from_the_file(tmp_path, monkeypatch):
     assert len(T) == 10 and np.array_equal(tap.field_tiles(T), c.tiles) and c.tiles.std() > 10
 
 
+def _live_and_whole(monkeypatch, change=lambda d: d, live=lambda d: d):
+    """field_tiles() of a pass over 60 frames, its scales changed by live(), against a table of the whole file changed by change(); and the pictures cut with that table."""
+    rng = np.random.default_rng(3)
+    ppm = rng.uniform(40, 160, 60)
+
+    def boxes(m, step=6, views=True, det=None):
+        d = det if det is not None else whole
+        d = d[(d.frame % step == 0) & (d.conf >= .3)]
+        t = pd.DataFrame(dict(frame=d.frame.to_numpy(int), cam=0, bu=d.bx.to_numpy(float) + 300, bv=d.by.to_numpy(float) - 40, ppm=ppm[d.frame.to_numpy(int)]))
+        return (live if det is not None else change)(t), {"phase": 0, "start": 0, "end": 60, "step": step}
+    monkeypatch.setattr(headings, "boxes", boxes)
+    monkeypatch.setattr("frc_vision_scout.views.match_views", lambda m: None)
+    monkeypatch.setattr(headings.LiveTap, "GROUP", 4)
+    fr = list(_frames(60))
+    rows = [dict(frame=i, **d) for (i, _), ds in zip(fr, _Det().detect_batch([f for _, f in fr])) for d in ds]
+    whole = detect.table(rows)
+    T = boxes("m")[0]
+    c = headings.Cutter("m", T)
+    for i, f in fr:
+        c.add(i, f)
+    tap = headings.LiveTap("m", None, None)
+    for a in range(0, 60, 16):
+        tap.flushed([i for i, _ in fr[a:a + 16]], [f for _, f in fr[a:a + 16]], rows[a:a + 16])
+    return tap, T, c.tiles
+
+
+def test_headings_from_the_pass_are_taken_when_only_the_last_digits_differ(monkeypatch):
+    """The scale is the length of a product over all rows of a table, whose last digits depend on their number: 1e-13 between the pass's groups and the whole file."""
+    def off(t):
+        return t.assign(ppm=t.ppm + 2.6e-13 * np.where(np.arange(len(t)) % 2, 1, -1))
+    tap, T, tiles = _live_and_whole(monkeypatch, live=off)
+    got = tap.field_tiles(T)
+    assert any((d[0].ppm.to_numpy() != T.ppm[T.frame.isin(d[0].frame)].to_numpy()).any() for d in tap.done)
+    assert len(got) == 10 and got.tobytes() == tiles.tobytes() and tiles.std() > 10
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.assign(bu=t.bu + .1 * (t.frame == 30)),            # another box: they are rounded to 0.1
+    lambda t: t.assign(bv=t.bv - .1 * (t.frame == 54)),
+    lambda t: t.assign(ppm=t.ppm + 1e-3 * (t.frame == 0)),         # another camera fit
+    lambda t: t.assign(ppm=np.where(t.frame == 12, np.nan, t.ppm)),
+    lambda t: t.assign(frame=t.frame + 6 * (t.frame == 54)),
+    lambda t: t[t.frame != 24].reset_index(drop=True),
+])
+def test_headings_of_other_robots_than_the_files_are_refused(monkeypatch, change):
+    tap, T, _ = _live_and_whole(monkeypatch)
+    with pytest.raises(RuntimeError, match="not those of detections.csv"):
+        tap.field_tiles(change(T))
+
+
+def test_a_last_digit_that_moves_the_cut_by_a_pixel_is_a_difference():
+    k = 1.5
+    t = pd.DataFrame(dict(frame=[6], bu=[headings.TILE_CX * k + 400.5], bv=[300.0], ppm=[k * headings.PX_PER_M]))      # its left edge lies between two pixels
+    up = t.assign(bu=t.bu + 1e-12)
+    assert headings.place(*t[["bu", "bv", "ppm"]].to_numpy()[0]) != headings.place(*up[["bu", "bv", "ppm"]].to_numpy()[0])
+    assert headings.same_cuts(t, t.copy()) and not headings.same_cuts(t, up)
+    assert headings.same_cuts(t.assign(bu=t.bu + .2), up.assign(bu=up.bu + .2))
+
+
 def test_a_part_that_fails_is_left_out_and_a_full_card_is_not(monkeypatch):
     class Part:
         def __init__(self, name, err=None):
