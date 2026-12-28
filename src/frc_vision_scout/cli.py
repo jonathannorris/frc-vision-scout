@@ -258,7 +258,7 @@ def main(argv=None) -> None:
         import os
 
         os.environ["FRC_IDENTITY_AUTO"] = "1"   # read by track.run and cmd_run (identity.enabled)
-    if a.cmd == "identify" or (a.cmd == "run" and _identity_on()):
+    if a.cmd == "identify" or (a.cmd in ("run", "track") and _identity_on()):
         from .identity import apply_pipeline_defaults
 
         apply_pipeline_defaults()   # reader defaults where not set (identity.PIPELINE_DEFAULTS), as in the batch

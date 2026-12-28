@@ -95,7 +95,8 @@ def read_tags(pic: np.ndarray, det=None) -> dict[int, np.ndarray]:
     reads fewer than four tags also its darkened copy (view_tags.GAMMA)."""
     import cv2
 
-    from .view_tags import GAMMA, order
+    from .field_landmarks import named_corners
+    from .view_tags import GAMMA
 
     det = det or _detector()
     big = cv2.resize(cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
@@ -106,7 +107,7 @@ def read_tags(pic: np.ndarray, det=None) -> dict[int, np.ndarray]:
         im = big if g == 1.0 else cv2.LUT(big, (255 * (np.arange(256) / 255) ** g + 0.5).astype(np.uint8))
         c, ids, _ = det.detectMarkers(im)
         for t, q in zip([] if ids is None else ids.ravel(), c):
-            out.setdefault(int(t), order((q[0].astype(float) + 0.5) / 2 - 0.5))
+            out.setdefault(int(t), named_corners((q[0].astype(float) + 0.5) / 2 - 0.5))
     return out
 
 
@@ -117,7 +118,7 @@ def read_tags_tolerant(pic: np.ndarray) -> dict[int, np.ndarray]:
     import cv2
 
     from . import field_geometry as G
-    from .view_tags import order
+    from .field_landmarks import named_corners
 
     p = cv2.aruco.DetectorParameters()
     p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
@@ -131,7 +132,7 @@ def read_tags_tolerant(pic: np.ndarray) -> dict[int, np.ndarray]:
             c, ids, _ = det.detectMarkers(cv2.LUT(big, (255 * (np.arange(256) / 255) ** g + 0.5).astype(np.uint8)))
             for t, q in zip([] if ids is None else ids.ravel(), c):
                 if int(t) in G.TAGS:
-                    seen.setdefault(int(t), []).append(order((q[0].astype(float) + 0.5) / s - 0.5))
+                    seen.setdefault(int(t), []).append(named_corners((q[0].astype(float) + 0.5) / s - 0.5))
     return {t: np.median(q, axis=0) for t, q in seen.items()}
 
 

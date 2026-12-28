@@ -278,3 +278,14 @@ def test_attach_pictures_by_place_and_only_where_the_matcher_answered():
     P = IC.attach_pictures(T, D, C, {"red": [11, 12, 13], "blue": [21, 22, 23]})
     assert P[["frame", "slot", "t0", "s0"]].values.tolist() == [[10, "R1", 11, .7]]      # 40 failed the gate, 70 no answer, 80 nobody near
     assert IC.attach_pictures(T, None, C, None).empty and IC.attach_pictures(T, D, C.drop(columns="score0"), {"red": [11, 12, 13]}).empty
+
+
+def test_a_side_view_crop_with_another_robot_over_the_number_gives_no_vote(monkeypatch):
+    """side_checks marks it; the reads and the tracker's team check leave it out, so must the votes."""
+    monkeypatch.setattr("frc_vision_scout.identity_endview.assign", lambda E, pose, t: E.assign(slot="R1", **{"assign": "ok"}))
+    T = _tracks()
+    E = pd.DataFrame(dict(frame=[10, 20, 30, 40], view="blue", alliance="red", pred=11, margin=5.0, doubt=0, left_out=["partner", "graphic", "lone", ""]))
+    pose = {"blue": {"ok": True}}
+    assert IC.attach_votes(T, None, E, pose).frame.tolist() == [30, 40]
+    assert IC.attach_votes(T, None, E.assign(left_out=[*E.left_out[:3], np.nan]), pose).frame.tolist() == [30, 40]      # as read from the file
+    assert IC.attach_votes(T, None, E.drop(columns="left_out"), pose).frame.tolist() == [10, 20, 30, 40]      # end views: no such marks

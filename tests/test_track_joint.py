@@ -192,3 +192,14 @@ def test_a_read_that_gave_way_to_a_hand_read_stays_away():
     # a free piece of an alliance view shows the same robot at the same time: its label stays
     out, *_ = J.weigh_reads(auto, tr, d, teams, read, src, {"auto_reads": alog}, None, {4: [(60, 1, False)] * 3})
     assert out[4] == 1
+
+
+def test_doubted_reads_alone_stay_weak_in_every_camera():
+    d, tr = pieces([(0, 99, 4, 6, 3, 1.0)])
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    more = [(0, f, 2, True) for f in range(12)]                    # read twelve times by an end camera, through a tie
+    free = {1: [(f, 3, True) for f in range(4)]}                   # and on a piece only the end camera saw
+    out, _, w, _ = J.weigh_reads([], tr, d, teams, {}, {}, {}, more, free)
+    assert out == {0: 2, 1: 3} and w[0] == w[1] == J.DOUBT_MAX
+    _, _, w, _ = J.weigh_reads([], tr, d, teams, {}, {}, {}, more + [(0, 50, 2, False)], {1: free[1] + [(9, 3, False)]})
+    assert w[0] > 1 and w[1] == 2.0                                # one clear read, and the others help it

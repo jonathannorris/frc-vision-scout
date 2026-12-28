@@ -289,8 +289,9 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
     """This match's own photos for later matches (module docstring), written to the store. reader_ran: the final
     tracks (data/out/<m>/tracks.csv, identities.json) and reads (auto_reads.json) come from the reader path."""
     from .identity_match import match_dir, pass_tracks_path
+    from .stalls import frame_map
 
-    md = match_dir(m)
+    md, fm = match_dir(m), frame_map(m)
     od = cfg.out_dir(m)
     C = pd.read_csv(md / "crops.csv.gz")
     e = np.load(md / "emb.npz")["e"]
@@ -300,7 +301,7 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
     if reader_ran:
         rows = photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False),
                                  json.loads((od / "identities.json").read_text()),
-                                 json.loads((od / "auto_reads.json").read_text()).get("reads", []))
+                                 fm.reads_kept(json.loads((od / "auto_reads.json").read_text()).get("reads", [])))
     else:
         labs = {tuple(k.split("|")): v for k, v in json.loads((md / "stretch_labels.json").read_text()).items()}
         for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
@@ -308,6 +309,7 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
             if t is None:
                 continue
             rows.append(dict(crop=r.Index, team=int(t), source="matcher", slot0=r.slot, frame=int(r.frame)))
+    rows = fm.reads_kept(rows)      # none from a broadcast stall: the box is the last one before it, the picture may be a replay
     rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
     return _write_photos(m, store, C, e, rows, pos, per_match, {"source": "read" if reader_ran else "matcher",
                                                                 **({"number_guard": guard} if guard else {}), **(extra or {})})
@@ -411,10 +413,12 @@ def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_di
     library_update. C / e: the matcher pass's crops and embeddings cut on those same stored tracks (slot0 = the stored
     slot; positions from the stored tracks). Used to fill an event's store with the matches before a test match as if
     the reader had run on them; such records carry seeded_from (the folder) so they can be told apart."""
+    from .stalls import frame_map
+
     od = Path(out_dir)
-    T = pd.read_csv(od / "tracks.csv", low_memory=False)
-    rows = photos_from_reads(C, T, json.loads((od / "identities.json").read_text()),
-                             json.loads((od / "auto_reads.json").read_text()).get("reads", []))
+    T, fm = pd.read_csv(od / "tracks.csv", low_memory=False), frame_map(m, od)
+    rows = fm.reads_kept(photos_from_reads(C, T, json.loads((od / "identities.json").read_text()),
+                                           fm.reads_kept(json.loads((od / "auto_reads.json").read_text()).get("reads", []))))
     rows, guard = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
     pos = T[["slot", "frame", "x_m", "y_m"]].drop_duplicates(["slot", "frame"]).set_index(["slot", "frame"])[["x_m", "y_m"]]
     return _write_photos(m, store, C, e, rows, pos, per_match,
@@ -425,15 +429,16 @@ def add_weak_photos(m: str, store: Store, per_match: int = 10) -> dict:
     """Photos beside weak reads (identity_weak) for a match already in the store, of teams it has no photo of; the photos it has stay as they are.
     From the final tracks as they are: a robot must already carry the team's name there."""
     from .identity_match import match_dir, pass_tracks_path
+    from .stalls import frame_map
 
-    rec, md, od = store.record(m), match_dir(m), cfg.out_dir(m)
+    rec, md, od, fm = store.record(m), match_dir(m), cfg.out_dir(m), frame_map(m)
     if rec is None or not (md / "emb.npz").exists():
         return {"skipped": "the match has no photos in the store" if rec is None else "no emb.npz (packed?)"}
     P, e0 = store.load(m)
     have = {int(t) for t in P.team}
     C = pd.read_csv(md / "crops.csv.gz")
-    rows = [r for r in photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False), json.loads((od / "identities.json").read_text()),
-                                         json.loads((od / "auto_reads.json").read_text()).get("reads", []))
+    rows = [r for r in fm.reads_kept(photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False), json.loads((od / "identities.json").read_text()),
+                                                       fm.reads_kept(json.loads((od / "auto_reads.json").read_text()).get("reads", []))))
             if r["source"] == "weak" and r["team"] not in have]
     rows, _ = number_guard(rows, C, od / "auto_read_scores.csv", _own_counts(store, m))
     if not rows:

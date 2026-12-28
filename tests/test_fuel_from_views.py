@@ -573,3 +573,18 @@ def test_a_count_of_too_few_is_kept_where_the_older_launches_explain_less(match,
     assert n["R1", "total"]["attempts_low"] is True and n["B1", "total"]["attempts_low"] is False
     full.to_csv(od / "launches.csv", index=False)                    # older launches all over the match: they explain as much
     assert split(m)[0].extra["views"]["low"] == ["red"]
+
+
+def test_an_attempt_belongs_to_the_alliance_of_its_robot(match, monkeypatch):
+    """The shots stage may give a flight to a robot of the other alliance than its best fit's. With counts for one alliance only it was in both, or in none."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    p = cfg.out_dir(m) / "launches.csv"
+    L = pd.read_csv(p)
+    L.loc[L.slot == "B1", "best_slot"] = "R1"      # blue's 12 and one of red's
+    L.loc[L.index[L.slot == "R2"][0], "best_slot"] = "B1"
+    L.to_csv(p, index=False)
+    views(fitted=("red",))                          # red is counted in its alliance view, blue by the field camera
+    inp, _, rf, _ = split(m)
+    assert rf.loc[("B1", "total")].hub_launches_detected == 12 and abs(rf.loc[("B1", "total")].fuel_est - 12) <= 1      # were lost: 0
+    assert (inp.launches.slot == "R2").sum() == 10                                                                    # one of them was there twice

@@ -274,6 +274,7 @@ def test_alliance_views_drawn_above_the_field():
     from frc_vision_scout import views
     lay = views.layout_views(s)
     assert lay["name"] == "split" and lay["masks"] == L.over_views(s) and lay["views"]["red"][0] == 0
+    assert lay["masks"][-1] == (0, 875, 1920, 1080)          # a robot cut off there has no ground point, as at the lower edge of a whole view
     for bad in ([-1, 300], [300, 200], [0, 700]):
         try:
             L.spec_from({**s.as_dict(), "views_rows": bad})

@@ -645,7 +645,7 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
         bottom |= ((d.view == v) & (d.y1 >= y1 - EDGE_PX)).to_numpy()
         keep |= (d.view == v).to_numpy()
     for mx0, my0, mx1, my1 in lay["masks"]:
-        bottom |= ((d.y1 >= my0 - EDGE_PX) & (d.y0 < my0) & (d.x1 > mx0) & (d.x0 < mx1)).to_numpy()
+        bottom |= ((d.y1 >= my0 - EDGE_PX) & (d.y1 <= my1 + EDGE_PX) & (d.y0 < my0) & (d.x1 > mx0) & (d.x0 < mx1)).to_numpy()      # seen again below it: not cut
     if cut_sd is None:
         keep &= inside
     elif not bottom_ray:   # experiment 76: robots cut at the side are kept, robots cut at the bottom are not

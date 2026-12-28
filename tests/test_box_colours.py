@@ -190,3 +190,29 @@ def test_the_headings_looks_get_the_colour_that_counts(match, monkeypatch):
     assert BC.looks(match, fr, np.zeros(3, int), cam, xy).tolist() == [0, 0, 0]
     BC.apply("m")
     assert BC.looks(match, fr, np.zeros(3, int), cam, xy).tolist() == [0, 1, 0]                            # only the field camera's
+
+
+def test_a_crop_answered_again_goes_through_the_check_of_the_other_alliance(match):
+    """The reading's settings do not name the check of the small reader, its column does. The turned boxes say 67, and red 1 is far ahead of the other red numbers:
+    back in red they gave ten reads of 1 that the reading itself had refused."""
+    wp = cfg.work_dir("m", "identity") / "window_scores.npz"
+    z = dict(np.load(wp))
+    on = z["box"][:, 0] - z["frame"] == 900
+    z["scores"][on] = [-12, -24, -30, -0.5, -20, -30]
+    np.savez(wp, **z)
+    d = pd.DataFrame(z["box"], columns=["x0", "y0", "x1", "y1"]).assign(frame=z["frame"], alliance=z["alliance"], conf=z["conf"], overlap=0.0)
+    d = d.assign(bx=d.x0 + 40.0, by=350.0)
+    teams = {"red": RED, "blue": BLUE}
+    sc = I.mark_other_alliance(I.summarise(d, z["scores"], [(i, "strip") for i in range(len(d))], teams), teams)
+    sc[I.SCORE_COLS + ["other"] + [f"s{t}" for t in RED + BLUE]].to_csv(match / I.SCORES_FILE, index=False)
+    doc = json.loads((match / I.READS_FILE).read_text())
+    (match / I.READS_FILE).write_text(json.dumps({**doc, "reads": I.reads_from_scores(sc, 10.0)}))
+    reads = lambda: [(r["frame"], r["team"], r["alliance"]) for r in json.loads((match / I.READS_FILE).read_text())["reads"]]      # noqa: E731
+    marks = lambda: pd.read_csv(match / I.SCORES_FILE)[["alliance", "margin", "other"]]      # noqa: E731
+    first, was = reads(), marks()
+    assert {t for _, t, _ in first} == {1} and len(first) == 10 and was.other.sum() == 10
+    BC.apply("m")
+    assert sorted(t for _, t, _ in reads()) == [1] * 10 + [67] * 10 and marks().other.sum() == 0
+    BC.apply("m", undo=True)
+    assert sorted(reads()) == sorted(first)
+    pd.testing.assert_frame_equal(marks(), was)

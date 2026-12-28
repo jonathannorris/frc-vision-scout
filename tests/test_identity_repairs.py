@@ -125,3 +125,20 @@ def test_a_lower_margin_keeps_the_end_views_reads(dirs):
     write([12.0, 8.5, 3.0], [end, {**end, "team": 6, "margin": 11.0}])
     got = lambda m: [(r["frame"], r["team"]) for r in I.load_auto("m", m)["reads"]]      # noqa: E731
     assert got(10.0) == [(0, 1), (0, 5), (0, 6)] and got(8.0) == [(0, 1), (0, 5), (0, 6), (20, 1)] and got(12.0) == [(0, 1), (0, 5)]
+
+
+@pytest.mark.parametrize("argv, same", [(["identify"], True), (["run"], True), (["track", "--auto-identity"], True), (["track"], False)])
+def test_every_command_that_names_robots_has_the_batchs_settings(monkeypatch, argv, same):
+    """`track --auto-identity` alone did not have them, and took the weak and lone reads the batch had decided on back."""
+    import os
+
+    from frc_vision_scout import cli
+
+    for k in (*I.PIPELINE_DEFAULTS, "FRC_IDENTITY_AUTO", "FRC_IDENTITY_CASCADE", "FRC_IDENTITY_SMALL", "FRC_IDENTITY_LONE"):
+        monkeypatch.setenv(k, "")
+        monkeypatch.delenv(k)
+    seen = []
+    monkeypatch.setattr(cli, "cmd_run", lambda a: seen.append(dict(os.environ)))
+    monkeypatch.setattr(cli, "run_stage", lambda *a, **k: seen.append(dict(os.environ)))
+    cli.main([argv[0], "m", *argv[1:], *(["--auto-identity"] if argv == ["run"] else [])])
+    assert ("FRC_IDENTITY_WEAK" in seen[0], "FRC_IDENTITY_WINDOWS" in seen[0]) == (same, same)

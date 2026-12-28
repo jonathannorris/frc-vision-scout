@@ -104,6 +104,22 @@ def test_the_files_are_put_in_place_whole(monkeypatch, tmp_path):
     assert [f.read() for f in opened] == ["the old one"] * 2 and all(p.read_text() != "the old one" for p in files)
 
 
+def test_the_time_of_a_frame_is_written_in_full(monkeypatch, tmp_path):
+    """%.4g wrote 160.2 for 160.16 s: the frame rate taken from it was up to 0.03 % off"""
+    import pandas as pd
+
+    from frc_vision_scout.seasons.y2026 import results_screen
+
+    monkeypatch.setattr(results_screen, "enabled", lambda: False)
+    monkeypatch.setattr(overlay, "iter_frames", lambda m, step=1, **kw: ((i, np.zeros((1080, 1920, 3), np.uint8)) for i in range(4788, 4800)))
+    monkeypatch.setattr(overlay.cfg, "use_match", lambda m: monkeypatch.setattr(overlay.cfg, "FPS", 30000 / 1001))
+    monkeypatch.setenv("FRC_OVERLAY_FAST", "0")
+    monkeypatch.setattr(overlay, "out_dir", lambda m: tmp_path)
+    overlay.run("2026test_qm1", verbose=False)
+    d = pd.read_csv(tmp_path / "overlay.csv")
+    assert np.abs(d.t - d.frame * 1001 / 30000).max() < 1e-4 and d.frame.tolist() == list(range(4788, 4800))
+
+
 def test_no_shared_blobs_of_a_striped_picture(monkeypatch, tmp_path):
     """the bar's pass hands out the frames as broadcast; the ball finder must see an interlaced picture without its stripes, so it reads the video itself"""
     from frc_vision_scout import interlace
