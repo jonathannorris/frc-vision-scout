@@ -22,7 +22,8 @@ def _quads(p, tags=None):
 
 
 def _reads(quads, frames=range(24), gamma=1.0, scale=2):
-    return [(k, gamma, scale, t, q) for k in frames for t, q in quads.items()]
+    """as the detector hands them on: it starts at the corner its pattern begins with, half a turn from the upright tag's (field_landmarks.named_corners)"""
+    return [(k, gamma, scale, t, np.roll(q, 2, axis=0)) for k in frames for t, q in quads.items()]
 
 
 def _off(fit, p):
@@ -51,7 +52,7 @@ def test_library_never_has_the_matches_own_event():
 def test_a_frame_never_counts_twice():
     q = np.array([[10.0, 10], [30, 10], [30, 30], [10, 30]])
     # two frames, each read in both pictures at both scales: two frames, not usable
-    r = [(k, g, s, 21, q) for k in (3, 4) for g in (1.0, 2.0) for s in (2, 3)]
+    r = [(k, g, s, 21, np.roll(q, 2, axis=0)) for k in (3, 4) for g in (1.0, 2.0) for s in (2, 3)]
     t = VT.pooled_tags([x for x in r if x[1] == 2.0])[21]
     assert t["n_detections"] == 2 and not VT.usable({21: t})
     t = VT.pooled_tags([x for x in r if not (x[1] == 1.0 and x[0] == 4)])[21]   # frame 3 normal twice, frame 4 dark only
@@ -62,6 +63,22 @@ def test_a_frame_never_counts_twice():
     far = q + 5
     t = VT.pooled_tags(_reads({21: q}, range(3)) + _reads({21: far}, range(3, 20), 2.0))[21]
     assert t["tl"] == [10.0, 10.0] and t["how"] == "normal"
+
+
+def test_a_leaning_tags_corners_are_named_by_its_pattern():
+    """a lower corner stands above an upper one: named by their place in the picture they came out one place off, and the tag was thrown out or bent the camera"""
+    import cv2
+
+    from frc_vision_scout import side_views as SV
+
+    m = cv2.rotate(cv2.aruco.generateImageMarker(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11), 10, 160), cv2.ROTATE_180)
+    m = cv2.copyMakeBorder(m, 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
+    for q in ([[300, 150], [340, 180], [336, 204], [296, 174]], [[300, 150], [380, 240], [376, 320], [296, 234]], [[300, 150], [360, 150], [360, 210], [300, 210]]):
+        q = np.array(q, np.float32)                       # tl, tr, br, bl of the black square
+        H = cv2.getPerspectiveTransform(np.array([[40, 40], [200, 40], [200, 200], [40, 200]], np.float32), q)
+        pic = cv2.cvtColor(cv2.warpPerspective(m, H, (640, 420), flags=cv2.INTER_AREA, borderValue=128), cv2.COLOR_GRAY2BGR)
+        got = [SV.read_tags(pic)[10], SV.read_tags_tolerant(pic)[10], np.array([VT.pooled_tags(VT.scan([pic])["reads"])[10][k] for k in VT.CORNERS])]
+        assert all(np.abs(g - q).max() < 2.5 for g in got), (q, got)
 
 
 def test_three_tags_with_the_other_events_lens():
@@ -179,7 +196,7 @@ def test_place_reads_glaring_tags_only_after_darkening(monkeypatch):
     dic = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     img = np.full((540, 956), 120, np.uint8)
     for t, c in q.items():
-        m = cv2.copyMakeBorder(cv2.aruco.generateImageMarker(dic, t, 80), 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
+        m = cv2.copyMakeBorder(cv2.rotate(cv2.aruco.generateImageMarker(dic, t, 80), cv2.ROTATE_180), 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
         H = cv2.getPerspectiveTransform(np.float32([[10, 10], [90, 10], [90, 90], [10, 90]]), np.float32(c + 0.0))
         w = cv2.warpPerspective(m, H, (956, 540), flags=cv2.INTER_AREA)
         k = cv2.warpPerspective(np.full_like(m, 255), H, (956, 540)) > 127
@@ -213,7 +230,7 @@ def test_place_uses_the_events_places_last(monkeypatch):
     p = _camera()
     q = _quads(p, (26,))
     blank = np.zeros((4, 540, 956, 3), np.uint8)
-    glare = lambda frames: {"reads": [(k, VT.GLARE_GAMMA, 2, t, x) for k in range(4) for t, x in q.items()], "squares": []}      # noqa: E731
+    glare = lambda frames: {"reads": _reads(q, range(4), VT.GLARE_GAMMA), "squares": []}      # noqa: E731
     solve = lambda tags: {"ok": False, "why": f"{len(tags)} tags"}      # noqa: E731
     monkeypatch.setattr(VT, "scan", lambda frames: {"reads": [], "squares": []})
     monkeypatch.setattr(VT, "scan_glare", glare)
@@ -262,7 +279,7 @@ def _drawn(p, noise=0, seed=0):
     dic = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     img = np.full((540, 956), 120, np.uint8)
     for t, c in _quads(p).items():
-        m = cv2.copyMakeBorder(cv2.aruco.generateImageMarker(dic, t, 80), 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
+        m = cv2.copyMakeBorder(cv2.rotate(cv2.aruco.generateImageMarker(dic, t, 80), cv2.ROTATE_180), 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
         H = cv2.getPerspectiveTransform(np.float32([[10, 10], [90, 10], [90, 90], [10, 90]]), np.float32(c + 0.0))
         w, k = cv2.warpPerspective(m, H, (956, 540), flags=cv2.INTER_AREA), cv2.warpPerspective(np.full_like(m, 255), H, (956, 540)) > 127
         img[k] = w[k]

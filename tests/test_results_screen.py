@@ -110,6 +110,14 @@ def test_find_wants_the_same_twice():
     assert "could not be read" in RS.find([(1, a)], "2026onxyz_qm20")["why"] and "no results screen" in RS.find([(1, none)], "x")["why"]
 
 
+def test_find_passes_the_screen_of_another_match():
+    other, own = screen((307, 52, 0, 255, 0, 0), R, line=(8, "19", 2, "50")), screen(L, R)
+    r = RS.find([(1, other), (2, other), (3, own), (4, own)], "2026onxyz_qm20")
+    assert r["frame"] == 4 and r["named"]
+    r = RS.find([(1, other), (2, other)], "2026onxyz_qm20")          # nothing better: as before, and agrees() refuses it
+    assert r["frame"] == 2 and not r["named"]
+
+
 def test_the_tail_goes_after_the_end_where_the_attempts_would_have_counted():
     F, end = 30, 1000
     inc, due = np.zeros(1300, int), np.zeros(1300)

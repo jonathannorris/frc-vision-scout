@@ -40,7 +40,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | full-frame camera (`small` or `large` bar) | some matches of Durham and Humber, Kentwood | at the bottom | none |
 | `cmp2026` | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City | small, at the top, blue on the left | two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default) below the field |
 | `cmp2026_full` | single matches of the same events | the same | switched off |
-| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it |
+| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it, and a robot cut off at the last of them counts as cut |
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
@@ -344,7 +344,8 @@ A stretch of 5 seconds or more also gets a sentence for the match page in the st
 entry gives the sentence itself. Fuel scored while no picture is shown goes to no robot. The same entry serves a black or broken picture anywhere in the match.
 When the field is first shown more than half a second after the match start, because of such a stretch or because the video begins late, the auto view gives
 no starting place (`start.not_shown_s` says how long), and the pages say so:
-the first place seen later is not where a robot started. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
+the first place seen later is not where a robot started. A video that begins within the first two seconds counts as well (27 Dec 2026): until then
+its first frame was taken for the match start, up to 1.8 s late. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
 into the match (Durham qualifications 29, 30, 33, 38, 39 and 42; Humber 19, 23, 24, 26, 28 and 31 to 40); nothing else in them changed. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole

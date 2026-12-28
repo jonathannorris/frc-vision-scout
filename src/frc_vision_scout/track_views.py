@@ -313,7 +313,7 @@ def settled_cameras(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset
     for v, (x0, y0, x1, y1) in lay["views"].items():
         g = vd[(vd["view"] == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
         for mx0, my0, mx1, my1 in lay["masks"]:   # bottom hidden by a graphic: no ground point
-            g = g[~((g.y1 >= my0 - e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
+            g = g[~((g.y1 >= my0 - e) & (g.y1 <= my1 + e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
         pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
     xy = d[["fx", "fy"]].to_numpy(float)
     field = {int(f): xy[i] for f, i in d.groupby("frame").indices.items()}
