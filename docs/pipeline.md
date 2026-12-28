@@ -2413,6 +2413,9 @@ matcher never saw is not measured. The weights are model files outside the repos
   (`landmarks.json` `pin`, `calibration.json` `pinned_to`). Without one (the first fit of an event),
   `field_landmarks.build_auto` searches camera distance and height and keeps the camera that explains the most
   traced field-line samples.
+- Lines that the trusted fit only compared (`check_only` in its `landmarks.json`, named again under `checks_not_in_fit` in its
+  `calibration.json`) stay out of every later fit pinned to it, also when the pinned try is refused and a free one follows. At some
+  events a guardrail bows and lies on no camera that fits the tags; fitted, it bends the lens and puts the camera in a wrong place.
 - Every new fit goes through `field.check_camera` (plausible height, distance, focal length, residual, at least half
   the field in view, a one-to-one field-to-image mapping). A refused fit writes `calibration_refused.json` and no
   `calibration.json`; if every try is refused the verdict is `needs_calibration`.

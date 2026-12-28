@@ -1310,6 +1310,14 @@ def ensure_calibration(match_id: str) -> bool:
     return True
 
 
+def compared_lines(match_id: str) -> tuple[str, ...]:
+    """Field lines that were only compared, not fitted, in a match's camera fit: a guardrail that bows at an event lies on no camera that fits
+    the tags. A fit that starts from this one must leave them out too (28 Dec 2026: sixteen fits of one event had taken such a rail in again)."""
+    c = json.loads(calibration_path(match_id).read_text())
+    end = " (check only)"
+    return tuple(sorted(g[:-len(end)] for g in (c.get("fit_summary") or {}).get("checks_not_in_fit") or {} if g.endswith(end) and g[:-len(end)] in G.LINES))
+
+
 # ============================================================================ CLI
 @TM.part("solving the camera")
 def run(match_id: str, landmarks: Path | None = None, loo: bool = True):

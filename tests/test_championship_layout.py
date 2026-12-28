@@ -368,7 +368,7 @@ def test_batch_retries_a_refused_first_fit_without_fold_only_for_composites(monk
     from frc_vision_scout import config as cfg
     calls = []
 
-    def fake_build(m, trusted=None, trusted_source=None, fit_prior="rectilinear"):
+    def fake_build(m, trusted=None, trusted_source=None, fit_prior="rectilinear", compared=()):
         calls.append(fit_prior)
 
     def refuse(m):
