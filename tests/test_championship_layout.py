@@ -207,9 +207,13 @@ def test_precheck_composite_needs_its_bar(monkeypatch):
     blank = [np.zeros((1080, 1920, 3), np.uint8)] * 3
     spec, ev = batch.recognise_layout("2026arc_qm3", blank, split_ok=False)
     assert spec is None and ev["composites"]["cmp2026"] == 0.0 and "no calibrated match" in ev["reason"]
-    # red on the left (not the Championship's order): the patches do not show in the swapped places
+    # red on the left (St. Louis, Turkey): the same screen under a name of its own, told apart by the strip above the side views as Houston's
     spec, ev = batch.recognise_layout("2026arc_qm3", [_cmp_frame(blue_left=False)] * 3, split_ok=False)
-    assert spec is None
+    assert spec == L.COMPOSITES[ev["composites"]["chosen"]] and ev["composites"]["cmp2026"] == 0.0 and not spec.bar_swap and L.is_composite(spec)
+    monkeypatch.setattr(L, "side_views_shown", lambda f: True)
+    assert batch.recognise_layout("2026arc_qm3", [_cmp_frame(blue_left=False)] * 3, split_ok=False)[0] == L.COMPOSITES["cmp2026_red_left"]
+    monkeypatch.setattr(L, "side_views_shown", lambda f: False)
+    assert batch.recognise_layout("2026arc_qm3", [_cmp_frame(blue_left=False)] * 3, split_ok=False)[0] == L.COMPOSITES["cmp2026_red_left_full"]
     # a split frame is never sent to the composites
     spec, ev = batch.recognise_layout("2026arc_qm3", [_cmp_frame()] * 3, split_ok=True)
     assert spec is None and "composites" not in ev

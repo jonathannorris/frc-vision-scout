@@ -294,6 +294,13 @@ def usual_screen(broadcast: dict | None) -> bool:
     return bool(broadcast) and spec_from(broadcast) == COMPOSITES["cmp2026"]
 
 
+def no_side_place(broadcast: dict | None) -> bool:
+    """The same screen with either alliance on the left: an entry's "side_place" belongs into it."""
+    from .layout import is_cmp2026, spec_from
+
+    return bool(broadcast) and is_cmp2026(s := spec_from(broadcast)) and s.side_place is None
+
+
 class Queue:
     def __init__(self, root: Path):
         self.root = Path(root).expanduser().resolve()
@@ -302,7 +309,7 @@ class Queue:
         self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
-        for k, v in (("tries", {}), ("left_out", {}), ("looks", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}),
+        for k, v in (("tries", {}), ("left_out", {}), ("looks", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}), ("screens", {}),
                      ("to_pack", []), ("yields", []), ("timing", {})):
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
@@ -1020,6 +1027,31 @@ class Queue:
             self.log(f"{self.rid(self.ev)}: {', '.join(bad)} is not the file this event was started with, pausing")
         if bad:
             raise Yield("another detector")
+        self.same_screen()
+
+    def same_screen(self) -> None:
+        """One event, one way of reading its screen: new code that takes the same match.json for another layout (other detector weights, scoring attempts counted
+        or not) pauses the queue instead of making the rest of a running event differently. Compared with the names noted at the event's beginning and with the
+        weights its matches were detected with."""
+        from .layout import LAYOUT_WEIGHTS, composite_name, plain, spec_from
+
+        was, bad = self.state["screens"].setdefault(self.rid(self.ev), {}), []
+        own = str({**self.cfg["env"], **(self.ev.get("env") or {})}.get("FRC_DETECT_LAYOUT_WEIGHTS", "require")).strip().lower() not in ("0", "off", "false", "no")
+        for m in self.matches(self.ev):
+            b = (read_json(self.out / m / "match.json") or {}).get("broadcast")
+            if not b or self.left_out(m):
+                continue
+            s = plain(spec_from(b))
+            name = composite_name(s) or "none"
+            now_, used = LAYOUT_WEIGHTS.get(name), Path((((read_json(self.out / m / "status.json") or {}).get("info") or {}).get("detector") or {}).get("weights") or "").name
+            known = set(LAYOUT_WEIGHTS.values())
+            if was.setdefault(json.dumps(s.as_dict(), sort_keys=True), name) != name or own and used and (used in known or now_ in known) and used != now_:
+                bad.append(m)
+        if bad:
+            if not (self.root / "PAUSE").exists():
+                (self.root / "PAUSE").write_text(f"{self.rid(self.ev)}: this code reads the screen of {bad[0]} and {len(bad) - 1} more in another way than the event was begun with\n")
+                self.log(f"{self.rid(self.ev)}: this code reads the screen of {len(bad)} matches in another way than the event was begun with, pausing")
+            raise Yield("another screen")
 
     def side_known(self, ev: dict, ms: list[str]) -> None:
         """The same question as side_open() for matches whose layout was only recognised here: the queue pauses instead of detecting them."""
@@ -1581,7 +1613,7 @@ class Queue:
         for m in self.matches(ev) if ev.get("side_place") else []:
             p = self.out / m / "match.json"
             d = read_json(p) or {}
-            if usual_screen(d.get("broadcast")) and not self.left_out(m) and not self.ok(m, "detect"):
+            if no_side_place(d.get("broadcast")) and not self.left_out(m) and not self.ok(m, "detect"):
                 write_json(p, {**d, "broadcast": {**d["broadcast"], "side_place": ev["side_place"]}})
 
     def gate(self, ev: dict) -> str | None:
