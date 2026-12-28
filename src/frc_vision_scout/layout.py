@@ -26,6 +26,9 @@ Two more fixed layouts came with the first events outside Ontario (experiment 91
   * "cmp2026_full" (one match of 2026cahal Half Moon Bay): the cmp2026 broadcast with its two side views switched off, so
     the field camera's picture goes on below row 703. Field window and bar are the same; only "side_views" differs. It is
     told from cmp2026 by the stone strip (side_views_shown);
+  * "cmp2026_red_left" (Turkey's regionals, St. Louis): the cmp2026 screen with the red alliance on the left, on the bar and on the field. Its side views come from other
+    cameras than Houston's, so they are read only when match.json names their place ("side_place"); the field camera's picture ends above them either way.
+    "cmp2026_red_left_full" is the same without side views;
   * "large_full_top" (2026nccab Cabarrus): one camera over the whole frame under the large bar drawn at full size at the
     top (rows 0-255: the large bar's elements exactly LARGE_ROWS[0] rows higher), red on the left. Field window rows
     256-795.
@@ -400,7 +403,7 @@ BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
 
 def side_place(spec: Spec) -> SidePlace | None:
     """Where the layout draws its side views; None when it has none that can be read."""
-    return USUAL_SIDE_PLACE if spec.side_place is None and is_cmp2026(spec) else spec.side_place if spec.side_views else None
+    return USUAL_SIDE_PLACE if spec.side_place is None and plain(spec) == COMPOSITES["cmp2026"] else spec.side_place if spec.side_views else None
 
 
 def plain(spec: Spec) -> Spec:
@@ -409,15 +412,24 @@ def plain(spec: Spec) -> Spec:
     return replace(spec, side_place=None, later=None) if spec.side_place or spec.later else spec
 
 
+# weights of its own for a layout's detector (detect.py)
+LAYOUT_WEIGHTS = {k: "robot_pose_cmp2026.pt" for k in ("cmp2026", "cmp2026_full", "cmp2026_red_left", "cmp2026_red_left_full")}
+
+
+def composite_name(spec: Spec) -> str | None:
+    """The COMPOSITES key of a layout, None for any other."""
+    return next((name for name, s in COMPOSITES.items() if s == plain(spec)), None)
+
+
 def is_composite(spec: Spec) -> bool:
     """One of the fixed composite layouts."""
     return plain(spec) in COMPOSITES.values()
 
 
 def is_cmp2026(spec: Spec) -> bool:
-    """The Houston and California screen, also where its side views show another part of their cameras' pictures (the centre row
-    differs from event to event) and match.json says so in broadcast.side_place."""
-    return plain(spec) == COMPOSITES["cmp2026"]
+    """The Houston and California screen with either alliance on the left, also where its side views show another part of their cameras' pictures (the centre
+    row differs from event to event) and match.json says so in broadcast.side_place."""
+    return plain(spec) in (COMPOSITES["cmp2026"], COMPOSITES["cmp2026_red_left"])
 
 
 def side_band(spec: Spec, pl: SidePlace) -> tuple[int, int]:
@@ -658,6 +670,8 @@ def bar_candidates(field_y0: int, end_views: bool) -> list[Spec]:
 COMPOSITES = {
     "cmp2026": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
     "cmp2026_full": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False, side_views=False),
+    "cmp2026_red_left": Spec(field_y0=160, bar="small_top", bar_swap=False, end_views=False),
+    "cmp2026_red_left_full": Spec(field_y0=160, bar="small_top", bar_swap=False, end_views=False, side_views=False),
     "large_top_stone": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False, side_views=False, field_rows=(256, 701)),   # before large_full_top, whose bar it has
     "large_full_top": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False),
     "large_low_views": Spec(field_y0=285, bar="large", end_views=True, field_rows=(388, 825), views_rows=(0, 335)),      # before large_low_strip: its strip covers most of that one's rows too

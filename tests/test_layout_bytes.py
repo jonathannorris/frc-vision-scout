@@ -12,8 +12,12 @@ import pytest
 from frc_vision_scout import layout as L
 
 
+# Layouts added after the hashes were taken.
+NEWER = ("cmp2026_red_left", "cmp2026_red_left_full")
+
+
 def old_layout_bytes():
-    specs = dict(L.COMPOSITES)
+    specs = {name: spec for name, spec in L.COMPOSITES.items() if name not in NEWER}
     for y in (0, 250):
         for bar in L.BAR_STYLES:
             for swap in (False, True):
