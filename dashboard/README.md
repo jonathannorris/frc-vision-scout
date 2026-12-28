@@ -87,16 +87,18 @@ change there; `tests/hosting/markdown.test.mjs` compares the two.
 ## Site structure
 
 All of this is the app, `app.html`. Top bar on every page: the site title (links to the landing page), **Events**, **Teams**, a search box (team number or nickname,
-event name; Enter opens the first result, arrow keys move through the list; it searches `index.json` and the TBA
-event files already loaded, no extra request), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
+event; `js/search.js`; Enter opens the first result, arrow keys move through the list; not on `/teams`, which has its own box). Events are found by the
+short name the site shows, the official name, the district or the key, a typed word being the start of a word (`searchEvent`, `findEvents` in `js/eventnames.js`, also used by the homepage).
+In the results of both searches a championship starts with its region ("ONT Provincials, Science", "MI State, DTE Energy"; the owner's wish, 27 Dec 2026), with the official name and dates below; the other lists keep their names), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
 23 Dec 2026; the keyboard keys still work and are listed below.)
 
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
-| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
+| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups fold on a phone: the first is open, and the ones a visitor opens are remembered in the browser. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
+| an event, team or match that is not here, or an unknown address | `js/missing.js`: a small animated picture of the field (the tracking box looks everywhere, the robot is always just behind it; still with reduced motion), a search button and all events. For an address outside the list of pages the host must send `app.html` (with status 404); `server.py` answers those with a plain 404 | nothing more |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
 | `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
@@ -389,7 +391,8 @@ events, one district's or Houston's (`places`, `ranking`: teams with fewer than 
 own numbers by the rules of `season.json`, `averageAt` and `matchNumbers` in `js/teampage.js`, here and on the team page) drives
 two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
-fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
+fold is opened: 50 rows and a button for more, in a box of its own that keeps the column names and the team in view, with the Data page's file of team averages above it.
+On phones the regions are a dropdown. Enter in the search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
 `team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
@@ -880,9 +883,11 @@ dashboard/js/app.js                   routing (and old-link redirects), selectio
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
 dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text under the event index
-dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
+dashboard/js/eventnames.js            event names, districts and weeks (Events page), and the names both searches find
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
-dashboard/js/pages.js                 event page, match header, top-bar search
+dashboard/js/pages.js                 event page, match header
+dashboard/js/search.js                the search box in the top bar
+dashboard/js/missing.js               the page for an event, team, match or address that is not here
 dashboard/js/datapage.js              Data page: spreadsheets, an event's ZIP, one match's files, the script
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
