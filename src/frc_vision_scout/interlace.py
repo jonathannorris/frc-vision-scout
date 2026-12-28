@@ -86,8 +86,8 @@ def measure(match_id: str) -> dict[str, float | None]:
 
 
 def _same(d: dict, video: str, size: int, rows: dict) -> bool:
-    """whether a kept measurement is of this file and these rows (one from before 27 Dec 2026 does not say the rows, and is taken)"""
-    return (d["video"], d["bytes"]) == (video, size) and d.get("rows", _plain(rows)) == _plain(rows)
+    """whether a kept measurement is of this file and these rows (one from before 27 Dec 2026 does not say the rows: measured again)"""
+    return (d["video"], d["bytes"], d.get("rows")) == (video, size, _plain(rows))
 
 
 def _plain(rows: dict) -> dict:
