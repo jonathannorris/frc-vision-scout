@@ -207,10 +207,10 @@ def looks(od: Path, frame: np.ndarray, al: np.ndarray, cam: np.ndarray, xy: np.n
 
 def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
     """auto_read_scores.csv and auto_reads.json with the crops on such boxes answered for the colour that counts; the other rows stay as they are."""
-    from . import identity_weak
     from .identity import DEFAULTS, READS_FILE, SCORES_FILE, mark_other_alliance, mark_unlikely, reads_from_scores
+    from .identity_weak import apply as weak_reads, replace
 
-    identity_weak.apply(match_id, "0", lone_top=0.0)      # what the weak reads did to the files goes back first; the track stage does it again
+    weak_reads(match_id, "0", lone_top=0.0)      # what the weak reads did to the files goes back first; the track stage does it again
     sc, doc = pd.read_csv(od / SCORES_FILE), json.loads((od / READS_FILE).read_text())
     at = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)): r for r in crops.itertuples()}
     st = doc.get("settings") or {}
@@ -243,12 +243,12 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
         doc["reads"] = sorted(reads, key=lambda r: ("view" in r, r["frame"]))
         doc["n_reads"] = len(doc["reads"])
         doc["reads_per_team"] = {str(t): sum(int(r["team"]) == t for r in doc["reads"]) for al in ("red", "blue") for t in teams[al]}
-        out.to_csv(od / SCORES_FILE, index=False)
-        (od / READS_FILE).write_text(json.dumps(doc, indent=1))
+        replace(od / READS_FILE, lambda p: p.write_text(json.dumps(doc, indent=1)))      # first: the crops to answer are found by the scores, so a run stopped here does it again
+        replace(od / SCORES_FILE, lambda p: out.to_csv(p, index=False))
     return len(turned)
 
 
-def stored_crops(match_id: str, teams: dict) -> pd.DataFrame:
+def stored_crops(match_id: str) -> pd.DataFrame:
     """The reader's crops with their scores of all six numbers (identity.summarise on window_scores.npz)."""
     from .config import out_dir, work_dir
     from .identity import READS_FILE, summarise
@@ -256,7 +256,8 @@ def stored_crops(match_id: str, teams: dict) -> pd.DataFrame:
     z = np.load(work_dir(match_id, "identity") / "window_scores.npz")
     short = ((json.loads((out_dir(match_id) / READS_FILE).read_text()).get("settings")) or {}).get("short", "")
     c = pd.DataFrame(z["box"], columns=["x0", "y0", "x1", "y1"]).assign(frame=z["frame"], alliance=z["alliance"])
-    return summarise(c, z["scores"], list(zip(z["crop"].tolist(), z["window"].tolist())), teams, short=short)
+    six = [int(t) for t in z["teams"]]      # the order of the scores, whatever order the schedule has now
+    return summarise(c, z["scores"], list(zip(z["crop"].tolist(), z["window"].tolist())), {"red": six[:3], "blue": six[3:]}, short=short)
 
 
 def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
@@ -265,6 +266,7 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
     from .config import out_dir, use_match, work_dir
     from .field import load_calibration
     from .identity import match_teams
+    from .identity_weak import replace
     from .overlay import load_summary
 
     use_match(match_id)
@@ -273,7 +275,7 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
         return {"skipped": "no stored scores of the reader"}
     old = (od / FILE).read_text() if (od / FILE).exists() else None
     raw, teams = pd.read_csv(od / "detections.csv"), {al: [int(t) for t in x] for al, x in match_teams(match_id).items()}
-    crops, G, turn, tracks = stored_crops(match_id, teams), None, {}, []
+    crops, G, turn, tracks = stored_crops(match_id), None, {}, []
     if not undo:
         ev, log = load_summary(match_id)["events"], {}
         d = TR.prepare_detections(match_id, int(ev["match_start"]), int(ev["match_end"]) - 1, load_calibration(match_id), log, raw=raw)
@@ -293,7 +295,7 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
                "detections_bytes": (od / "detections.csv").stat().st_size, "pieces": found,
                "rows": {al: sorted(i for i, a in turn.items() if a == al) for al in ("red", "blue") if al in turn.values()}}
         new = json.dumps(doc, indent=1)
-        (od / FILE).write_text(new)
+        replace(od / FILE, lambda p: p.write_text(new))
     else:
         new = None
         (od / FILE).unlink(missing_ok=True)
