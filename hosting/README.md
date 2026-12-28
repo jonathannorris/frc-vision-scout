@@ -27,10 +27,10 @@ cached copies of the data files.
 | Match data (`/data/*`) | One R2 bucket (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
 | The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 48 files, 2.0 GB (28 Dec 2026). |
-| Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
+| Match video, and the site's own video on the homepage | YouTube's embedded player | Not part of the site's files. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
-The bucket also holds the files of the owner's video downloader, one folder per season (`frc-2024/`, `frc-2025/`, `frc-2026/`, ...). They are not the site's: the Worker serves only the
+Folders named `frc-<four digits>/` in the bucket are not the site's: the Worker serves only the
 site's own kinds of files (`KEY_RE`, `PHOTO_RE`, `ZIP_RE` in `src/worker.js`, the same in `sync.py`), and `sync.py` never writes,
 deletes or counts anything under `frc-<four digits>/`. Never touch them by hand either.
 
@@ -61,13 +61,13 @@ does not have the file. The answer header `X-Data-Source` says `cache` or `r2`.
 | --- | --- | --- |
 | `/data/index.json` | 60 s | Lists the matches; a publish shows up within a minute. |
 | `/data/<file>?v=<export time>` | 1 year, immutable | The page adds `?v=` from `index.json` (`exported_at` per match, `generated_at` for event files), so a re-export is a new URL. |
-| `/data/season.json?v=<content hash>` | 1 year, immutable | The home page's season numbers; the hash comes from `index.json` (`season.version`), so a rebuild is a new URL. |
+| `/data/season.json?v=<content hash>` | 1 year, immutable | The season numbers of the homepage and the app; the hash comes from `index.json` (`season.version`), so a rebuild is a new URL. |
 | `/data/season_matches.json?v=<content hash>` | 1 year, immutable | Per-match numbers for the event and team pages; the hash comes from `index.json` (`season_matches.version`). |
 | `/data/library/index.json?v=<content hash>` | 1 year, immutable | The photo library's list of events; the hash comes from `index.json` (`library.version`). |
 | `/data/library/<event>.json?v=<content hash>` | 1 year, immutable | One event's photos and their review status; the hash comes from `library/index.json`. |
 | `/data/library/<event>/<team>/<name>.jpg?v=<hash of the photo>` | 1 year, immutable | A robot photo; `v` (the start of the file's SHA-1) comes from the event's library file. Always answered as `image/jpeg`. |
 | `/data/replay3d/team_types.json?v=<content hash>` | 1 year, immutable | Robot types (low or tall) for the 3D field view; the hash comes from `index.json` (`team_types.version`). |
-| `/data/downloads/<event>.zip?v=<hash of the ZIP>` | 1 year, immutable (browser only) | An event's ZIP; `v` comes from `downloads/index.json`. Always `application/zip`. It goes straight from R2 to the visitor and is **not** put in Cloudflare's cache: a copy for the cache beside a slow download would hold up to 68 MB of the Worker's 128 MB of memory. |
+| `/data/downloads/<event>.zip?v=<hash of the ZIP>` | 1 year, immutable (browser only) | An event's ZIP; `v` comes from `downloads/index.json`. Always `application/zip`. It goes straight from R2 to the visitor and is **not** put in Cloudflare's cache: a copy for the cache beside a slow download would hold up to 70 MB of the Worker's 128 MB of memory. |
 | any other `/data/` file | 5 min | `downloads/index.json`, `field.json`, or a match file asked for without a version. |
 | a file that does not exist | 60 s | |
 
@@ -102,8 +102,7 @@ Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of th
   the Worker serves. `run_worker_first` lists `/data/*`, which does not cover `/data` itself (checked with
   `wrangler dev`, 23 Dec 2026). `/data/`, with a slash, is the Worker's and a 404.
 - **It costs no Worker requests.** The rules are applied by the static assets, before and without the Worker, so a
-  page view uses the Worker only for `/data/*`, as before. `_headers` applies to these answers too: policy, no-index
-  and caching are the same as for `/app`. (With `run_worker_first` each page view would cost one more request.)
+  page view uses the Worker only for `/data/*`, as before. `_headers` applies to these answers too: policy and caching are the same as for `/app`. (With `run_worker_first` each page view would cost one more request.)
 - Anything else that is not a file, such as `/eventsx` or `/matches`, is still a 404 from the Worker.
 - Old links keep working. `/app` still serves the app, and `/app.html` answers with a 307 redirect to `/app` (the default
   `html_handling`; that is why the rules name `/app`). The browser keeps the `#/...` part, and `js/route.js` turns it
@@ -118,15 +117,14 @@ Wrangler uses the login from `wrangler login` (a browser sign-in; no token is ke
 
 ## Markdown pages
 
-Since the release of `feat/markdown-pages`, a request whose `Accept` names `text/markdown` gets a page as short markdown with full links,
+Since 27 Dec 2026, a request whose `Accept` names `text/markdown` gets a page as short markdown with full links,
 at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/<key>`, `/teams`, `/team/<n>`, `/match/<id>`
 (with their tabs, which give the same text) and `/data`. `src/markdown.js` makes the text from the published JSON.
 `/compare` is not among them: it answers HTML to everybody, because the rule below does not name it.
 
 - **How a request gets there.** A URL rewrite rule on the `frcscout.app` zone sends only such requests to `/_md/<the page's path>`, and
   `run_worker_first` gives `/_md/*` to the Worker. Page views in a browser do not match the rule, so they still cost no Worker
-  request. (Listing the pages in `run_worker_first` instead would cost one per page view, and on the free plan a page would answer 429 once
-  the day's requests are used up.) Cloudflare's own "Markdown for Agents" needs a paid zone plan and converts the HTML, which for the app's pages is an empty shell.
+  request. (Listing the pages in `run_worker_first` instead would cost one per page view.) Cloudflare's own "Markdown for Agents" needs a paid zone plan and converts the HTML, which for the app's pages is an empty shell.
 - **The rule** (Rules, Create rule, URL Rewrite Rule; phase `http_request_transform`; name `markdown_pages`). Rewrite rules are on every plan, 10 on
   the free one, and this one needs no regular expression. Path: rewrite to, *Dynamic*, `concat("/_md", http.request.uri.path)`. Query: preserve. Expression:
 
@@ -143,7 +141,7 @@ at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/
 - **Headers.** `Vary: Accept` on both versions (`build.py`, `vary()`, for the HTML). The markdown takes the policy, referrer and indexing
   headers from the HTML page at the same address, so a change in `build.py` covers both. It is kept for 60 s.
 - **Cost.** One Worker request per markdown page. Inside it the Worker reads the data files as `/data/` does, through the same cache.
-- **CPU.** The free plan allows 10 ms a request. Parsing `index.json` alone took 10 to 20 ms on the Mac, so the big files are read as text and only the entries a page
+- **CPU.** The aim is under 10 ms a request. Parsing `index.json` alone took 10 to 20 ms on the Mac, so the big files are read as text and only the entries a page
   needs are cut out and parsed: 0.4 to 7 ms once warm, more on the first request of a new Worker instance. Measured on Cloudflare on 27 Dec 2026, over the first 59 requests after the rule was made (all of the Worker's): half took under 6.3 ms, one in ten over 10.4 ms, the slowest 21 ms, and none failed. This relies on how the exporter
   writes `index.json`, `season.json` and `season_matches.json`: without spaces, and with `match` first in a team's list, `season` first in a team's
   numbers and `matches` first in an event's. `tests/hosting/markdown.test.mjs` compares the cut parts with the whole files.
@@ -179,7 +177,8 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   can simply be started again. The sync also stops if a library file lists a photo that is missing or whose `?v=`
   does not match the file.
 - **ZIPs.** An event's ZIP goes up in the same run as its matches: after them, then `downloads/index.json`, the two season files and
-  `index.json`, so the page never offers a file that is not there. The sync stops before anything is uploaded if an
+  `index.json`, so the page never offers a file that is not there. The pages use the season files only if they are the version `index.json` names,
+  and a match's numbers only if its export time agrees, so never upload one of them without the others. The sync stops before anything is uploaded if an
   event has no ZIP, if a ZIP is older than its match files or is not the one the list names (run
   `dashboard/event_zips.py`), or if a ZIP holds anything but its event's match files as they are here, `field.json`
   and the fixed README: no second or hidden entry, no comment, no extra field, not one byte before, between or after
@@ -209,8 +208,8 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   record, `_sync/manifest.json`), plus `index.json`. A one-match correction takes about half a minute this way; a
   full run reads and re-fetches everything (3.8 GB on 22 Dec 2026; about 25 minutes when it was 1.5 GB). Every file already in the bucket passed the
   check when it went up. Use the full run after a change to the check itself, or when in doubt.
-- Every run says how much the bucket will hold, and warns above 8 GB. The warning is about the site's own files only and is no reason to stop (see Cost below). `--dry-run` says it too.
-- Files are read one at a time, so a run needs little memory although the data is 4.7 GB.
+- Every run says how much the site's own files will take, and warns above 8 GB. The warning is no reason to stop (see Cost below). `--dry-run` says it too.
+- Files are read one at a time, so a run needs little memory although the data is about 11 GB with the ZIPs.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
 - The matches' files go up like the photos, 250 at a time through one `wrangler r2 bulk put`, with the same `wrangler login`
@@ -265,7 +264,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
   `--no-epa` skips this; a failure is reported and does not stop the run. An event fetched while it was still being
   played, or on the day after, is asked for again at the next run; `python -m frc_vision_scout.epa fetch --year 2026 --refresh` asks for all again.
   `season.json` is built from `epa/`. The pages never ask for that folder, so `sync.py` passes over it.
-- `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
+- `data/dashboard/statbotics/` holds older answers from statbotics.io. Used only
   for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
   At about 2.1 MB a match that is 8.9 GB for 4,375 matches (28 Dec 2026), and 2.0 GB of ZIPs beside them.
@@ -278,6 +277,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - **Match list:** each sync keeps the index it replaces as `_history/index.<time>.json` in the bucket. To put one
   back: `wrangler r2 object get <bucket>/_history/index.<time>.json --file old.json --remote`, then
   `wrangler r2 object put <bucket>/index.json --file old.json --content-type application/json --remote`.
+  The season files in the bucket are then newer than that index, so the pages show no season numbers until the next full publish.
 - **Match files** are replaced in place (the exporter does not write hash-named files yet), so the bucket holds no
   older copy. Roll back by re-exporting from `data/out` and running `sync.py`.
 - **Take the site offline:** `cd hosting && wrangler delete` removes the Worker and its address; the bucket and its
@@ -286,27 +286,18 @@ The event's row and the totals in the docs go on a branch, for the main session 
 ## Cost, alerts and the spend cap
 
 The site's data was 4,375 matches in 11,853 files, 8,934 MB, on 2026-12-28, and about 11.0 GB with the events' ZIPs (the bucket also keeps
-old index copies and 64 unlisted offseason files).
-`python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are now over the 10 GB that R2 stores for free. That sets no limit
-for new events: the same account holds about 1 TB of match videos, so storage is paid for anyway. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
-Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
-file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
-page made 14 (index, field, season totals and one results file per event, 11 then, so one more for every event since; not measured again); the event list, team pages and
-the search box also load every event's file when they need it. The Teams view fetches one small file per match the
-team played (21 for a team with 21 matches).
+old index copies and some files the site does not list).
+`python3 hosting/site_counts.py` prints today's. At 2.6 MB a match, ZIPs included, the site's own files alone are now over the 10 GB that R2 stores for free. That sets no limit for new events: one adds less than a cent a month. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
+Measured on the live site on 2026-12-28, with 48 events: a first visit to a match page makes 6 (index, field, that event's results
+file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The homepage makes 1, and a few
+more on the way down the page. The event list makes 51, the Data page 53 and a team page about 50 and one for each match it draws: these load every
+event's results file, so every new event adds one. A browser keeps the files it has, so later pages of the same visit ask for few of them again.
 
-- **Budget alerts** (email only, they do not stop anything): $10 and $50 per billing period. Cloudflare dashboard,
+- **Budget alerts** (email only, they do not stop anything): Cloudflare dashboard,
   Manage Account, Billing, Billable Usage.
 - **Spend cap:** Manage Account, Billing, Spend limits can put a hard cap on Workers. R2 has no hard cap; the
   alerts are its only control.
-- On the Workers Free plan the Worker stops answering after 100,000 requests in a day (the page still loads; data
-  requests fail until the next day), which also bounds R2 reads.
-  The limit is for the whole account, all Workers together, and starts again at midnight UTC. The account is
-  on the free plan (the owner, 27 Dec 2026).
-- **Room for downloads** (Data page): 14 to 23 Dec 2026 had at most 4,634 requests a day on this Worker and 759 on the
-  account's other one. An event's ZIP is one request, and the page's script makes one more for the list, so a free
-  day has room for tens of thousands of events. One file at a time an event is about 60 to 280 requests, the season
-  about 4,100. ZIPs are not cached (see Caching), so each one is also one R2 read; 10 million a month are free.
+- **Room for downloads** (Data page): an event's ZIP is one request, and the page's script makes one more for the list. One file at a time an event is up to about 300 requests, the season about 8,750. ZIPs are not cached (see Caching), so each one is also one R2 read; 10 million a month are free.
 - **Caching at the edge does not lower the count.** Cloudflare counts a request answered from a Worker's cache like one
   that runs the Worker. Fewer requests need fewer files (which is what the ZIPs do), or a way around the Worker.
 
@@ -328,17 +319,16 @@ at that time.
   - `_sync/` and `_history/` are in the same bucket and the Worker refuses to serve them; on a public hostname they
     would need a rule that blocks them, or to move elsewhere.
   - Optional: a firewall rule on `Referer` to keep the block on other sites embedding the data.
-- **Why not now:** the Worker's request count is comfortable at today's traffic (see Cost above), and the bucket
-  stays private.
+- **Why not now:** the bucket stays private, and the Worker has kept up with the traffic so far.
 - **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
-  The site has about 7,000 data files for 1,967 matches (22 Dec 2026), so a live season could pass that. The bucket and `sync.py`
+  The site has about 11,900 data files for 4,375 matches (28 Dec 2026), so a second season would pass that. The bucket and `sync.py`
   would also stay as they are.
 - **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
   from R2 is compressed at the edge (the match files are large, so this matters).
 
 ## Review page and comments API
 
-An unlisted page, `/review/` (on both addresses; the owner's link is `https://frcscout.app/review/#k=<key>`), for going
+An unlisted page, `/review/`, for going
 through the bumper-reader-against-visual-matcher comparison videos with comments and verdicts per match. Not linked
 from the site, and the only page that sends `noindex` (`headers()` in `build.py`). `robots.txt` does not name it: that file
 is public, and a crawler told to stay away would never see the `noindex`.
@@ -380,8 +370,7 @@ existing one still works). Every save and delete is also appended to the `histor
 
 ## Not done / to know
 
-- YouTube's embedded-player rules and The Blue Alliance's terms for republishing results have not been checked
-  (see the hosting plan).
+
 - To put a login in front of the site later: Cloudflare Zero Trust, Access, add an application for
   `frcscout.app`.
 
