@@ -308,7 +308,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                 if (c := slots_out[s]["auto_conflict_longest"]) and c["seconds"] >= FLAG_CONFLICT_S]
         if conf:
             reasons.append("conflicting_reads: " + ", ".join(
-                f"{s} {c['reads']} of {c['team']} over {c['seconds']:.1f} s" for s, c in conf))
+                f"{s} read as {c['team']} {c['reads']} times over {c['seconds']:.1f} s" for s, c in conf))
         alliances[al].update(needs_check=bool(reasons), reasons=reasons)
     return {
         "_doc": ("How each slot got its team when automatic identity is on (FRC_IDENTITY_AUTO; identity.py). named_by: "

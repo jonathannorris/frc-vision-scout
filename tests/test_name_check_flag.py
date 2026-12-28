@@ -61,6 +61,6 @@ def test_a_wrong_name_for_a_while_flags_in_a_match_with_many_reads(monkeypatch, 
     s = flags(monkeypatch, frames)
     a = s["alliances"]["red"]
     assert a["needs_check"] is flagged and not s["alliances"]["blue"]["needs_check"]
-    assert a["reasons"] == (["conflicting_reads: R1 3 of 2 over 0.7 s"] if flagged else [])
+    assert a["reasons"] == (["conflicting_reads: R1 read as 2 3 times over 0.7 s"] if flagged else [])
     if flagged:
         assert s["slots"]["R1"]["auto_conflict_longest"] == {"team": 2, "frames": [1000, 1020], "reads": 3, "seconds": 0.67}

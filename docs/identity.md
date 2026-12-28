@@ -55,8 +55,9 @@ flowchart TD
 - **On since 27 Dec 2026:** the [look-and-read network](#the-look-and-read-network-27-dec-2026) and the rule for
   [lone reads of another team](#lone-reads-of-another-team-26-dec-2026-frc_identity_lone_read-on-by-default). No match that was on the site that day was made with them.
 
-On the site, every team number named by software carries a small grey "A", flagged or not; its tooltip says how the
-slot was named.
+On the site a match shows the team numbers without a mark, flagged or not. How a slot was named and why its alliance is
+flagged is only in the match's `meta.json` (`robots[slot].identity_method`, `identity_check`). Visitors see counts: "All scouting
+numbers" lists for each team the matches named by software (grey "A") and the flagged ones, and the data page gives the total.
 
 - **Crops** come from the wide field view and from the two end-camera views under it (in the Houston and California layout
   since 22 Dec 2026, with [rules of their own](pipeline.md#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)),
