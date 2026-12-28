@@ -116,6 +116,10 @@ As of 28 Dec 2026 the site has 4,525 matches, 1,528 teams and 50 official in-sea
 - **Not on the site:** 194 of 4,719 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 13 in New England, 9 in Oklahoma, 7 in Michigan, 6 in Türkiye, 6 in Texas, 3 in Pennsylvania, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 2 in New York, 1 in Alabama).
 <!-- /site-counts:events -->
 
+- **Two rules for the name-check flag:** every event in this table was flagged by the old rule (two clear reads of another
+  team anywhere in the match). Exports from 28 December 2026 on use a new one (reads of one other team at least 0.6 s apart,
+  with no own read in between), which flags about a quarter as many robots. Hartford will be the first. A published match keeps its flag until it
+  is exported again for another reason, so do not compare the number of flagged matches between events made with different rules.
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the

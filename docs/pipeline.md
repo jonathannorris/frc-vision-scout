@@ -1767,6 +1767,10 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   matches of eight events the new rule flags 67 slots instead of 236. Of 16 slots a Claude agent found to sit on another
   robot for about a second or more, it keeps 15. A limit on the share of conflicting reads does worse: above 2% it flags 76 slots
   and keeps 11, because a short wrong name is a small share in a match with many reads.
+  The 0.6 s were chosen on those matches, so the rule was then fixed and tried on one more event, Hartford (88 matches).
+  It flags 13 slots there instead of 48. A Claude agent looked at all 48 without knowing which rule had flagged them:
+  2 of the 13 really sat on another robot, and so did 1 of the 35 that only the old rule flags (one more could not be
+  told). So the rule misses some wrong names of a second or so, and most flagged slots are still right.
 - Appearance cost with automatic identity (`FRC_IDENTITY_APP`, default `q95`): a team without reads gets a fixed
   colour distance at the 95th percentile of read tracklets' distances to their own team (it was the 75th, which let
   an unread team take another robot's track for 11 s in `2026onham_qm22`).
