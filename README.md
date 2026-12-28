@@ -161,7 +161,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-season events:
+As of 27 Dec 2026 the site has 4,064 matches, 1,325 teams and 44 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -180,6 +180,7 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | South Florida (Florida) | 94 of 94 | Houston weights | two-way | 94 | 94 | 94 | 95 / 1 / 4% | 3.3% |
 | Rocket City (Alabama) | 94 of 95 | Houston weights | two-way | 94 | 45 | 94 | 94 / 2 / 5% | 3.8% |
+| Green Country (Oklahoma) | 83 of 92 | Houston weights | two-way | 83 | 83 | 83 | 73 / 8 / 20% | 16.0% |
 | Apollo (Texas) | 99 of 105 | Version 4 | two-way | 99 | none | none | 78 / 10 / 12% | 9.4% |
 | Aptiv (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 84 / 6 / 10% | 7.2% |
 | DTE Energy Foundation (Michigan) | 94 of 95 | Version 4 | two-way | 94 | none | none | 92 / 3 / 5% | 4.0% |
@@ -199,13 +200,13 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.2% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 3,981 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
-  741 matches are flagged for a check of the names.
+- **Names:** over the 4,064 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
+  764 matches are flagged for a check of the names.
 - **Robots that did not play:** 212 in 199 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 209, by the owner 1). 37 more in 35 matches "may not have played" and are left out of averages.
-- **Not on the site:** 161 of 4,142 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 7 in Michigan, 6 in Texas, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Alabama).
+  agents on the video 209, by the owner 1). 41 more in 39 matches "may not have played" and are left out of averages.
+- **Not on the site:** 170 of 4,234 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 9 in Oklahoma, 7 in Michigan, 6 in Texas, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Alabama).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -291,7 +292,7 @@ As of 26 Dec 2026 the site has 3,981 matches, 1,289 teams and 43 official in-sea
   unseen. That 5125 (qualification 3), 3492 (42) and 5842 (63) were absent was judged by two Claude agents each; no person confirmed it.
 - **Green Country** (Oklahoma): 83 of 92 matches, the first event from Oklahoma, and the first one read with the new number reader of 27 Dec 2026. The broadcast hides the
   near side of the field, about a quarter of the floor, behind the picture of the two side cameras. So red robots are out of sight 21% of the time and blue
-  robots 24%, and more names than usual stay open: 73% are confirmed and 19% unknown. Qualifications 1 to 5 and 8 to 10 are left out, because their
+  robots 24%, and more names than usual stay open: 73% are confirmed and 20% unknown. Qualifications 1 to 5 and 8 to 10 are left out, because their
   picture hides about half of the floor, and playoff 3, whose camera stood in a different place. All 166 alliance totals are exactly the official ones, and fuel per robot
   fits the official ratings (correlation 0.94 over the qualification matches). Three blue robots were never seen: 10626 (qualification 36), 3465 (48) and 9007 (62). They may
   have stood on the hidden part of the floor all match, so they are given as "may not have played", not as absent. 1832 stood still behind the hub for the whole of
