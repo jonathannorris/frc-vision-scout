@@ -164,6 +164,48 @@ RANGE_REACH_M = 5.5      # m: a robot this close to its own hub could have launc
 
 
 # ============================================================================ inputs
+START_FUEL = 8             # G303-I
+STILL_M = 1.5              # distance in robot_summary, also guard against a jump to a different robot
+SUPPLY_M = 1.2             # bumper and intake plus position error, from the edge of a supply
+
+
+def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame, ev: dict) -> set[str]:
+    """Slots seen staying away from fresh fuel through auto. A held position is not a sighting."""
+    from . import field as G
+
+    if not {"distance_auto_m", "detected_frac_auto"} <= set(summary) or "status" not in tr:
+        return set()
+    a, b = ev["match_start"], ev.get("auto_end")
+    if b is None:
+        return set()
+    limited = set()
+    for r in summary.itertuples():
+        if not (r.distance_auto_m < STILL_M and r.detected_frac_auto >= 0.8):
+            continue
+        s = r.slot
+        t = tr[(tr.slot == s) & (tr.frame >= a) & (tr.frame < b) & (tr.status == "detected")].sort_values("frame")
+        if len(t) < 0.8 * max(b - a, SS.AUTO_S * cfg.FPS) or np.diff(np.r_[a - 1, t.frame, b]).max() - 1 > 4 * cfg.FPS:
+            continue
+        x, y = t.x_m.to_numpy(), t.y_m.to_numpy()
+        if not np.isfinite(x + y).all() or np.hypot(np.ptp(x), np.ptp(y)) >= STILL_M:
+            continue
+        # Both alliances in the blue frame, with the outpost at low y.
+        if s.startswith("R"):
+            x, y = G.FIELD_LENGTH - x, G.FIELD_WIDTH - y
+        if (x >= G.CENTER_X - G.NEUTRAL_HALF - SUPPLY_M).any():
+            continue
+        depot = np.hypot(np.maximum(0, x - G.DEPOT_D), np.maximum(0, abs(y - G.DEPOT_BLUE_Y) - G.DEPOT_W / 2))
+        chute = np.hypot(x, np.maximum(0, abs(y - G.OUTPOST_BLUE_Y) - G.OUTPOST_OPEN_W / 2))
+        if min(depot.min(), chute.min()) <= SUPPLY_M:
+            continue
+        passes = launches[(launches.target == "pass") & launches.slot.isin(set(AL_SLOTS[alliance_of(s)]) - {s}) &
+                          (launches.launch_frame >= a) & (launches.launch_frame < b)]
+        if any(np.hypot(t.x_m - p.land_x, t.y_m - p.land_y).min() <= SUPPLY_M for p in passes.itertuples()):
+            continue
+        limited.add(s)
+    return limited
+
+
 @dataclass
 class Inputs:
     match_id: str
@@ -227,8 +269,7 @@ def load_inputs(match_id: str) -> Inputs:
     od = out_dir(match_id)
     fm = ST.frame_map(match_id)
     use_views = FV.enabled()   # FRC_FUEL_FROM_VIEWS: the robots' launches from the alliance views (fuel_views.py)
-    tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "t", "slot", "team", "alliance", "x_m", "y_m"] +
-                     (["status"] if use_views else []))
+    tr = pd.read_csv(od / "tracks.csv", usecols=lambda c: c in ("frame", "t", "slot", "team", "alliance", "x_m", "y_m", "status"))
     ov = load_overlay(match_id).drop_duplicates("frame")
     summ = load_summary(match_id)
     ev = summ["events"]
@@ -359,6 +400,9 @@ def load_inputs(match_id: str) -> Inputs:
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps, found=found))
+    summary = od / "robot_summary.csv"
+    if summary.exists() and ev.get("auto_end") is not None and not any(g["frame"] <= ev["auto_end"] for g in gaps):
+        inp.extra["start_limits"] = start_limits(tr, pd.read_csv(summary), L, ev)
     if gaps:
         inp.extra.update(over=over, gaps=gaps)
     if use_views and views["alliances"]:
@@ -780,10 +824,49 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
             cells[al], rows, inc_int = _by_period(inp, al, E, K, Kt, P, caps, med_lag)
         if al in (thrown := inp.extra.get("throws_seen", {})):
             rows, inc_int = _thrown(inp, S, thrown[al], K, rows, inc_int, CG.over(inp, al))
+        if inp.extra.get("start_limits", set()).intersection(S):
+            auto = cells[al][:, 0] if al in cells else CG.explained(conv_k, E * (inp.frames < inp.periods[0][2]), K, CG.over(inp, al))
+            _limit_auto(inp, al, rows, inc_int, auto)
         balls[al] = pd.DataFrame(rows, columns=["c", "src", "launch_est", "p", "p_max"])
         cum[al] = np.cumsum(inc_int, axis=1)
         assert (cum[al].sum(0) == np.cumsum(y)).all()
     return Result(cfg, kparams, K, med_lag, betas, frac, unattr, balls, cum, Wd, Wtd, cells)
+
+
+def _limit_auto(inp: Inputs, al: str, rows: list, inc: np.ndarray, weights: np.ndarray) -> None:
+    """Keep the original split outside the excess, including the human player and later periods.
+    Share the excess by the same cumulative deficit rule, using only partners explaining this increase."""
+    slots = AL_SLOTS[al]
+    end = inp.periods[0][2]
+    room = {s: START_FUEL for s in slots if s in inp.extra["start_limits"]}
+    excess = []
+    for k, (_, s, launch, *_) in enumerate(rows):
+        if s in room and launch < end:
+            if room[s]:
+                room[s] -= 1
+            else:
+                excess.append(k)
+    due = np.zeros(3)
+    for k in excess:
+        c, s, launch, _, _ = rows[k]
+        i = c - inp.f0
+        w = weights[:3, i].copy()
+        for partner, left in room.items():
+            if not left:
+                w[slots.index(partner)] = 0
+        inc[slots.index(s), i] -= 1
+        if w.sum() <= 1e-12:
+            inc[-1, i] += 1
+            rows[k] = (c, "unattributed", launch, 1., 1.)
+            continue
+        p = w / w.sum()
+        due += p
+        j = int(np.argmax(np.where(w > 0, due, -np.inf)))
+        due[j] -= 1
+        if slots[j] in room:
+            room[slots[j]] -= 1
+        inc[j, i] += 1
+        rows[k] = (c, slots[j], launch, float(p[j]), float(p.max()))
 
 
 def limits(inp: Inputs, est: Result) -> dict:
@@ -943,6 +1026,13 @@ def range_bounds(inp: Inputs, est: Result, odds: float = RANGE_ODDS, unseen: flo
             lo[j] = y * np.divide(a, dl, out=np.zeros(inp.n), where=dl > 1e-12)
             ok = W[j] > 1e-12
             lag[j, ok] = Wt[j, ok] / W[j, ok]
+            if AL_SLOTS[al][j] in inp.extra.get("start_limits", ()):
+                # Only the autonomous part of the running and whole-match range uses up starting fuel.
+                auto = np.rint(inp.frames - lag[j]) < inp.periods[0][2]
+                if al in est.cells:
+                    auto &= ~est.cells[al][j, 1:].any(axis=0)
+                hi[j, auto] = np.diff(np.minimum(START_FUEL, np.cumsum(hi[j, auto])), prepend=0.)
+                lo[j] = np.minimum(lo[j], hi[j])
         out[al] = dict(lo=lo, hi=hi, lag=lag, seen=seen, reach=reach)
     return out
 
@@ -1165,10 +1255,15 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)), caps[src][pn][1] if src in caps else tot_al)
                 rlo, rhi = shared.get((src, pn), (rlo, rhi))
                 rlo, rhi = LOST.widen(e, rlo, rhi, lost.get((src, pn)), tot_al)      # attempts while the tracker had lost it: maybe a partner's
+                limited = pn == "auto" and src in inp.extra.get("start_limits", ())
+                if limited:
+                    rlo, rhi = min(rlo, START_FUEL), min(rhi, START_FUEL)
                 # the grade and its reason follow the published range (GRADE_METHOD); lo, hi (the spread over the
                 # named alternative assumptions) only say whether any assumption credits this robot at all
                 g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
                                     coast, split, src in inp.lowprec, counted=tot_al, seen=e + hi > 0)
+                if limited:
+                    why += f". At most {START_FUEL} starting fuel, with no movement to a supply or observed feed"
                 if (n := int(round(lost.get((src, pn), (0, 0))[0]))) >= LOST_SAID:
                     g = "B" if g == "A" else g
                     why += f"; {n} of its balls were scored while the tracker had lost it and may be a partner's"
@@ -1243,6 +1338,10 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
             lo, hi = running.get(s, (lo, hi))
             if al in lost:
                 lo, hi = LOST.widen(e, lo, hi, tuple(np.cumsum(x[j]) for x in lost[al]), np.cumsum(inp.inc[al]))
+            if s in inp.extra.get("start_limits", ()):
+                auto = inp.frames < inp.periods[0][2]
+                hi[auto] = np.minimum(hi[auto], START_FUEL)
+                lo[auto] = np.minimum(lo[auto], hi[auto])
             out.append(pd.DataFrame(dict(frame=inp.frames, slot=s, fuel_est=e, fuel_low=lo, fuel_high=hi)))
         un = est.cum[al][len(S)]
         rob = est.cum[al][:3].sum(0)
@@ -1463,7 +1562,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                       definition="the hub counts at counter frame c when its arrow is on, or turned off at most "
                                  "tail frames before c (tail = longest delay of a counter increase after an arrow "
                                  "turned off and before it is on again, measured on this match); the bar stops at match end + BAR_SLACK"),
-        low_precision_slots=inp.lowprec,
+        low_precision_slots=inp.lowprec, start_fuel_limited=sorted(inp.extra.get("start_limits", ())),
         kernel=dict(fit=kinfo["fit"], median_lag_frames=med_lag, checks=checks),
         efficiency=dict(cv=cv),
         estimate_config=est.label(),
