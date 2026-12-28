@@ -1366,8 +1366,8 @@ def event_roots(ek: str) -> list[str]:
 
 
 def nearest(m: str, roots: list[str], order: dict[str, int]) -> list[str]:
-    """roots, the nearest to m in match order first. order holds the matches of this run; a run over part of an event has calibrated matches outside it, and those
-    count at their own place too (before, they came last, in the order the disk gave them)."""
+    """roots, the nearest to m in match order first. order: Runner.order. A calibrated match it does not hold (made meanwhile, or under a name of its own) counts at
+    its place too."""
     known = {m, *roots}
     if not known <= set(order):
         order = {x: i for i, x in enumerate(sorted(known | set(order), key=match_order_key))}
@@ -1434,11 +1434,13 @@ class Runner(MatcherFirstMixin):
     def __init__(self, matches: list[str], a):
         self.a = a
         self.matches = sorted(matches, key=match_order_key)
-        self.order = {m: i for i, m in enumerate(self.matches)}
+        self.events = sorted({event_of(m) for m in self.matches})
+        # places in the events' order of play: of every match there is, not only of this run's, so that the nearest calibrated match is the same in every run
+        there = {d.name for ek in self.events for d in OUT_DIR.glob(f"{ek}_*") if d.is_dir()}
+        self.order = {m: i for i, m in enumerate(sorted({*self.matches, *there}, key=match_order_key))}
         self.st = {m: load_status(m) for m in self.matches}
         self.seen = {m: plain(st) for m, st in self.st.items()}      # what this process last read or wrote of each status.json: see save()
         self.others: dict[str, set] = {}                             # stages of a match that another process has written meanwhile
-        self.events = sorted({event_of(m) for m in self.matches})
         self.id_on = identity_enabled()
         self.mf = matcher_first_enabled()   # matcher first (batch_matcher.py); False = the batch as before
         self.stages = STAGES_MF if self.mf else (STAGES_ID if self.id_on else STAGES)
