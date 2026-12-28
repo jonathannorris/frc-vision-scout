@@ -32,6 +32,7 @@
     {"name": "Consumers Energy", "region": "Michigan", "events": ["2026micmp2"], "detector": "v4", "scoring": "two-way"},
     {"name": "Kentwood", "region": "Michigan", "events": ["2026miken"], "detector": "v4", "scoring": "two-way", "reader": "small"},
     {"name": "Hemlock", "region": "Michigan", "events": ["2026micmp3"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Ferris State", "region": "Michigan", "events": ["2026mibig"], "detector": "v4", "scoring": "two-way", "reader": "look3"},
     {"name": "UNC Asheville", "region": "North Carolina", "events": ["2026ncash"], "detector": "v4", "scoring": "two-way"},
     {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
     {"name": "Niagara", "region": "Ontario", "events": ["2026onwel"], "detector": "v4", "scoring": "two-way"},
