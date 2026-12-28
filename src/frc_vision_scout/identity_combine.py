@@ -189,9 +189,9 @@ def teams_seen_elsewhere(decision: dict) -> list[int]:
 
 
 def numbers_against_photos(D: pd.DataFrame, C: pd.DataFrame, reads: list, far) -> dict[int, tuple[int, int]]:
-    """{team: (agree, against)} for teams known from other events only: accepted bumper numbers of the team (no weak ones, identity_weak) that lie in a piece the matcher gave to it, and in a piece it gave to somebody else. The number is
+    """{team: (agree, against)} for teams known from other events only: accepted bumper numbers of the team (no weak ones, identity_weak) that lie in a piece the matcher gave to it, and in a piece it gave to somebody else (a piece whose seconds got two names counts for neither). The number is
     put to the nearest crop of the alliance within half a second."""
-    ans = {(r.slot, int(r.stretch)): int(r.team) for r in D[D.team.notna() & (D.stretch >= 0)].itertuples()}
+    ans = {(s, int(k)): int(t.iloc[0]) for (s, k), t in D[D.team.notna() & (D.stretch >= 0)].groupby(["slot", "stretch"]).team if t.nunique() == 1}
     out = {int(t): [0, 0] for t in far}
     C = C[C.stretch >= 0]
     side = {a: C[C.slot.str[0] == a] for a in "RB"}
@@ -214,9 +214,11 @@ def numbers_of_match(match_id: str, D: pd.DataFrame, C: pd.DataFrame, decision: 
     """numbers_against_photos() with the match's accepted numbers (auto_reads.json); {} when no team is known from other events only."""
     import json
 
+    from .stalls import frame_map
+
     far = teams_seen_elsewhere(decision)
     f = cfg.out_dir(match_id) / "auto_reads.json"
-    return numbers_against_photos(D, C, json.loads(f.read_text())["reads"] if f.exists() else [], far) if far else {}
+    return numbers_against_photos(D, C, frame_map(match_id).reads_kept(json.loads(f.read_text())["reads"]) if f.exists() else [], far) if far else {}
 
 
 def alliances_left(decision: dict, teams: dict) -> list[str]:

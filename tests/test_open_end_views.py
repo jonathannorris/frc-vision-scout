@@ -87,11 +87,11 @@ def test_robots_low_in_the_picture_become_observations(tmp_path, monkeypatch):
 
 def test_the_reader_drops_nothing_for_a_bar_that_is_not_there(tmp_path, monkeypatch):
     g = EV.geometry(_match(tmp_path, monkeypatch, TOP))
-    assert g["open"] and g["hidden"] is None and not g["side"] and g["views"] == EV.VIEWS
+    assert g["open"] and g["hidden"] == [] and not g["side"] and g["views"] == EV.VIEWS
     g = EV.geometry(_match(tmp_path, monkeypatch, L.STANDARD))
-    assert not g["open"] and g["hidden"] == EV.OVERLAY
+    assert not g["open"] and g["hidden"] == [EV.OVERLAY]
     g = EV.geometry(_match(tmp_path, monkeypatch, L.Spec(bar="large")))
-    assert not g["open"] and g["hidden"] == EV.OVERLAY
+    assert not g["open"] and g["hidden"] == [EV.OVERLAY]
 
 
 def test_settling_uses_boxes_under_the_place_of_the_bar(monkeypatch):
@@ -103,5 +103,26 @@ def test_settling_uses_boxes_under_the_place_of_the_bar(monkeypatch):
     tr = pd.DataFrame([dict(frame=1, status="detected", x_m=1.0, y_m=1.0)])
     EV.settle_pose(pose, d, tr)
     assert len(seen["red"][0]) == 1
-    EV.settle_pose(pose, d, tr, None)
+    EV.settle_pose(pose, d, tr, [])
     assert len(seen["red"][0]) == 2
+
+
+def test_robots_below_the_events_name_are_read(tmp_path, monkeypatch):
+    """Chesapeake: a box with the event's name at the top of both views, the stone between them, black under row 875. Only what lies under one of them is left out;
+    until 27 Dec 2026 everything below the name was."""
+    import types
+
+    m = _match(tmp_path, monkeypatch, L.COMPOSITES["large_low_views"])
+    hidden = EV.geometry(m)["hidden"]
+    assert hidden[0] == (206, 552, 1714, 609) and len(hidden) == 3
+    at = [(100, 580), (300, 580), (440, 725), (1240, 725), (1240, 840)]      # the second is the event's name itself
+    det = types.SimpleNamespace(fast=True, _detect_batch_fast=lambda b: [np.array([(x - 40, y - 540 - 25, x + 40, y - 540 + 25, .9, 0, x, y - 540 + 15) for x, y in at], np.float32)] * len(b))
+    ev = EV.EndViews(m, 0, 9, det, types.SimpleNamespace(add=lambda *a: None))
+    ev.add(0, np.zeros((1080, 1920, 3), np.uint8))
+    ev._flush()
+    assert [(r["view"], (r["x0"] + r["x1"]) / 2, (r["y0"] + r["y1"]) / 2) for r in ev.rows] == [("red", 100, 580), ("red", 440, 725), ("blue", 1240, 725), ("blue", 1240, 840)]
+    seen = {}
+    monkeypatch.setattr("frc_vision_scout.view_tags.settle", lambda pose, pts, *a: seen.update(pts) or pose)
+    d = pd.DataFrame([dict(frame=k, view="red", x0=400, y0=y - 80, x1=500, y1=y, bx=450, by=y - 10) for k, y in enumerate((590, 760, 875))])
+    EV.settle_pose({"red": dict(method="darkened", ok=True)}, d, pd.DataFrame([dict(frame=1, status="detected", x_m=1.0, y_m=1.0)]), hidden)
+    assert seen["red"][0].tolist() == [1]                                    # under the name, whole, cut off at the black

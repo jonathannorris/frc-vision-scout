@@ -281,6 +281,8 @@ def test_a_partners_number_in_the_crop_does_not_count():
     why = side_checks(sc, np.arange(3), d, S, items, teams, {"blue": c}, tr)
     assert why.tolist() == ["partner", "", ""]                # under the partner; beside it; no partner there
     assert [r["frame"] for r in end_reads(sc.assign(left_out=why), tr, 10.0)] == [10, 20]
+    vote = side_checks(sc.assign(margin=4.2), np.arange(3), d, S, items, teams, {"blue": c}, tr)
+    assert vote.tolist() == ["partner", "", ""]               # no read, but a vote for the name (identity_certainty.VOTE_LO)
     assert len(end_reads(sc, tr, 10.0)) == 3                  # the split layout has no such column: unchanged
 
 
@@ -296,6 +298,7 @@ def test_a_lone_read_against_the_name_or_one_under_the_mark_does_not_count():
     sc = d.assign(pred=[4, 4, 4, 5], margin=12.0, slot="B1", slot_team=5, assign="ok")
     why = side_checks(sc, np.arange(4), d, S, items, teams, {"blue": c}, _far_tracks(fr))
     assert why.tolist() == ["lone", "", "", ""]               # 4 on robot 5: alone; twice within 2 s; its own number
+    assert not any(side_checks(sc.assign(margin=4.2), np.arange(4), d, S, items, teams, {"blue": c}, _far_tracks(fr)))      # votes are weighed against each other, one alone is no harm
     x0, y0, x1, y1 = L.SIDE_VIEW_MARK
     d = _side_crops((0,), x0=float(x0) - 10)
     sc = d.assign(pred=5, margin=12.0, slot="B1", slot_team=5, assign="ok")
@@ -405,7 +408,7 @@ def test_end_views_without_a_card(monkeypatch):
     out = []
     for det in (Fast(), Plain()):
         ev = EV.EndViews.__new__(EV.EndViews)
-        ev.det, ev.geo, ev.network_s, ev.rows, ev.crops = det, {"split": (955, 965), "hidden": None, "rows": (540, 1080), "side": False}, 0.0, [], []
+        ev.det, ev.geo, ev.network_s, ev.rows, ev.crops = det, {"split": (955, 965), "hidden": [], "rows": (540, 1080), "side": False}, 0.0, [], []
         ev.buf_i, ev.buf_f = [(5, np.zeros((1080, 1920, 3), np.uint8))], [np.zeros((544, 1920, 3), np.uint8)]
         ev._flush()
         out.append(ev.rows)
