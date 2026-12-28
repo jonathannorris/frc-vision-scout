@@ -1,4 +1,7 @@
 """Alliance views inside the tracker (track_views.py, FRC_VIEWS_TRACKER; experiment 76)."""
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -216,6 +219,19 @@ def test_a_robot_cut_off_where_chesapeakes_views_end(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "camera_xy", lambda po: np.array([0.0, 0.0]))
     o = V.observations("m1", 0, 10, 0.0, {}, cut_sd=0.6, bottom_ray=True).set_index("frame")
     assert o.cut_bottom.to_dict() == {1: False, 2: True}
+
+
+def test_a_place_on_the_floor_comes_back_from_the_picture():
+    """2025's blue view, whose picture lies far below the lens's middle: OpenCV's own inverse of the lens put this place 21 cm off"""
+    import cv2
+
+    from frc_vision_scout import views as V
+
+    c = next(c for c in json.loads((Path(V.__file__).parent / "seasons/y2025/view_cameras.json").read_text())["cameras"] if c["match"] == "2025oncmp1_qm83" and c["view"] == "blue")
+    po = dict(K=[[c["focal_px"], 0, 478], [0, c["focal_px"], -145], [0, 0, 1]], dist=[c["k1"], c["k2"], 0, 0, 0], rvec=c["rvec"], tvec=c["tvec"])
+    xy = np.array([[2.25, 7.5], [4.0, 5.0], [6.0, 6.0]])
+    uv = cv2.projectPoints(np.c_[xy, np.full(3, .1)], np.array(po["rvec"]), np.array(po["tvec"]), np.array(po["K"]), np.array(po["dist"], float))[0].reshape(-1, 2)
+    assert np.abs(V.to_field(po, uv, .1) - xy).max() < 1e-3
 
 
 def test_event_cameras_borrow(tmp_path, monkeypatch):
