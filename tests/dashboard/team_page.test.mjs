@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { tabOf, askedEvent, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
+import { tabOf, askedEvent, firstEvent, standing, groupsOf, averageAt, matchNumbers, byStart, metasOf, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
 import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
@@ -60,9 +60,18 @@ test("a team's events: its matches in order, tracked ones with numbers and resul
   const evs = teamEvents(app, "9", { matches: {}, get: () => ({ fuel: 12, fuel_lo: 8, fuel_hi: 20, auto: 1, pass_own: null, dist_m: 10, dead_s: null }) });
   assert.deepEqual(evs.map((e) => [e.name, e.rows.length, e.games.length]), [["A", 3, 1], ["B", 0, 0]]);
   assert.deepEqual([evs[0].games[0].res, evs[0].games[0].score, evs[0].games[0].lo], ["lost", "10–20", 8]);
+  const twice = teamEvents(app, "9", { matches: { "2026a_qm1": { video_of_replayed_play: true } }, get: () => ({ fuel: 12 }) })[0].games[0];   // the numbers are the first play's, the result the replay's
+  assert.deepEqual([twice.fuel, twice.res, twice.score], [12, null, ""]);
   assert.deepEqual([playoffResult(evs[0], "9"), playoffResult(evs[1], "9")], ["Won the event", ""]);
   assert.equal(playoffResult(teamEvents(app, "1", null)[0], "1"), "Finalist");
   TBA.events = {};
+});
+
+test("a match file of a newer export with another team in the slot is not this team's", async () => {
+  const teams = { "2026a_qm71": "9", "2026a_qm72": "4" }, before = globalThis.fetch;
+  globalThis.fetch = async (url) => { const id = url.split("/")[2]; return teams[id] ? { ok: true, json: async () => ({ id, robots: { R1: { team: teams[id] } } }) } : { ok: false, status: 503 }; };
+  const got = await metasOf(["2026a_qm71", "2026a_qm72", "2026a_qm73"].map((id) => ({ id, slot: "R1" })), "9"); globalThis.fetch = before;
+  assert.deepEqual(got.map((m) => m && m.id), ["2026a_qm71", null, null]);
 });
 
 test("human player's throws no camera shows: counted for the team's own alliance only, no words without any", () => {

@@ -148,8 +148,8 @@ def bring(a, b: Box) -> None:
     (to / "SHA256").write_text(r.stdout)
     c = subprocess.run(["shasum", "-a", "256", "-c", "--quiet", "SHA256"], cwd=to, capture_output=True, text=True)
     n = len(r.stdout.splitlines())
-    if c.returncode or not n:
-        sys.exit(f"NOT the same: {(c.stdout + c.stderr)[:600]}")
+    if r.returncode or c.returncode or not n:         # a list that broke off compares only its first part
+        sys.exit(f"NOT the same: {(r.stderr + c.stdout + c.stderr)[:600]}")
     print(f"{n} files home and compared, {time.time() - t0:.0f} s")
 
 

@@ -7,9 +7,9 @@ score, and roughly how much fuel it scored.
 **[Website](https://frcscout.app)** · **[Download the data](https://frcscout.app/data)** · **[Trained models](https://huggingface.co/jonathannorris/frc-vision-scout)** · **[Training pictures](docs/training-data.md)** · **[Status and limits](docs/status.md)** · **[Help out](CONTRIBUTING.md)**
 
 <p align="center">
-  <a href="https://youtu.be/ow2CsRAUVME"><img src="docs/images/video-thumbnail.jpg" width="640" alt="Watch the video on YouTube: Match video to data. Left, robot 610 in a real broadcast with a box around it. Right, the same match as data, with every robot's path and the fuel"></a>
+  <a href="https://youtu.be/Covtbsz5g5w"><img src="docs/images/video-thumbnail.jpg" width="640" alt="Watch the video on YouTube: Match video to data. Left, robot 610 in a real broadcast with a box around it. Right, the same match as data, with every robot's path and the fuel"></a>
 </p>
-<p align="center"><a href="https://youtu.be/ow2CsRAUVME">▶ Watch the video (under 2 minutes)</a></p>
+<p align="center"><a href="https://youtu.be/Covtbsz5g5w">▶ Watch the video (under 2 minutes)</a></p>
 
 > [!WARNING]
 > **The numbers are estimates.** Fuel per robot comes with a low and a high, and some team numbers are wrong. Read the

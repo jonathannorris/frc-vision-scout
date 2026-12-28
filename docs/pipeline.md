@@ -50,7 +50,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 - **A new layout of this kind** is one line in `COMPOSITES` and one in `STRIPS` (the coloured strip beside the field picture that tells it from others). Its side
   views are read only when [`side_place`](#side-views-elsewhere-broadcastside_place-in-matchjson) says where they are.
 - **A broadcast that changes its layout during the match** is entered by hand: `"later": {"from_frame": ..., "field_dy": ..., "views": false}` in `broadcast`. `layout_change.py`
-  warns of it for every match whose camera is fitted anew ([seasons.md](seasons.md#a-new-season-step-by-step)).
+  warns of it for every match whose camera is fitted anew. A word in `broadcast` that the program does not know stops the match with its name ([seasons.md](seasons.md#a-new-season-step-by-step)).
 - **Videos of 1280 x 720** (Israel) are enlarged to 1920 x 1080 as they are opened (`video.open_video`), so everything after that sees one size.
 
 ### Interlaced pictures (`FRC_DEINTERLACE`, on by default since 23 Dec 2026)
@@ -60,7 +60,7 @@ striped, and a number on a moving bumper cannot be read. `interlace.py` finds th
 stage sees it (`video._iter_raw`, `video.read_frame`). It keeps the even rows as they are and replaces an odd row only where the picture is striped, so still things keep their full height.
 Other matches get their frames untouched, the same array. `FRC_DEINTERLACE=0` switches it off.
 
-- **How it is found:** the comb of the moving places (`view_balls.row_comb`) on 14 pairs of frames, once per match (3 s), kept in `data/work/<match>/interlace.json`. Over 1.0 is woven.
+- **How it is found:** the comb of the moving places (`view_balls.row_comb`) on 14 pairs of frames, once per match (3 s), kept in `data/work/<match>/interlace.json` with the rows measured (another layout: measured again). Over 1.0 is woven.
 - **Who has it** (one match of each of 21 events, experiment 101): Curie 1.5 to 2.1 in both parts; all others 0.54 or less, but for the field cameras of McMaster, Waterloo and Niagara,
   0.65 to 0.75. Those were woven and then scaled, so the rows no longer separate. ffmpeg's `idet` calls them interlaced too, but undoing it there (bwdif) changed nothing for the better:
   accepted reads 650 to 631 and 925 to 914, confirmed names 84.8 to 87.6 % and 88.9 to 89.3 %. They are left as they are.
@@ -450,6 +450,9 @@ the overlay stage from the last part of the video, as broadcast, five pictures a
 
 A screen counts only when it is fully shown, both columns add up to the big score, the line at the top names this match, its auto fuel is within 5 of the
 bar's and its total is not below the bar's. Otherwise the match stays as it is and `fuel_report.json` / `meta.json` `results_screen` say why.
+The Turkish screen (YAKIT, KULE, "Sıralama 11 / 51", "Maç 4") is read like the English one. One column may show the score 0 with fuel in its rows: a red card in
+the playoffs takes the score, not the fuel (2026tuhc_sf9m1); the other column still has to add up. At 2026tuhc 64 of 66 videos show the screen, and all 128
+alliance totals read from it are exactly the official count.
 
 The fuel stage adds what is missing in the 3 s after the end, where the attempts made before the buzzer should have counted by the usual delay, so the
 split between robots treats it like any other fuel. Nothing after the buzzer enters tracks, times or attempts; the page shows the addition in the closing
@@ -811,7 +814,7 @@ unchanged: a frame placed from a view is still `c` in `status`.
 |---|---|---|---|
 | `pos_state` | string | one character per frame, index = frame - `tracks_f0` (exactly as `status`) | `d` field detection, `v` seen in an alliance view only, `c` estimated, `-` no row. `d` and `-` are where `status` has them; `v` only where `status` has `c` |
 | `pos_view` | string | one character per `v` of `pos_state`, in frame order | `r` red alliance view, `b` blue alliance view |
-| `pos_vbox` | list of `[x0, y0, x1, y1]` | one entry per `v` of `pos_state`, in frame order | the robot's box in that view, integer video pixels of the 1920x1080 frame (the whole broadcast frame, not the field window) |
+| `pos_vbox` | list of `[x0, y0, x1, y1]` | one entry per `v` of `pos_state`, in frame order | the robot's box in that view, integer video pixels of the 1920x1080 frame (the whole broadcast frame, not the field window). Exports of Chesapeake from before 28 Dec 2026 have it 540 rows too low |
 
 So the box of frame `f` is `pos_vbox[k]` (view `pos_view[k]`), where `k` is the number of `v` characters in
 `pos_state` before index `f - tracks_f0`; the trim to the match window keeps the three in step
@@ -915,6 +918,10 @@ flowchart TD
   named robots are doubtful, whatever the rule says: their numbers stay out, those of their partners stay in. An
   absence wins over it, and it wins over `"played"`. First used at Asheville (2026ncash), where a robot can stand
   unseen on the far side of its own hub (qm21: a bumper corner in the same place all match).
+- A robot that stood out of sight for most of the match but drove in sight for a part of it is entered as `"doubtful"` with
+  `"hidden": true` and `"drove": true`: its track stays and the fuel is split as without the entry, only its own numbers are
+  left out. With `"hidden"` alone the track goes, and what the robot scored itself went to its partners (2026nhdur qm22:
+  1922's 27 fuel, 19 of them in auto, made 2523's 43 into 68). A word in the file that the tracker does not know is an error.
 - Each emptied slot carries a basis: `checked_list`, or in exports before 25 Dec 2026 also `rule` (detector only) and
   `rule_dq` (detector plus the official record), a short note for the page and the long reason with the shares and percentages.
 - An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no

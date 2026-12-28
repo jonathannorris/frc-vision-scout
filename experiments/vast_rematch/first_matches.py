@@ -46,6 +46,17 @@ def match_key(m: str) -> str:
     return m
 
 
+def keep_before(before: Path, **folders) -> None:
+    """The version before (its folders, by name) is kept once. It has its name only when it is whole: a copy that was cut off is made again, before anything is replaced."""
+    if before.exists():
+        return
+    part = before.with_name(f".{before.name}.part")
+    shutil.rmtree(part, ignore_errors=True)
+    for name, src in folders.items():
+        shutil.copytree(src, part / name, symlinks=True)
+    os.replace(part, before)
+
+
 def replace_folders(pairs: list) -> None:
     """[(new, old)]: every new folder is copied beside the old one first and only then takes its place, so that at any moment each match has a whole folder there or beside it
     (.<match>.old when this was cut off: it goes back, nothing is copied over it)."""
@@ -106,9 +117,7 @@ def again(root: Path, q: dict, entry: dict, m: str, base: Path | None = None, an
         return {**row, "result": "kept as it was: " + ("; ".join(bad) or f"exit {r.returncode}, see {t / 'log.txt'}"), "seconds": round(time.time() - t0)}
     row.update({f"{k}_after": v for k, v in grades(new / "frames.json").items()})
     row["no_photos"] = {True: "still", False: ""}[without_photos(t / "out" / m)]
-    before = root / "first" / "before" / run / m
-    if not before.exists():
-        shutil.copytree(old, before)
+    keep_before(root / "first" / "before" / run / m, **{".": old})
     replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)])      # each folder is replaced whole, the export last
     shutil.rmtree(t)
     return {**row, "result": "ok", "seconds": round(time.time() - t0)}

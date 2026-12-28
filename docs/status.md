@@ -62,11 +62,11 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 27 Dec 2026 the site has 4,064 matches, 1,325 teams and 44 official in-season events:
+As of 28 Dec 2026 the site has 4,375 matches, 1,470 teams and 48 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
-| Pinnacles (California) | 70 of 71 | Houston weights | two-way | 70 | 69 | 70 | 77 / 10 / 13% | 10.0% |
+| Pinnacles (California) | 70 of 71 | Houston weights | two-way | 70 | 69 | 70 | 77 / 10 / 13% | 9.8% |
 | Half Moon Bay (California) | 66 of 67 | Houston weights | two-way | 66 | 65 | 65 | 78 / 8 / 14% | 11.6% |
 | Central Valley (California) | 66 of 67 | Houston weights | two-way | 66 | 49 | 66 | 84 / 6 / 9% | 7.4% |
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
@@ -81,8 +81,12 @@ As of 27 Dec 2026 the site has 4,064 matches, 1,325 teams and 44 official in-sea
 | Mid-Atlantic District Championship (Mid-Atlantic) | 147 of 147 | Version 4 | two-way | 147 | none | none | 83 / 11 / 6% | 3.8% |
 | South Florida (Florida) | 94 of 94 | Houston weights | two-way | 94 | 94 | 94 | 95 / 1 / 4% | 3.3% |
 | Rocket City (Alabama) | 94 of 95 | Houston weights | two-way | 94 | 45 | 94 | 94 / 2 / 5% | 3.8% |
-| Green Country (Oklahoma) | 83 of 92 | Houston weights | two-way | 83 | 83 | 83 | 73 / 8 / 20% | 16.0% |
-| Apollo (Texas) | 99 of 105 | Version 4 | two-way | 99 | none | none | 78 / 10 / 12% | 9.4% |
+| Green Country (Oklahoma) | 83 of 92 | Houston weights | two-way | 83 | 83 | 83 | 73 / 8 / 19% | 15.9% |
+| New York Tech Valley (New York) | 93 of 95 | Houston weights | two-way | 93 | 93 | 93 | 82 / 7 / 11% | 8.0% |
+| Haliç (Türkiye) | 66 of 66 | Version 4 | two-way | 66 | none | none | 92 / 2 / 6% | 4.4% |
+| Avrasya (Türkiye) | 75 of 75 | Version 4 | two-way | 75 | none | none | 92 / 2 / 6% | 4.8% |
+| UNH (New England) | 77 of 90 | Version 4 | two-way | 77 | 75 | none | 85 / 5 / 10% | 7.9% |
+| Apollo (Texas) | 99 of 105 | Version 4 | two-way | 99 | none | none | 78 / 10 / 12% | 9.3% |
 | Aptiv (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 84 / 6 / 10% | 7.2% |
 | DTE Energy Foundation (Michigan) | 94 of 95 | Version 4 | two-way | 94 | none | none | 92 / 3 / 5% | 4.0% |
 | Consumers Energy (Michigan) | 93 of 95 | Version 4 | two-way | 93 | none | none | 92 / 4 / 5% | 3.7% |
@@ -101,19 +105,19 @@ As of 27 Dec 2026 the site has 4,064 matches, 1,325 teams and 44 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.2% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country and Houston championship. Read with the two-way bumper scoring: every event.
-  Fuel split by counted scoring attempts: every event but Indiana State Championship, Mid-Atlantic District Championship, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville and Cabarrus.
-- **Names:** over the 4,064 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
-  764 matches are flagged for a check of the names.
-- **Robots that did not play:** 212 in 199 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 209, by the owner 1). 41 more in 39 matches "may not have played" and are left out of averages.
-- **Not on the site:** 170 of 4,234 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 9 in Oklahoma, 7 in Michigan, 6 in Texas, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 1 in Alabama).
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Haliç, Avrasya, UNH, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley and Houston championship. Read with the two-way bumper scoring: every event.
+  Fuel split by counted scoring attempts: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Chesapeake District Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster, Windsor and Houston championship.
+- **Names:** over the 4,375 matches with grades 82 / 8 / 10% of named time is confirmed, probable and unknown.
+  852 matches are flagged for a check of the names.
+- **Robots that did not play:** 272 in 252 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 269, by the owner 1). 65 more in 63 matches "may not have played" and are left out of averages.
+- **Not on the site:** 185 of 4,560 official matches (57 in Houston, 48 in Ontario, 17 in California, 17 in Israel, 13 in New England, 9 in Oklahoma, 7 in Michigan, 6 in Texas, 2 in Utah, 2 in Indiana, 2 in Chesapeake, 2 in Florida, 2 in New York, 1 in Alabama).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
-  small number reader, Green Country with its successor of 27 Dec 2026, all other events with the large one.
+  small number reader, Green Country, New York Tech Valley, Haliç, Avrasya and UNH with its successor of 27 Dec 2026, all other events with the large one.
 
 ## Time and versions
 
@@ -124,7 +128,7 @@ As of 27 Dec 2026 the site has 4,064 matches, 1,325 teams and 44 official in-sea
 - **Time:** the target is one match length, about 160 s a match, and whole events are well under it. On 27 Dec 2026 the home PC (RX 9070 XT) took
   43 minutes for the 85 matches of the NE District UVM Event, 31 s a match. A Mac mini M4 with 16 GB took 5.7 minutes a match on six of them, one at a
   time ([docs/architecture.md](architecture.md#processing-time)). That event's broadcast has only the field camera. Most
-  events (33 of the 43 on the site) also show two alliance cameras; those are used too: the 78 matches of the
+  events (36 of the 48 on the site) also show two alliance cameras; those are used too: the 78 matches of the
   ONT District University of Waterloo Event took 70 minutes, 54 s a match. On the same five Waterloo matches, one after the other, the pipeline takes 54 s a match; on the morning
   of 23 Dec 2026, before our own number reader and the faster code, it took 178 s, so it is 3.3 times faster.
   Our own robot detector and photo matcher were in use before too, so this is not a comparison with and without our models.
@@ -137,6 +141,7 @@ What the re-match changed, in numbers, and what each part measured in its own te
 - **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
   broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
   robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
+  In qualification 36 11243 was mostly out of the main camera's sight, as two Claude agents judged, so its numbers are left out.
 - **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. Its human players get 4.2% of the fuel and 1.4% has no
   source, since the split was made again on the evening of 24 Dec 2026 (before 1.6% and 4.1%). The camera shows only part of red's throws,
   so red robots' autonomous fuel may be a little too high.
@@ -162,7 +167,7 @@ What the re-match changed, in numbers, and what each part measured in its own te
   edge. It does not hit all teams alike: 9084 is not seen 31% of the time, 5199, 9452, 4415 and 3647 26 to 27%, but 4201 and 3749 only 10 to 11%, so the fuel of the first
   group rests on less. 72% of the names are confirmed, the least in qualification 40 (49%). Claude agents read 50 numbers by eye, 44 of them in the side cameras, two agents each;
   no person confirmed them. Two short wrong names remain: in qualification 6 7415 is shown as 696 for three seconds, in 44 9452 briefly as 4322. That 1160
-  (qualification 43) and 2658 (46) were absent was judged by Claude agents; the first of three answers on 2658 differed. 3309 stood hidden behind the hub all through
+  (qualification 43), 2658 (46) and 1138 (40) were absent was judged by Claude agents; the first of three answers on 2658 differed. 3309 stood hidden behind the hub all through
   qualification 25, so its numbers are left out.
 - **Northern California State Championship:** 132 of 136 matches. Qualification 26 has no video, and in 63, 71 and 81 the camera view does not fit.
   Fuel per robot fits the official ratings well (correlation 0.95 over the qualification matches). 262 of 264 alliance totals are exactly the official ones; both alliances of
@@ -215,9 +220,39 @@ What the re-match changed, in numbers, and what each part measured in its own te
   near side of the field, about a quarter of the floor, behind the picture of the two side cameras. So red robots are out of sight 21% of the time and blue
   robots 24%, and more names than usual stay open: 73% are confirmed and 20% unknown. Qualifications 1 to 5 and 8 to 10 are left out, because their
   picture hides about half of the floor, and playoff 3, whose camera stood in a different place. All 166 alliance totals are exactly the official ones, and fuel per robot
-  fits the official ratings (correlation 0.94 over the qualification matches). Three blue robots were never seen: 10626 (qualification 36), 3465 (48) and 9007 (62). They may
-  have stood on the hidden part of the floor all match, so they are given as "may not have played", not as absent. 1832 stood still behind the hub for the whole of
-  qualification 42, so its numbers are left out. This was judged by Claude agents; no person confirmed it.
+  fits the official ratings (correlation 0.94 over the qualification matches). 1775 did not play in qualification 34. Three blue robots were never seen: 10626 (qualification 36),
+  3465 (48) and 9007 (62). They may have stood on the hidden part of the floor all match, so they are given as "may not have played", not as absent. 1832 stood still behind the hub
+  for the whole of qualification 42, and 1561 behind the red hub for most of 35, so their numbers are left out. This was judged by Claude agents; no person confirmed it.
+- **New York Tech Valley** (New York): 93 of 95 matches, the first event from New York. There is no video of qualification 28, and the one of playoff 1 does
+  not show the whole match. 82% of the names are confirmed. All 186 alliance totals are exactly the official ones, and fuel per robot fits the official ratings
+  (correlation 0.96 over the qualification matches). People standing along the near side hide part of the field, and the picture cuts off its near corners: red robots
+  are out of sight 14% of the time, blue robots 16%. In qualifications 6, 7 and 13 the video shows another picture during the first 5.7 to 6.8 seconds, so what
+  the robots did then is given as not known, not as 0. In five matches one robot did not play: 7903 (qualifications 1 and 11), 10202 (20), 10714 (39) and 229 (45).
+  In two others one stood hidden all match, 424 (16) and 7903 (57), so their numbers are left out. This was judged by two Claude agents each; no person confirmed it.
+- **Haliç Regional** (Türkiye): all 66 matches, the first event from Türkiye. 93% of the names are confirmed. 129 of 132 alliance totals are exactly the official
+  ones; the videos of qualifications 1 and 36 do not show the results screen, so fuel that counted after the buzzer is missing there. Fuel per robot fits the
+  official ratings (correlation 0.95 over the qualification matches). Red robots are out of sight 6% of the time, blue robots 7%. The two side views look down on
+  half of the field each; the software cannot use them yet, so scoring attempts are not counted. In 17 matches one or two robots did not play, 19 in all. In
+  two others one stood out of the main camera's sight for most of the match, 10549 (4) and 10243 (22), so their numbers are left out. This was judged by Claude
+  agents; no person confirmed it.
+- **Nine matches corrected** on 28 Dec 2026: in eight a robot drove for only part of the match and was out of the main camera's sight for most of the rest, so its
+  numbers are left out, and its fuel is not given to its partners: 2373 (Green Country, playoff 10), 4976 (provincials, Science Division, 45), 8089 (Durham, 18),
+  971 (Central Valley, 21), 10518 (Apollo, 11), 3543 (North Bay, playoff 13), 10243 (Haliç, 22) and 1561 (Green Country, 35). Claude agents judged this; no person confirmed it. In Israel's qualification 57 the final score was read as 0 : 0 after the bar was set back; it is 424 : 567.
+- **Avrasya Regional** (Türkiye): all 75 matches. 92% of the names are confirmed. 148 of 150 alliance totals are exactly the official ones; the video of playoff
+  13 does not show the results screen, so fuel that counted after the buzzer is missing there. Fuel per robot fits the official ratings (correlation 0.99 over
+  the qualification matches). Red robots are out of sight 6% of the time, blue robots 7%. Scoring attempts are not counted. In 21 matches one or two robots did
+  not play, 26 in all; in qualification 11 red had one robot, and 22 of its alliance's 33 fuel could not be given to anybody. In four others one stood out of the
+  main camera's sight for most of the match, 7758 (9), 7035 (13), 8784 (31) and 11404 (37), so their numbers are left out. This was judged by Claude agents; no
+  person confirmed it.
+- **NE District UNH Event** (New England): 77 of 90 matches, the first event from New England. Ten matches have no
+  video. Three others are left out: the broadcast of qualifications 35 and 37 has another screen, without the two alliance views, for which the camera was not measured,
+  and 37 also misses 42 seconds of the match; of 47 our video shows only the first try, which did not count. 85% of the names are confirmed.
+  150 of 154 alliance totals are exactly the official ones; the videos of qualifications 26 and 71 do not show the results screen, so fuel that counted after the
+  buzzer is missing there, and about 32 seconds of qualification 26 are missing from its video. Fuel per robot fits the official ratings (correlation 0.95 over the
+  qualification matches). People at the near rail hide part of the field: red robots are out of sight 9% of the time, blue robots 20%. Scoring attempts are not
+  counted. In 5 matches one robot did not play. In four others one stood out of the main camera's sight for much of the match, 1922 (22), 811 (45), 509 (60) and
+  1350 (74), so their numbers are left out. Some bumpers are hard to tell by colour: 69's blue is nearly black, 9055 has a red mechanism, and 8046 has a blue-green
+  body; in qualification 1 its colour was corrected by hand. This was judged by Claude agents; no person confirmed it.
 - **Apollo** (a division of the Texas District Championship): the first event from Texas. Qualifications 60 and 88 are left out. In qualification 6 the
   main camera was black for the first 44 seconds, so what its robots did then is given as not known, not as 0. The
   numbers on the bumpers are small and blurred there, so more names than usual stay open: 78% are confirmed and 12% unknown. Of 40 confirmed stretches drawn by
@@ -225,7 +260,8 @@ What the re-match changed, in numbers, and what each part measured in its own te
   counted; fuel per robot fits the official ratings (correlation 0.94 over the qualification matches). In playoffs 10 and 12 the broadcast changed to another cut of
   the field picture for part of the match; those frames were laid back onto the usual picture before the match was measured. From qualification 37 on the camera
   stood a little differently, so heights are not to be trusted there. In qualification 18 only 76 of blue's 132 fuel is given to a robot, because the scorer
-  was hidden in the near corner or stood close to another robot. That 4192 (qualification 24) and 8177 (8) were absent was judged by two Claude agents each; no person confirmed it.
+  was hidden in the near corner or stood close to another robot. That 4192 (qualification 24), 8177 (8) and 7616 (45) were absent was judged by two Claude agents each; no person confirmed it.
+  2714 tipped over about 11 seconds into qualification 66 and lay on its side to the end, so its numbers are left out.
 - **Aptiv** (a division of Michigan's state championship): 93 of 95 matches. Qualification 34 and playoff 9 are left out. 84% of the names are confirmed. All 186
   alliance totals are exactly the official ones; fuel per robot fits the official ratings (correlation 0.95 over the qualification matches). One camera, so no
   scoring attempts are counted. Part of the field lies outside the picture, 8% of robot time. The blue end of the field is seen worse than the red one: five teams

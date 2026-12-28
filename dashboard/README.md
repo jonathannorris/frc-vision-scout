@@ -287,6 +287,11 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
     robot with no measured position in the match dimmed (still selectable), then ✕ (clear). One row on a 375 px phone (two at most:
     the red three, then the blue three). Each button's small shape (the 2D map's marker key) shows only with the 2D
     map: `js/field3d.js` sets `.f3d` on `#robotPick` while the 3D view is shown.
+- **Broadcast looks from the video's side of the field** (27 Dec 2026), and so do the wide Overview, Follow robot and the light; the
+  replay's own score bar (full screen) has the alliances in the video's order. At 26 of 45 events the video has red on the right.
+  `redOnRight` in `sitedata.js` reads it from the tracks (x along the field against u in the picture), with too few points
+  from `meta.broadcast.bar_swap`, else red on the left. Top-down, the tall Overview, the views behind the walls and the page's
+  2D map and score strip do not turn. Tests: `tests/dashboard/replay_side.test.mjs`, and `?run=side` on the replay's test page.
 - Kept from the replay: drag to turn (on a touch screen embedded in the page, sideways; a vertical one-finger swipe
   scrolls the page; one-finger orbit in full screen), pinch or ctrl + scroll to zoom, the camera menu, team chips (full screen only; select, follow),
   labels, its **About** panel (what is measured, inferred and simulated; the balls are simulated and the software does
@@ -323,16 +328,16 @@ file and leaves other files in the folder alone.
 Season robot types (a designed export, never by hand):
 
 ```sh
-python3 experiments/replay3d/build_data.py --team-types <any match id>   # optional: rescan all matches (~15 s)
+python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 4,375)
 uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
 `src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
-`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (49 kB, 698 teams on 22 Dec 2026) with a temporary file and a
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (103 kB, 1,470 teams on 28 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
-unchanged source keeps its version and URL.
+unchanged source keeps its version and URL. Run both after every added event: a team without an entry is drawn tall.
 
 Security policy: `server.py` allows exactly one more script, `https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`
 (the file, not the host); everything else is as before (style-src keeps `'unsafe-inline'`, which the replay's
@@ -388,9 +393,7 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 - `season.json` and `season_matches.json` (the list pages' aggregates) are rebuilt by the exporter every time it
   writes `index.json`. To rebuild them alone: `uv run python -m frc_vision_scout.dashboard_season` (`--check` prints the
   summary and writes nothing). Their versions in `index.json` change only at the next export (or `write_index()`):
-  until then the page uses the old `?v=` (harmless locally, where `server.py` ignores it; on a host that caches by
-  URL, re-export before publishing), and asks for `season_matches.json` without a version while `index.json` has no
-  `season_matches` entry.
+  until then the page shows none of their numbers, as it takes only the version the index names (`ofIndex` in `js/home.js`).
 - `server.py` is standard-library only (Python >= 3.9), listens on 127.0.0.1 only, `--port N` to change the
   port. `.claude/launch.json` (project folder) has a `frc-dashboard` entry for the same command.
 - YouTube mode works in any current browser, phones included. The local file (AV1 WebM) needs
@@ -840,6 +843,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 - Data URLs: `js/data.js` asks for match and event files as `...json?v=<export time>` (from `index.json`), so the
   hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query. The bucket keeps only the newest export, so a page opened before an
   update could get the two files of a match from two exports: `matchFiles` compares them (`sameExport`: paths and fuel totals) and asks again.
+  The same goes for `season.json` and `season_matches.json`, whose numbers are found by slot: of another version than the open page's index they are
+  not used (`ofIndex`), and the page has no such numbers until it is loaded again. A team's page leaves out a `meta.json` that has another team in the slot.
   `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
   for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
   the file's content (not a time), so an unchanged aggregate keeps its URL. Without that entry the page has no season

@@ -1,11 +1,11 @@
 // The Compare page: /compare/610/1114, the red side / the blue side, up to three teams each split by commas; the second part may be
 // left out, and "-" is an empty red side. Every number is the team page's own (season.json, teampage.js, eventcharts.js, teamsummary.js):
 // nothing is worked out a second time here, only drawn side by side on one scale.
-import { esc, toFt, loadMeta } from "./data.js";
+import { esc, toFt } from "./data.js";
 import { nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, plural } from "./home.js";
 import { niceMax } from "./eventcharts.js";
-import { teamEvents, defenceCount, defendedCount, firstEvent, autosOf, byStart, num } from "./teampage.js";
+import { teamEvents, defenceCount, defendedCount, firstEvent, autosOf, metasOf, byStart, num } from "./teampage.js";
 import { notShown } from "./autoview.js";
 import { eventWords } from "./teamsummary.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
@@ -188,7 +188,7 @@ export class CompareView {
       const el = [...document.querySelectorAll("#cpStarts [data-start]")].find((x) => x.dataset.start === f.team), has = f.evs.filter((e) => e.games.length);
       if (!el) return;
       if (!has.length) { el.textContent = "Not known: no tracked autos."; continue; }
-      const ek = firstEvent(has), ev = has.find((e) => e.ek === ek), metas = await Promise.all(ev.games.map((g) => loadMeta(g.id).catch(() => null)));
+      const ek = firstEvent(has), ev = has.find((e) => e.ek === ek), metas = await metasOf(ev.games, f.team);
       if (!el.isConnected) return; // another page, or other teams
       const autos = autosOf(ev.games, metas);
       el.innerHTML = eventWords(f.team, `At ${esc(ev.name)}`, this.app.field, { starts: byStart(autos), autos: autos.filter((a) => !notShown(a.r)).length, heat: { matches: 0 } }) || `Not known: too few autos seen at ${esc(ev.name)}.`;

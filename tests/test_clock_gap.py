@@ -47,6 +47,18 @@ def test_an_auto_that_ran_long_is_no_gap(held):
     assert CG.find(pd.Series(v), {k: x + n if x > MS else x for k, x in ev.items()}, F) == []
 
 
+@pytest.mark.parametrize("zero", [0, 3, 30, 80])
+def test_the_pause_after_auto_is_no_gap_and_hides_none(zero):
+    """0:00 stands for `zero` frames before 2:20 comes. A whole match has no gap however long that takes; one that lacks auto from 0:12 on has it at 0:00 or 2:20."""
+    t, ev = _clock()
+    v = t.to_numpy().copy()
+    v[ev["auto_end"] + zero:ev["teleop_start"]] = 140
+    assert CG.find(pd.Series(v), ev, F) == []
+    a, b = MS + 241, ev["auto_end"]
+    g = CG.find(pd.Series(np.r_[v[:a], v[b:]]), {k: x - (b - a) if x >= b else x for k, x in ev.items()}, F)
+    assert [x["frame"] for x in g] == [a] and g[0]["clock"][0] == 12 and g[0]["missing_s"] == pytest.approx((b - a) / F, abs=1)
+
+
 def test_a_gap_over_the_end_of_auto_is_found():
     a, b = MS + 400, TS + 300                               # from 0:07 to 2:10
     t, ev = _clock((a, b))

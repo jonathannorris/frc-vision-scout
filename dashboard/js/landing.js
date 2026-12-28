@@ -9,6 +9,9 @@
 import { eventLine, findEvents, groupLines, searchEvent } from "./eventnames.js";
 import { seasonPictures } from "./seasonnumbers.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
+import { film } from "./film.js";
+
+film(document);
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting

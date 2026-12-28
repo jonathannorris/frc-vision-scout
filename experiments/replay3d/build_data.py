@@ -4,7 +4,7 @@
     python3 experiments/replay3d/build_data.py 2026onwat_qm27            # one match
     python3 experiments/replay3d/build_data.py 2026onwat_qm27 2026onwel_qm24 --check
     python3 experiments/replay3d/build_data.py --all                      # every match in data/dashboard
-    python3 experiments/replay3d/build_data.py --team-types 2026onwat_qm27  # rescan robot types first (~15 s)
+    python3 experiments/replay3d/build_data.py --team-types            # rescan robot types (2 min for 4,375 matches)
 
 Reads (read-only):  data/dashboard/<match>/frames.json, meta.json and data/dashboard/field.json
 Writes:             experiments/replay3d/data/<match>.json, data/field.json, data/index.json,
@@ -15,8 +15,8 @@ a stretch of the measured track that enters a TRENCH footprint from one side (al
 in the lane under the arm (robot centre within LANE_M of the guardrail) and leaves on the other side, with at least
 DET_MIN of the frames around it detected rather than coasted (a coasted track is a straight line and can cut through
 anything). A team is "low" (fits under the 22.25 in arm) when it has such passes in at least LOW_MIN_MATCHES matches
-and in at least LOW_MIN_SHARE of its tracked matches; otherwise "tall". The gap in the data sits between 14% and 7%
-of matches; a tall team's occasional pass is most likely a tracking error or a wrong team label and is only counted.
+and in at least LOW_MIN_SHARE of its tracked matches; otherwise "tall". On 28 Dec 2026 (1,470
+teams) only 7 low teams were under 20% of matches, and 263 of 292 tall teams had no pass; a tall team's occasional pass is most likely a tracking error or a wrong team label and is only counted.
 
 Standard library only. Positions stay in field metres (WPILib blue-origin frame, see field_geometry.py),
 written as centimetre integers; the per-frame robot tracks are delta-encoded.
@@ -53,6 +53,21 @@ DET_MIN = 0.6            # share of detected frames in the crossing +-5 frames
 LOW_MIN_MATCHES = 2
 LOW_MIN_SHARE = 0.10
 TYPES_FILE = OUT / "team_types.json"
+
+
+def red_on_right(frames: dict, meta: dict) -> bool:
+    """Whether the video shows red on its right: js/sitedata.js redOnRight, the same rule and the same numbers."""
+    pts = [(x, u) for t in (frames.get("tracks") or {}).values()
+           for x, u in list(zip(t.get("x") or [], t.get("u") or []))[::5] if x is not None and u is not None]
+    n = len(pts)
+    if n >= 200:
+        sx, su = sum(x for x, _ in pts), sum(u for _, u in pts)
+        vx, vu = n * sum(x * x for x, _ in pts) - sx * sx, n * sum(u * u for _, u in pts) - su * su
+        if vx > 0 and vu > 0:
+            r = (n * sum(x * u for x, u in pts) - sx * su) / math.sqrt(vx * vu)
+            if abs(r) >= 0.5:
+                return r > 0
+    return (meta.get("broadcast") or {}).get("bar_swap") is True
 
 
 def trench_passes(field: dict, x: list, y: list, st: str, a: int, b: int) -> list[tuple]:
@@ -187,6 +202,9 @@ def build(match: str, types: dict | None = None) -> dict:
     # replay shows the match's final values from that last frame on. Only added when the site has it (as sitedata.js)
     if me.get("match_window"):
         out["match_window"] = me["match_window"]
+    # the side the video is filmed from (only written when red is on the right)
+    if red_on_right(fr, me):
+        out["red_right"] = True
     tba = me.get("tba") or {}
     off = {}
     for al in ("red", "blue"):

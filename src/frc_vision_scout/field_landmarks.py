@@ -170,6 +170,7 @@ def trace_line(img, mode, samples, hint, half, min_contrast):
 
 
 def build(match_id: str):
+    (work_dir(match_id, "field") / "reference_from.json").unlink(missing_ok=True)      # these pictures are of the whole video: build_auto makes its own
     frames, med, pre = build_reference(match_id)
     imgs = {"median": med, "prematch": pre}
     tags = detect_tags(frames)
@@ -527,9 +528,9 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
         if ev.get("match_end") is not None:
             stop = int(ev["match_end"])
     now = json.loads(json.dumps(_reference_from(match_id, start, stop)))
-    was = json.loads(from_path.read_text()) if from_path.exists() else None      # none: from before 27 Dec 2026, taken as it is
+    was = json.loads(from_path.read_text()) if from_path.exists() else None      # none: from before 27 Dec 2026 or from build(), made again
     if reuse_reference and tags_path.exists() and (od / "reference_field.png").exists() \
-            and (od / "reference_prematch.png").exists() and (was is None or now is None or was == now):
+            and (od / "reference_prematch.png").exists() and (now is None or was == now):
         med, pre = cv2.imread(str(od / "reference_field.png")), cv2.imread(str(od / "reference_prematch.png"))
         tags = {int(k): v for k, v in json.loads(tags_path.read_text()).items()}
     else:   # one streamed pass (every 30th frame, field view only); the samples are not kept on disk.

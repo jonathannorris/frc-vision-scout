@@ -46,6 +46,8 @@ candidate alliances made by Claude agents, not a person), first match wins:
            "checked_hidden"); the export calls it doubtful and hidden, never absent, so it is no no-show. Beside a team
            listed as absent both go, each with its own basis ("absent_teams"). A team listed as doubtful beside one
            listed as absent stays doubtful ("doubt").
+  drove    beside "hidden": the robot drove in sight for a part of the match. Its track stays and the fuel is split as
+           without the entry, so its partners do not get what it scored; only its own numbers are left out.
 The rule alone never makes a team absent (since 25 Dec 2026; before, an unseen team was, with basis "rule", and a
 disqualified one with weaker signs, basis "rule_dq"): two robots of 2026 that the software never saw stood on the field,
 hidden behind the hub all match (2026incmp qm21 3176, 2026cascmp qm25 3309), and a robot on the field can be disqualified
@@ -67,6 +69,8 @@ MIN_GE2 = 0.30      # two robots must be seen clearly (else it may be the camera
 MAX_SHARE = 0.35    # flag: an unread chain detected in fewer than this share of frames
 EMPTY_MAX_SHARE = 0.30   # "unseen": the unread team's chain detected in fewer than this share
 LIST_FILE = "no_show_checks.json"
+LISTS = {"absent": set(), "played": set(), "doubtful": {"hidden", "drove"}}      # the lists of that file, and the words only their own entries know (true or false)
+WORDS = {"team", "alliance", "checked_by", "date", "method", "confirmation", "page_note", "note"}      # what every entry may say
 MAX_LISTED = 2      # robots of one alliance the checked list may drop
 ABSENT_STATUS = "absent"
 HIDDEN = "checked_hidden"      # basis of a robot that stood on the field out of sight: like an absent one it gets no track and no fuel, but it played
@@ -123,6 +127,28 @@ def disqualified(info: dict, cache_dir: Path) -> dict:
     return out
 
 
+def _entries(path: Path, name: str) -> list[dict]:
+    """One list of no_show_checks.json; [] when there is no file. A word this module does not know is an error, in any list of the file: an entry with
+    "droev" would otherwise count as one without it, and the robot's fuel would go to its partners."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return []
+    if odd := sorted(k for k in d if k not in LISTS and not k.startswith("_")):
+        raise ValueError(f"{path}: unknown list {', '.join(odd)}; it knows {', '.join(LISTS)}")
+    for k, own in LISTS.items():
+        for e in d.get(k, []):
+            if not isinstance(e, dict):
+                continue
+            if odd := sorted(set(e) - WORDS - own):
+                raise ValueError(f"{path}: unknown word {', '.join(odd)} in the {k} entry of {e.get('team') or e.get('alliance')}")
+            if odd := sorted(w for w in own & set(e) if not isinstance(e[w], bool)):
+                raise ValueError(f"{path}: {', '.join(odd)} of team {e.get('team')} must be true or false")
+            if e.get("drove") and not e.get("hidden"):
+                raise ValueError(f"{path}: \"drove\" of team {e.get('team')} says something only beside \"hidden\"")
+    return [e for e in d.get(name, []) if isinstance(e, dict)]
+
+
 def checked_list(path: Path) -> dict:
     """{team: entry} from data/out/<match>/no_show_checks.json; {} when there is no file. Format (same labelling
     style as the hand reads: who entered it, when, from what):
@@ -131,11 +157,7 @@ def checked_list(path: Path) -> dict:
         "confirmation": "not confirmed by a person",       # optional; this is the default
         "page_note": "...",                                # optional; replaces the short sentence on the page
         "note": "what was seen"}]}"""
-    try:
-        d = json.loads(Path(path).read_text())
-    except FileNotFoundError:
-        return {}
-    return {int(e["team"]): e for e in d.get("absent", []) if isinstance(e, dict) and e.get("team") is not None}
+    return {int(e["team"]): e for e in _entries(path, "absent") if e.get("team") is not None}
 
 
 def checked_played(path: Path) -> dict:
@@ -144,26 +166,18 @@ def checked_played(path: Path) -> dict:
     (labelled like the absent entries): {"alliance": "blue", "checked_by": "a Claude agent", "date": "14 Dec 2026",
     "method": "six full-size video stills with the tracked boxes drawn", "confirmation": "not confirmed by a person",
     "note": "what was seen"}."""
-    try:
-        d = json.loads(Path(path).read_text())
-    except FileNotFoundError:
-        return {}
-    return {str(e["alliance"]): e for e in d.get("played", []) if isinstance(e, dict)
-            and str(e.get("alliance")) in ("red", "blue")}
+    return {str(e["alliance"]): e for e in _entries(path, "played") if str(e.get("alliance")) in ("red", "blue")}
 
 
 def checked_doubtful(path: Path) -> dict:
     """{alliance: [entry, ...]} from the "doubtful" part of no_show_checks.json: teams a look at the video could not settle.
     Entries as in "absent" (team, alliance, checked_by, date, method, confirmation, page_note, note), and "hidden": true for a robot that stood on
     the field where the camera hardly sees it all match: its track would wander over the field, so it gets none, and its alliance is stitched with the
-    other two (basis HIDDEN). The export says "on the field, but out of sight" (dashboard_export.hidden_slots); it is no no-show."""
-    try:
-        d = json.loads(Path(path).read_text())
-    except FileNotFoundError:
-        return {}
+    other two (basis HIDDEN). With "drove": true as well, for one that drove in sight before or after it stood there, the track stays and only the
+    numbers are left out: without it what the robot scored itself went to its partners. The export says "on the field, but out of sight" (dashboard_export.hidden_slots); it is no no-show."""
     out: dict = {}
-    for e in d.get("doubtful", []):
-        if isinstance(e, dict) and e.get("team") is not None and str(e.get("alliance")) in ("red", "blue"):
+    for e in _entries(path, "doubtful"):
+        if e.get("team") is not None and str(e.get("alliance")) in ("red", "blue"):
             out.setdefault(str(e["alliance"]), []).append(e)
     return out
 
@@ -229,6 +243,7 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
         out_of_sight = {int(e["team"]): e for e in unsure.get(al, [])}      # on the field, no camera to follow it
         if not all(e.get("hidden") is True for e in out_of_sight.values()):      # beside a team nobody could settle: flagged as before
             out_of_sight = {}
+        out_of_sight = {t: e for t, e in out_of_sight.items() if e.get("drove") is not True}      # one that drove keeps its track: flagged, its numbers withheld
         al_listed = [int(t) for t in teams[al] if int(t) in listed]
         al_listed += [int(t) for t in teams[al] if int(t) in out_of_sight and int(t) not in listed]
         ev = {"ge3": p["ge3"], "ge2": p["ge2"], "teams_without_reads": unread,
@@ -268,11 +283,13 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
         al_unsure = [e for e in unsure.get(al, []) if int(e["team"]) in {int(t) for t in teams[al]} - set(al_listed)]
         before = r
         if al_unsure:
+            drove = all(e.get("drove") is True for e in al_unsure)
             dt, e, rule = sorted({int(e["team"]) for e in al_unsure}), al_unsure[0], r["cleared"]["rule_alone"] if "cleared" in r else r["decision"]
             r = {"decision": "flag", "absent_team": None, "basis": "checked_doubtful", "evidence": ev, "doubtful_teams": dt,
-                 "note": e.get("page_note") or (f"May not have played: a look at the video could not settle it (checked by "
+                 "note": e.get("page_note") or ("On the field, but out of the camera's sight for most of the match. Its numbers are left out." if drove else
+                                                f"May not have played: a look at the video could not settle it (checked by "
                                                 f"{e.get('checked_by') or 'a Claude agent'}). Its numbers are left out."),
-                 "reason": (f"possible_no_show: {', '.join(map(str, dt))} listed as doubtful in {LIST_FILE} (checked by "
+                 "reason": (f"possible_no_show: {', '.join(map(str, dt))} listed as {'on the field, driving but mostly out of sight,' if drove else 'doubtful'} in {LIST_FILE} (checked by "
                             f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, {e.get('date') or 'no date'}; "
                             f"{e.get('confirmation') or 'not confirmed by a person'}{'; ' + e['note'] if e.get('note') else ''}); "
                             f"the rule alone gives '{rule}'")}

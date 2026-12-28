@@ -91,14 +91,30 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    Without `--from-dir` it copies only from the ssh host named by `FVS_PC`, read-only, and wakes the PC with the script `FVS_PC_WAKE` if needed.
    `--no-copy` rebuilds event files and index from folders already on the Mac; `--no-statbotics` skips ratings.
 
-7. **Passes and dead time.** The site's pass and dead-time columns come from analyses kept outside the repository
+7. **Robot sizes for the 3D replay.** A team without an entry is drawn tall, so work the sizes out again after every added
+   event, once its folders are in `data/dashboard`:
+
+   ```sh
+   python3 experiments/replay3d/build_data.py --team-types         # all matches, 2 minutes for 4,375
+   .venv/bin/python -m frc_vision_scout.dashboard_replay3d         # writes replay3d/team_types.json, rebuilds the index
+   ```
+
+   The number of teams it prints must be the number on the site (`python3 hosting/site_counts.py`).
+
+   **Until the main session says otherwise (28 Dec 2026), take only `replay3d/team_types.json` and its version in `index.json`
+   from that run.** Run from `main`, the second command also rebuilds `season.json` and `season_matches.json`, with dead-time and
+   defence rules that are not live yet; `add_event.py` rebuilds them the same way. The season index is built with the code of `14131d0`
+   until those rules go live together. So add `--no-index` here, then build the index with that code: it picks up the new
+   sizes. Before publishing, the season files must hold no change you did not expect.
+
+8. **Passes and dead time.** The site's pass and dead-time columns come from analyses kept outside the repository
    (`dashboard_extras.py` reads their outputs from `data/work/`). Until they are re-run for the new event and
    `uv run python -m frc_vision_scout.dashboard_extras build --force` is run, the event's teams show a dash there. Say
    so in the report rather than filling the gap.
 
-8. **Publish** with the `publish-site` skill (dry run first).
+9. **Publish** with the `publish-site` skill (dry run first).
 
-9. **Docs.** Change or add the event's row in `docs/site_versions.json`, run `python3 hosting/site_counts.py --write`, add a run
+10. **Docs.** Change or add the event's row in `docs/site_versions.json`, run `python3 hosting/site_counts.py --write`, add a run
    entry (the `report-results` skill), and refresh the homepage (`docs/keeping-docs-current.md`, "An event"). In the queue, set the event to `"new"` under `site` in
    `queue_page.json`.
 

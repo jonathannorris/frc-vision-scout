@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import NamedTuple
 
 import numpy as np
@@ -200,10 +200,11 @@ class Spec:
                 **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {}),
                 **({"views_rows": list(self.views_rows)} if self.views_rows else {}),
                 **({"side_place": self.side_place.as_dict()} if self.side_place else {}),
-                **({"later": dict(zip(("from_frame", "field_dy", "views"), self.later))} if self.later else {})}
+                **({"later": dict(zip(LATER_KEYS, self.later))} if self.later else {})}
 
 
 STANDARD = Spec()
+KEYS, LATER_KEYS, SIDE_KEYS = tuple(f.name for f in fields(Spec)), ("from_frame", "field_dy", "views"), ("rows", "centre", "swap", "name_box")
 
 
 def spec_from(d: dict | None) -> Spec:
@@ -211,6 +212,9 @@ def spec_from(d: dict | None) -> Spec:
     the split layout (field_y0 0): a full-frame camera has no hub close-ups."""
     if not d:
         return STANDARD
+    for name, given, known in (("broadcast", d, KEYS), ("broadcast.later", d.get("later") or {}, LATER_KEYS), ("broadcast.side_place", d.get("side_place") or {}, SIDE_KEYS)):
+        if odd := sorted(set(given) - set(known)):
+            raise ValueError(f"{name} {', '.join(map(repr, odd))}: expected {', '.join(known)}")
     y0 = int(d.get("field_y0", 0) or 0)
     bar = str(d.get("bar", "small") or "small")
     if bar not in BAR_STYLES:
@@ -255,7 +259,7 @@ END_VIEW_ROWS = (540, 1080)     # the rows of the split layout that hold its two
 
 def as_before(frame: np.ndarray, idx: int, spec: Spec) -> np.ndarray:
     """A frame of a broadcast that changes during the match (spec.later), as it was before: the field picture back in its rows, and black where
-    the alliance views were when other cameras are shown there. In 2025 every match looked at shows the cages there for its last 20 seconds, and
+    the views were when other cameras are shown there. In 2025 every match looked at shows the cages there for its last 20 seconds, and
     half of the Technology Division's have the field picture 90 rows higher. Without the field moved back every position is wrong from then on."""
     if spec.later is None or idx < spec.later[0]:
         return frame
@@ -265,8 +269,12 @@ def as_before(frame: np.ndarray, idx: int, spec: Spec) -> np.ndarray:
         a, b = max(0, y0 - dy), min(len(frame), y1 - dy)
         out[y0:y1] = 0
         out[a + dy:b + dy] = frame[a:b]
+        if rows := BAR_ROWS[spec.bar]:                   # the bar did not move with the picture: it came along where it covers it now
+            out[max(rows[0] + dy, y0):min(rows[1] + dy, y1)] = 0
     if not views:
-        out[spec.views_y0 or END_VIEW_ROWS[0]:] = 0
+        pl = side_place(spec)
+        a, b = spec.views_rows or ((pl.top, pl.bottom) if pl else (spec.views_y0 or END_VIEW_ROWS[0], END_VIEW_ROWS[1]) if spec.end_views else (0, 0))
+        out[a:b] = 0
     return out
 
 
@@ -280,6 +288,15 @@ def _views_in_place(out: np.ndarray, frame: np.ndarray, spec: Spec) -> None:
     out[FIELD_ROWS:FIELD_ROWS + b - a] = frame[a:b]
     for x0, y0, x1, y1 in over_views(spec):
         out[y0:y1, x0:x1] = 0
+
+
+def view_box_as_broadcast(box, spec: Spec) -> list[float]:
+    """A box in an alliance or side view, x0, y0, x1, y1 in canonical pixels, in those of the broadcast's frame: normalise() moves the views of some layouts."""
+    x0, y0, x1, y1 = box
+    pl = side_place(spec)
+    dy = FIELD_ROWS - spec.views_rows[0] if spec.views_rows else side_shift(pl) if pl else 0
+    dx = (960 if x0 + x1 < 1920 else -960) if spec.views_swap else 0
+    return [x0 + dx, y0 - dy, x1 + dx, y1 - dy]
 
 
 def open_end_views(spec: Spec) -> bool:

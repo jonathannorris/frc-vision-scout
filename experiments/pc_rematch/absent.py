@@ -27,7 +27,7 @@ def room():
 
 DOC = "Teams that did not play in this match (docs/pipeline.md, 'Checking a possible no-show on stills'). Checked by Claude agents; NOT confirmed by the owner or any person."
 for m, x in E.items():
-    F.match_key(m); ev = m.split("_")[0]; entry = next(e for e in q["events"] if e["event"] == ev); run = entry.get("run") or ev; data, t, old = root / "data", root / "absent/work" / m, root / "staged" / run / m
+    F.match_key(m); ev = m.split("_")[0]; entry = next(e for e in q["events"] if e["event"] == ev and (root / "staged" / (e.get("run") or ev) / m).is_dir()); run = entry.get("run") or ev; data, t, old = root / "data", root / "absent/work" / m, root / "staged" / run / m
     shutil.rmtree(t, ignore_errors=True); (t / "tmp").mkdir(parents=True)
     for d in ("out", "work"): shutil.copytree(data / d / m, t / d / m, symlinks=True)
     (t / "work/models").symlink_to((data / "work/models").resolve()); shutil.copytree(data / "work/library_match" / ev, t / "library" / ev)
@@ -39,8 +39,7 @@ for m, x in E.items():
     if r.returncode or bad or not (new / "frames.json").exists(): print(m, "KEPT AS IT WAS", r.returncode, bad); continue
     b = root / "absent/before" / m
     if TRY: b = t / "none"      # works the result out in absent/work and replaces nothing
-    if not TRY and not b.exists():
-        for n, s in (("out", data / "out" / m), ("work", data / "work" / m), ("staged", old)): shutil.copytree(s, b / n, symlinks=True)
+    if not TRY: F.keep_before(b, out=data / "out" / m, work=data / "work" / m, staged=old)
     if not TRY: F.replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)])
     if TRY: print(m, "tried", F.grades(old / "frames.json"), ">", F.grades(new / "frames.json")); continue
     print(m, "ok", {k: v for k, v in F.grades(b / "staged/frames.json").items()}, ">", F.grades(old / "frames.json"))

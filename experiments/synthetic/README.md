@@ -125,7 +125,7 @@ Measured, for all 13 stored camera fits (12 distinct cameras):
   spare pixels and the lens centre is not the picture centre. An off-centre render would cut that by about a
   quarter; not done yet.
 - **Cycles' polynomial fisheye lens** can follow 7 of the 12 cameras to within 0.25 px and two more within 0.8 px,
-  but misses by 6 to 8 px on the three widest (Scarborough, Windsor, and the qm27/qm31 camera). This is a fit of the
+  but misses by 6 to 8 px on the three widest (Scarborough, Windsor Essex, and the qm27/qm31 camera). This is a fit of the
   numbers only; it has not been rendered. The warp route works for all of them in any engine, so the polynomial lens
   is not needed.
 - Three stored fits have lens terms that stop making sense before the picture corners (the field never reaches
@@ -989,8 +989,8 @@ period; the shift counter, its countdown and the arrows by the shift rule where 
 `truth.json` then carries `render.bar_clock`, and `truth_pack.py` puts it in both handed-over files as `bar_clock`:
 which stretches were filled rather than read, and the clock, shift and arrow values the bar shows. `bar_check.py` with
 a job now also reports the drawn clock standing still inside auto or teleop for more than 2 s (CLOCK HELD), and how
-far it is off the match's events (a real recording's cut also shows there: Windsor qm11 and qm61 jump from 0:12 and
-0:09 to 0:00, Toronto f1m1 from 0:02). The scene's own
+far it is off the match's events (a real recording's cut also shows there: Windsor Essex qm11 and qm61 jump from 0:12 and
+0:09 to 0:00, Humber f1m1 from 0:02). The scene's own
 timer digits (on the field's displays) come from the match's events, not from this read, and never stood still.
 
 **Which hub is active where the export lacks a shift change (18 December 2026).** The hubs' lights, the robots'
@@ -1256,26 +1256,26 @@ Published, all ten (all four videos of each on the share bucket and in `VIDEOS.m
 
 | Job | Match, camera | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, scene build included |
 |---|---|---|---|---|---|---|---|---|
-| `bar_qm46_v1` | 2026onbar_qm46, Barrie (side-on), arena backdrop | 4,937 | 788 | 478 | 310 | 0 | 112 (83) | 2 h 45 min |
-| `tor_qm48_v1` | 2026ontor_qm48, Toronto (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
+| `bar_qm46_v1` | 2026onbar_qm46, Georgian (side-on), arena backdrop | 4,937 | 788 | 478 | 310 | 0 | 112 (83) | 2 h 45 min |
+| `tor_qm48_v1` | 2026ontor_qm48, Humber (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
 | `ham_qm47_v3` | 2026onham_qm47, McMaster (side-on, high), gym; render 2 | 5,000 | 648 | 426 | 222 | 170 | 30 (19) | 43 min |
-| `wel_qm7_v1` | 2026onwel_qm7, Welland (side-on, from further back), arena backdrop | 4,944 | 681 | 375 | 306 | 72 | 78 (55) | 2 h 24 min |
+| `wel_qm7_v1` | 2026onwel_qm7, Niagara (side-on, from further back), arena backdrop | 4,944 | 681 | 375 | 306 | 72 | 78 (55) | 2 h 24 min |
 | `cmp2_qm3_v1` | 2026oncmp2_qm3, provincials Technology division (high, side-on), the hall's own arena | 4,935 | 726 | 401 | 325 | 95 | 20 (2) | 2 h 22 min |
-| `win_qm61_v1` | 2026onwin_qm61, Windsor (high, side-on), arena backdrop; ends at 0:09 | 4,688 | 645 | 394 | 251 | 107 | 45 (42) | 2 h 31 min |
+| `win_qm61_v1` | 2026onwin_qm61, Windsor Essex (high, side-on), arena backdrop; ends at 0:09 | 4,688 | 645 | 394 | 251 | 107 | 45 (42) | 2 h 31 min |
 | `cmp1_qm60_v1` | 2026oncmp1_qm60, provincials Science division (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
 | `nob_qm2_v3` | 2026onnob_qm2, North Bay (from the red end), gym | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 51 min |
 | `cmp_f1m1_v1` | 2026oncmp_f1m1, provincials final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
 | `wat_qm10_v2` | 2026onwat_qm10, Waterloo (high, side-on), gym; render 2; clock filled for the last 53 s | 4,933 | 746 | 496 | 250 | 0 | 80 (55) | 49 min |
 
-Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
-Toronto, 500 of 500 for McMaster, 495 of 495 for Welland, 494 of 494 for provincials Technology division, 469 of 469 for
-Windsor, 493 of 493 for division 1, North Bay and the final, 494 of 494 for Waterloo; team numbers all right); all
+Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Georgian and
+Humber, 500 of 500 for McMaster, 495 of 495 for Niagara, 494 of 494 for provincials Technology division, 469 of 469 for
+Windsor Essex, 493 of 493 for division 1, North Bay and the final, 494 of 494 for Waterloo; team numbers all right); all
 four videos of a match have the same frame count at 30 frames a second; eight frames of each broadcast video looked at
-(and the first 40 frames of North Bay and division 1), and its clock read once a second. Known limits: Barrie, Toronto
-and Welland use the arena backdrop, though their real venues look different; every hub view uses the Ontario
-provincials' hub-camera fit (its own only for division 2); Windsor's real recording stops with 0:09 on the clock, so
+(and the first 40 frames of North Bay and division 1), and its clock read once a second. Known limits: Georgian, Humber
+and Niagara use the arena backdrop, though their real venues look different; every hub view uses the Ontario
+provincials' hub-camera fit (its own only for division 2); Windsor Essex's real recording stops with 0:09 on the clock, so
 its simulated match ends there too (2 min 36 s; the bar holds 0:09 for its last 14 frames), a short recording, not a
-clock fault; robots that begin the match on a bump can jolt in the first second (in Barrie, Welland, Windsor and
+clock fault; robots that begin the match on a bump can jolt in the first second (in Georgian, Niagara, Windsor Essex and
 division 1 the pose data shows at most 7.5 in of lift and 20 degrees of tilt, the robots staying on their wheels;
 nothing of it was seen in division 1's frames 0, 10, 20 and 30); North Bay qualification 2 is published as render 2
 (`nob_qm2_v3`, rendered with the fix in `ride_sim.py`, 51 min with the 18 December recipe): red robot 8884 starts on
@@ -1284,8 +1284,8 @@ render 1 (`nob_qm2_v2`, rendered before the fix) stays listed as the earlier ver
 starting inside the bump, so it begins upside down in the air, tumbles about 12 ft toward the middle for 0.9 s past
 the side of the red hub (never through it), lands on its wheels on open floor and is settled from frame 39 (1.3 s),
 with its truth recording that motion as rendered; like every published match, North Bay's render 2 still shows black
-balls in about one picture in seven (it was rendered without `vis_tick`); the plans of Barrie and Waterloo have no
-passes; division 1's blue fuel counter ends a little over its target (371 / 360); Barrie's blue fuel counter runs past
+balls in about one picture in seven (it was rendered without `vis_tick`); the plans of Georgian and Waterloo have no
+passes; division 1's blue fuel counter ends a little over its target (371 / 360); Georgian's blue fuel counter runs past
 its target (194 / 100 at 0:25) because the target changes when the real match's did, and Waterloo's red counter
 likewise (199 / 100 at the end, its real target turning to 360 only after the video ends); McMaster's bar has no shift
 counter (the real export had none). Clock fill: where the real match's export has no clock reading (Waterloo's last
@@ -1620,13 +1620,13 @@ RTX 4090 each from 22:30 on 20 December to about 07:45 on 21 December, four matc
 | `2026ontor_qm48` | Humber | 4,938 | 302–246 | 281–220 |
 | `2026onosh_qm55` | Durham | 4,932 | 231–253 | 205–242 |
 | `2026onwat_qm10` | Waterloo | 4,933 | 103–406 | 117–439 |
-| `2026onwin_qm61` | Windsor | 4,688 | 156–427 | 158–496 (at the broadcast's cut, 9 s left) |
+| `2026onwin_qm61` | Windsor Essex | 4,688 | 156–427 | 158–496 (at the broadcast's cut, 9 s left) |
 | `2026onbar_qm46` | Georgian | 4,937 | 405–144 | 381–133 |
 | `2026onwel_qm7` | Niagara | 4,944 | 215–280 | 218–276 |
 | `2026oncmp1_qm60` | Ontario provincials, Science division | 4,922 | 305–599 | 286–671 |
 | `2026oncmp_f1m1` | Ontario provincials, Final 1 | 4,923 | 553–572 | 645–609 (winner reversed) |
-| `2026dal_qm45` | Houston, Daly division | 4,984 | 382–290 | 387–280 |
-| `2026cmptx_sf5m1` | Houston, Einstein semifinal 5 | 4,989 | 643–607 | 672–589 at the last live display |
+| `2026dal_qm45` | Championship, Daly division | 4,984 | 382–290 | 387–280 |
+| `2026cmptx_sf5m1` | Championship, Einstein semifinal 5 | 4,989 | 643–607 | 672–589 at the last live display |
 
 Red first. Card time 54 to 94 minutes a match. The packages (one zip a match: `broadcast.mp4`, the clean field
 picture `frames.mp4`, `truth.json`, `positions_truth.json`, `scoring_truth.json`, robot masks for every frame of
@@ -1644,7 +1644,7 @@ reports (how each robot was modelled, how fast each shoots, every check) are `a1
   (`precise_flights.py`).
 - Truth for the two alliance cameras, in three formats because each agent made its own: `view_truth.py`
   (`views/` in the package: McMaster, North Bay, Humber, Durham), `district_alliance_truth.py` (`ends/`: Waterloo,
-  Windsor, Georgian, Niagara) and `alliance_truth.py` (`alliance/`: both provincials events and both Houston events).
+  Windsor Essex, Georgian, Niagara) and `alliance_truth.py` (`alliance/`: both provincials events and both Houston events).
   `training_archive.py` packages each (`--views`, `--alliance-masks`, `--alliance`). Each package's own index file
   gives the layout; they were not renamed to one form.
 - `baku_render.js`, `vast/probe.js` and `vast/ray_probe.js` are wrapped in `return (async () => { ... })();` so
@@ -1692,7 +1692,7 @@ To redo only the field picture of a finished match:
 comparison) are archived in `data/work/synth_20261212/s16_20261221/scripts/`.
 
 **Known faults and limits.** In the first versions every ball on the floor was drawn black in the field picture for
-32 frames in three matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor 4458 and 4459);
+32 frames in three matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor Essex 4458 and 4459);
 found by a scan of every frame of all twelve field videos on the home PC, which found none in the other nine.
 Corrected on 21 December (packages and videos with `_r2` in the name; truth, labels and masks byte-identical). The
 fault is not understood: the same saved scene rendered again in full went black at other frames (Georgian 4415 to
@@ -1863,7 +1863,7 @@ tracker). Run by Claude on three rented RTX 4090s, five workers each (four for H
   | North Bay Q2 | 69 | 0 |
   | Durham Q55 | 76 | 0 |
   | McMaster Q47 | 83 | 0 |
-  | Windsor Q61 | 59 | 41 |
+  | Windsor Essex Q61 | 59 | 41 |
   | Humber Q48 | 75 | 0 |
   | Waterloo Q10 | 82 | 79 |
   | Georgian Q46 | 73 | 89 |
@@ -2621,12 +2621,12 @@ Robot-seconds wrong by truth (rows of the tables / 30; equal to experiment 64's 
 
 | Match | Reader (B) | Matcher (V) | Named differently |
 |---|---|---|---|
-| Barrie qm46 | 0.0 | 0.1 | 0.0 |
-| Toronto qm48 | 0.0 | 0.0 | 0.0 |
+| Georgian qm46 | 0.0 | 0.1 | 0.0 |
+| Humber qm48 | 0.0 | 0.0 | 0.0 |
 | McMaster qm47 (render 2) | 0.0 | 0.0 | 0.0 |
-| Welland qm7 | 7.3 | 4.4 | 14.7 |
+| Niagara qm7 | 7.3 | 4.4 | 14.7 |
 | Championship div. 2 qm3 | 2.2 | 3.6 | 4.2 |
-| Windsor qm61 | 2.3 | 0.0 | 2.2 |
+| Windsor Essex qm61 | 2.3 | 0.0 | 2.2 |
 | Championship div. 1 qm60 | 2.0 | 11.8 | 17.3 |
 | Championship final 1 | 3.2 | 2.0 | 1.0 |
 | Waterloo qm10 (render 2) | 0.0 | 0.0 | 0.0 |
@@ -3238,7 +3238,7 @@ truth are ready. Three test stills of each are drawn (see "Test stills" below); 
 - **Fuel that sits in other fuel or in a robot:** `build_job.py --settle-contacts` and `--settle-corners` (`sample_contacts.py`,
   `packed_corner.py`) push it apart on the floor before the truth is written. Provincials final 2: overlaps 60,687 to 5,842. Off by
   default.
-- **Windsor Q11** ends 12 seconds early (source frame 5208), where the broadcast's data end.
+- **Windsor Essex Q11** ends 12 seconds early (source frame 5208), where the broadcast's data end.
 - **Old matches stay the same:** built with the code before and after the change, provincials final 2 (movement, look, packed job)
   and 2024's provincials final 1 come out byte for byte the same with the default options, but for one stopwatch value in
   `look.json`.

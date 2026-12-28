@@ -164,3 +164,55 @@ def test_a_copy_that_hangs_is_ended_with_everything_it_started(tmp_path):
     assert "no answer" in SP.put(tmp_path / "pipe", str(tmp_path / "page"), 0.3) and time.time() - t < 3
     time.sleep(0.2)
     assert not subprocess.run(["pgrep", "-f", str(tmp_path / "pipe")], capture_output=True, text=True).stdout.strip()
+
+
+def test_a_gpu_fault_that_stands_only_in_a_match_record_halts_the_queue(q, monkeypatch):
+    def step(error):
+        def run(*a, **k):
+            put(q, MS[0], detect={"status": "failed", "error": error, "at": time.time()})
+            return 0, "detect failed 3 s"
+        monkeypatch.setattr(q, "step", run)
+        q._gpu_batch("detect", MS[:1], [], {}, ("detect",), lambda: 100)
+    put(q, MS[0])
+    step("RuntimeError: HIP out of memory")
+    step("the GPU process died during detect (GPU or driver error?); re-run the batch to retry")
+    q.state["left_out"].clear()
+    with pytest.raises(SQ.Halt, match="qm1, detect: HIP error"):
+        step("RuntimeError: HIP error: the operation cannot be performed in the present state")
+    was = q.records(MS[:1], ("detect",))
+    q.check_records(was)                                         # the record of an earlier step says nothing about this one
+
+
+def test_a_pack_holds_the_folders_of_its_own_entry_only(q, monkeypatch):
+    first, more = {"event": "2026demo", "matches": MS[:1], "keep_folders": True}, {"event": "2026demo", "run": "2026demo-more", "matches": MS[1:]}
+    q.cfg["events"] = [first, more]
+    for m in MS:
+        put(q, m, track=OK)
+        (q.work / m).mkdir(parents=True)
+    q.save()
+    monkeypatch.setattr(q, "step", lambda name, args, *a, **k: (0 if name.startswith("check") else subprocess.run(args).returncode, ""))      # macOS' tar cannot compare
+    q.pack(more)
+    assert (q.root / "packs/2026demo-more.tar.gz").exists() and not (q.out / MS[1]).exists() and not (q.work / MS[1]).exists()
+    assert (q.out / MS[0]).exists() and (q.work / MS[0]).exists()
+    assert q.folders(first) == [f"out/{MS[0]}", f"work/{MS[0]}"]
+
+
+def test_an_event_without_a_list_of_matches_gets_it_before_it_goes_group_by_group(q, monkeypatch):
+    q.cfg.update(overlap=True)
+    q.ev.update(one_camera=True, seed_from=str(q.root))
+    asked = []
+    monkeypatch.setattr(q, "step", lambda name, *a, **k: asked.append(name) or (0, ""))
+    with pytest.raises(RuntimeError, match="no video of this event"):
+        q.run_event(q.ev)
+    assert asked == ["prepare"] and not q.state["events_done"]
+
+
+def test_a_season_without_scoring_is_finished_with_its_tracks(q, monkeypatch):
+    from frc_vision_scout import timing_report as TR
+
+    monkeypatch.setattr(SQ, "FINAL_STAGES", ("match_decide", "track"))
+    monkeypatch.setattr(TR, "LAST", "track")
+    put(q, MS[0], match_decide=OK, track={**OK, "timing": {"start": "2026-12-27T10:00:00+00:00", "end": "2026-12-27T10:01:00+00:00", "parts": {}}})
+    q.stage(MS[:1])
+    assert q.staged(MS[0]) and not q.staged(MS[1]) and not q.state["tries"] and not q.state["left_out"]
+    assert q.env(False)["FRC_SEASON"] == str(SQ.YEAR)

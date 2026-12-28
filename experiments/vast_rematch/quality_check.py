@@ -88,7 +88,7 @@ def measure(d: Path, data: Path | None = None) -> dict:
             continue
         st = t.get("pos_state") or t.get("status")
         n = len(st)
-        k = n - st.count("c")
+        k = n - st.count("c") - st.count("-")      # "-": no place at all
         shares.append(k / max(n, 1))
         seen_n, all_n = seen_n + k, all_n + n
         if t.get("id_state"):

@@ -60,8 +60,10 @@ export async function loadField() {
   if (!fieldCache) fieldCache = await loadJSON("/data/field.json");
   return fieldCache;
 }
+const KEEP_METAS = 200;                       // a team page reads those of a whole event or season
 export async function loadMeta(id) {
   if (!metaCache.has(id)) {
+    if (metaCache.size >= KEEP_METAS) metaCache.delete(metaCache.keys().next().value);
     const p = loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id));
     metaCache.set(id, p);
     p.catch(() => metaCache.delete(id)); // asked for again on the next visit
@@ -127,13 +129,13 @@ export function framesFor(id) {
 // do a match's two files come from one export? meta.json has the paths and the fuel totals that frames.json has in full (all 3,981 matches
 // of 27 Dec 2026 agree)
 export function sameExport(meta, fr) {
-  const eq = (a, b) => a === undefined || a === null || b === undefined || b === null || a === b;
+  const eq = (a, b) => a === undefined || b === undefined || a === b;     // a number that is held back (null) in one file only: not one export
   if (!eq(meta.id, fr.id) || !eq(meta.fps, fr.fps) || !eq(meta.frames, fr.frames)) return false;
   const row = (s) => (((meta.tables || {}).scouting_summary) || []).find((r) => r.slot === s) || {};
   return SLOTS.every((s) => {
     const t = fr.tracks[s], p = ((meta.robots || {})[s] || {}).path, last = ((fr.fuel || {})[s] || []).filter((x) => x[1]).pop();
-    if (last && !eq(row(s).total_fuel_est, last[1][0])) return false;
-    return !p || !t || p.x.every((x, i) => { const v = t.x[p.f0 + i * p.step - fr.tracks_f0]; return x === null || v === null ? x === v : Math.abs(x - v) < 0.02; });
+    if (!eq(row(s).total_fuel_est, last ? last[1][0] : fr.fuel ? null : undefined)) return false;
+    return !p || !t || ["x", "y"].every((k) => p[k].every((x, i) => { const v = t[k][p.f0 + i * p.step - fr.tracks_f0]; return x === null || v === null ? x === v : Math.abs(x - v) < 0.02; }));
   });
 }
 // A match's two files. The address with a version is of one export, but the bucket has only the newest: while the site's data is being updated, or
@@ -579,6 +581,8 @@ export const DOUBT_TEXT = "may not have played";
 // field of its own (robots[s].hidden); files from before 24 December 2026 say it only in the note's first words
 export const isHidden = (r) => !!r && r.doubtful === true && (r.hidden === true || /^On the field\b/.test(r.doubt_note || ""));
 export const HIDDEN_TEXT = "on the field, but out of sight";
+// one that fell over in full view is left out in the same way (2026txcmp2_qm66, 2714): its note says so
+const hiddenText = (r) => (/\btipped over\b/i.test(r.doubt_note || "") ? "on the field, but tipped over" : HIDDEN_TEXT);
 // Where no camera shows an alliance's human player's throws, or only part of them: the sentence for each such alliance, else "". The match's own
 // fields come first (human_throws_not_shown, human_throws_partly_shown); older exports have it in index.json, as a list per match and the sentence once in its notes
 export function throwsNote(meta, index = indexCache) {
@@ -588,11 +592,11 @@ export function throwsNote(meta, index = indexCache) {
   const both = (t, a) => t.replace(`the ${a} human player's`, "either human player's").replace(new RegExp(`\\b${a} `, "g"), "");
   return red && both(red, "red") === both(blue, "blue") ? both(red, "red") : [red, blue].filter(Boolean).join(" ");
 }
-export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);
+export const doubtText = (r) => (isHidden(r) ? hiddenText(r) : DOUBT_TEXT);
 // The same in a few words, for a table or a card. Where a whole alliance is marked, one robot was missing and the software cannot
 // tell which: said once, on the first of the three (alone: a card on its own, said on each)
 export function doubtShort(meta, s, alone = false) {
-  if (isHidden(meta.robots[s])) return "On the field, but out of sight: numbers left out";
+  if (isHidden(meta.robots[s])) return `O${hiddenText(meta.robots[s]).slice(1)}: numbers left out`;
   const three = SLOTS.filter((x) => x[0] === s[0] && isDoubtful(meta, x));
   if (three.length < 3) return "May not have played: numbers left out";
   return alone || s === three[0] ? "One of these three may not have played" : "Numbers left out";

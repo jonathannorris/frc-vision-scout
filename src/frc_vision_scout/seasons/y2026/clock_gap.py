@@ -40,16 +40,16 @@ def find(timer, ev: dict, fps: float) -> list[dict]:
 
     pause = (ev["teleop_start"] - ev["auto_end"]) / fps
 
-    def since(i: int) -> float:                              # s of the match gone when frame i's reading began, by the clock alone: auto counts its 20 s
-        if v[i] == SS.TELEOP_S and f[i] < ev["teleop_start"]:      # 2:20 stands from the end of auto through the pause; also where a field's
-            return float(SS.AUTO_S)                                # clock took 23 s for auto (2026new_qm18, qm35): nothing is missing there
-        return SS.AUTO_S + pause + SS.TELEOP_S - v[i] if f[i] >= ev["teleop_start"] or v[i] > SS.AUTO_S else SS.AUTO_S - v[i]
+    # s of the match gone at each frame's reading, by the clock alone: auto counts its 20 s
+    since = np.where((f >= ev["teleop_start"]) | (v > SS.AUTO_S), SS.AUTO_S + pause + SS.TELEOP_S - v, SS.AUTO_S - v)
+    wait = (v == SS.TELEOP_S) & (f < ev["teleop_start"])     # 2:20 stands through the pause and says nothing: there the video's own time counts, from the end of auto on.
+    since[wait] = SS.AUTO_S + ((f[wait] - ev["auto_end"]) / fps).clip(0)      # Also where a field's clock took 23 s for auto (2026new_qm18, qm35): nothing is missing
     edge = np.r_[0, np.flatnonzero(v[1:] != v[:-1]) + 1]
     out = []
     for a, b in zip(edge[:-1], edge[1:]):
-        gone = since(b) - since(a) - (f[b] - f[a]) / fps
-        after = v[b:b + int(SETTLE_S * fps) + 1]
-        if gone >= LEAST_S and after.max() <= v[b] and after.min() >= v[b] - SETTLE_S - 1:
+        gone = since[b] - since[a] - (f[b] - f[a]) / fps
+        after = since[b:b + int(SETTLE_S * fps) + 1]          # not the reading itself: 0:00 may turn to 2:20 meanwhile
+        if gone >= LEAST_S and after.min() >= since[b] and after.max() <= since[b] + SETTLE_S + 1:
             out.append({"frame": int(f[b]), "clock": [float(v[a]), float(v[b])], "missing_s": round(float(gone), 1)})
     return out
 

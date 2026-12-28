@@ -33,7 +33,7 @@ It goes on by itself when the reason is gone. A pause costs at most the stage th
 When the videos of an event cannot be listed (`batch prepare` ends with an error, or finds no video of an event without a `matches` list) the queue stops with that error
 instead of leaving matches out, and the service tries again after five minutes.
 
-**`HALTED` in the status** means a GPU reset, hang or HIP error was seen. It does not start again until
+**`HALTED` in the status** means a GPU reset, hang or HIP error was seen, in a step's output, in the driver's log or as the error in a match's record. It does not start again until
 `~/frc-season-queue/HALTED` is removed. Look at `journalctl -k` first.
 
 ## What it runs
@@ -47,7 +47,7 @@ instead of leaving matches out, and the service tries again after five minutes.
 3. **reads:** `identify`, `track_noreads`, `match` (GPU), a few matches per lock hold.
 4. **final:** `match_decide` to `trim` (CPU, 2 workers), in schedule order, while the GPU rests.
 5. **staged:** finished matches appear in `staged/<event>/<match>/`. Nothing is installed or published.
-6. **pack** (`"pack": true`): the event's working folders become `packs/<event>.tar.gz` after `tar` has compared every file, and
+6. **pack** (`"pack": true`): the working folders of the entry's matches become `packs/<event>.tar.gz` after `tar` has compared every file, and
    a compared copy goes to `packs_to` on the NAS (never over an existing one). `"keep_folders": true` keeps the folders on the
    PC too. Turn it on for every event whose videos will be deleted: detections, bar readings and camera fits cannot be made again.
 

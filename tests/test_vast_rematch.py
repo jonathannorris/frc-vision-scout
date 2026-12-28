@@ -109,6 +109,12 @@ def test_quality_check_names_what_is_wrong(tmp_path, monkeypatch):
     assert "without a track" in r["why"] and r["points"] >= 3
 
 
+def test_a_robot_without_a_place_is_not_seen(tmp_path, monkeypatch):
+    Q = load("quality_check", monkeypatch, tmp_path)
+    r = Q.measure(export(tmp_path / "2026aaa_qm1", {**SIX, "R1": SIX["R1"][:30] + [(None, None, "-", "U")] * 270}, TEAMS))
+    assert r["seen_worst"] == 0.1 and r["maybe_absent"] == 1
+
+
 def test_renamed_finds_a_swap_and_only_that(tmp_path, monkeypatch):
     pytest.importorskip("numpy")
     G = load("together", monkeypatch, tmp_path)

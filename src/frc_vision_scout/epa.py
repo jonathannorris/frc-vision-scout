@@ -26,7 +26,7 @@ import statistics
 import sys
 from bisect import bisect_left
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import tba
@@ -95,9 +95,10 @@ def slim_matches(matches: list, ev: dict) -> list[dict]:
 
 
 def whole(p: Path, ev: dict) -> bool:
-    """Were these results fetched after the event's last day? What was fetched while it was played lacks the rest of its matches."""
+    """Were these results fetched after the event's last day? What was fetched while it was played lacks the rest of its matches. fetched_at is in UTC and end_date a day at the
+    event, whose evening is the next day in UTC: only what was fetched a whole day later counts."""
     try:
-        return json.loads(p.read_text())["fetched_at"][:10] > (ev.get("end_date") or "")
+        return date.fromisoformat(json.loads(p.read_text())["fetched_at"][:10]) - date.fromisoformat(ev["end_date"]) > timedelta(days=1)
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
@@ -270,6 +271,8 @@ def write_json(p: Path, obj) -> None:
 
 
 def row(v: list[float]) -> dict:
+    if len(v) != len(PARTS[2026]):                    # another season's parts are no fuel
+        return {"epa": round(v[0], 2), "auto": None, "tele": None, "fuel": None}
     return {"epa": round(v[0], 2), "auto": round(v[1], 2), "tele": round(v[2], 2), "fuel": round(v[1] + v[2], 2)}
 
 

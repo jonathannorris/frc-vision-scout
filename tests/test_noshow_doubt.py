@@ -124,3 +124,11 @@ def test_a_hidden_robot_without_a_track_is_doubtful_not_absent():
     ids = {"R2": {"team": 333, "alliance": "red", "absent": True, "absent_basis": "checked_hidden", "absent_note": "On the field, but hidden.", "note": "why"},
            "B1": {"team": 444, "alliance": "blue", "absent": True, "absent_basis": "checked_list"}}
     assert doubt_slots(ids, {}) == {"R2": {"note": "On the field, but hidden.", "reason": "why"}}
+
+
+def test_the_numbers_of_a_robot_that_drove_are_left_out_and_nobody_gets_them():
+    fuel = [{"slot": s, "alliance": "blue", "period": "total", "fuel_est": n} for s, n in (("B1", 27), ("B2", 43), ("B3", 4))]
+    al = [{"alliance": "blue", "period": "total", "counter_balls": 102, "robots_est": 74, "human_player": 26, "unattributed": 2}]
+    out = withhold_doubtful({"robot_fuel": fuel, "alliance_fuel": al}, {"B1": {"note": "It drove at first.", "reason": "why"}})
+    assert out["robot_fuel"][1:] == fuel[1:] and "fuel_est" not in out["robot_fuel"][0] and out["robot_fuel"][0]["withheld"] is True
+    assert out["alliance_fuel"] == [al[0] | {"robots_in_doubt": 27}]
