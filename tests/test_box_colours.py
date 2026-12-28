@@ -238,3 +238,18 @@ def test_the_scores_keep_their_teams_when_the_schedule_is_put_in_another_order(m
     (match / "match.json").write_text(json.dumps({"teams": {"red": RED[::-1], "blue": BLUE[::-1]}}))
     c = BC.stored_crops("m")
     assert set(c.s67[c.x0 - c.frame == 900]) == {-5.0} and set(c.s1[c.x0 - c.frame == 300]) == {-5.0}
+
+
+def test_a_correction_taken_back_leaves_the_doubt_as_it_was(match):
+    """Strip and dark are measured once, while the picture is there, in the colour of that time. They were wiped with the first turn, and a doubted number came back as a sure one."""
+    p = match / I.SCORES_FILE
+    sc = pd.read_csv(p)
+    turned = (sc.x0 - sc.frame == 900).to_numpy()
+    sc.assign(strip=np.where(turned, .1, .8), dark=.5, doubt=turned.astype(int)).to_csv(p, index=False)
+    was = pd.read_csv(p)
+    BC.apply("m")
+    now = pd.read_csv(p)
+    assert now.alliance[turned].eq("blue").all() and now.doubt.sum() == 0 and now.strip.equals(was.strip)
+    BC.apply("m", undo=True)
+    cols = ["alliance", "pred", "strip", "dark", "doubt"]
+    pd.testing.assert_frame_equal(pd.read_csv(p)[cols], was[cols])
