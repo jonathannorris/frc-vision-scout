@@ -64,20 +64,24 @@ function regionName(key, name, all) {
   const last = m && !m[2] && all.some((k) => k !== key && k.startsWith(key) && /^\d$/.test(k.slice(key.length)));
   return `${region} ${what}${part ? `, ${part[1].replace(/ (Foundation|Semiconductor)$/, "")}` : last ? ", Finals" : ""}`;
 }
-const wordsOf = (...texts) => texts.join(" ").normalize("NFD").replace(/[\u0300-\u036f']/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const wordsOf = (...texts) => texts.join(" ").normalize("NFD").replace(/[\u0300-\u036f']/g, "").replace(/ı/g, "i").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 export function eventDates({ start_date: a, end_date: b }) {
   if (!a) return "";
   if (!b || a === b) return shortDay(a);
   return a.slice(0, 7) === b.slice(0, 7) ? `${shortDay(a)}\u2013${+b.slice(8)}` : `${shortDay(a)} \u2013 ${shortDay(b)}`;
 }
-// one event as the search fields show and find it. names: words of the names people use; also: words of the official name and the
-// city. all: the keys of every event here
+// "Albany, NY"; outside the USA and Canada the country, as The Blue Alliance's code for the region says little there ("34" for Istanbul)
+export const placeOf = (e) => [e.city, !e.country || /^(USA|Canada)$/.test(e.country) ? e.state_prov : e.country].filter(Boolean).join(", ");
+// the country as a search finds it: not the USA, where most events are; Türkiye by its older English name too
+const countryWords = (c) => (!c || c === "USA" ? "" : c === "Türkiye" ? "Türkiye Turkey" : c);
+// one event as the search fields show and find it. names: words of the names people use; also: words of the official name, the city and
+// the country. all: the keys of every event here
 export function searchEvent(key, info, all = []) {
   const line = eventLine(key, info), full = info.name || key, region = regionName(key, full, all), name = region || line.name, prefix = /^([A-Z]{2,4}) District /.exec(full);
   const extra = isHouston(line) ? "Championship champs worlds" : region ? `${CMP[key.slice(4, 6)]} champs championship districts dcmp${/State|Provincial/.test(name) ? " states" : ""}` : prefix ? prefix[1] : "";
-  return { key, line, name, full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(full, info.city || "") };
+  return { key, line, name, full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(full, info.city || "", countryWords(info.country)) };
 }
-// how well an event fits what was typed: 2 every typed word begins a word of its names, 1 with the official name and the city too, 0 not
+// how well an event fits what was typed: 2 every typed word begins a word of its names, 1 with the official name, the city and the country too, 0 not
 export function eventFit(ev, text) {
   const typed = wordsOf(text), all = (list) => typed.every((w) => list.some((x) => x.startsWith(w)));
   return !typed.length ? 0 : all(ev.names) ? 2 : all([...ev.names, ...ev.also]) ? 1 : 0;
