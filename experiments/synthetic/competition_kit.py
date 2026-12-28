@@ -217,6 +217,13 @@ def slots(spec, radius, rng, loose=0):
     lattice = np.array(sites[:cap])
     a,b = np.triu_indices(cap,1)
     mass = rng.uniform(.93,1.12,cap)
+    # A stationary bin may wrap around the turret feed. Reserve those
+    # pockets during settling, using robot coordinates and centre distances.
+    pockets=hp.get('keep_clear',())
+    if pockets:
+        holes=np.asarray(pockets,dtype=float)
+        centres=holes[:,:3]-[hp['center'],0,0]
+        radii=holes[:,3]
 
     def energy(v):
         p = v.reshape(cap,3)
@@ -229,6 +236,12 @@ def slots(spec, radius, rng, loose=0):
         np.add.at(grad,a[mask],forces)
         np.add.at(grad,b[mask],-forces)
         grad[:,2] += weight*mass
+        if pockets:
+            disp=p[:,None,:]-centres
+            dist=np.sqrt(np.sum(disp**2,axis=2)+1.e-15)
+            depth=np.minimum(dist-radii,0)
+            grad+=((depth/dist)[:,:,None]*disp).sum(axis=1)
+            overlap=np.concatenate((overlap,depth.ravel()))
         return .5*(overlap@overlap) + weight*((p[:,2]-z0)@mass), grad.ravel()
 
     packed = None
@@ -264,6 +277,8 @@ def slots(spec, radius, rng, loose=0):
     pos = np.round(p[order],5)
     if np.any(np.linalg.norm(pos[a]-pos[b],axis=1) < 2*radius):
         raise ValueError('Overlapping load')
+    if pockets and np.any(np.linalg.norm(pos[:,None,:]-holes[:,:3],axis=2)<radii-.0001):
+        raise ValueError('Held load intrudes on launcher feed')
     return [dict(kind="ball", mat="held_foam", r=radius, loc=v.tolist(), load_from=i+1)
             for i, v in enumerate(pos)]
 
@@ -1235,6 +1250,8 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
             from preload_rack import parts as rack_parts
             balls, joints = rack_parts(bank,radius)
             return materials, base.parts()+balls, joints
+        if spec['mount'].get('bare_drive'):
+            return materials, base.parts(), []
         return materials, base.parts()+balls, []
     sled = Assembly()
     bounds = hopper(sled,spec,outer,balls)
@@ -1242,9 +1259,14 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
         from district_kit import basket
         basket(sled,spec,bounds)
     folding = spec['intake']['style']=='fold'
-    if not folding:
+    if not folding and spec['intake']['style']!='inboard':
         intake(sled,spec,bounds,outer,team)
-    if spec['launcher']=='cradle':
+    if spec['launcher']=='side_bank':
+        from batch_hardware import right_bank
+        moving=right_bank(base,sled,spec,bounds,rng,team)
+    elif spec['launcher']=='cantilever':
+        moving=[]
+    elif spec['launcher']=='cradle':
         from district_kit import cradle
         moving = cradle(base,spec,rng)
     elif spec['launcher'] == 'rack':
@@ -1258,9 +1280,12 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
     if folding:
         from district_kit import fold
         moving = (moving if isinstance(moving,list) else [moving] if moving else []) + [fold(spec,outer)]
-    if team_shooters and spec['shooter']['kind'] != 'turret':
+    if team_shooters and spec['shooter']['kind'] != 'turret' and spec['launcher']!='side_bank':
         exit_wheels(base,spec['shooter'],printed=refine and 'red_frame' in refine_kit.select(refine,team).get('add',()),
                     guide='black_oxide' if refine else None)
+    if spec.get('hardware'):
+        import batch_hardware
+        batch_hardware.fit(base,sled,moving,spec,bounds)
     if refine:
         refine_kit.apply(sled, base, spec, bounds, refine, team, np.random.default_rng([seed, int(team), 3]))
     moving_bin = sled.parts()+net(spec,bounds,balls)+balls

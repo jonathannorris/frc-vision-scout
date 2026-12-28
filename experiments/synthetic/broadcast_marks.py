@@ -77,6 +77,10 @@ def load(folder,job):
             if icon.size != (r-x,b-y):
                 raise ValueError(f"Unexpected dimensions for {name}")
             art.append(((x,y),icon.convert("RGB")))
+    # Optional border on the local team tile. Never cover the number or icon.
+    if m.get('outlined_team') == 188 and job['match']=='2026onbar_qm60' and teams['red'][2]==188:
+        for x,y,w,h in [(674,975,102,3),(674,1017,102,3),(674,978,3,39),(773,978,3,39)]:
+            art.append(((x,y), Image.new('RGB',(w,h),(255,224,44))))
     return m,art
 
 

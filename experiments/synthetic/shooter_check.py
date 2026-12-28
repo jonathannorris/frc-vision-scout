@@ -86,7 +86,7 @@ def check(job_dir):
         withdrawals[s][f - ledger["first"]] += 1
     mouths = {(r["slot"], r["launch_frame"], r["outlet"]) for r in launches.values() if not r["human_player"]}
     for s, bot in robots.items():
-        load = ledger["preload"] + np.cumsum(deposits[s] - withdrawals[s])
+        load = ledger.get("preload_by_slot", {}).get(s, ledger["preload"]) + np.cumsum(deposits[s] - withdrawals[s])
         if np.any(load < 0) or np.any(load + withdrawals[s] > ledger["capacity"][s]):
             raise ValueError(f"Inventory out of range for {s}")
         if not np.array_equal(load[frames - ledger["first"]], bot["load"]):

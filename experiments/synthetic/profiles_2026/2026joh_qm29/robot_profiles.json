@@ -1,0 +1,702 @@
+{
+ "190": {
+  "bumper_width_m": 0.897,
+  "drive_accent": "machined",
+  "details": [],
+  "cloth": {
+   "gain": 1.0,
+   "wear": 0.73,
+   "seam": 0.31
+  },
+  "number": {
+   "width": 0.222,
+   "height": 0.109,
+   "shape": "sport",
+   "thickness": 0.32,
+   "slant": 0.246,
+   "spacing": 0.01,
+   "positions": [
+    null,
+    0.201,
+    -0.236,
+    -0.227
+   ]
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 28,
+   "center": 0.082,
+   "rim": 0.478,
+   "bottom": 0.126,
+   "ceiling": 0.548,
+   "wall": "clear",
+   "pitch": 0.065,
+   "sag": 0.033,
+   "cord": 0.0,
+   "ruffle": 0.004,
+   "weave": "diamond",
+   "front_bias": 0.056
+  },
+  "intake": {
+   "style": "inboard",
+   "arm": "brushed",
+   "roller": "tyre",
+   "z": 0.139,
+   "travel": 0.146,
+   "rest": 0.7,
+   "opening": 0.644,
+   "bumper_gap": 0.575
+  },
+  "outlet": {
+   "xyz": [
+    -0.207,
+    0.063,
+    0.544
+   ],
+   "rate_per_s": 12.6,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "min_range_m": 1.05,
+   "max_range_m": 6.0,
+   "max_speed_mps": 4.0
+  },
+  "shooter": {
+   "kind": "turret",
+   "rate_per_s": 12.6,
+   "max_speed_mps": 4.0,
+   "settle_s": 0.105,
+   "rim_time_s": 0.97,
+   "outlets": {
+    "head": [
+     -0.207,
+     0.063,
+     0.544
+    ]
+   },
+   "turret_radius": 0.088
+  },
+  "launcher": "rack",
+  "rack": {
+   "frame": "black_oxide",
+   "accent": "fabricator",
+   "span": 0.388,
+   "drive": "plain",
+   "basket": {
+    "rail": "black_oxide"
+   },
+   "ring": {
+    "mat": "tyre",
+    "radius": 0.13
+   }
+  },
+  "hardware": {
+   "type": "div_190",
+   "stage": 3,
+   "height": 0.509
+  },
+  "finishes": {
+   "salmon": {
+    "color": [
+     0.061,
+     0.012,
+     0.014
+    ],
+    "rough": 0.48
+   }
+  },
+  "evidence": [
+   "2026joh_qm29 team 190 broadcast observations"
+  ]
+ },
+ "2619": {
+  "bumper_width_m": 0.886,
+  "drive_accent": "machined",
+  "details": [],
+  "cloth": {
+   "gain": 1.0,
+   "wear": 0.73,
+   "seam": 0.31
+  },
+  "number": {
+   "width": 0.321,
+   "height": 0.102,
+   "shape": "wide",
+   "thickness": 0.268,
+   "slant": 0.009,
+   "spacing": 0.01,
+   "positions": [
+    null,
+    -0.102,
+    0.131,
+    0.108
+   ]
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 24,
+   "center": 0.091,
+   "rim": 0.451,
+   "bottom": 0.126,
+   "ceiling": 0.521,
+   "wall": "clear",
+   "pitch": 0.065,
+   "sag": 0.033,
+   "cord": 0.0,
+   "ruffle": 0.004,
+   "weave": "diamond",
+   "front_bias": 0.056
+  },
+  "intake": {
+   "style": "inboard",
+   "arm": "brushed",
+   "roller": "tyre",
+   "z": 0.139,
+   "travel": 0.166,
+   "rest": 0.7,
+   "opening": 0.644,
+   "bumper_gap": 0.575
+  },
+  "outlet": {
+   "xyz": [
+    -0.217,
+    -0.09,
+    0.55
+   ],
+   "rate_per_s": 8.6,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "min_range_m": 1.05,
+   "max_range_m": 6.0,
+   "max_speed_mps": 2.9
+  },
+  "shooter": {
+   "kind": "turret",
+   "rate_per_s": 8.6,
+   "max_speed_mps": 2.9,
+   "settle_s": 0.105,
+   "rim_time_s": 0.97,
+   "outlets": {
+    "head": [
+     -0.217,
+     -0.09,
+     0.55
+    ]
+   },
+   "turret_radius": 0.088
+  },
+  "launcher": "rack",
+  "rack": {
+   "frame": "black_oxide",
+   "accent": "brushed",
+   "span": 0.347,
+   "drive": "plain",
+   "basket": {
+    "rail": "black_oxide"
+   },
+   "ring": {
+    "mat": "salmon",
+    "radius": 0.133
+   }
+  },
+  "hardware": {
+   "type": "div_2619",
+   "stage": 3,
+   "height": 0.498
+  },
+  "finishes": {
+   "salmon": {
+    "color": [
+     0.013,
+     0.111,
+     0.028
+    ],
+    "rough": 0.48
+   },
+   "brushed": {
+    "color": [
+     0.211,
+     0.23,
+     0.205
+    ],
+    "metallic": 0.72
+   }
+  },
+  "evidence": [
+   "2026joh_qm29 team 2619 broadcast observations"
+  ]
+ },
+ "2522": {
+  "bumper_width_m": 0.875,
+  "drive_accent": "machined",
+  "details": [],
+  "cloth": {
+   "gain": 1.0,
+   "wear": 0.73,
+   "seam": 0.31
+  },
+  "number": {
+   "width": 0.222,
+   "height": 0.098,
+   "shape": "athletic",
+   "thickness": 0.282,
+   "slant": 0.055,
+   "spacing": 0.01,
+   "positions": [
+    null,
+    0.159,
+    -0.175,
+    -0.157
+   ]
+  },
+  "hopper": {
+   "columns": 4,
+   "capacity": 39,
+   "center": 0.064,
+   "rim": 0.418,
+   "bottom": 0.126,
+   "ceiling": 0.542,
+   "wall": "clear",
+   "pitch": 0.065,
+   "sag": 0.033,
+   "cord": 0.0,
+   "ruffle": 0.004,
+   "weave": "diamond",
+   "front_bias": 0.056
+  },
+  "intake": {
+   "style": "inboard",
+   "arm": "brushed",
+   "roller": "tyre",
+   "z": 0.139,
+   "travel": 0.171,
+   "rest": 0.7,
+   "opening": 0.644,
+   "bumper_gap": 0.575
+  },
+  "outlet": {
+   "xyz": [
+    -0.2,
+    0.026,
+    0.529
+   ],
+   "rate_per_s": 11.1,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "min_range_m": 1.05,
+   "max_range_m": 6.0,
+   "max_speed_mps": 3.82
+  },
+  "shooter": {
+   "kind": "turret",
+   "rate_per_s": 11.1,
+   "max_speed_mps": 3.82,
+   "settle_s": 0.105,
+   "rim_time_s": 0.97,
+   "outlets": {
+    "head": [
+     -0.2,
+     0.026,
+     0.529
+    ]
+   },
+   "turret_radius": 0.088
+  },
+  "launcher": "rack",
+  "rack": {
+   "frame": "fabricator",
+   "accent": "black_oxide",
+   "span": 0.348,
+   "drive": "plain",
+   "basket": {
+    "rail": "fabricator"
+   },
+   "ring": {
+    "mat": "brushed",
+    "radius": 0.156
+   }
+  },
+  "hardware": {
+   "type": "div_2522",
+   "stage": 3,
+   "height": 0.451
+  },
+  "finishes": {
+   "salmon": {
+    "color": [
+     0.79,
+     0.363,
+     0.055
+    ],
+    "rough": 0.48
+   },
+   "brushed": {
+    "color": [
+     0.173,
+     0.182,
+     0.183
+    ],
+    "metallic": 0.73
+   },
+   "fabricator": {
+    "color": [
+     0.043,
+     0.045,
+     0.043
+    ],
+    "metallic": 0.54
+   }
+  },
+  "evidence": [
+   "2026joh_qm29 team 2522 broadcast observations"
+  ]
+ },
+ "422": {
+  "bumper_width_m": 0.894,
+  "drive_accent": "machined",
+  "details": [],
+  "cloth": {
+   "gain": 0.661,
+   "wear": 0.73,
+   "seam": 0.31
+  },
+  "number": {
+   "width": 0.239,
+   "height": 0.098,
+   "shape": "wide",
+   "thickness": 0.25,
+   "slant": 0.193,
+   "spacing": 0.01,
+   "positions": [
+    null,
+    -0.181,
+    0.172,
+    0.146
+   ]
+  },
+  "hopper": {
+   "columns": 4,
+   "capacity": 41,
+   "center": 0.058,
+   "rim": 0.503,
+   "bottom": 0.126,
+   "ceiling": 0.551,
+   "wall": "clear",
+   "pitch": 0.065,
+   "sag": 0.033,
+   "cord": 0.0,
+   "ruffle": 0.004,
+   "weave": "diamond",
+   "front_bias": 0.056
+  },
+  "intake": {
+   "style": "inboard",
+   "arm": "brushed",
+   "roller": "tyre",
+   "z": 0.139,
+   "travel": 0.159,
+   "rest": 0.7,
+   "opening": 0.644,
+   "bumper_gap": 0.575
+  },
+  "outlet": {
+   "xyz": [
+    -0.227,
+    0.051,
+    0.549
+   ],
+   "rate_per_s": 10.3,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "min_range_m": 1.05,
+   "max_range_m": 6.0,
+   "max_speed_mps": 3.32
+  },
+  "shooter": {
+   "kind": "turret",
+   "rate_per_s": 10.3,
+   "max_speed_mps": 3.32,
+   "settle_s": 0.105,
+   "rim_time_s": 0.97,
+   "outlets": {
+    "head": [
+     -0.227,
+     0.051,
+     0.549
+    ]
+   },
+   "turret_radius": 0.088
+  },
+  "launcher": "rack",
+  "rack": {
+   "frame": "black_oxide",
+   "accent": "fabricator",
+   "span": 0.37,
+   "drive": "plain",
+   "basket": {
+    "rail": "black_oxide"
+   },
+   "ring": {
+    "mat": "salmon",
+    "radius": 0.129
+   }
+  },
+  "hardware": {
+   "type": "div_422",
+   "stage": 3,
+   "height": 0.511
+  },
+  "finishes": {
+   "salmon": {
+    "color": [
+     0.014,
+     0.092,
+     0.045
+    ],
+    "rough": 0.48
+   },
+   "fabricator": {
+    "color": [
+     0.041,
+     0.049,
+     0.047
+    ],
+    "rough": 0.59
+   }
+  },
+  "evidence": [
+   "2026joh_qm29 team 422 broadcast observations"
+  ]
+ },
+ "10396": {
+  "bumper_width_m": 0.877,
+  "drive_accent": "machined",
+  "details": [],
+  "cloth": {
+   "gain": 0.317,
+   "wear": 0.73,
+   "seam": 0.31,
+   "blue": [
+    0.029,
+    0.069,
+    0.167
+   ]
+  },
+  "number": {
+   "width": 0.628,
+   "height": 0.107,
+   "shape": "wide",
+   "thickness": 0.298,
+   "slant": 0.122,
+   "spacing": 0.01,
+   "positions": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 26,
+   "center": 0.079,
+   "rim": 0.47,
+   "bottom": 0.126,
+   "ceiling": 0.534,
+   "wall": "clear",
+   "pitch": 0.065,
+   "sag": 0.033,
+   "cord": 0.0,
+   "ruffle": 0.004,
+   "weave": "diamond",
+   "front_bias": 0.056
+  },
+  "intake": {
+   "style": "inboard",
+   "arm": "brushed",
+   "roller": "tyre",
+   "z": 0.139,
+   "travel": 0.129,
+   "rest": 0.7,
+   "opening": 0.644,
+   "bumper_gap": 0
+  },
+  "outlet": {
+   "xyz": [
+    -0.211,
+    0.04,
+    0.544
+   ],
+   "rate_per_s": 9.4,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "min_range_m": 1.05,
+   "max_range_m": 6.0,
+   "max_speed_mps": 3.1
+  },
+  "shooter": {
+   "kind": "turret",
+   "rate_per_s": 9.4,
+   "max_speed_mps": 3.1,
+   "settle_s": 0.105,
+   "rim_time_s": 0.97,
+   "outlets": {
+    "head": [
+     -0.211,
+     0.04,
+     0.544
+    ]
+   },
+   "turret_radius": 0.088
+  },
+  "launcher": "rack",
+  "rack": {
+   "frame": "black_oxide",
+   "accent": "brushed",
+   "span": 0.336,
+   "drive": "plain",
+   "basket": {
+    "rail": "black_oxide"
+   },
+   "ring": {
+    "mat": "black_oxide",
+    "radius": 0.116
+   }
+  },
+  "hardware": {
+   "type": "div_10396",
+   "stage": 3,
+   "height": 0.511
+  },
+  "finishes": {
+   "salmon": {
+    "color": [
+     0.021,
+     0.283,
+     0.94
+    ],
+    "rough": 0.48
+   },
+   "brushed": {
+    "color": [
+     0.156,
+     0.157,
+     0.177
+    ],
+    "metallic": 0.64
+   }
+  },
+  "evidence": [
+   "2026joh_qm29 team 10396 broadcast observations"
+  ]
+ },
+ "2638": {
+  "bumper_width_m": 0.882,
+  "drive_accent": "machined",
+  "details": [],
+  "cloth": {
+   "gain": 1.0,
+   "wear": 0.73,
+   "seam": 0.31
+  },
+  "number": {
+   "width": 0.268,
+   "height": 0.109,
+   "shape": "tall",
+   "thickness": 0.317,
+   "slant": 0.012,
+   "spacing": 0.014,
+   "positions": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "hopper": {
+   "columns": 4,
+   "capacity": 39,
+   "center": 0.057,
+   "rim": 0.498,
+   "bottom": 0.126,
+   "ceiling": 0.564,
+   "wall": "clear",
+   "pitch": 0.065,
+   "sag": 0.033,
+   "cord": 0.0,
+   "ruffle": 0.004,
+   "weave": "diamond",
+   "front_bias": 0.056
+  },
+  "intake": {
+   "style": "inboard",
+   "arm": "brushed",
+   "roller": "tyre",
+   "z": 0.139,
+   "travel": 0.152,
+   "rest": 0.7,
+   "opening": 0.644,
+   "bumper_gap": 0.0
+  },
+  "outlet": {
+   "xyz": [
+    -0.141,
+    -0.155,
+    0.604
+   ],
+   "rate_per_s": 8.4,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "min_range_m": 1.05,
+   "max_range_m": 6.0,
+   "max_speed_mps": 3.36
+  },
+  "shooter": {
+   "kind": "turret",
+   "rate_per_s": 8.4,
+   "max_speed_mps": 3.36,
+   "settle_s": 0.105,
+   "rim_time_s": 0.97,
+   "outlets": {
+    "head": [
+     -0.141,
+     -0.155,
+     0.604
+    ]
+   },
+   "turret_radius": 0.088
+  },
+  "launcher": "rack",
+  "rack": {
+   "frame": "brushed",
+   "accent": "black_oxide",
+   "span": 0.312,
+   "drive": "plain",
+   "basket": {
+    "rail": "brushed"
+   },
+   "ring": {
+    "mat": "fabricator",
+    "radius": 0.125
+   }
+  },
+  "hardware": {
+   "type": "div_2638",
+   "stage": 3,
+   "height": 0.546
+  },
+  "finishes": {
+   "brushed": {
+    "color": [
+     0.172,
+     0.17,
+     0.154
+    ],
+    "metallic": 0.69
+   }
+  },
+  "above_trench": true,
+  "evidence": [
+   "2026joh_qm29 team 2638 broadcast observations"
+  ]
+ }
+}

@@ -3218,3 +3218,27 @@ box, heading, and for each side what is on it, how far it faces the camera and t
   Baku counts card slots over all sessions on a machine: with fewer slots than sessions the second pass of a job fails ("GPU residency slots are held"), so give every session its slot.
 - Lighter settings (8 samples, 80% size) saved a third as well but looked a little different side by side, so they are not used.
 - Checked without the graphics card on Daly's camera: robots and covers drawn flat by the processor, then cut and labelled; 48 crops looked at, numbers and sides agree with the labels.
+
+### 22 more matches prepared, none drawn yet (27 December)
+
+Asked for by the owner: 22 matches rebuilt from their tracking data in the current look, 14 from Ontario (8 district events and
+provincials with two of its divisions) and 8 from Houston (Einstein's final tiebreaker and one from each division but Daly).
+Modelled and built by GPT-6.3 Astra, reviewed by Claude on sheets that show every robot beside the broadcast. Jobs, cameras and
+truth are ready; **no picture has been drawn with Blender**, so colours, light and speed of these matches are untested.
+
+- **Robots:** 110 teams, 77 of them new. Data per match in `profiles_2026/`, shapes in `batch_hardware.py`, `district_hardware.py`,
+  `lakes_hardware.py`, `pit_hardware.py`, `division_hardware.py`, `division_detail.py`, `championship_hardware.py`.
+- **Checks:** 108,880 frames; no robot stands in another or in the field; the right alliance wins in all 22 against the official
+  result. Scores are not copied: they come out of the simulated fuel. Furthest off: Einstein's final tiebreaker, red 381 against
+  712, because 4414 finds too little fuel; Niagara Q52, red 335 against 508; North Bay Q36, red 70 against 120.
+- **Cameras that move:** `timed_field.py` (field view, `camera.source_ranges`) and `timed_end.py` (alliance views,
+  `views[].aim_ranges`) follow a camera that is turned during the match. Needed for Curie, Archimedes, Johnson, Milstein, Hopper
+  and Galileo. The camera is drawn once, wide, and turned when the picture is finished, so the renderer is unchanged.
+- **One field picture without alliance views** (Humber): `finish.py` and `broadcast.py` handle layout `wide`.
+- **Fuel that sits in other fuel or in a robot:** `build_job.py --settle-contacts` and `--settle-corners` (`sample_contacts.py`,
+  `packed_corner.py`) push it apart on the floor before the truth is written. Provincials final 2: overlaps 60,687 to 5,842. Off by
+  default.
+- **Windsor Q11** ends 12 seconds early (source frame 5208), where the broadcast's data end.
+- **Old matches stay the same:** built with the code before and after the change, provincials final 2 (movement, look, packed job)
+  and 2024's provincials final 1 come out byte for byte the same with the default options, but for one stopwatch value in
+  `look.json`.
