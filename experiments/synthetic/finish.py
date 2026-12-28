@@ -171,6 +171,16 @@ def _steady_results(rows, ctx, poses, reuse=None):
         yield i, img, full, stats, tags, True, t
 
 
+def picture(name, flags=cv2.IMREAD_COLOR):
+    """One rendered picture. With --stream it may still be on its way (vast/feed_packed.py): wait for it."""
+    path = os.path.join(CTX["rd"], name)
+    if CTX.get("stream"):
+        end = time.monotonic() + 1800
+        while not os.path.exists(path) and time.monotonic() < end:
+            time.sleep(.05)
+    return cv2.imread(path, flags)
+
+
 def do_frame(i, slots, source_frame, motion=None):
     """Everything for frame i that does not depend on other frames. Returns the field picture, the whole frame (or
     None), each robot slot's (visible pixels, visible box), how many tags were redrawn, and the time per stage."""
@@ -183,9 +193,9 @@ def do_frame(i, slots, source_frame, motion=None):
     t = {}
     t0 = time.perf_counter()
     raw = (c["records"].image(i) if c.get("records") else
-           cv2.imread(os.path.join(rd, f"beauty_{i:05d}.png"), cv2.IMREAD_UNCHANGED))
+           picture(f"beauty_{i:05d}.png", cv2.IMREAD_UNCHANGED))
     ipn = f"id_{i:05d}.png"
-    idraw = cv2.imread(os.path.join(rd, ipn)) if ipn in names else None
+    idraw = picture(ipn) if ipn in names else None
     t1 = time.perf_counter(); t["read"] = t1 - t0
     if raw is None or c["strict"] and idraw is None:
         raise OSError(f"Missing or unreadable field pass at index {i}")
@@ -236,7 +246,7 @@ def do_frame(i, slots, source_frame, motion=None):
             vn = f"{v['name']}_{i:05d}.png"
             if vn in names:
                 ta = time.perf_counter()
-                vraw = cv2.imread(os.path.join(rd, vn), cv2.IMREAD_COLOR)
+                vraw = picture(vn)
                 if vraw is None:
                     raise OSError(f"Cannot decode {vn}")
                 t["read"] += time.perf_counter() - ta
@@ -250,7 +260,7 @@ def do_frame(i, slots, source_frame, motion=None):
                     t["view_response"] = t.get("view_response",0) + time.perf_counter()-ta
                 pics[v["name"]] = degrade(pic, c["rng"]) if c["degrade"] else pic
                 if c.get("follow"):
-                    ids = cv2.imread(os.path.join(rd, f"id_{v['name']}_{i:05d}.png"), cv2.IMREAD_COLOR)
+                    ids = picture(f"id_{v['name']}_{i:05d}.png")
                     if ids is not None and ids.shape != pic.shape and list(ids.shape[1::-1]) == v["lens"]["render_size"]:
                         # The mask covers the whole lens picture. Some input series are already cropped.
                         ids = BC.view_picture(ids, v, 1.)
@@ -263,6 +273,9 @@ def do_frame(i, slots, source_frame, motion=None):
                         marks[robot_mask(ids, c["id_cols"]["robot_" + s])] = c["steady"][s]
         if not c.get("steady"):
             full = _compose(c, i, img if whole is None else whole, pics, source_frame, t)
+    if c.get("stream"):                                # the colour pictures are not read again; the masks stay for the checks
+        for n in (f"beauty_{i:05d}.png", *(f"{v['name']}_{i:05d}.png" for v in c["views"])):
+            Path(rd, n).unlink(missing_ok=True)
     t6 = time.perf_counter()
     stats = {}
     labels = np.zeros((H, W), np.uint8) if c.get("steady") else None
@@ -356,6 +369,8 @@ def main():
     ap.add_argument("--video", action="store_true")
     ap.add_argument("--ontario-video", action="store_true", help="with --video --strict, use limited-range "
                     "BT.709 and x264 CRF 24 without deblocking on all MP4s")
+    ap.add_argument("--stream", action="store_true", help="the pictures arrive while this runs (vast/feed_packed.py): wait for "
+                    "each, and delete the colour ones once used. Needs --strict")
     ap.add_argument("--strict", action="store_true", help="use timing.json names by job index from realism_pull.py "
                     "or isolated renders. Require all passes, do not scan or rename files")
     ap.add_argument("--no-field-pngs", action="store_true", help="only with --video --strict. Feed field frames "
@@ -386,6 +401,8 @@ def main():
                     help="where the real match's bar has no clock reading (the clock would stand still), fill the clock, "
                          "shift counter and arrows by clock_fill.py; recorded in truth.json")
     a = ap.parse_args()
+    if a.stream and not a.strict:
+        ap.error("--stream needs --strict")
     if a.reuse_broadcast and not (a.strict and a.video and a.steady_robots and not a.video_width):
         ap.error("--reuse-broadcast needs --strict --video --steady-robots and native size")
     if a.follow_robots and (not a.strict or a.reuse_broadcast):
@@ -501,7 +518,8 @@ def main():
 
     if a.follow_robots is None:
         a.follow_robots = bool(a.strict and a.video and views and not a.reuse_broadcast and todo and
-                               all((rd / f"id_{v['name']}_{todo[0]:05d}.png").is_file() for v in views) and
+                               all(f"id_{v['name']}_s" in timing["frames"][0] if a.stream else
+                                   (rd / f"id_{v['name']}_{todo[0]:05d}.png").is_file() for v in views) and
                                not (screen and screen["size"][0] != W))
         if a.follow_robots:
             print("robots steadied in all cameras (--no-follow-robots turns this off)")
@@ -565,7 +583,7 @@ def main():
     if a.degrade and workers > 1:
         print("--degrade draws its noise from one sequence in frame order: working in one process")
         workers = 1
-    ctx = dict(rd=str(rd), fd=str(fd), names=names, W=W, H=H, lens=lens, mx=mx, my=my, scale=scale, crop=timing.get("crop"),
+    ctx = dict(rd=str(rd), fd=str(fd), names=names, stream=a.stream, W=W, H=H, lens=lens, mx=mx, my=my, scale=scale, crop=timing.get("crop"),
                strict=a.strict, check_size=check_size, beauty_maps=beauty_maps, beauty_size=beauty_size,
                keep_stills=stills, field_pngs=not a.no_field_pngs,
                event_finish=response, strict_cover=bool(event.get("clear_ids")),
