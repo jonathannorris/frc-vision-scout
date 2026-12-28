@@ -1192,7 +1192,7 @@ Since version 3.3 (part 8), made after the misses of the second sealed test were
 - **A second reading of an interlaced, enlarged field camera** (`half_pictures.py`). Durham's field camera is a 486-line interlaced picture stretched to 1080
   rows, which `interlace.py` cannot see. The stripes are measured on 30 pairs of frames; where they are there, the balls are searched in both half pictures too,
   and a flight counts when it is no ball of another reading (over 20 px apart in the picture all along). It needs the video
-  (kept sightings hold no half pictures; without a video this is said and the camera read once) and about 75 s a match on a Mac mini. In the two Durham
+  (kept sightings hold no half pictures; without a video this is said and the camera read once) and about 85 s a match on a Mac mini. In the two Durham
   playoffs it was built on, 134 to 151 of 194 passes, 2 more that never happened.
   McMaster, Waterloo and Niagara are woven row by row; there it brought as many wrong passes as right ones and stays off.
 
@@ -1229,7 +1229,8 @@ and 11 false. Version 3.2 was built on these matches (89.4%, 11 false), so they 
 
 The sealed test of version 3.2, on eight other whole matches (27 Dec 2026, 617 passes 10 ft homeward): 74.7% found and given to the right robot (bar 75%,
 missed by two passes), 13 false, the range held for 90% of all robots, but only for 10 of the 15 robots with three passes or more.
-Version 3.3 was built on all fourteen matches of these two tests (694 of 797 = 87.1%, 27 false, 19 under a partner), so again they are no test of it.
+Four of the 617 (5406 in `2026onham_qm29`) lie in ten seconds that the video shows twice (`stalls.py`) and are counted twice in the reference; the counter leaves such stretches out.
+Version 3.3 was built on all fourteen matches of these two tests (691 of 797 = 86.7%, 27 false, 19 under a partner), so again they are no test of it.
 
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
