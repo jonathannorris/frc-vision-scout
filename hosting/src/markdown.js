@@ -171,7 +171,7 @@ async function soonEvent(x, ek) {
   const list_ = (Object.keys(names).length ? Object.keys(names) : e.teams).sort((a, b) => (rank[a] || { rank: 999 }).rank - (rank[b] || { rank: 999 }).rank || a - b);
   return page(`# ${t(info.name || e.name)}`, `${[week ? `Week ${week}` : "", fmtDates(info), t(placeOf(info))].filter(Boolean).join(", ")}.`,
     `${isAside(e) ? STAGE[e.stage].word : "Not processed yet"}. ${stageSay(e)}${e.weak ? ` ${WEAK}` : ""} So there are no numbers from video here.`,
-    list([`Page: ${x.site}/event/${ek}`, `The whole queue: ${x.site}/queue`, `On The Blue Alliance: ${eventUrl(ek)}`]),
+    list([`Page: ${x.site}/event/${ek}`, `The whole queue: ${x.site}/queue`, ev && `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     list_.length > 0 && "## Teams", list_.length > 0 && (Object.keys(names).length ? table(["Team", "Name", "Rank", "Record"], list_.map((n) => [n, t((names[n] || {}).nickname), rank[n] ? rank[n].rank : "–", rank[n] ? `${rank[n].wins}–${rank[n].losses}–${rank[n].ties}` : "–"])) : list_.join(", ")),
     official.length > 0 && "## Matches", official.length > 0 && table(["Match", "Red", "Blue", "Score, red–blue", "Winner"], official.map((o) => [t(o.label), side(o.red), side(o.blue), score(o), played(o) ? WINNER[o.winner] || "Tie" : "–"])),
     TBA_SOURCE);

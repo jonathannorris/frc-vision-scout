@@ -27,7 +27,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   `img/landing/`. It follows the same security policy as the app and loads nothing from another host.
 - **`app.html` is the app** (everything in "Site structure" below). Each of its pages has a plain address (`/events`,
   `/match/2026onwat_f1m2/play`, `/team/610`) since 22 Dec 2026. The server answers every address whose first word is
-  `events`, `event`, `match`, `teams`, `team`, `compare`, `training` or `queue` with `app.html`, and `js/route.js` shows the page (History
+  `events`, `event`, `match`, `teams`, `team`, `compare` or `training`, or that is `data` or `queue` alone, with `app.html`, and `js/route.js` shows the page (History
   API). That list is in three places that must agree: `PAGES` in `js/route.js`, `APP_PAGES` in `server.py` (a test
   compares the two) and the hosted site's routing in `hosting/`. Because an address can have several parts, everything
   the app loads is asked for from the root (`/data/...`, `/js/...`). Its name link in the top bar goes to the landing

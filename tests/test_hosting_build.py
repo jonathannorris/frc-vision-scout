@@ -40,7 +40,7 @@ def test_every_page_of_the_app_is_rewritten():
 def test_exact_pages_have_one_address_and_nothing_under_it():
     js = (ROOT / "dashboard" / "js" / "route.js").read_text(encoding="utf-8")
     pages = re.findall(r'"([a-z]+)"', re.search(r"EXACT_PAGES = \[([^\]]*)\]", js).group(1))
-    assert set(pages) == server.EXACT_PAGES and "data" in pages
+    assert set(pages) == server.EXACT_PAGES and {"data", "queue"} <= set(pages)
     for p in pages:
         assert target(f"/{p}") == ("/app", "200"), p
         for path in (f"/{p}/", f"/{p}/index.json", f"/{p}/2026oncmp_f1m2/meta.json", f"/{p}x"):  # the Worker's
@@ -68,7 +68,7 @@ def test_pages_with_a_markdown_version_vary_by_accept_and_nothing_else_does():
     text = build.vary(server.APP_PAGES, server.EXACT_PAGES)
     paths = re.findall(r"^(/\S*)\n  Vary: Accept$", text, re.M)
     assert text.count("Vary") == len(paths) == len(set(paths)) < 90  # Cloudflare takes 100 rules in _headers
-    assert {"/", "/events", "/event/*", "/team/*", "/match/*", "/data"} <= set(paths)
+    assert {"/", "/events", "/event/*", "/team/*", "/match/*", "/data", "/queue"} <= set(paths)
     assert "/data/*" not in paths and "/*" not in paths and not any("review" in p for p in paths)
 
 

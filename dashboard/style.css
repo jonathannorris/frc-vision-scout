@@ -1262,3 +1262,4 @@ body[data-view="teamlist"] .search { display: none; }
 .sn-list { columns: 280px; column-gap: 40px; margin: 0 0 10px; padding: 0; list-style: none; } .sn-list li { display: flex; align-items: center; gap: 10px; min-height: 34px; break-inside: avoid; border-bottom: 1px solid var(--grid); } .sn-list .r { flex: none; width: 22px; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; } .sn-list a { flex: none; width: 48px; font-weight: 600; } .sn-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); } .sn-list .wl { flex: none; font-variant-numeric: tabular-nums; }
 .sn-teams { line-height: 2.2; } .sn-teams a { display: inline-block; min-width: 52px; }
 @media (pointer: coarse) { .sn-list li { min-height: 40px; } }
+#tlFound p a { display: inline; padding: 0; min-height: 0; background: none; color: var(--focus); text-decoration: underline; }

@@ -60,9 +60,10 @@ MANIFEST_KEY = "_sync/manifest.json"
 HASHED = ("season", "season_matches", "library", "team_types")
 LIBRARY = "library/"                    # the robot photo library (#/training): library/index.json, <event>.json, photos
 HISTORY_PREFIX = "_history/"
-KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
+KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
                     r"|(?:tba|statbotics|library)/\d{4}[a-z0-9]{2,12}\.json|statbotics/season_\d{4}\.json|library/index\.json"
                     r"|replay3d/team_types\.json|downloads/index\.json)$")  # the site's own files, as in src/worker.js
+QUEUE_KEY = "queue.json"  # the processing queue: hosting/put_queue.py alone uploads it, every hour; nothing here writes, counts or deletes it
 MATCH_FILE_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json$")  # go up in batches, like the photos
 NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted
 LOCAL_RE = re.compile(r"^epa/(?:\d{4}[a-z0-9]{2,12}|season_\d{4})\.json$")  # our own EPA ratings: read on this Mac when season.json is built, never published
@@ -212,7 +213,7 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
         rel = p.relative_to(DATA_DIR).as_posix()
         if p.is_symlink() or not p.is_file() or any(part.startswith((".", "_")) for part in rel.split("/")):
             continue
-        if LOCAL_RE.match(rel):
+        if LOCAL_RE.match(rel) or rel == QUEUE_KEY:  # a copy of the queue here is for the local server, and may be old
             continue
         if not KEY_RE.match(rel):
             sys.exit(f"error: {rel}: not a file the hosted site serves (KEY_RE here and in src/worker.js)")
@@ -668,7 +669,7 @@ def main(argv=None) -> int:
     # index is there, the pages do not take the new ones (home.js, ofIndex)
     todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 6 if k == "index.json" else 5 if k in ("season.json", "season_matches.json") else 4 if k == ZIP_LIST
                              else 3 if k.endswith(".zip") else 1 if MATCH_FILE_RE.match(k) else 2, k))
-    stale = sorted(k for k in known if k not in files and not NOT_OURS_RE.match(k))
+    stale = sorted(k for k in known if k not in files and k != QUEUE_KEY and not NOT_OURS_RE.match(k))
 
     print(f"bucket {bucket}: {len(known)} files recorded; {len(todo)} to upload"
           + (f"; {len(stale)} no longer in data/dashboard" if stale else ""))

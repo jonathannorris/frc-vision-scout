@@ -335,6 +335,21 @@ def test_our_own_ratings_stay_on_the_mac(site):
         sync.collect(False)
 
 
+def test_the_queue_file_is_left_to_put_queue(site, capsys):
+    """a normal sync does not upload a local copy, and does not count or delete the one online, also with --prune"""
+    data, bucket, order = site
+    (data / "queue.json").write_text('{"old": true}')
+    bucket["queue.json"] = b"{}"
+    assert sync.main([]) == 0
+    manifest = json.loads(bucket[sync.MANIFEST_KEY])
+    assert "queue.json" not in order and "queue.json" not in manifest["files"]
+    manifest["files"]["queue.json"] = {"sha256": "0", "bytes": 1}   # even if it were recorded
+    bucket[sync.MANIFEST_KEY] = json.dumps(manifest).encode()
+    capsys.readouterr()
+    assert sync.main(["--prune", "--yes"]) == 0
+    assert "no longer in data/dashboard" not in capsys.readouterr().out and bucket["queue.json"] == b"{}"
+
+
 def test_the_worker_serves_the_same_names():
     js = (ROOT / "hosting" / "src" / "worker.js").read_text()
     line = next(ln for ln in js.splitlines() if ln.startswith("const KEY_RE = /"))

@@ -191,6 +191,9 @@ test("an event that is still in the queue has a markdown page; one that is on th
   const queue = JSON.stringify({ queue: [{ event: "2026bb", name: "Bb Regional", start: "2026-03-05", place: "MI, USA", stage: "waiting", matches: 80, expected: 80, view: "good", teams: [1, 2] }, { event: "2026aa", name: "Old", stage: "waiting", teams: [1] }] });
   const ask = (path) => M.pageOf(path)({ site: SITE, index: JSON.stringify(small["index.json"]), asset: async () => null, read: async (name) => (name === "queue.json" ? queue : small[name] ? JSON.stringify(small[name]) : null) });
   const bb = await ask("/event/2026bb"); assert.match(bb, /# Bb Regional/); assert.match(bb, /first in line/); assert.match(bb, /1, 2/); assert.doesNotMatch(bb, /undefined|NaN/);
+  const files = { ...small, "queue.json": JSON.parse(queue), "tba/2026bb.json": { event: { name: "Bb Regional" }, teams: { 1: { nickname: "One" } }, matches: [{ key: "2026bb_qm1", comp_level: "qm", set: 1, number: 1, label: "Qual 1", played: true, red: { teams: [1, 2, 3], score: 5 }, blue: { teams: [4, 5, 6], score: 4 }, winner: "red" }], rankings: null } };
+  const r = await site((k) => files[k] && JSON.stringify(files[k])).ask("/event/2026bb"), md = await r.text(); assert.equal(r.status, 200); // through the Worker, which has to serve both files
+  for (const want of ["| Qual 1 | 1, 2, 3 | 4, 5, 6 | 5–4 | Red |", "/data/tba/2026bb.json", `${SITE}/queue`]) assert.ok(md.includes(want), want);
   assert.match(await ask("/event/2026aa"), /# Aa Regional/); assert.equal(await ask("/event/2026zz"), null);
   assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); assert.match(await ask("/events"), /1 more event/);
 });
