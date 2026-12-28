@@ -963,6 +963,20 @@ def load_summary(match_id: str = DEFAULT_MATCH_ID) -> dict:
         return json.load(fh)
 
 
+class MissingTeams(RuntimeError):
+    """A team number is unknown: the score bar was not readable there and match.json has no schedule."""
+
+
+def require_teams(match_id: str = DEFAULT_MATCH_ID) -> dict:
+    """The six team numbers of the match (overlay_summary.json), as whole numbers; MissingTeams when one is unknown."""
+    teams = load_summary(match_id)["teams"]
+    gaps = [f"{al} {i + 1}" for al, ts in teams.items() for i, t in enumerate(ts) if t is None]
+    if gaps:
+        raise MissingTeams(f"{match_id}: no team number for {', '.join(gaps)}: the score bar did not show it and match.json "
+                           "has no teams. Put the schedule into data/tba and run `batch prepare <event>` again.")
+    return {al: [int(t) for t in ts] for al, ts in teams.items()}
+
+
 class MissingMatchEvents(RuntimeError):
     """The score bar did not give the match period (overlay_summary.json events are None)."""
 

@@ -105,7 +105,7 @@ from . import native
 from . import timing as TM
 from .detect import load_detections
 from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
-from .overlay import load_summary
+from .overlay import load_summary, require_teams
 
 BUMPER_H = 0.10
 # The detector's bumper point is not the robot's centre: it sits toward the camera (it was taught from labels placed
@@ -1277,7 +1277,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     feats = None
     app_cost = None
     app, app_mode = None, "q"
-    teams = load_summary(match_id)["teams"]
+    teams = require_teams(match_id)
     commodities = [(al, int(t)) for al in ALLIANCES for t in teams[al]]
     reads = fm.reads_kept(load_reads(match_id))   # video frames, none in a cut (identities, report)
     reads_m = fm.reads_to_match(reads)              # match frames (the tracker)
