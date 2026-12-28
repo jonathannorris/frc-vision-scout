@@ -1,55 +1,71 @@
-# frc-vision-scout
+# FRC Vision Scout
+
+**Open scouting data for FIRST Robotics Competition, read from normal match broadcasts.** The software watches the "Full Field"
+match videos of the 2026 game, REBUILT, and works out where each of the six robots went, which team each robot is, when it tried to
+score, and roughly how much fuel it scored. So far: 4,064 matches, 1,325 teams and 44 events (27 Dec 2026).
+
+**[Website](https://frcscout.app)** · **[Download the data](https://frcscout.app/data)** · **[Trained models](https://huggingface.co/jonathannorris/frc-vision-scout)** · **[Training pictures](docs/training-data.md)** · **[How it works](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW)** · **[Help out](CONTRIBUTING.md)**
+
+<p align="center">
+  <a href="https://youtu.be/ow2CsRAUVME"><img src="docs/images/video-thumbnail.jpg" width="640" alt="Watch the video on YouTube: Match video to data. Left, robot 610 in a real broadcast with a box around it. Right, the same match as data, with every robot's path and the fuel"></a>
+</p>
+<p align="center"><a href="https://youtu.be/ow2CsRAUVME">▶ Watch the video (under 2 minutes)</a></p>
 
 > [!WARNING]
-> This project is very much a work in progress: results, data formats and code change often, and nothing here is
-> stable. So far it has only been built and measured on the 2026 game (REBUILT), and it will probably be tested
-> against other seasons' games.
+> **The numbers are estimates.** Fuel per robot comes with a low and a high, and some team numbers are wrong. Read the
+> [status and limits](#status-and-limits) before you rely on them.
 >
-> All of the code in this repository is 100% AI generated.
+> **This is a young project that changes often.** Data formats and code can change without notice. It is built and measured on
+> the 2026 game only, and has never run live at an event. The scoring part has to be built again for 2027.
+>
+> **All of the code was written by AI,** with a person deciding what to build and checking the results.
 
-Scouting data from FIRST Robotics Competition broadcast video. The software watches the "Full Field" match videos of
-the 2026 game, REBUILT, and works out where each of the six robots went, which team each robot is, when it tried to
-score, and roughly how much fuel each robot scored. It publishes the results to a static website with a match
-player, a field view synced to the video, a 3D replay and season-wide team rankings.
+**What you can do with this repository:** read how it works, run the website and the tests, reuse the code, or process a match yourself.
+For that you also need the [trained models](docs/models.md), the match video, a Blue Alliance key and a camera fit for the event
+([what is not in the repository](#what-is-not-in-the-repository)). A match takes 31 to 54 seconds on a Radeon RX 9070 XT, and a bit under 6 minutes on a Mac mini M4.
 
-**What you can do with this repository:** read how it works, run the tests, and reuse the code. To run it on
-a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). To help, start with
-[CONTRIBUTING.md](CONTRIBUTING.md): it says what runs without them. If you only want
-the data, it is ready to download at [frcscout.app/data](https://frcscout.app/data).
-
-**See it:** the live site, [frcscout.app](https://frcscout.app), then the
-[architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW) and the other pages under
-[Where to see it](#where-to-see-it). The explainer is the living, illustrated version, updated after each run; the
-Markdown in [`docs/`](docs/) is the in-repo summary.
+## What it looks like
 
 <p align="center">
   <img src="docs/images/clip-and-replay.webp" width="640" alt="Animation, eight seconds of one match. Above: the broadcast, with a box and a team number around each robot. Below: the same moment as the live 3D replay, seen from where the broadcast camera stood, with the robots in the same places and simulated fuel">
 </p>
 
-*Above, the broadcast with what the software finds in it. Below, the same eight seconds as the site's live 3D replay, seen from the
+*Above, the broadcast with what the software finds in it. Below, the same eight seconds as the site's 3D replay, seen from the
 spot of the broadcast camera: the robots drive where the video saw them, the fuel is simulated.*
 
 <p align="center">
-  <img src="docs/images/site-home-phone.jpg" width="240" alt="The homepage on a phone: the headline, the broadcast clip with a box around each robot, and the lines the software writes down for robot 610">
+  <img src="docs/images/site-team-phone.jpg" width="240" alt="Team 610's page on a phone: its season in a few sentences, with fuel a match, zones, defence and its usual auto start, then the heat map of where it plays">
   <img src="docs/images/site-event-phone.jpg" width="240" alt="An event's Scouting tab on a phone: a row per robot with a dot for the fuel it scored in each match and its average">
-  <img src="docs/images/site-teams-phone.jpg" width="240" alt="The Teams page on a phone: a hill with a dot for each of 761 teams, team 610 marked in yellow, and the top teams with their icons">
+  <img src="docs/images/site-teams-phone.jpg" width="240" alt="The Teams page on a phone: a hill with a dot for each of 1,325 teams, team 610 marked in yellow, and the top teams with their icons">
 </p>
+
+*A team, an event and the whole season.*
+
 <p align="center">
   <img src="docs/images/site-match-phone.jpg" width="240" alt="A match's Playback tab on a phone: final score, the broadcast video, the score at that moment, the 3D field view and the timeline">
-  <img src="docs/images/site-robots-phone.jpg" width="240" alt="A match's Robots tab on a phone: six robots compared by fuel, fuel in auto, passes, defence and distance, and team 610 in detail with its estimated fuel shift by shift">
-  <img src="docs/images/site-team-phone.jpg" width="240" alt="Team 610's page on a phone: its fuel match by match at three events, with the part scored in autonomous in yellow">
+  <img src="docs/images/site-robots-phone.jpg" width="240" alt="A match's Robots tab on a phone: six robots compared by fuel, fuel in auto, scoring attempts, defence and time defended, and a heat map of where each robot was">
+  <img src="docs/images/site-home-phone.jpg" width="240" alt="The homepage on a phone: the headline, the broadcast clip with a box around each robot, and the lines the software writes down for robot 610">
 </p>
+
+*One match (Playoff 7 at North Bay) as replay and robot by robot, and the homepage.*
+
 <p align="center">
   <img src="docs/images/3d-red2-station-teleop.jpg" width="32%" alt="The 3D replay from the Red 2 driver station during teleop, fuel flying into the red hub">
   <img src="docs/images/3d-robot-selected.jpg" width="32%" alt="The 3D replay following one red robot, with the score bar and a card with its speed and estimated fuel">
   <img src="docs/images/3d-topdown-auto.jpg" width="32%" alt="The 3D replay seen from above during autonomous, with the fuel spread over the middle of the field">
 </p>
 
-*The homepage, an event, the Teams page; one match (Playoff 7 at North Bay) as replay and robot by robot, and a team's season; the 3D
-replay of Qualification 75 at the Ontario provincials from a driver station, following a robot, and from above. Taken on 22 Dec 2026
-from the site with the data of that day; all matches were processed again on 23 Dec 2026, so numbers on the site differ. Fuel per robot is
-an estimate, and team numbers were read by the software, not checked by hand. In the Playback picture the video comes from a file;
-on the site it is YouTube's player. To take them again: `dashboard/screenshots.mjs`.*
+*The 3D replay of Qualification 75 at the Ontario provincials: from a driver station, following a robot, and from above.*
+
+<p align="center">
+  <img src="docs/images/simulated-match.jpg" width="640" alt="A match drawn in Blender in the layout of the Houston championship broadcast: field, robots, fuel, crowd and score bar. A yellow label says: Simulated in Blender. Not a real match or result.">
+</p>
+
+*Not a broadcast: a match drawn in Blender. Every robot's place is known exactly in these, so they are used to train and test the
+software. [Videos and data to download](experiments/synthetic/DATA.md).*
+
+*Site pictures taken on 27 Dec 2026. Fuel per robot is an estimate, and team numbers were read by the software, not checked by hand. In the Playback
+picture the video comes from a file; on the site it is YouTube's player. To take them again: `dashboard/screenshots.mjs`.*
 
 ## Why
 
@@ -489,7 +505,7 @@ Not ours, so not covered by the MIT licence:
 - **Pictures and clips from broadcasts** (`docs/images/`, `dashboard/img/landing/clip*`, `experiments/synthetic/images/`), and the score bar
   characters cut from them (the `*_templates.npz` files, `tests/nccab_shift_box.png`), belong to the event broadcasters.
 - **FIRST's REBUILT artwork** belongs to FIRST. It can be seen in the broadcast pictures and in the simulated matches
-  (`experiments/synthetic/sim_matches_images/`, `dashboard/img/landing/sim_*.jpg`).
+  (`experiments/synthetic/sim_matches_images/`, `dashboard/img/landing/sim_*.jpg`, `docs/images/simulated-match.jpg`).
 - **Team icons** (`dashboard/img/teams/avatars.png`) belong to the teams. They come from The Blue Alliance.
 - **`src/frc_vision_scout/epa.py`** follows the code of [Statbotics](https://github.com/avgupta456/statbotics) (MIT, Copyright (c) 2020 Abhijit Gupta): its licence is in [THIRD_PARTY.md](THIRD_PARTY.md).
 - **`experiments/synthetic/baku_hip.diff`** changes files of [Baku](https://github.com/anomalyco/baku) and is under its licence, GPL-3.0-or-later.
