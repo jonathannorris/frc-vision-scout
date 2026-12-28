@@ -6,6 +6,7 @@
 //   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there
 //   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
+//   /compare[/<red>[/<blue>]]        up to three teams a side, split by commas (js/comparepage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
@@ -22,6 +23,7 @@ import { EventView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
 import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
+import { CompareView } from "./comparepage.js";
 import { loadTba, nickSpan, officialResult, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
 import { FieldView } from "./field3d.js";
@@ -29,9 +31,9 @@ import { FieldView } from "./field3d.js";
 const $ = (id) => document.getElementById(id);
 // view -> the section that shows it; the header shown above it; the top-bar tab that is lit
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
-const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training", data: "data" };
+const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", compare: "compare", training: "training", data: "data" };
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams" };
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", compare: "teams" };
 
 class App {
   constructor() {
@@ -65,6 +67,7 @@ class App {
     this.teamView = new TeamView(this);
     this.teamList = new TeamListView(this);
     this.search = new Search(this);
+    this.compare = new CompareView(this);
     this.training = new TrainingView(this);
     this.dataView = new DataView(this);
     installTapTips();
@@ -108,7 +111,8 @@ class App {
         tab = ["play", "robots", "auto"].includes(tab) ? tab : "play";
         const frame = /^\d{1,6}$/.test(at || "") ? +at : null;
         await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame));
-      } else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
+      } else if (page === "compare") await this.page("compare", "", () => this.showCompare(arg, tab));
+      else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
       else if (page === "data") await this.page("data", "", () => this.showData());
       else { go("/events", { replace: true }); return; } // app.html by its own name
     } catch (e) {
@@ -142,6 +146,7 @@ class App {
   async showEvent(ek, tab) { this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`; }
   async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
   async showData() { this.setView("data"); document.title = "Data · FRC Vision Scout"; await this.dataView.show(); }
+  async showCompare(red, blue) { this.setView("compare"); document.title = "Compare teams · FRC Vision Scout"; await this.compare.show(red, blue); }
   async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Vision Scout"; await this.training.show(ek); }
 
   async showTeamPage(team, tab) {

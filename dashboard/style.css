@@ -826,9 +826,9 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 
 /* ================================================================ event page (js/pages.js EventView, js/eventcharts.js)
    yellow = this project's scouting, violet = official ranks and ratings, red and blue = the alliances */
-#view-event, #view-team, #view-robots, #view-teamlist { max-width: 1240px; margin: 0 auto; }
-#view-event, #view-team, #view-robots, #view-play, #view-auto, #view-teamlist { --scout: #ffd83a; --bar: #6d7b91; --bar-po: #c5cedb; --rate: #a996e6; }
-#view-event h1, #teamHead h1 { font: 600 30px/1.1 var(--narrow); font-stretch: condensed; }
+#view-event, #view-team, #view-robots, #view-teamlist, #view-compare { max-width: 1240px; margin: 0 auto; }
+#view-event, #view-team, #view-robots, #view-play, #view-auto, #view-teamlist, #view-compare { --scout: #ffd83a; --bar: #6d7b91; --bar-po: #c5cedb; --rate: #a996e6; }
+#view-event h1, #teamHead h1, #view-compare h1 { font: 600 30px/1.1 var(--narrow); font-stretch: condensed; }
 #view-event h2, #view-team h2 { margin: 26px 0 8px; font: 600 21px/1.2 var(--narrow); font-stretch: condensed; }
 #view-event .ec-src + #eventBody h2:first-child, #eventBody > h2:first-child { margin-top: 14px; }
 #view-event .page-head p { font-size: 14px; }
@@ -838,7 +838,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ec-src.rate::before { background: var(--rate); }
 .ec-lead { max-width: 72ch; margin: 10px 0 14px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
 .ec-lead b { color: var(--text); }
-#view-event .note.small, #view-team .note.small { font-size: 12.5px; line-height: 1.5; max-width: 72ch; margin: 10px 0 0; }
+#view-event .note.small, #view-team .note.small, #view-compare .note.small { font-size: 12.5px; line-height: 1.5; max-width: 72ch; margin: 10px 0 0; }
 
 .ec-plot { position: relative; cursor: crosshair; touch-action: pan-y; }
 .ec-plot svg { display: block; width: 100%; height: 150px; }
@@ -929,7 +929,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 @media (max-width: 999px) { .ec-two .mtable + .mtable .mhead { display: none; } .ec-two .mtable:not(:last-child) { margin-bottom: 2px; } }
 @media (min-width: 1000px) and (max-width: 1239px) { .ec-two .mc .dnp-sup { display: none; } } /* no room beside a struck-out number */
 @media (min-width: 1000px) {
-  #view-event h1, #teamHead h1 { font-size: 38px; }
+  #view-event h1, #teamHead h1, #view-compare h1 { font-size: 38px; }
   .ec-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
   .ec-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; align-items: start; }
   .ec-plot svg { height: 190px; }
@@ -994,6 +994,36 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 46%), 1fr)); gap: 14px 12px; } .tp-grid a { color: var(--text); text-decoration: none; } .tp-grid a:hover .cp b { text-decoration: underline; text-underline-offset: 3px; }
 .tp-grid .cp { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 13.5px; } .tp-grid .cp span, .tp-grid small { color: var(--text-2); } .tp-grid small { display: block; font-size: 12px; }
 @media (max-width: 700px) { .tp-plot { gap: 10px; } .tp-plot .pl { gap: 1px; height: 150px; } .tp-plot p { display: block; } .tp-plot p b { display: block; } .tp-plot.many { overflow-x: auto; margin: 0 -16px; padding: 0 16px 6px; touch-action: auto; } .tp-plot.many .ev { flex: none; width: max(112px, calc(var(--n) * 10px)); } .tp-stand .r { grid-template-columns: 5rem minmax(0, 1fr) 3.3rem 5.9rem; gap: 8px; font-size: 13px; } .tp-stand.far .r { grid-template-columns: 5rem minmax(0, 1fr) 3.3rem 4rem; } .tp-stand.far .pos b { display: block; } .tp-zones .r { grid-template-columns: 6.6rem minmax(0, 1fr); } .tp-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } .tp-starts figcaption { font-size: 13.5px; } }
+
+/* ================================================================ Compare (js/comparepage.js): two sides, then a row per measure with a bar per team */
+/* the link to it, at the end of the breadcrumb's row on a team's and a match's page */
+.cmp-link { float: right; position: relative; font-size: 13px; line-height: 20px; color: var(--text-2); text-underline-offset: 3px; } .cmp-link:hover { color: var(--text); }
+@media (pointer: coarse) { .cmp-link { padding: 14px 14px 6px; margin: -14px -14px -6px; } }
+@media (min-width: 1101px), (min-width: 701px) and (min-height: 521px) and (orientation: landscape) { #matchHead .cmp-link { order: 1; } #matchHead .subtabs { order: 2; } }
+#view-compare .ec-src a, .cp-starts .jump { color: var(--text); }
+.cp-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0 0; }
+.cp-side { min-width: 0; padding: 8px 10px 10px; border-top: 3px solid var(--al-red); border-radius: 0 0 8px 8px; background: var(--surface); } .cp-side.blue { border-color: var(--al-blue); }
+.cp-side h2 { margin: 0 0 4px; font: 600 18px/1.2 var(--narrow); font-stretch: condensed; } .cp-side h2:focus { outline: none; }
+.cp-teams { margin: 0; padding: 0; list-style: none; } .cp-teams li { display: flex; align-items: center; gap: 8px; min-height: 46px; } .cp-teams .ico { --s: 32px; }
+.cp-teams a { flex: 1; min-width: 0; color: var(--text); line-height: 1.2; text-decoration: none; } .cp-teams a:hover b { text-decoration: underline; text-underline-offset: 3px; } .cp-teams b { display: block; font-size: 16px; }
+.cp-teams a span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-2); }
+.cp-teams button { flex: none; width: 40px; height: 44px; margin-right: -8px; border: 0; background: none; color: var(--text-2); font-size: 20px; cursor: pointer; } .cp-teams button:hover { color: var(--text); }
+@media (min-width: 900px) { .cp-teams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; } }
+.cp-add { position: relative; margin-top: 4px; } .cp-add input { width: 100%; min-height: 40px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; } .cp-add .on { background: var(--surface-2); }
+.cp-side.blue .q-list { left: auto; } .cp-add .q-list { max-height: 320px; }
+.cp-sum { margin: 8px 0 0; font-size: 14px; line-height: 1.4; color: var(--text-2); } .cp-sum b { font-size: 18px; color: var(--text); }
+.cp-say { max-width: 72ch; margin: 12px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-2); } .cp-say b { font-weight: 600; color: var(--text); }
+.cp-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 22px 36px; margin: 18px 0 0; }
+.cp-row h2, .cp-starts h2 { margin: 0 0 6px; font: 600 18px/1.2 var(--narrow); font-stretch: condensed; }
+.cp-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 8px; margin: 0; padding: 0; list-style: none; text-align: center; font-variant-numeric: tabular-nums; }
+.cp-cols li { position: relative; display: flex; flex-direction: column; min-width: 0; } .cp-cols .red + .blue::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4.5px; width: 1px; background: var(--text-3); } /* between the alliances */
+.cp-cols .v { font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; } .cp-cols .rg { min-height: 15px; font-size: 11.5px; line-height: 15px; white-space: nowrap; color: var(--text-2); }
+.cp-cols .pl { position: relative; height: 54px; margin-top: 3px; border-bottom: 2px solid var(--text-3); } .cp-cols .red .pl { border-color: var(--al-red); } .cp-cols .blue .pl { border-color: var(--al-blue); }
+.cp-cols .pl i { position: absolute; bottom: 0; left: 50%; width: min(100%, 72px); min-height: 1px; transform: translateX(-50%); background: var(--bar); } .cp-cols .best .pl i { background: var(--scout); }
+.cp-cols .pl u { position: absolute; left: calc(50% - 0.5px); width: 1px; background: #121316; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.45); }
+.cp-cols .tm { order: 1; margin-top: 3px; font-size: 13px; font-weight: 400; color: var(--text-2); }
+.cp-starts { margin: 26px 0 0; } .cp-starts ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 10px 36px; margin: 0; padding: 0; list-style: none; }
+.cp-starts li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: 8px; padding-left: 8px; border-left: 3px solid var(--text-3); font-size: 14.5px; line-height: 1.5; color: var(--text-2); } .cp-starts li b { color: var(--text); } .cp-starts .red { border-color: var(--al-red); } .cp-starts .blue { border-color: var(--al-blue); }
 
 /* defence (event page and team page) */
 .ec-say { max-width: 60ch; margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: var(--text-2); } .ec-say b { color: var(--text); }
