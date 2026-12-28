@@ -452,6 +452,10 @@ def stage_done(st: dict, stage: str) -> bool:
         return True   # matcher first: a decided skip has no outputs
     outs = stage_outputs(st["match"], stage)
     have = bool(outs) and all(p.exists() for p in outs)
+    if rec is None and have and stage == "identify":
+        from .identity import read_whole
+
+        have = read_whole(st["match"])
     if rec and rec.get("status") in DONE:
         if (rec.get("result") or {}).get("partial"):
             return False   # --detect-stop debug run: never counts as done
@@ -825,6 +829,9 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                         field_landmarks.build_auto(m, trusted=trusted, trusted_source=src,
                                                    fit_prior="rectilinear_nofold" if label == NOFOLD_TRY else
                                                    "rectilinear")
+                    # before calibration.json: a run stopped before the whole record is written below leaves no fit without one, which would pass for a hand fit
+                    write_json_atomic(od / "calibration_batch.json", {"method": f"batch automatic calibration ({label}), stopped before its checks", "needs_review": True,
+                                                                      "approved": False, "at": now()})
                     c = field.run(m)
                     if peers and not c.get("pinned_to"):
                         ev_probs, ev_num = field.check_event_camera(
@@ -848,6 +855,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                         rf.replace(od / "calibration_refused_pinned.json")
                     print(f"refused: {e}", flush=True)
             if c is None:
+                (od / "calibration_batch.json").unlink(missing_ok=True)
                 if lm.exists() and tries[0][0] != "existing landmarks.json":   # a re-run starts afresh
                     lm.replace(od / "landmarks_refused.json")
                 res["calibration"] = stage_rec("needs_calibration", t0, clock, attempts=attempts,
@@ -955,7 +963,8 @@ def task_detect(m: str, stop: int | None) -> dict:
             with TM.part("counting the detections"):
                 n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
-            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings,
+            ev = detect.match_events(m)
+            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings, "match_frames": {k: ev.get(k) for k in ("match_start", "match_end")},
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     **({"one_pass": shared} if shared else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
@@ -1365,11 +1374,12 @@ def event_roots(ek: str) -> list[str]:
 
 
 def nearest(m: str, roots: list[str], order: dict[str, int]) -> list[str]:
-    def dist(r):
-        if m in order and r in order:
-            return (abs(order[m] - order[r]), order[r])
-        return (10 ** 6, 0)
-    return sorted(roots, key=dist)
+    """roots, the nearest to m in match order first. order: Runner.order. A calibrated match it does not hold (made meanwhile, or under a name of its own) counts at
+    its place too."""
+    known = {m, *roots}
+    if not known <= set(order):
+        order = {x: i for i, x in enumerate(sorted(known | set(order), key=match_order_key))}
+    return sorted(roots, key=lambda r: (abs(order[m] - order[r]), order[r]))
 
 
 def trusted_roots(roots: list[str]) -> list[str]:
@@ -1432,11 +1442,13 @@ class Runner(MatcherFirstMixin):
     def __init__(self, matches: list[str], a):
         self.a = a
         self.matches = sorted(matches, key=match_order_key)
-        self.order = {m: i for i, m in enumerate(self.matches)}
+        self.events = sorted({event_of(m) for m in self.matches})
+        # places in the events' order of play: of every match there is, not only of this run's, so that the nearest calibrated match is the same in every run
+        there = {d.name for ek in self.events for d in OUT_DIR.glob(f"{ek}_*") if d.is_dir()}
+        self.order = {m: i for i, m in enumerate(sorted({*self.matches, *there}, key=match_order_key))}
         self.st = {m: load_status(m) for m in self.matches}
         self.seen = {m: plain(st) for m, st in self.st.items()}      # what this process last read or wrote of each status.json: see save()
         self.others: dict[str, set] = {}                             # stages of a match that another process has written meanwhile
-        self.events = sorted({event_of(m) for m in self.matches})
         self.id_on = identity_enabled()
         self.mf = matcher_first_enabled()   # matcher first (batch_matcher.py); False = the batch as before
         self.stages = STAGES_MF if self.mf else (STAGES_ID if self.id_on else STAGES)
@@ -1534,20 +1546,22 @@ class Runner(MatcherFirstMixin):
         self.ran[m].add(stage)
         S = self.st[m]["stages"]
         for k in after(stage) - self.ran[m]:
-            if (S.get(k) or {}).get("status") in ("ok", "adopted"):
+            if (S.get(k) or {}).get("status") in ("ok", "adopted") or k not in S and any(p.exists() for p in stage_outputs(m, k)):      # files without a record, made by hand
                 S[k] = {"status": OUTDATED, "at": now(), "note": f"{stage} was done again after it"}
 
     def window_moved(self, m: str) -> None:
         """The score bar was read again: a detection that looked at the frames around another match time is done again when it lacks some of the match."""
-        old = ((self.st[m]["info"].get("overlay") or {}).get("events") or {})
+        rec = self.st[m]["stages"].get("detect") or {}
+        res = rec.get("result") or {}
+        old = res.get("match_frames") or ((self.st[m]["info"].get("overlay") or {}).get("events") or {})      # a detection older than "match_frames": the bar as it was read last
         new = (read_json(OUT_DIR / m / "overlay_summary.json", {}) or {}).get("events") or {}
         a, b, c, d = (x.get(k) for x in (old, new) for k in ("match_start", "match_end"))
-        rec = self.st[m]["stages"].get("detect") or {}
         if None in (a, b, c, d) or rec.get("status") not in ("ok", "adopted"):
             return
-        from .detect import AROUND
+        from .detect import AROUND, ENDS_EARLY
 
-        if c < a - AROUND or d > b + AROUND:
+        views = (res.get("one_pass") or {}).get("views") == "ok"      # the same pass saw the alliance views, and those only up to the buzzer (views.window)
+        if c < a - AROUND or d > b + (ENDS_EARLY if views else AROUND):
             self.st[m]["stages"]["detect"] = {"status": OUTDATED, "at": now(), "note": f"looked at the frames around {a} to {b}, the match is {c} to {d}"}
 
     def update(self, m: str, result: dict) -> None:

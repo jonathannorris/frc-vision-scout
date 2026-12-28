@@ -65,6 +65,37 @@ def championship_boxes(teams,layout):
             yield f"icon_{int(team)}",(x,y,x+34,y+32)
 
 
+def words(video,folder,job,shots=48):
+    """Add the event's title and the match's label to a folder of marks, as the broadcast set them.
+
+    Each is the middle value of many frames spread over the match, so what moves behind the slightly clear title box
+    drops out. load() lays them over the drawn ones; a folder without them keeps the drawn type.
+    """
+    import cv2
+    import numpy as np
+    houston = bool(job.get("layout"))
+    rects = {"label":(630,16,1290,60) if houston else (630,917,1290,959)}
+    if job["overlay"].get("title_bounds") and not houston:
+        x,y,r,b = job["overlay"]["title_bounds"]
+        rects["title"] = (x,y,r+1,b)
+    clip = cv2.VideoCapture(str(video))
+    step = 2 if clip.get(cv2.CAP_PROP_FPS) > 45 else 1       # job frames count 30 a second
+    ev = job["overlay"]["events"]
+    seen = []
+    for f in np.linspace(ev["match_start"]+90,ev["match_end"]-90,shots).astype(int):
+        clip.set(cv2.CAP_PROP_POS_FRAMES,int(f)*step)
+        ok,im = clip.read()
+        if ok:
+            im = im if im.shape[:2] == (1080,1920) else cv2.resize(im,(1920,1080),interpolation=cv2.INTER_CUBIC)
+            seen.append({k:im[b:d,a:c] for k,(a,b,c,d) in rects.items()})
+    m = json.loads((folder/"index.json").read_bytes())
+    m["words"] = {k:list(v) for k,v in rects.items()}
+    for k in rects:
+        cv2.imwrite(str(folder/(k+".png")),np.median([s[k] for s in seen],0).astype("uint8"))
+    (folder/"index.json").write_text(json.dumps(m,indent=1))
+    print(job["match"],"words from",len(seen),"frames",m["words"])
+
+
 def load(folder,job):
     m = json.loads((folder/"index.json").read_bytes())
     teams = job["overlay"]["teams"]
@@ -77,14 +108,27 @@ def load(folder,job):
             if icon.size != (r-x,b-y):
                 raise ValueError(f"Unexpected dimensions for {name}")
             art.append(((x,y),icon.convert("RGB")))
+    for name,(x,y,r,b) in (m.get("words") or {}).items():
+        with Image.open(folder/(name+".png")) as text:
+            art.append(((x,y),text.convert("RGB")))
+    # Optional border on the local team tile. Never cover the number or icon.
+    if m.get('outlined_team') == 188 and job['match']=='2026onbar_qm60' and teams['red'][2]==188:
+        for x,y,w,h in [(674,975,102,3),(674,1017,102,3),(674,978,3,39),(773,978,3,39)]:
+            art.append(((x,y), Image.new('RGB',(w,h),(255,224,44))))
     return m,art
 
 
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--still",required=True,type=Path)
-    ap.add_argument("--match",required=True)
+    ap.add_argument("--still",type=Path)
+    ap.add_argument("--match")
     ap.add_argument("--out",required=True,type=Path)
     ap.add_argument("--bar-style",choices=("large_top",))
+    ap.add_argument("--words",nargs=2,type=Path,metavar=("VIDEO","JOB"),help="add the title and label to an existing --out")
     a=ap.parse_args()
+    if a.words:
+        words(a.words[0],a.out,json.loads((a.words[1]/"job.json").read_bytes()))
+        raise SystemExit
+    if not (a.still and a.match):
+        ap.error("give --still and --match, or --words")
     prepare(a.still,a.match,a.out,a.bar_style)

@@ -47,6 +47,18 @@ def test_an_auto_that_ran_long_is_no_gap(held):
     assert CG.find(pd.Series(v), {k: x + n if x > MS else x for k, x in ev.items()}, F) == []
 
 
+@pytest.mark.parametrize("zero", [0, 3, 30, 80])
+def test_the_pause_after_auto_is_no_gap_and_hides_none(zero):
+    """0:00 stands for `zero` frames before 2:20 comes. A whole match has no gap however long that takes; one that lacks auto from 0:12 on has it at 0:00 or 2:20."""
+    t, ev = _clock()
+    v = t.to_numpy().copy()
+    v[ev["auto_end"] + zero:ev["teleop_start"]] = 140
+    assert CG.find(pd.Series(v), ev, F) == []
+    a, b = MS + 241, ev["auto_end"]
+    g = CG.find(pd.Series(np.r_[v[:a], v[b:]]), {k: x - (b - a) if x >= b else x for k, x in ev.items()}, F)
+    assert [x["frame"] for x in g] == [a] and g[0]["clock"][0] == 12 and g[0]["missing_s"] == pytest.approx((b - a) / F, abs=1)
+
+
 def test_a_gap_over_the_end_of_auto_is_found():
     a, b = MS + 400, TS + 300                               # from 0:07 to 2:10
     t, ev = _clock((a, b))
@@ -143,6 +155,32 @@ def test_no_throw_and_no_lost_robots_attempt_reaches_across_a_gap():
         W[:1] = CG.explained(fuel.conv_k, E, K, CG.over(inp, "red"))
         cum[0, 270:] = 1
         assert bool(FL.balls(inp, SimpleNamespace(W={"red": W}, cum={"red": cum}, K=K), {})) is want
+
+
+def test_a_lost_robots_attempts_are_not_those_of_one_that_did_not_play():
+    """An absent robot has no place in any frame. It was never "found" either, so it got the lost partner's attempts as its high."""
+    from frc_vision_scout.seasons.y2026 import fuel_lost as FL
+
+    n = 50
+    xy = {"B1": np.full((n, 2), 8.0), "B2": np.full((n, 2), np.nan), "B3": np.full((n, 2), 1.0)}
+    inp = SimpleNamespace(f0=0, n=n, extra={"xy": xy, "found": {s: np.zeros(n, bool) for s in xy}})
+    assert FL.maybe(inp, "B1", "B3", [10, 20]).all() and not FL.maybe(inp, "B1", "B2", [10, 20]).any()
+
+
+def test_the_lag_is_fitted_without_the_fuel_of_a_gap():
+    """The jump of a gap is explained by no attempt, at whatever lag: the fit must not chase it."""
+    n = 600
+    E, inc = np.zeros((1, n)), np.zeros(n, int)
+    at = [50, 90, 100, 130, 300, 320, 380]
+    E[0, at] = 1
+    inc[[a + 60 for a in at]] = 1
+    jump = inc.copy()
+    jump[200] = 40
+    skip = CG.jumped(np.zeros(n), 0, [{"frame": 200}], F)
+    of = lambda y, extra: SimpleNamespace(n=n, f0=0, inc={a: y for a in ("red", "blue")}, counting={a: np.ones(n, bool) for a in ("red", "blue")}, extra=extra)      # noqa: E731
+    loss = lambda inp: fuel.kernel_loss((8.0, 4.0, 28.0), inp, {a: E for a in ("red", "blue")})      # noqa: E731
+    with_gap = loss(of(jump, {"over": {a: skip for a in ("red", "blue")}}))
+    assert with_gap < 1.5 * loss(of(inc, {})) and loss(of(jump, {})) > 100 * with_gap
 
 
 def test_the_pages_sentence():

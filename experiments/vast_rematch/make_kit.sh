@@ -5,6 +5,7 @@
 # Settings: FVS_PC, the PC's name in the ssh settings; FVS_WORK, the work folder with models/ (default: data/work of this checkout).
 set -euo pipefail
 K=$1; C=${2:-main}; D=${3:-code}; G=${FVS_GIT_DIR:-$HOME/.local/share/git-dirs/frc-match-tracker.git}; HERE=$(cd "$(dirname "$0")" && pwd); PC=${FVS_PC:-frc-pc}; H=${FVS_HEADINGS:-${FVS_WORK:-$(cd "$(dirname "$0")/../.." && pwd)/data/work}/models/headings}; mkdir -p "$K/models"
+[[ "$D" =~ ^code[A-Za-z0-9_-]*$ ]] || { echo "the code's folder is called code..., not $D"; exit 1; }      # it is removed first; the manifest takes code* only
 rm -rf "$K/$D"; mkdir -p "$K/$D" "$K/code/data"; [ "$D" = code ] || ln -s ../code/data "$K/$D/data"
 git --git-dir="$G" archive "$C" src pyproject.toml | tar xf - -C "$K/$D"; git --git-dir="$G" rev-parse "$C" > "$K/$D/COMMIT"
 if [ ! -e "$K/models/.complete" ]; then

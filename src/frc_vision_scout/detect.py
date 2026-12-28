@@ -175,11 +175,9 @@ LAYOUT_WEIGHTS_ENV = "FRC_DETECT_LAYOUT_WEIGHTS"
 
 def layout_name(match_id: str) -> str | None:
     """Name of the match's composite layout (layout.COMPOSITES key), None for any other layout."""
-    from .layout import COMPOSITES, is_cmp2026, match_spec
+    from .layout import COMPOSITES, match_spec, plain
 
-    spec = match_spec(match_id)
-    if is_cmp2026(spec):
-        return "cmp2026"
+    spec = plain(match_spec(match_id))
     return next((name for name, s in COMPOSITES.items() if s == spec), None)
 
 
@@ -695,6 +693,8 @@ def main():
     if a.band_from_calibration:
         os.environ["FRC_DETECT_BAND"] = "calibration"
     matches = [m for m in a.match.split(",") if m]
+    if a.stop is not None and (a.out is None or len(matches) > 1):
+        ap.error("--stop needs --out and one match: a part of a match must not take the place of its detections.csv")
     dets: dict[Path, YoloRobotDetector] = {}   # one detector per weights file, each loaded once
     onoff = lambda v: None if v is None else v == "on"
     for m in matches:

@@ -384,7 +384,8 @@ def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame
                  pose: dict | None = None, iou_min: float = 0.6) -> pd.DataFrame:
     """Rules 2: the scored bumper crops with VOTE_LO <= margin < VOTE_HI tied to the final tracks. Field crops
     (auto_read_scores.csv): the detected box of the same alliance they overlap best, IoU >= iou_min; doubted
-    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose."""
+    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose;
+    not those with a partner or the sponsor's mark over the number."""
     out = []
     def pick(S):
         d = S.doubt == 1 if "doubt" in S else False
@@ -401,6 +402,8 @@ def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame
     if end is not None and len(end) and pose and any(p.get("ok") for p in pose.values()):
         from .identity_endview import assign
 
+        if "left_out" in end:      # identity_endview.side_checks: the number may not be this robot's (as track_views.load_end_reads)
+            end = end[~end.left_out.isin(["partner", "graphic"])]
         E = pick(end).drop(columns=["slot", "slot_team", "d1", "d2", "assign"], errors="ignore").reset_index(drop=True)
         t = T[T.x_m.notna() & (T.status == "detected")]
         if len(E) and len(t):
@@ -633,6 +636,8 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
                 c = _cls(rt[a], rf[a], mt[b], mf[b], ms[b], t)
                 q = vf <= fr[i]
                 cls[i] = _with_votes(c, vt[q], vw[q], t, need) if r2 else c
+    if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot; before the elimination, which needs partners beyond doubt
+        cls = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(T.slot, fr, cls)], object)
     T["cls"] = cls
     P = T.pivot_table(index="frame", columns="slot", values="cls", aggfunc="first")
     sl, first = T.slot.to_numpy(), (T.seg.to_numpy() < (1000 if r2 and rules() == 3 else 1))
@@ -647,8 +652,6 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
-    if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot
-        out = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(sl, fr, out)], object)
     if unseen:   # rules 3: nobody saw it, so its place is a guess and the name on that place cannot be sure
         out = np.array(["e" if (s, f) in unseen and c not in "fgz-" else c for s, f, c in zip(sl, fr, out)], object)
     T["cls"] = out
@@ -719,8 +722,8 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         reads += [{"frame": f, "slot": s, "team": t, "margin": 99.0, **({"doubt": 1} if x else {})}
                   for s, r in extra.items() for f, t, x in r]
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
-    if ((ij or {}).get("combined") or {}).get("fallback"):   # the names came from the reader alone
-        D = C = None
+    if ((ij or {}).get("combined") or {}).get("fallback") or ij and not ("combined" in ij or (ij.get("automatic_reads") or {}).get("source") == "matcher"):
+        D = C = None      # the names came from the reader alone; the matcher's files may be of an earlier run
     elif (cb := (ij or {}).get("combined") or {}) and ("missing" in cb or "other_events" in cb) and D is not None and (md / "decision.json").exists():      # a team without a photo: grade on the answers
         # that were used, by the rule recorded with the names, whatever the environment says today
         from .identity_combine import usable_answers

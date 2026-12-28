@@ -299,8 +299,10 @@ def match_teams(match_id: str) -> dict:
 # ============================================================================ crops
 def select_crops(match_id: str, s: dict) -> tuple[pd.DataFrame, dict]:
     """Detections to read (see module doc, step 1). Returns the rows (with 'overlap' = largest IoU with another
-    detection of the frame at conf >= min_conf) and counts of what was skipped."""
+    detection of the frame at conf >= min_conf) and counts of what was skipped. None from a broadcast stall: a frozen or replayed picture is no
+    evidence, and the short reading would take it for one of the robot's looks."""
     from .detect import load_detections
+    from .stalls import frame_map
 
     ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
     a, b = ev.get("match_start"), ev.get("match_end")
@@ -308,7 +310,7 @@ def select_crops(match_id: str, s: dict) -> tuple[pd.DataFrame, dict]:
         raise RuntimeError(f"{match_id}: the score bar gave no match period; nothing to read")
     d = load_detections(match_id)
     d = d[(d.frame >= a) & (d.frame <= b) & (d.conf >= s["min_conf"])]
-    d = d[((d.frame - a) % int(s["step"])) == 0].reset_index(drop=True)
+    d = frame_map(match_id).drop_rows(d[((d.frame - a) % int(s["step"])) == 0]).reset_index(drop=True)
     ov = np.zeros(len(d))
     B = d[["x0", "y0", "x1", "y1"]].to_numpy(float)
     for _, idx in d.groupby("frame").indices.items():
@@ -958,6 +960,12 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     return doc
 
 
+def read_whole(match_id: str) -> bool:
+    """Both files of a reading are there, and not only the main view's reads, written for the tracker pass inside the reading (a run stopped there leaves them)."""
+    od = out_dir(match_id)
+    return all((od / f).exists() for f in OUTPUTS) and "pretrack_interim" not in json.loads((od / READS_FILE).read_text())
+
+
 @TM.part("choosing the pictures")
 def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict:
     """Read one match; writes data/out/<match>/auto_reads.json + auto_read_scores.csv and
@@ -973,7 +981,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
         if not has_end_views(match_id):   # a full-frame camera layout (layout.py): no hub close-ups to read
             s, end_skipped = dict(s, endview=0), "this broadcast layout has no end-camera views (match.json broadcast)"
     od = out_dir(match_id)
-    if not force and all((od / f).exists() for f in OUTPUTS):
+    if not force and read_whole(match_id):
         print(f"[identify] skipped: {READS_FILE} exists (use --force)", flush=True)
         return json.loads((od / READS_FILE).read_text())
     t0 = time.time()

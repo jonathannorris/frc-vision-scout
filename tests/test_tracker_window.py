@@ -365,6 +365,34 @@ def test_no_launch_after_the_last_match_frame_and_balls_in_flight_are_followed()
     assert not any(win["first_frame"] <= r["launch_frame"] <= win["last_frame"] for r in flights[2:])
 
 
+def test_a_cut_changes_nothing_beside_it(tmp_path, monkeypatch):
+    """The replay's flights are gone before one of them can settle an ambiguous flight after the cut, and a robot last seen just before the cut was not
+    lost for the length of it."""
+    from frc_vision_scout import stalls as ST
+
+    m, fm = "testmatch_cut", ST.FrameMap([(150, 330)])
+    monkeypatch.setattr(ST, "frame_map", lambda mid: fm)
+    monkeypatch.setattr(ST, "for_match", lambda mid: {"stalls": []})
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    monkeypatch.setitem(cfg._FPS_CACHE, m, 30)
+    (cfg.out_dir(m) / "overlay_summary.json").write_text(json.dumps({"events": dict(match_start=0, auto_end=50, teleop_start=60, match_end=400)}))
+    tracks = pd.DataFrame([dict(frame=f, slot=s, team=1, alliance="red" if s[0] == "R" else "blue", x_m=2.0, y_m=2.0,
+                                status="coasted" if s == "B1" and 140 <= f < 345 else "detected") for f in range(400) for s in track.SLOTS])
+    rob = S.RobotTable(tracks, fm)
+    assert rob.age["B1"][149] == 10 and rob.age["B1"][335] == 10 and S.RobotTable(tracks).age["B1"][155] == 16
+    monkeypatch.setattr(S, "load_calibration", lambda mid: None)
+    monkeypatch.setattr(S, "RayModel", lambda cal: None)
+    monkeypatch.setattr(S, "load_tracks", lambda mid: tracks.copy())
+    monkeypatch.setattr(S, "extract", lambda *a, **k: ([], {}))
+    monkeypatch.setattr(S, "merge_fragments", lambda *a: [_launch_row(f, s) for f, s in ((100, "R1"), (320, "R2"), (335, "R3"))])
+    monkeypatch.setattr(S.FAST, "enabled", lambda opt: False)
+    monkeypatch.setattr(S, "classify", lambda fl, rob, rm, hf=None: fl)
+    asked = []
+    monkeypatch.setattr(S, "resolve_by_stream", lambda fl, rows, cal: asked.append([r["launch_frame"] for r in rows]))
+    L, stats = S.detect_launches(m, verbose=False)
+    assert asked == [[100, 335]] and list(L.launch_frame) == [100, 335] and stats["broadcast_stalls"]["launches_in_cuts_dropped"] == 1
+
+
 def test_robot_table_tail_only_widens_where_ball_tracklets_may_start():
     tracks = pd.DataFrame([dict(frame=f, slot=s, team=1, alliance="red", x_m=1.0 + f, y_m=2.0, status="detected")
                            for f in range(10, 20) for s in track.SLOTS])
@@ -490,6 +518,26 @@ def test_the_check_of_the_hand_reads_knows_who_played(monkeypatch):
     played = [("red", 1), ("red", 2), ("blue", 4), ("blue", 5), ("blue", 6)]
     track.read_holdout([], None, pd.DataFrame(columns=["frame", "bx", "by", "fx", "fy", "conf", "p_red"], dtype=float), 0, 9, played, [], {}, None, False, [(3, 7)])
     assert all([al for al, _ in c] == ["red"] * 2 + ["blue"] * 3 and p == [(3, 7)] for c, p in asked) and len(asked) == 3
+
+
+def test_the_check_of_the_hand_reads_survives_two_pieces_read_alike():
+    """By the strict rules two of red's three robots may not have either piece read as team 1, and one robot is left without any."""
+    from test_track_joint import FULL, pieces
+
+    d, tr = pieces([(0, 299, 2, 3, 1, 1.0), (0, 299, 14, 13, 6, 1.0), (0, 299, 8, 9, 2, 1.0)] + FULL[2:])
+    d["det_id"] = np.arange(len(d))
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    reads = [{"frame": f, "u": d.bx[tr[t]["dets"][f]], "v": d.by[tr[t]["dets"][f]], "team": 1} for t in (0, 1) for f in (10, 40)]
+    got = track.read_holdout(tr, track.summarise_tracklets(tr, d), d, 0, 299, [(al, t) for al in teams for t in teams[al]], reads, teams, None, False)
+    assert got["train_half_0"]["n_train_reads"] == 4 and got["no_reads_baseline"]["n"] == 4
+
+
+def test_the_rates_are_per_second_at_any_frame_rate(monkeypatch):
+    monkeypatch.setattr(S.cfg, "FPS", 25.0)
+    one = np.zeros(200)
+    one[100] = 1
+    r = S.box_rate(one)
+    assert r.max() == 1 and (r > 0).sum() == 25         # one attempt in a second; it was 0.83 over 1.2 s
 
 
 def test_a_window_shorter_than_the_rates_window():

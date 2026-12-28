@@ -1,7 +1,7 @@
 // The match page's Robots tab: the six robots side by side, then one of them in detail (where it was, its fuel shift by
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
-import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE, throwsNote } from "./data.js";
+import { SLOTS, slotOrder, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE, throwsNote } from "./data.js";
 import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { drawHeat } from "./heat.js";
@@ -27,7 +27,7 @@ function fuelByPeriod(meta, s) {
 // one robot's numbers; null where there is none (no figures, or the robot's numbers are left out)
 export function robotNumbers(meta, s, figs) {
   if (isAbsent(meta, s) || isDoubtful(meta, s)) return null;
-  const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {}, at = attemptsOf(meta, s);
+  const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s, meta.exported_at)) || {}, at = attemptsOf(meta, s);
   const n = (v) => (fin(v) ? v : null), ft = +ftNum(sm.distance_m ?? sc.distance_m);
   return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high], att: at && !at.few ? [at.lo, at.hi] : null }, att: at && at.n, few: !!(at && at.few), pass: n(f.pass_own), def: n(f.def_s), defd: n(f.defd_s), ft: n(ft) };
 }
@@ -38,15 +38,33 @@ export function barHtml(v, range, full) {
   const x = (q) => ((q / (full || 1)) * 100).toFixed(1), [lo, hi] = range || [];
   return `<span class="eb-bar"><i style="width:${v && full ? Math.max(1.5, +x(v)) : 0}%"></i>${fin(lo) && hi > lo ? `<u style="left:${x(lo)}%;width:${x(hi - lo)}%" title="could be ${lo} to ${hi}"></u>` : ""}</span>`;
 }
+// the row under an alliance's robots: all its fuel, and what of it no robot in the rows above has, so that the rows add up to it.
+// null without a count (an older export)
+export function allianceTotal(meta, a) {
+  const r = (meta.tables.alliance_fuel || []).find((x) => x.alliance === a && x.period === "total");
+  if (!r) return null;
+  const n = r.counter_balls, mine = SLOTS.filter((s) => meta.robots[s].alliance === a && !isAbsent(meta, s) && !isDoubtful(meta, s));
+  if (!fin(n)) return { n: null, why: "Not known" };
+  if (mine.length && mine.every((s) => !fin((scoutRow(meta, s) || {}).total_fuel_est))) return { n, why: "Not known which robot scored how much" };
+  const parts = [["robot left out", r.robots_in_doubt], ["human player", r.human_player], ["not known", r.unattributed]].filter(([, v]) => v > 0).map(([name, v]) => `<span class="nb">${name} ${v}</span>`);
+  return { n, why: parts.length ? `with ${parts.join(", ")}` : "" };
+}
+function totalHtml(meta, a) {
+  const t = allianceTotal(meta, a);
+  return t ? `<div class="r tot ${a}"><b class="tm"><span class="sr">${a === "red" ? "Red" : "Blue"} alliance, </span>Total</b><b class="c"><span class="sr">Fuel </span>${t.n ?? "–"}</b><span class="why">${t.why}</span></div>` : "";
+}
+// narrower columns for the seconds of defence; on a phone no distance, and no passes when all seven columns are there (both are under "All numbers")
+const widths = (cols) => cols.map(([k]) => `minmax(0,${k === "def" || k === "defd" ? 0.78 : 1}fr)`).join(" ");
 export function compareHtml(meta, figs, sel) {
-  const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]), has = (k) => rows.some(([, n]) => n && n[k] !== null), COLS = ALL.filter(([k]) => (k !== "att" && k !== "pass" && k !== "defd") || has(k));
+  const rows = slotOrder(meta).map((s) => [s, robotNumbers(meta, s, figs)]), has = (k) => rows.some(([, n]) => n && n[k] !== null), COLS = ALL.filter(([k]) => (k !== "att" && k !== "pass" && k !== "defd") || has(k));
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
-  // the fuel columns are drawn to the highest any estimate could be, so every range fits
-  const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
-  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}${COLS.length > 6 ? " most" : ""}" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span${k === "ft" || k === "pass" ? ` class="k-${k}"` : ""}>${name}</span>`).join("")}</div>
-    ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" || k === "pass" ? ` k-${k}` : ""}${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
-      : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : doubtShort(meta, s)}</span>`}</button>`).join("")}</div>`;
+  // the fuel columns are drawn to the highest any estimate could be, so every range fits; seconds of defence to 10 at least, and fewer than 5 are not worth a highlight
+  const SECONDS = ["def", "defd"], least = (k) => (SECONDS.includes(k) ? 5 : 0);
+  const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], SECONDS.includes(k) ? 10 : 0, ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
+  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}${COLS.length > 6 ? " most" : ""}" style="--cols:${widths(COLS)};--cols-s:${widths(COLS.filter(([k]) => !(COLS.length > 5 && k === "ft") && !(COLS.length > 6 && k === "pass")))}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span class="k-${k}">${name}</span>`).join("")}</div>
+    ${rows.map(([s, n], i) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" || k === "pass" ? ` k-${k}` : ""}${v !== null && v > 0 && v >= least(k) && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
+      : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : doubtShort(meta, s)}</span>`}</button>${i % 3 === 2 ? totalHtml(meta, meta.robots[s].alliance) : ""}`).join("")}</div>`;
 }
 // what the reader of the table has to know, only about the columns that are there
 export function compareNote(meta, figs) {
@@ -68,7 +86,7 @@ export function cameraNote(meta) {
 }
 // where each of the six was, as small heat maps: the quick look, and another way to pick a robot
 export function mapsHtml(meta) {
-  const on = SLOTS.filter((s) => meta.robots[s].heat && !isAbsent(meta, s) && !isDoubtful(meta, s));
+  const on = slotOrder(meta).filter((s) => meta.robots[s].heat && !isAbsent(meta, s) && !isDoubtful(meta, s));
   return on.length ? `<h2 class="rb-h">Where each robot was</h2><div class="rb-maps">${on.map((s) => `<button type="button" class="${meta.robots[s].alliance}" data-slot="${s}"><b>${esc(teamShort(meta, s))}</b><canvas data-heat="${s}" role="img" aria-label="Where ${esc(teamShort(meta, s))} spent the match, red end on the left"></canvas></button>`).join("")}</div>` : "";
 }
 // the robot shown first: the one with the most fuel
@@ -155,7 +173,7 @@ const mapNote = (mode) => (mode === "heat" ? "Yellow is where it spent the most 
 
 // ---------------------------------------------------------------- tables
 export function scoutingTable(meta, figs = null) {
-  const rows = (meta.tables.scouting_summary || []).slice().sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
+  const order = slotOrder(meta), rows = (meta.tables.scouting_summary || []).slice().sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot));
   if (!rows.length) return `<p class="dim">No numbers for this match.</p>`;
   const rng = (e, l, h) => !fin(e) ? "–" : `${fmt(e)} <span class="dim">(${fmt(l)}–${fmt(h)})</span>`;
   // the season file's columns, so nothing the comparison leaves out on a phone is lost
@@ -176,7 +194,7 @@ function periodTable(meta) {
   if (!rf.length) return "";
   const PERIODS = periodsOf(meta);
   return `<table class="data"><thead><tr><th>Team</th>${PERIODS.map((p) => `<th class="n">${PERIOD_NAME[p]}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
-    ${SLOTS.map((s) => {
+    ${slotOrder(meta).map((s) => {
       if (isAbsent(meta, s)) return `<tr class="absent"><td><b>${teamOf(meta, s)}</b></td><td colspan="${PERIODS.length + 1}" class="dim">did not play</td></tr>`;
       if (isDoubtful(meta, s)) return `<tr class="doubt"><td><b>${teamOf(meta, s)}</b></td><td colspan="${PERIODS.length + 1}" class="dim">numbers left out</td></tr>`;
       const by = fuelByPeriod(meta, s);

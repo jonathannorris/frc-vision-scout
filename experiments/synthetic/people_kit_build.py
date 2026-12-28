@@ -21,6 +21,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
+import people_sleeves
+
 
 # ------------------------------------------------------------------------------------------------ binary FBX
 def fbx(path):
@@ -283,6 +285,8 @@ def pack(folder, out, size, note):
         cv2.imwrite(str(out/name), np.dstack([encode(colour), np.rint(255*alpha).astype(np.uint8)]), [cv2.IMWRITE_PNG_COMPRESSION, 7])
     a8 = cv2.GaussianBlur(np.float32(mask), (0, 0), .8)
     save(f"{folder.name}_body.png", np.where(mask[..., None] > 0, cloth[..., None], lin), a8)
+    if f"{folder.name}_body.png" == people_sleeves.NAME:          # a pale vest top no dye reached: a T-shirt instead
+        people_sleeves.dress(out)
     if folder.name in REFEREES:
         # An official's shirt: black and white bands down the body, along the sleeve's own lines.
         band = np.where(arms, np.floor(A[..., 3]/.085), np.floor((y+10)/.027))

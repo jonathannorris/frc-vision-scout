@@ -1,4 +1,7 @@
 """Alliance views inside the tracker (track_views.py, FRC_VIEWS_TRACKER; experiment 76)."""
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -174,6 +177,8 @@ def test_observation_cut_rules(tmp_path, monkeypatch):
         (3, 600, 850, 700, 905, 650, 890),    # bottom on the score graphic's top: dropped
         (4, 100, 1000, 200, 1080, 150, 1060),  # bottom on the view's bottom: dropped
     ]
+    lay["masks"].append((20, 960, 240, 1022))
+    rows.append((5, 60, 900, 260, 1050, 160, 1040))      # reaches from above a graphic to below it: its bottom is seen, kept
     pd.DataFrame([dict(frame=f, view="red", x0=a, y0=b, x1=c, y1=d, alliance="red", conf=0.9, bx=e, by=g)
                   for f, a, b, c, d, e, g in rows]).to_csv(tmp_path / "m1" / V.DETECTIONS_FILE, index=False)
     monkeypatch.setattr(V, "to_field", lambda po, uv, z: np.c_[np.asarray(uv, float)[:, 0] / 100 + 2,
@@ -181,13 +186,13 @@ def test_observation_cut_rules(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "camera_xy", lambda po: np.array([0.0, 0.0]))
     log = {}
     o = V.observations("m1", 0, 10, 0.0, log, cut_sd=0.6)
-    assert sorted(o.frame.tolist()) == [1, 2] and o.set_index("frame").cut.to_dict() == {1: False, 2: True}
+    assert sorted(o.frame.tolist()) == [1, 2, 5] and o.set_index("frame").cut.to_dict() == {1: False, 2: True, 5: False}
     assert log["bottom_cut_dropped"] == 2
     o0 = V.observations("m1", 0, 10, 0.0, {})
-    assert sorted(o0.frame.tolist()) == [1, 3]
+    assert sorted(o0.frame.tolist()) == [1, 3, 5]
     # bearing mode: bottom-cut boxes kept at the middle of [BOTTOM_RMIN_M, projected range] on the ray, spread along it
     ob = V.observations("m1", 0, 10, 0.0, {}, cut_sd=0.6, bottom_ray=True).set_index("frame")
-    assert sorted(ob.index.tolist()) == [1, 2, 3, 4] and ob.cut_bottom.to_dict() == {1: False, 2: False, 3: True, 4: True}
+    assert sorted(ob.index.tolist()) == [1, 2, 3, 4, 5] and ob.cut_bottom.to_dict() == {1: False, 2: False, 3: True, 4: True, 5: False}
     p3 = np.array([650 / 100 + 2, 350 / 100 - 1])              # frame 3's projected bumper point (camera at 0, 0)
     r3 = np.hypot(*p3)
     mid = (V.BOTTOM_RMIN_M + r3) / 2
@@ -195,6 +200,38 @@ def test_observation_cut_rules(tmp_path, monkeypatch):
     u = p3 / r3
     Cb = np.array([[ob.cxx[3], ob.cxy[3]], [ob.cxy[3], ob.cyy[3]]])
     assert np.isclose(u @ Cb @ u, (r3 - V.BOTTOM_RMIN_M) ** 2 / 12 + V.FLOOR_SD ** 2)
+
+
+def test_a_robot_cut_off_where_chesapeakes_views_end(tmp_path, monkeypatch):
+    """the broadcast shows the views' upper 335 rows: below row 875 is black, and 36 % of the boxes of 2026chcmp_qm20 end there"""
+    import json
+
+    from frc_vision_scout import config as cfg, layout as L, views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    (tmp_path / "m1").mkdir()
+    (tmp_path / "m1" / "match.json").write_text(json.dumps({"broadcast": L.COMPOSITES["large_low_views"].as_dict()}))
+    cam = {"ok": True, "K": [[670, 0, 478], [0, 670, 270], [0, 0, 1]], "dist": [0, 0, 0, 0, 0], "rvec": [0, 0, 0], "tvec": [0, 0, 0]}
+    (tmp_path / "m1" / V.CAMERAS_FILE).write_text(json.dumps({"cameras": {"red": cam}}))
+    pd.DataFrame([dict(frame=f, view="red", x0=300, y0=700, x1=400, y1=y1, alliance="red", conf=0.9, bx=350, by=y1 - 10) for f, y1 in ((1, 860), (2, 874.6))]
+                 ).to_csv(tmp_path / "m1" / V.DETECTIONS_FILE, index=False)
+    monkeypatch.setattr(V, "to_field", lambda po, uv, z: np.asarray(uv, float) / 100 + 2)
+    monkeypatch.setattr(V, "camera_xy", lambda po: np.array([0.0, 0.0]))
+    o = V.observations("m1", 0, 10, 0.0, {}, cut_sd=0.6, bottom_ray=True).set_index("frame")
+    assert o.cut_bottom.to_dict() == {1: False, 2: True}
+
+
+def test_a_place_on_the_floor_comes_back_from_the_picture():
+    """2025's blue view, whose picture lies far below the lens's middle: OpenCV's own inverse of the lens put this place 21 cm off"""
+    import cv2
+
+    from frc_vision_scout import views as V
+
+    c = next(c for c in json.loads((Path(V.__file__).parent / "seasons/y2025/view_cameras.json").read_text())["cameras"] if c["match"] == "2025oncmp1_qm83" and c["view"] == "blue")
+    po = dict(K=[[c["focal_px"], 0, 478], [0, c["focal_px"], -145], [0, 0, 1]], dist=[c["k1"], c["k2"], 0, 0, 0], rvec=c["rvec"], tvec=c["tvec"])
+    xy = np.array([[2.25, 7.5], [4.0, 5.0], [6.0, 6.0]])
+    uv = cv2.projectPoints(np.c_[xy, np.full(3, .1)], np.array(po["rvec"]), np.array(po["tvec"]), np.array(po["K"]), np.array(po["dist"], float))[0].reshape(-1, 2)
+    assert np.abs(V.to_field(po, uv, .1) - xy).max() < 1e-3
 
 
 def test_event_cameras_borrow(tmp_path, monkeypatch):
@@ -217,6 +254,24 @@ def test_event_cameras_borrow(tmp_path, monkeypatch):
     assert ev["red"]["borrowed_from"] == "2026ev_qm1" and ev["red"]["borrow_pool"] == 3   # medoid of 16.0, 15.9, 17.5
     assert ev["blue"]["borrowed_from"] == "2026ev_qm2" and ev["blue"]["borrow_pool"] == 1
     assert V.event_cameras("2026ev_qm4", "cmp2026") == {}                                  # only itself in that layout
+
+
+def test_a_box_behind_a_graphic_does_not_choose_the_borrowed_camera(tmp_path, monkeypatch):
+    """Its lower edge is the graphic's, not the floor (views.observations and settled_cameras leave such boxes out)."""
+    from frc_vision_scout import config as cfg
+    from frc_vision_scout import views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    m = "2026ev_qm9"
+    row = lambda f, y1: dict(frame=f, view="red", x0=400, y0=y1 - 60, x1=460, y1=y1, bx=430, by=y1 - 5, conf=0.9)      # noqa: E731
+    pd.DataFrame([row(f, 700) for f in range(5)] + [row(f, 799) for f in range(5, 20)]).to_csv(cfg.out_dir(m) / V.DETECTIONS_FILE, index=False)
+    monkeypatch.setattr(V, "match_views", lambda _: {"name": "split", "views": {"red": (0, 540, 960, 1080)}, "masks": [(300, 800, 600, 900)]})
+    monkeypatch.setattr(V, "event_camera_pool", lambda *a: {"red": [("2026ev_qm1", {"ok": True})]})
+    seen = []
+    monkeypatch.setattr(TV, "_agree", lambda c, uv, fr, *a: seen.append(list(fr)) or (len(fr), 1.0, 0.1))
+    d = pd.DataFrame(dict(frame=range(20), fx=5.0, fy=4.0))
+    got = TV.pick_borrowed(m, 0, 19, d, 0.0, {}, {"cameras": {"red": {"ok": False}}})
+    assert got["red"]["borrowed_from"] == "2026ev_qm1" and seen == [[0, 1, 2, 3, 4]]
 
 
 def test_static_spots():
@@ -330,3 +385,16 @@ def test_seen_twice_refuses_a_view_box_that_is_another_robot():
     assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, big, slot_dets, d, {"red": po}, lay, {}) == (set(), set())
     part = pd.concat([far.iloc[:2], dv.iloc[2:3]], ignore_index=True)    # 1 of 3 explained: only that one refused
     assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, part, slot_dets, d, {"red": po}, lay, {}) == (set(), {2})
+
+
+def test_a_view_piece_takes_no_frame_of_the_field_camera():
+    """Pieces of one robot may share up to 12 frames: the view's box replaced the field detection there, and refusing the piece took the frame away."""
+    tracks = [{"dets": [0, 1, 2], "frames": [10, 11, 12]}, {"dets": [100, 101, 102], "frames": [12, 13, 14]}, {"dets": [103, 104], "frames": [14, 15]}]
+    dets = {10: 0, 11: 1, 12: 2}
+    v = TV.by_frame([0, 1, 2], tracks, 1, 100, dets)
+    assert v == {13: 1, 14: 3, 15: 4}
+    meas = dict.fromkeys(range(10, 16), "place")
+    assert TV.forget([(12, 0), (13, 1), (14, 2)], v, meas, {}) == {0, 1, 2}
+    assert v == {14: 3, 15: 4} and sorted(meas) == [10, 11, 12, 14, 15]
+    TV.forget([(14, 3), (15, 4)], v, meas, {15: [9]})
+    assert not v and sorted(meas) == [10, 11, 12, 15]

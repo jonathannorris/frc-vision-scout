@@ -11,25 +11,27 @@ import { isReplayed } from "./fuelcount.js";
 
 const $ = (id) => document.getElementById(id);
 export const REPO = "https://github.com/jonathannorris/frc-vision-scout";
-// the pages about the project: public artifacts, kept up to date (the README lists them too)
+// the pages about the project, [address, name, what]: public artifacts and one page of the repository, kept up to date (the README lists them too)
 export const PAGES_ABOUT = [
-  ["UjrL9TJNk6RH7gGhd6r3hW", "How it works", "every step from video to numbers"],
-  ["Fa1xqieDjpE6CW8d6sepD9", "Tracking on real video", "the data on match video"],
-  ["AghFgbcMYTcJBcuiqyyt3w", "The 3D replay", "what in it is simulated"],
-  ["74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
-  ["TPzEteeAtt1SKd1cu3NsSt", "Hosting", "how the site runs on Cloudflare"],
+  ["https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW", "How it works", "every step from video to numbers"],
+  ["https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9", "Tracking on real video", "the data on match video"],
+  ["https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w", "The 3D replay", "what in it is simulated"],
+  ["https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM", "Simulated matches", "made to test the software"],
+  [`${REPO}/blob/main/hosting/README.md`, "Hosting", "how the site runs on Cloudflare"],
 ];
 // the big simulated downloads are listed on the simulated matches' own page (and in experiments/synthetic/DATA.md)
 const SIM_MORE = "https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM";
 // the pictures our models learned from, for people who want to train their own (docs/training-data.md): on the public clip bucket, not on the site. TRAINING is the
-// bumper-number reader's set; MORE_TRAINING the robot finder's and the matcher's
+// bumper-number reader's set; MORE_TRAINING the robot finder's, the matcher's and the angle model's
 export const TRAINING = { base: "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/training/bumper-numbers-2026", mb: 2882, real: 454744, rendered: 29945, tars: ["real_strips_00.tar", "real_strips_01.tar", "real_strips_02.tar", "real_strips_03.tar", "real_strips_04.tar", "real_strips_05.tar", "real_strips_06.tar", "real_strips_07.tar", "real_strips_08.tar", "real_strips_09.tar", "real_strips_10.tar", "rendered_strips_00.tar", "rendered_pictures_00.tar", "rendered_pictures_01.tar"], tables: ["real_strips.csv.gz", "rendered_strips.csv.gz", "rendered_pictures.jsonl.gz"] };
 const parts = (name, n) => Array.from({ length: n }, (_, i) => `${name}_${String(i).padStart(2, "0")}.tar`), TRAINING_AT = TRAINING.base.replace(/\/[^/]+$/, "");
 export const MORE_TRAINING = [
   { name: "robot-finder-2026", base: `${TRAINING_AT}/robot-finder-2026`, mb: 1721, pictures: 19227, tars: [...parts("field_real", 3), ...parts("hard_real", 1), ...parts("simulated", 3), ...parts("houston_real", 2)], tables: ["tiles.csv.gz"] },
   { name: "robot-matcher-2026", base: `${TRAINING_AT}/robot-matcher-2026`, mb: 2001, pictures: 83031, tars: [...parts("plain", 5), ...parts("masked", 4)], tables: ["pictures.csv.gz"] },
+  { name: "robot-angle-2026", base: `${TRAINING_AT}/robot-angle-2026`, mb: 1052, pictures: 186569, tars: parts("pictures", 5), tables: ["pictures.csv.gz"] },
 ];
-export const trainingScript = `SET=bumper-numbers-2026   # or ${MORE_TRAINING.map((x) => x.name).join(", ")}
+// no "#" comments in it: the Mac's terminal (zsh) takes them for a command when they are pasted, and then SET stays empty
+export const trainingScript = `SET=bumper-numbers-2026
 BASE=${TRAINING_AT}/$SET
 mkdir -p $SET && cd $SET
 curl -O $BASE/SHA256SUMS
@@ -45,6 +47,23 @@ export const STEPS = [
   ["Compare each robot with photos of its team's robot", "Graphics card", 8, 75],
   ["Follow each robot across the field", "Processor", 10, 9],
   ["Work out fuel and totals, and write the files", "Processor", 14, 10],
+];
+// Whole events on the home PC: [event, what its broadcast shows, matches, minutes, seconds a match]
+export const EVENT_TIMES = [
+  ["NE District UVM Event", "Field camera only", 85, 43, 31],
+  ["ONT District University of Waterloo Event", "Field camera and two alliance cameras", 78, 70, 54],
+];
+// The same five Waterloo matches one after the other on the home PC: 178 s a match with the pipeline of the morning of 23 Dec 2026, 54 s now.
+// [step, then, now], seconds of work a match; steps overlap, so they add up to more than the time a match.
+export const THEN_NOW = [
+  ["Read the bumper numbers", 81, 1.2],
+  ["Find the robots and fuel", 48, 31],
+  ["Check the video and read the score bar", 22, 9],
+  ["Work out the fuel", 17, 6.5],
+  ["Follow each robot", 14, 9],
+  ["Find scoring attempts", 8.4, 2.3],
+  ["Compare robots with team photos", 7, 6],
+  ["Make the pictures and files", 4, 4.5],
 ];
 const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
 const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
@@ -134,6 +153,9 @@ export function robotRows(index, figs, ek = "", events = TBA.events) {
 export function teamRows(season, ek = "", name = nickname) {
   return Object.entries(season.teams).map(([team, t]) => ({ team, name: name(team) || "", s: ek ? (t.events || {})[ek] : t.season })).filter((r) => r.s && r.s.n).sort((a, b) => a.team - b.team);
 }
+// the team averages as a file, for this page and the Teams page
+export const teamsFile = (ek = "") => `frc-vision-scout-teams-${ek || "2026-season"}.csv`;
+export const teamsCsv = (teams) => toCsv(...table(TEAM_COLUMNS, teams));
 // a row per robot per video frame of one match, from its two files
 export function positionRows(meta, fr) {
   const start = (meta.events || {}).match_start ?? fr.tracks_f0, fps = meta.fps, h = fr.headings, out = [], phase = (fr.overlay || {}).phase || [];
@@ -175,7 +197,7 @@ export function zipState(zip, matches) {
   const newest = matches.reduce((a, m) => (m.exported_at > a ? m.exported_at : a), "");
   return { url: `/data/downloads/${encodeURIComponent(zip.file)}?v=${encodeURIComponent(zip.version)}`, mb: Math.max(1, Math.round(zip.bytes / 1e6)), matches: zip.matches, old: zip.matches !== matches.length || zip.newest !== newest };
 }
-function save(name, text) {
+export function save(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -191,6 +213,9 @@ export function simItem(r, event, label) {
     <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span>${score(0)}<br><span class="blue">${esc(side(3, 6))}</span>${score(1)}</p></div>
     <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
 }
+// a title that is a link to itself, so that a part of the page can be shared: /data#spreadsheets. The homepage links to how-long-a-match-takes
+export const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const title = (text, tag = "h2", cls = "") => `<${tag} class="dt-title${cls && ` ${cls}`}" id="${slug(text)}"><a href="/data#${slug(text)}">${text}</a></${tag}>`;
 const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
 
 export class DataView {
@@ -208,9 +233,9 @@ export class DataView {
       <h1>Data</h1>
       <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far.</p>
       <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><img src="/img/landing/github.svg" alt="" width="26" height="26"><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
-      <ul class="dt-about">${PAGES_ABOUT.map(([id, name, what]) => `<li><a href="https://claude.ai/artifact/${id}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
+      <ul class="dt-about">${PAGES_ABOUT.map(([url, name, what]) => `<li><a href="${url}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
 
-      ${simList.length ? `<h2 id="dtSim">Simulated matches</h2>
+      ${simList.length ? `${title("Simulated matches")}
       <p>${simList.length} matches drawn in Blender to test our software. The robots follow a real match, but the scoring is made up, so don't scout from these. The data is exact, because the video was drawn from it.</p>
       <ul class="dt-list dt-sims">${simList.join("")}</ul>
       <details class="dt-cols"><summary>What is in a simulated match's data</summary><dl>
@@ -219,7 +244,7 @@ export class DataView {
         <div><dt>totals.csv</dt><dd>Scoring attempts, fuel scored and passes per robot.</dd></div>
         <div><dt>match.json</dt><dd>Teams, when each part starts, and the score bar over time.</dd></div>
       </dl></details>
-` : ""}${simPast.length ? `<h3 class="dt-sub">Finals of 2025 and 2024</h3>
+` : ""}${simPast.length ? `${title("Finals of 2025 and 2024", "h3", "dt-sub")}
       <p>Also drawn in Blender, on the fields of those seasons. Part of what the robots do was filled in by hand.</p>
       <ul class="dt-list dt-sims">${simPast.map((r) => simItem(r, r.event, r.label)).join("")}</ul>
       <details class="dt-cols"><summary>What is in the data of these finals</summary><dl>
@@ -230,14 +255,14 @@ export class DataView {
       </dl></details>
       <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 15 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
 ` : ""}
-      <h2>Spreadsheets</h2>
+      ${title("Spreadsheets")}
       <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
       <ul class="dt-list" id="dtSheets"></ul>
       <div class="dt-peek" id="dtPeek" tabindex="0" role="region" aria-label="First rows of the robots spreadsheet"></div>
       ${columns("What the columns are: every robot in every match", ROBOT_COLUMNS)}
       ${columns("What the columns are: team averages", TEAM_COLUMNS)}
 
-      <h2 id="dtRaw">Raw match data</h2>
+      ${title("Raw match data")}
       <label class="dt-pick"><span>Event</span><select id="dtEvent2">${options}</select></label>
       <ul class="dt-list" id="dtZip"></ul>
       <label class="dt-pick"><span>Or one match</span><select id="dtMatch"></select></label>
@@ -251,31 +276,34 @@ export class DataView {
         <div><dt>field.json</dt><dd>The field's size, zones and structures, in the same metres. <a href="/data/field.json" download>Download</a></dd></div>
       </dl></details>
 
-      <div id="dtPy"><h2>With a script</h2>
+      <div id="dtPy">${title("With a script")}
       <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
 
-      <h2 id="dtTrain">Train your own model</h2>
+      ${title("Train your own model")}
       <p>These are the pictures our models learned from, free to use for your own training. Most are cut from match videos of 2026, the rest are drawn in Blender.</p>
       <img class="dt-strips" src="/img/landing/training_strips.jpg" alt="Twelve pictures of robot bumpers with team numbers, some sharp, some blurred or half hidden" width="960" height="357" loading="lazy">
-      <ul class="dt-list">${[[TRAINING, "Read bumper numbers", `${int(TRAINING.real)} real pictures of bumpers and ${int(TRAINING.rendered)} drawn ones, with team numbers.`], [MORE_TRAINING[0], "Find robots", `${int(MORE_TRAINING[0].pictures)} pictures of the field with a box around every robot, 8,023 of them drawn. For YOLO.`], [MORE_TRAINING[1], "Tell robots apart", `${int(MORE_TRAINING[1].pictures)} pictures of 497 teams' robots, each also with its number painted over.`]].map(([x, name, what]) => item(name, `${what} ${(x.mb / 1000).toFixed(1)} GB.`, `<a class="dt-get main" href="${x.base}/README.md" target="_blank" rel="noopener" aria-label="Read me: ${name}">Read me</a>`)).join("")}</ul>
-      <p>To download a set, run this in a terminal on a Mac or Linux:</p>
+      <ul class="dt-list">${[[TRAINING, "Read bumper numbers", `${int(TRAINING.real)} real pictures of bumpers and ${int(TRAINING.rendered)} drawn ones, with team numbers.`], [MORE_TRAINING[0], "Find robots", `${int(MORE_TRAINING[0].pictures)} pictures of the field with a box around every robot, 8,023 of them drawn. For YOLO.`], [MORE_TRAINING[1], "Tell robots apart", `${int(MORE_TRAINING[1].pictures)} pictures of 497 teams' robots, each also with its number painted over.`], [MORE_TRAINING[2], "Tell which way a robot faces", `${int(MORE_TRAINING[2].pictures)} pictures of 102 teams' robots, each with an angle.`]].map(([x, name, what]) => item(name, `${what} ${(x.mb / 1000).toFixed(1)} GB.`, `<a class="dt-get main" href="${x.base}/README.md" target="_blank" rel="noopener" aria-label="Read me: ${name}">Read me</a>`)).join("")}</ul>
+      <p>To download a set, run this in a terminal on a Mac or Linux. For another set, change the name in the first line: ${MORE_TRAINING.map((x) => `<code>${x.name}</code>`).join(", ").replace(/, (?=[^,]*$)/, " or ")}.</p>
       <div class="dt-code dt-plain"><pre tabindex="0"><code>${esc(trainingScript)}</code></pre></div>
-      <details class="dt-cols"><summary>All files, one by one</summary>${[[TRAINING, "Read bumper numbers"], [MORE_TRAINING[0], "Find robots"], [MORE_TRAINING[1], "Tell robots apart"]].map(([x, name]) => `<p>${name}</p><ul class="dt-notes">${[...x.tables, ...x.tars, "SHA256SUMS"].map((f) => `<li><a href="${x.base}/${f}">${f}</a></li>`).join("")}</ul>`).join("")}</details>
-      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are cut-outs of event broadcasts. The rights to that footage stay with its owners.</li><li>People at the events can be seen in some pictures. Please do not use them to identify anybody.</li></ul>
+      <details class="dt-cols"><summary>All files, one by one</summary>${[[TRAINING, "Read bumper numbers"], [MORE_TRAINING[0], "Find robots"], [MORE_TRAINING[1], "Tell robots apart"], [MORE_TRAINING[2], "Tell which way a robot faces"]].map(([x, name]) => `<p>${name}</p><ul class="dt-notes">${[...x.tables, ...x.tars, "SHA256SUMS"].map((f) => `<li><a href="${x.base}/${f}">${f}</a></li>`).join("")}</ul>`).join("")}</details>
+      <ul class="dt-notes"><li>Software made the labels of the real pictures, not people, so some are wrong.</li><li>The real pictures are cut-outs of event broadcasts. The rights to that footage stay with its owners.</li><li>People at the events can be seen in some pictures. Please do not use them to identify anybody.</li><li>If a picture should be taken out, please open an issue in our GitHub repo.</li></ul>
 
-      <h2 id="dtTime">How long a match takes</h2>
-      <p>About 31 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. A Mac mini takes about 5.7 minutes, one match at a time.</p>
-      <p>The event we timed has only the field camera in its broadcast. Most events also show two alliance cameras. We use those too, so a match takes longer there. We have not timed one with the current software yet.</p>
+      ${title("How long a match takes")}
+      <p>31 to 54 seconds per match on our PC with an RX 9070 XT, when it works through a whole event. Most events also show two alliance cameras, and we use those too. The cameras are only part of the difference below: the steps also overlap less when such an event runs by itself.</p>
+      <table class="dt-time" id="dtEvents"><thead><tr><th scope="col">Whole event</th><th scope="col">Per match</th></tr></thead><tbody>${EVENT_TIMES.map(([name, cams, m, min, s]) => `<tr><th scope="row">${name}<small>${cams}. ${m} matches in ${min} minutes</small></th><td>${s} s</td></tr>`).join("")}</tbody></table>
+      <p><b>3.3 times faster than before.</b> On the same five Waterloo matches, the software now takes 54 seconds per match. On December 23, before our own number reader and the faster code, it took 178 seconds.</p>
+      <details class="dt-cols"><summary>Then and now, step by step</summary><table class="dt-time" id="dtThenNow"><thead><tr><th scope="col">Step</th><th scope="col">Dec 23</th><th scope="col">Now</th></tr></thead><tbody>${THEN_NOW.map(([what, a, b]) => `<tr><th scope="row">${what}</th><td>${a} s</td><td>${b} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>178 s</td><td>54 s</td></tr></tfoot></table></details>
+      <p>A Mac mini takes about 5.7 minutes per match, one at a time. These are the steps on both computers, for the NE District UVM Event:</p>
       <table class="dt-time"><thead><tr><th scope="col">Step</th><th scope="col">RX 9070 XT</th><th scope="col">Mac mini M4</th></tr></thead><tbody>${STEPS.map(([what, where, pc, mac]) => `<tr><th scope="row">${what}<small>${where}</small></th><td>${pc} s</td><td>${mac} s</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Time per match<small>Less than the sum: steps overlap</small></th><td>31 s</td><td>340 s</td></tr></tfoot></table>
       <ul class="dt-notes">
         <li>The PC: AMD Radeon RX 9070 XT graphics card, AMD Ryzen 7 9800X3D processor, 16 GB of memory. Average of 85 matches.</li>
         <li>The Mac mini: the base model with the M4 chip and 16 GB of memory. Average of 6 matches. Our software is tuned for the PC, not for the Mac.</li>
-        <li>Both ran matches of the NE District UVM Event on December 27, 2026.</li>
+        <li>Both ran matches of that event on December 27, 2026.</li>
         <li>Not included: downloading the videos, setting up the cameras once per event, going over the names a second time, and checking the results.</li>
       </ul>
 
-      <h2>Before you use it</h2>
+      ${title("Before you use it")}
       <ul class="dt-notes">
         <li>Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.</li>
         <li>Some team numbers are wrong. Most were read by software, not by a person.</li>
@@ -290,16 +318,17 @@ export class DataView {
     $("dtCopy").onclick = async () => { let ok = true; try { await navigator.clipboard.writeText($("dtScript").textContent); } catch { ok = false; } $("dtCopy").textContent = ok ? "Copied" : "Select it by hand"; setTimeout(() => { if ($("dtCopy")) $("dtCopy").textContent = "Copy"; }, 2000); };
     if (asked) $("dtEvent2").value = asked.event_key;
     this.sheets(); this.matches(asked && asked.id);
-    if (asked) $("dtRaw").scrollIntoView();
+    const part = $(location.hash.slice(1) || (asked ? "raw-match-data" : ""));   // the browser looked for it before the page was built
+    if (part) part.scrollIntoView();
   }
 
   sheets() {
     const ek = $("dtEvent").value, tag = ek || "2026-season", robots = robotRows(this.app.index, this.figs, ek), teams = teamRows(this.season, ek);
-    const csv = [toCsv(...table(ROBOT_COLUMNS, robots)), toCsv(...table(TEAM_COLUMNS, teams))], [a, b] = csv.map((t) => sizeOf(t.length));
+    const csv = [toCsv(...table(ROBOT_COLUMNS, robots)), teamsCsv(teams)], [a, b] = csv.map((t) => sizeOf(t.length));
     $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots.length)} rows, ${a}: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
       + item("Team averages", `${plural(teams.length, "team")}, ${b}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
     $("dtRobots").onclick = () => save(`frc-vision-scout-robots-${tag}.csv`, csv[0]);
-    $("dtTeams").onclick = () => save(`frc-vision-scout-teams-${tag}.csv`, csv[1]);
+    $("dtTeams").onclick = () => save(teamsFile(ek), csv[1]);
     const [head, rows] = table(ROBOT_COLUMNS, robots.slice(0, 6));
     $("dtPeek").innerHTML = `<table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === "number" ? ` class="n"` : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }

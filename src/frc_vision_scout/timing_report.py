@@ -25,6 +25,7 @@ from . import timing as TM
 from .seasons import AFTER_TRACK
 
 ORDER = ("precheck", "overlay", "calibration_measure", "calibration", "detect", "track_noreads", "match", "match_decide", "track_matched", "identify", "track", *AFTER_TRACK)
+LAST = "export" if AFTER_TRACK else "track"      # a match with this stage is finished
 LABEL = {"shots": "attempts (shots)"}      # as people read them; --json and --csv keep the keys of status.json
 MEASURE = "calibration_measure"            # kept in info, not among the stages
 GAP_S, LONG_S = 60.0, 600.0                # a pause that is named; one that somebody made, not the pipeline
@@ -218,7 +219,7 @@ def summary(sts: list[dict], title: str | None = None, since: float | None = Non
     stages = {s: _rows([(m, r) for m, r in pick("stage") if r["what"] == s], total) for s in [*[s for s in ORDER if s in names], *sorted(names - set(ORDER))]}
     tasks = {w: _rows([(m, r) for m, r in pick("task") if r["what"] == w], total) for w in sorted({r["what"] for _, r in pick("task")})}
     early = pick("earlier")
-    done = {st.get("match") for st in sts if ((st.get("stages") or {}).get("export") or {}).get("status") in FINISHED}
+    done = {st.get("match") for st in sts if ((st.get("stages") or {}).get(LAST) or {}).get("status") in FINISHED}
     done &= {m for m, _ in every}
     per = {}
     for m, r in every:

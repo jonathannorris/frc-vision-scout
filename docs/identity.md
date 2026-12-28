@@ -29,7 +29,7 @@ a referee or a camera operator, the tracker can join the wrong pieces and the la
 
 Runs with `--identity` name robots with the bumper reader and the visual matcher together
 ([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)), and so are nearly all matches
-on the site. The table in the [README](../README.md#status-and-limits) says for every event which reader it had and how sure the names are.
+on the site. The table in the [status page](status.md) says for every event which reader it had and how sure the names are.
 
 ```mermaid
 flowchart TD
@@ -55,8 +55,9 @@ flowchart TD
 - **On since 27 Dec 2026:** the [look-and-read network](#the-look-and-read-network-27-dec-2026) and the rule for
   [lone reads of another team](#lone-reads-of-another-team-26-dec-2026-frc_identity_lone_read-on-by-default). No match that was on the site that day was made with them.
 
-On the site, every team number named by software carries a small grey "A", flagged or not; its tooltip says how the
-slot was named.
+On the site a match shows the team numbers without a mark, flagged or not. How a slot was named and why its alliance is
+flagged is only in the match's `meta.json` (`robots[slot].identity_method`, `identity_check`). Visitors see counts: "All scouting
+numbers" lists for each team the matches named by software (grey "A") and the flagged ones, and the data page gives the total.
 
 - **Crops** come from the wide field view and from the two end-camera views under it (in the Houston and California layout
   since 22 Dec 2026, with [rules of their own](pipeline.md#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)),
@@ -695,7 +696,7 @@ What it measured on the Ontario provincials (222 matches; judged by a Claude age
 
 It named no team twice and left no line-up team out. It costs about 36 s of process time per match at low load and
 about 48 s when the PC is shared. Since 23 Dec 2026 every event on the site has combined names, except in the few matches where a team has no photo:
-[README](../README.md#status-and-limits).
+[status page](status.md).
 
 **The default.** `batch run --identity` uses combined naming with nothing set. `--identity-mode reader` (or
 `FRC_IDENTITY_MODE=reader`) is the reader alone, file for file as before. Where the matcher cannot be used, a match is
@@ -1197,9 +1198,9 @@ read: the rule reads 10 of them, none wrongly.
 | Robot photo library | Built and shown on the site's training page; the matcher compares robots with it |
 | Same-robot matcher | Four rounds finished 12 Dec 2026; in the pipeline through combined naming since 19 Dec 2026 |
 | Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
-| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
-| Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
-| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
+| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [status page](status.md); the reader alone where the matcher cannot be used |
+| Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [status page](status.md) |
+| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [status page](status.md), "Bumper scoring" |
 | A team without a photo (`FRC_MATCHER_MISSING`, `FRC_MATCHER_EARLIER_EVENTS=season`) | The default since 24 Dec 2026; matches made before that used the old rule |
 | Short reading (`FRC_IDENTITY_SHORT`) | The default of new runs since 24 Dec 2026 (experiment 106); matches made before that were read whole |
 | Weak reads that agree (`FRC_IDENTITY_WEAK`) | The default of new runs since 24 Dec 2026 (experiment 111); no match on the site was made with it before that |

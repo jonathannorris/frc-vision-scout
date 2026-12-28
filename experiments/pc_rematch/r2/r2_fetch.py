@@ -27,8 +27,9 @@ for f, size, mod in L:
     part = D / f".{f}.part"
     shutil.copyfile(t, part)
     if sha(part) != h: print("COPY DIFFERS", f); bad += 1; continue
-    os.replace(part, dst); t.unlink(); new = not man.exists(); done += 1
+    new = not man.exists(); done += 1
     with open(man, "a", newline="") as fh:
         w = csv.writer(fh); w.writerow(F) if new else None; w.writerow([f, size, round(sec, 1), s["width"], s["height"], fps, s["codec_name"], h, mod, time.strftime("%F %T"), note])
+    os.replace(part, dst); t.unlink()      # after its line: a file that is there is not fetched again, one that is not is left out of manifest_all.csv
     print(m, round(sec), "s", f"{s['width']}x{s['height']}", fps, note, flush=True)
 print(ev, done, "fetched,", bad, "not;", len([x for x in D.iterdir() if x.suffix in (".mp4", ".webm", ".mkv")]), "on the NAS")

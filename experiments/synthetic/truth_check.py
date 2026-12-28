@@ -36,23 +36,37 @@ def check(job_dir,rd,fd,out,indices=None,labels=None):
     p=job['camera']['pinhole']
     w,h=raster['raster_px']
     left,top,right,bottom=raster['border_px'] or (0,0,w,h)
-    # Independently project field-window pixel rays onto the raw raster,
-    # without using finish's prepared warp maps or label threshold.
+    plan=SC.PinholePlan(p['width'],p['height'],p['f_px'],p['supersample'])
+    ranges=job['camera'].get('source_ranges') or []
     yy,xx=np.indices((540,1920))
-    rays=SC.cam_rays(camera,np.c_[xx.ravel(),yy.ravel()])
-    uv=(rays[:,:2]*(p['f_px']*w/p['width'])+
-        np.array([(w-1)*.5-left,(h-1)*.5-top])).reshape(540,1920,2)
-    mx,my=SC.warp_maps(screen['fitted'] if screen else camera,SC.PinholePlan(
-                p['width'],p['height'],p['f_px'],p['supersample']),out_size=(width,height))
-    mx,my=SC.raster_maps(mx,my,SC.PinholePlan(p['width'],p['height'],p['f_px'],p['supersample']),
-                         (w,h),raster['border_px'])
-    mx,my=mx[y0:y0+540],my[y0:y0+540]
-    drift=float(max(abs(mx-uv[:,:,0]).max(),abs(my-uv[:,:,1]).max()))
-    assert drift < .001
-    # Reproduce the float32 tie behaviour of INTER_NEAREST exactly on
-    # those few coordinates within one ULP of a half-integer.
-    X,Y=np.rint(mx).astype(int),np.rint(my).astype(int)
-    assert min(X.min(),Y.min())>=0 and X.max()<right-left and Y.max()<bottom-top
+    pixels=np.c_[xx.ravel(),yy.ravel()]
+
+    def raw_pixels(aim):
+        # Independently project field-window pixel rays onto the raw raster,
+        # without using finish's prepared warp maps or label threshold.
+        rays=SC.cam_rays(aim,pixels)
+        if aim is not camera:                             # a turned camera, seen through the one that was drawn
+            rays=rays@SC.rodrigues(aim['rvec'])@SC.rodrigues(camera['rvec']).T
+            rays=rays/rays[:,2:3]
+        uv=(rays[:,:2]*(p['f_px']*w/p['width'])+
+            np.array([(w-1)*.5-left,(h-1)*.5-top])).reshape(540,1920,2)
+        if aim is camera:
+            mx,my=SC.warp_maps(screen['fitted'] if screen else camera,plan,out_size=(width,height))
+        else:
+            import timed_field
+            mx,my=timed_field.maps(plan,screen,aim)
+        mx,my=SC.raster_maps(mx,my,plan,(w,h),raster['border_px'])
+        mx,my=mx[y0:y0+540],my[y0:y0+540]
+        drift=float(max(abs(mx-uv[:,:,0]).max(),abs(my-uv[:,:,1]).max()))
+        assert drift < .001
+        # Reproduce the float32 tie behaviour of INTER_NEAREST exactly on
+        # those few coordinates within one ULP of a half-integer.
+        X,Y=np.rint(mx).astype(int),np.rint(my).astype(int)
+        assert min(X.min(),Y.min())>=0 and X.max()<right-left and Y.max()<bottom-top
+        return X,Y,drift
+
+    X,Y,drift=raw_pixels(camera)
+    aims={}                                               # a camera that turns: one table for each of its intervals
     bots={q['slot']:q for q in job['robots']}
     if labels:
         legend={q['id']:dict(slot=q['slot'],team=str(q['team']),alliance=q['alliance']) for q in bots.values()}
@@ -84,6 +98,20 @@ def check(job_dir,rd,fd,out,indices=None,labels=None):
         if m is None or m.shape!=(bottom-top,right-left,3):
             raise ValueError(f'Unexpected ID size at {i}')
         # Exact flat-code look-up on a field ray. No image filter.
+        aim=camera
+        for q,span in enumerate(ranges):
+            if span['first']<=row['source_frame']<span['end']:
+                aim=span['camera']
+                if q not in aims:
+                    aims.clear()
+                    aims[q]=raw_pixels(aim)
+                X,Y,shift=aims[q]
+                drift=max(drift,shift)
+                break
+        else:
+            if aims:
+                aims.clear()
+                X,Y,_=raw_pixels(camera)
         label=m[Y,X]
         if labels:
             robot_map=np.zeros(label.shape[:2],np.uint8)
@@ -119,10 +147,11 @@ def check(job_dir,rd,fd,out,indices=None,labels=None):
                     assert keys[bot['name']+'_'+k][bf]==expected
             xyz=np.array([robot['x'],robot['y'],robot['z']])
             R=ride_sim.rotation(robot['yaw'],robot['pitch'],robot['roll'])
-            centre=SC.project(camera,[xyz+.10*R[:,2]])[0]
+            centre=SC.project(aim,[xyz+.10*R[:,2]])[0]
             assert np.linalg.norm(centre-robot['bumper_uv'])<.0001
             code=tuple(map(int,codes[bot['name']]))
-            active=cv2.inRange(label,code,code)
+            # one level either way: some cards round a flat 255 to 254 in a few pixels
+            active=cv2.inRange(label,tuple(max(v-1,0) for v in code),tuple(min(v+1,255) for v in code))
             found=cv2.countNonZero(active)
             if found!=robot['visible_px']:
                 raise ValueError(f"Wrong count on {i} {s}, found {found}, expected {robot['visible_px']}")

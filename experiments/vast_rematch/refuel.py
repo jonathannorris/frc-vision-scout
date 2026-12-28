@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from first_matches import env_for, replace_folders  # noqa: E402
+from first_matches import env_for, keep_before, replace_folders  # noqa: E402
 
 
 def spread_s(report: Path, fps: float) -> tuple[float | None, bool]:
@@ -103,9 +103,7 @@ def again(root: Path, q: dict, entry: dict, m: str, count: bool = False, models:
         return f"{m}: KEPT AS IT WAS, {'; '.join(bad) or 'no export'}, see {t / 'log.txt'}"
     was = [json.loads((d / "meta.json").read_text())["tables"]["alliance_fuel"] for d in (old, new)]
     none = [sum(r["unattributed"] or 0 for r in x if r["period"] == "total") for x in was]
-    before = root / "refuel" / "before" / run / m
-    if not before.exists():
-        shutil.copytree(old, before)
+    keep_before(root / "refuel" / "before" / run / m, **{".": old})
     replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)])      # each folder is replaced whole, the export last
     shutil.rmtree(t)
     return f"{m}: ok, fuel without a source {none[0]} > {none[1]}, {time.time() - t0:.0f} s"

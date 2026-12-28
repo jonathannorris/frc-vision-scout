@@ -62,7 +62,7 @@ DASH_SUBDIR = "statbotics"
 CACHE_MAX_AGE_S = 24 * 3600
 MIN_INTERVAL_S = 1.0
 TIMEOUT_S = 20
-MAX_REQUESTS = 60            # per process: a safety stop
+MAX_REQUESTS = 600           # per process: a safety stop. Two for every event of the site, then MAX_TEAM_YEARS a season
 MAX_TEAM_YEARS = 25          # per-team season lookups for teams outside the district list
 DISTRICT = "ont"
 

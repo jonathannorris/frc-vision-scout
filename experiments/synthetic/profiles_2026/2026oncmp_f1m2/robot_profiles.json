@@ -1,0 +1,200 @@
+{
+ "1114": {
+  "bumper_width_m": 0.892,
+  "number": {
+   "width": 0.248,
+   "height": 0.105,
+   "thickness": 0.226,
+   "spacing": 0.008,
+   "shape": "athletic",
+   "slant": 0.105,
+   "positions": [
+    -0.03,
+    -0.145,
+    0.027,
+    0.106
+   ]
+  },
+  "cloth": {
+   "gain": 1.07,
+   "wear": 0.68,
+   "seam": 0.321
+  },
+  "drive_accent": "brushed",
+  "hopper": {
+   "capacity": 41,
+   "columns": 4,
+   "center": 0.119,
+   "bottom": 0.135,
+   "wall": "clear",
+   "rim": 0.752,
+   "cord": 0.001,
+   "pitch": 0.047,
+   "ceiling": 0.697,
+   "sag": 0.029,
+   "ruffle": 0.0061,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "brushed",
+   "roller": "tyre",
+   "style": "apron",
+   "z": 0.191,
+   "travel": 0.208,
+   "opening": 0.709,
+   "rest": 0.65
+  },
+  "details": [],
+  "launcher": "modular",
+  "mount": {
+   "half_width": 0.311,
+   "deck": 0.557,
+   "trim": "machined",
+   "rail": "rib_red",
+   "cowl": [
+    "rib_red",
+    0.153,
+    0.047
+   ],
+   "drum": [
+    "rib_red",
+    0.037,
+    5
+   ],
+   "steps": [
+    "fabricator",
+    3
+   ],
+   "side": "lean",
+   "sticker": [
+    0.305,
+    0.197,
+    0.34,
+    "placard"
+   ],
+   "edge_light": "lamp_green",
+   "apron": [
+    0.608,
+    0.115,
+    0.62,
+    "rear"
+   ],
+   "tray_light": [
+    0.454,
+    0.18,
+    "lamp_ice"
+   ],
+   "roundels": [
+    [
+     0.225,
+     0.34,
+     0.057
+    ],
+    [
+     0.383,
+     0.335,
+     0.061
+    ]
+   ],
+   "cover": [
+    0.556,
+    0.704,
+    0.043,
+    "rib_red"
+   ],
+   "strip": [
+    0.668,
+    0.066,
+    "rib_red"
+   ],
+   "fasteners": [
+    8,
+    0.005,
+    0.046
+   ],
+   "front_panel": [
+    0.226,
+    0.7,
+    "frost",
+    0.005
+   ]
+  },
+  "finishes": {
+   "rib_red": {
+    "color": [
+     0.61,
+     0.021,
+     0.013
+    ],
+    "emission": 0.32
+   },
+   "lamp_green": {
+    "color": [
+     0.12,
+     1.0,
+     0.195
+    ],
+    "emission": 136
+   },
+   "lamp_ice": {
+    "emission": 142
+   }
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.22,
+     0.174,
+     0.772
+    ],
+    "centre": [
+     -0.22,
+     0,
+     0.772
+    ],
+    "right": [
+     -0.22,
+     -0.174,
+     0.772
+    ]
+   },
+   "rate_per_s": 14.0,
+   "max_speed_mps": 1.64,
+   "settle_s": 0.105,
+   "rim_time_s": 0.94,
+   "tail_balls": 3,
+   "tail_delay_s": 0.142,
+   "bearing_deg": 0,
+   "arc_deg": 12.5,
+   "trim": "machined",
+   "volley_weights": [
+    0.24,
+    0.32,
+    0.44
+   ],
+   "stagger_s": 0.046,
+   "recovery_per_ball": 0.92
+  },
+  "outlet": {
+   "xyz": [
+    -0.22,
+    0,
+    0.772
+   ],
+   "rate_per_s": 14.0,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "bearing_deg": 0,
+   "arc_deg": 12,
+   "min_range_m": 1.11,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.64
+  },
+  "above_trench": true,
+  "evidence": [
+   "2026oncmp_f1m2 team 1114 broadcast observations"
+  ]
+ }
+}

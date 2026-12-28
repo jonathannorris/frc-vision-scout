@@ -335,7 +335,7 @@ class Taps:
             "colours": "robots' colours"}      # the parts in the stage's times
     ON_CARD = ("views", "crops")      # parts whose finish() may still run the detector: one after the other, in its own thread
     lock = threading.Lock()
-    owner = after = files = None      # the thread that made it; the helpers of flushed() and finish()
+    after = files = None              # the helpers of flushed() and finish()
     search = None                     # view_tags.Search: the alliance cameras' tags, looked for once for all parts
     cv_was = None                     # OpenCV's threads before the pass, when it has changed them
     added = 0.0                       # seconds in add(), the views' network calls in it included
@@ -348,7 +348,6 @@ class Taps:
 
         cfg.use_match(m)
         self.m, self.parts, self.out, self.search = m, [], {}, Search()
-        self.owner = threading.current_thread()
         balls = SD.keep_enabled() and not SD.above_window_rows(m)
         if balls:                               # before any helper works: the setting holds for the whole process and must not change beside other calls
             self._try("OpenCV's threads", lambda: self._hold_cv(cv_threads(m)))
@@ -362,8 +361,12 @@ class Taps:
             make.append(("fuel", lambda: Fuel(m)))
         if kept_crops.enabled():
             make += [("crops", lambda: kept_crops.Crops(m, det, self.search)), ("looks", lambda: kept_crops.Looks(m))]
-        for name, f in make:
-            self._try(name, lambda f=f: self.parts.append(f()))
+        try:
+            for name, f in make:
+                self._try(name, lambda f=f: self.parts.append(f()))
+        except BaseException:      # a full card: nobody else has this pass yet
+            self.drop()
+            raise
 
     def _hold_cv(self, n: int | None) -> None:
         """OpenCV's threads for the pass; None: as they were."""
@@ -389,9 +392,7 @@ class Taps:
                         return None
                     self.parts.remove(part)
                 getattr(part, "drop", lambda: None)()
-            if gpu_share.full(e):
-                if threading.current_thread() is self.owner:      # a helper cannot wait for itself: its error reaches the owner, who drops the pass (batch.task_detect)
-                    self.drop()
+            if gpu_share.full(e):      # ends the pass: detect.run stops the threads that read the video, then batch.task_detect drops it
                 raise
             self.out[name] = f"left to its own stage: {type(e).__name__}: {e}"[:300]
             print(f"{self.m}: one pass: {name} {self.out[name]}", flush=True)

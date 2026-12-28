@@ -37,6 +37,17 @@ def test_the_paths_of_another_match_or_run_are_not_imported(tmp_path, change):
     assert A.check_folders(["2026aa"], src) == {"2026aa": 1}
 
 
+def test_a_match_asked_for_by_name_has_to_be_on_the_pc(tmp_path, monkeypatch):
+    A, ran = load("add_event_3", "hosting/add_event.py"), []
+    monkeypatch.setattr(A, "pc_awake", lambda: True)
+    monkeypatch.setattr(A.subprocess, "run", lambda cmd, **k: ran.append(cmd) or type("R", (), {"returncode": 2 if "qm9" in cmd[-1] else 0}))
+    with pytest.raises(SystemExit, match="not on the PC"):
+        A.copy_events(["2026aa"], tmp_path, only=["2026aa_qm1", "2026aa_qm9"])
+    assert [c[0] for c in ran] == ["ssh"]
+    A.copy_events(["2026aa"], tmp_path, only=["2026aa_qm1"])
+    assert ran[-1][0] == "rsync"
+
+
 def test_the_review_key_does_not_follow_a_redirect():
     R, got = load("review_comments", "hosting/review_comments.py"), []
 

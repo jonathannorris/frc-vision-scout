@@ -34,8 +34,8 @@ go into the tracker itself, before robots are joined into chains:
 4. They join the field tracklets in the stitching (track_milp.solve) as ordinary tracklets: a chain can go field
    tracklet -> view tracklet -> field tracklet, so the join across a gap is decided with what the view saw, and the
    robot keeps observed positions through the gap. Their reward is VIEW_REWARD x a field tracklet's; they never begin
-   or end a chain (no seed); a view tracklet that runs on the same spot as a field tracklet or another view tracklet
-   (median distance over their common frames under PAIR_M) cannot be used together with it (exclusive pairs, as
+   a chain (no seed) and end one only for the robot whose number was read on them; a view tracklet that runs on the
+   same spot as a field tracklet or another view tracklet (median distance over their common frames under PAIR_M) cannot be used together with it (exclusive pairs, as
    track_milp.coincident_pairs for field tracklets). They carry no colour histogram and no appearance cost.
 5. Smoothing: the chain's view observations are measurements with their own covariance, gated like field detections.
 6. Output: tracks.csv keeps `status` (detected | coasted | absent) exactly as before: a frame placed from a view is
@@ -84,6 +84,8 @@ CLAIM_CHI2 = 9.21          # chi-square, 2 degrees of freedom, 99 %
 CLAIM_ANY_M = 0.6
 VIEW_REWARD = 0.5
 PAIR_M = 1.0
+KNOWN_M = 3.0             # m between a view tracklet and a field tracklet read as the same team: one robot (88 of 92
+                          # such pairs in 64 matches lie below it)
 READ_PX = 25.0
 STATIC_CLAIMED_MAX = 0.2  # a fixed view spot (views.static_spots) with less than this share claimed and a median
 STATIC_CONF_MAX = 0.6     # confidence (all stored rows of the spot) under this is dropped: a robot parked against its
@@ -313,7 +315,7 @@ def settled_cameras(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset
     for v, (x0, y0, x1, y1) in lay["views"].items():
         g = vd[(vd["view"] == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
         for mx0, my0, mx1, my1 in lay["masks"]:   # bottom hidden by a graphic: no ground point
-            g = g[~((g.y1 >= my0 - e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
+            g = g[~((g.y1 >= my0 - e) & (g.y1 <= my1 + e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
         pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
     xy = d[["fx", "fy"]].to_numpy(float)
     field = {int(f): xy[i] for f, i in d.groupby("frame").indices.items()}
@@ -350,6 +352,8 @@ def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m
         x0, y0, x1, y1 = lay["views"][v]
         e = views.EDGE_PX
         g = vd[(vd.view == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
+        for mx0, my0, mx1, my1 in lay["masks"]:   # bottom hidden by a graphic: no ground point
+            g = g[~((g.y1 >= my0 - e) & (g.y1 <= my1 + e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
         uv = g[["bx", "by"]].to_numpy(float) - [x0, y0]
         fr = g.frame.to_numpy(int)
         best = None
@@ -467,6 +471,23 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
                 rep["contradicted"].append([slot, int(tid), {str(k): v for k, v in votes.items()}])
     log.update(rep)
     return out
+
+
+def by_frame(path: list, tracks: list, n_field: int, n_det: int, dets: dict) -> dict:
+    """{frame: dv row} of the view tracklets on a slot's chain. Pieces of a chain may share frames (track_milp.Relax): in a frame of dets, the field
+    camera's detections of the chain, the view's box is left out, as the field camera places a robot better."""
+    return {f: i - n_det for tid in path if tid >= n_field for i, f in zip(tracks[tid]["dets"], tracks[tid]["frames"]) if f not in dets}
+
+
+def forget(obs: list, vdets: dict, meas: dict | None = None, tied=()) -> set:
+    """Take a refused view tracklet's observations [(frame, dv row)] out of by_frame()'s table and the slot's measured places, but nothing that
+    the field camera, another piece or a tied view box has at its frames. -> the dv rows refused."""
+    for f, j in obs:
+        if vdets.get(f) == j:
+            del vdets[f]
+            if meas is not None and f not in tied:
+                meas.pop(f, None)
+    return {j for _, j in obs}
 
 
 def seen_twice(pieces: dict, dv: pd.DataFrame, slot_dets: dict, d: pd.DataFrame, fits: dict, lay: dict | None,
@@ -655,8 +676,30 @@ def exclusive_pairs(tracks: list[dict], n_field: int, D: pd.DataFrame) -> list[t
     return sorted(set(pairs))
 
 
+def known(tracks: list[dict], n_field: int, D: pd.DataFrame, read_team: dict, weight: dict) -> set[int]:
+    """View tracklets read as the team that a field tracklet with at least as much read weight has within KNOWN_M of them (median over
+    their common frames): one robot, put down a little off by the view's camera fit, so its number is no second piece of evidence."""
+    F = D[["fx", "fy"]].to_numpy(float)
+    by: dict = {}
+    for i, tm in read_team.items():
+        if i < n_field:
+            by.setdefault(tm, []).append(dict(zip(tracks[i]["frames"], tracks[i]["dets"])) | {"id": i})
+    out = set()
+    for v, tm in read_team.items():
+        if v < n_field:
+            continue
+        at = dict(zip(tracks[v]["frames"], tracks[v]["dets"]))
+        for b in by.get(tm, ()):
+            common = [f for f in at if f in b]
+            if common and weight.get(b["id"], 1.0) >= weight.get(v, 1.0) and \
+                    np.median(np.hypot(*(F[[at[f] for f in common]] - F[[b[f] for f in common]]).T)) < KNOWN_M:
+                out.add(int(v))
+    return out
+
+
 def summarise(tl: pd.DataFrame, n_field: int) -> pd.DataFrame:
-    """View tracklets in the tracklet table: reward x VIEW_REWARD, no seed (never begin or end a chain)."""
+    """View tracklets in the tracklet table: reward x VIEW_REWARD, no seed (never begin a chain; end one only for the robot whose
+    number was read on them: track_milp.Relax.ends)."""
     tl = tl.copy()
     v = tl.tid >= n_field
     tl.loc[v, "sumc"] = tl.loc[v, "sumc"] * VIEW_REWARD
@@ -686,8 +729,7 @@ def view_boxes(v_frames, obs: list[tuple]) -> list[tuple]:
     (frame, view, x0, y0, x1, y1). A frame with an observation takes its box; a frame between two observations (fill:
     at most VIEW_STEP frames apart) takes the box interpolated linearly between them when both are in the same view,
     else the nearer one's (the earlier on a tie); a frame with an observation on one side only takes that one.
-    A v frame with no observation at all (should not happen) gets None. Boxes in canonical-frame pixels, which are the
-    broadcast video's own 1920x1080 pixels in the alliance views (layout.normalise moves only the field window)."""
+    A v frame with no observation at all (should not happen) gets None. Boxes in the pixels obs has them in."""
     ob = sorted((int(f), v, float(a), float(b), float(c), float(d)) for f, v, a, b, c, d in obs)
     fr = np.array([o[0] for o in ob], int)
     out = []

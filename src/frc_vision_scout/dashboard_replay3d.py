@@ -8,7 +8,7 @@ The 3D replay (experiments/replay3d/, copied into dashboard/js/replay3d/ by dash
 robot as "tall" or "low" (fits under the trench). Which teams are low is inferred over the whole season by the
 replay's own build script, which reads data/dashboard read-only and writes experiments/replay3d/data/team_types.json:
 
-    python3 experiments/replay3d/build_data.py --team-types <any match id>   # rescan, about 15 s
+    python3 experiments/replay3d/build_data.py --team-types   # rescan, 2 minutes for 4,375 matches
 
 This module publishes that file with the site: it checks it (an object with "teams": {team: {"type": "tall" | "low",
 ...}}), adds "version" (a hash of the content, the first 12 hex digits of SHA-1 over the sorted, compact JSON, as for
@@ -18,7 +18,9 @@ other key is copied unchanged. write_index() (dashboard_export.py) then adds
 data/replay3d/team_types.json?v=<version>; an unchanged source keeps its version and URL. Without the file the 3D view
 still works and draws every robot as tall.
 
-Standard library only (write_index() is imported only when the index is rebuilt). About 9 kB for 120 teams.
+Run both after every added event: a team that is not in the file is drawn tall.
+
+Standard library only (write_index() is imported only when the index is rebuilt). About 103 kB for 1,470 teams.
 """
 from __future__ import annotations
 
@@ -103,7 +105,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-index", action="store_true", help="do not rebuild index.json afterwards")
     a = ap.parse_args(argv)
     if not a.src.is_file():
-        print(f"no {a.src}; build it with: python3 experiments/replay3d/build_data.py --team-types <match>",
+        print(f"no {a.src}; build it with: python3 experiments/replay3d/build_data.py --team-types",
               file=sys.stderr)
         return 1
     try:

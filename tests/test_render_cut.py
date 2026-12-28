@@ -23,3 +23,17 @@ def test_pictures_alone_need_no_video(monkeypatch, tmp_path):
     cli.run_stage("render", "m", no_video=True)
     cli.run_stage("render", "m", no_video=False)
     assert seen == [False, True]
+
+
+def test_every_picture_leaves_out_the_cut_frames(monkeypatch, tmp_path):
+    ov = pd.DataFrame({"frame": range(100, 200)})
+    tr = ov.assign(slot="R1")
+    monkeypatch.setattr(stalls, "frame_map", lambda m, od=None: stalls.FrameMap([(120, 150)]))
+    for name, value in (("load_tracks", tr), ("load_summary", {"events": {"match_start": 100, "match_end": 200}}), ("slot_teams", {}), ("load_overlay", ov), ("out_dir", tmp_path)):
+        monkeypatch.setattr(render, name, lambda *a, _v=value: _v)
+    monkeypatch.setattr(render.cfg, "use_match", lambda m: None)
+    seen = {}
+    for name in ("plot_paths", "plot_heatmaps", "plot_zones"):
+        monkeypatch.setattr(render, name, lambda *a, _n=name: seen.update({_n: [len(x) for x in a if isinstance(x, pd.DataFrame)]}))
+    render.run("m", video=False)
+    assert seen == {"plot_paths": [70], "plot_heatmaps": [70], "plot_zones": [70, 70]}

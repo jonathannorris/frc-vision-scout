@@ -3,6 +3,7 @@ score-bar reader's, the standard layout is untouched, the field window and the b
 reads them, swapped alliances, and the batch precheck's layout recognition on synthetic frames. No video is read.
 Run: python -m pytest tests"""
 import json
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -209,7 +210,8 @@ def test_match_spec_reads_match_json(monkeypatch, tmp_path):
     assert L.match_spec("m1").field_y0 == 250 and not L.has_end_views("m1")
     assert L.match_spec("m2") is L.STANDARD
     # a slip in a layout written by hand: said with the match's name, never read as the standard rows
-    for bad in ({"field_y0": "abc"}, {"bar": "no_such_bar"}, {"field_y0": 160, "later": {"field_dy": 3}}, {"field_y0": 160, "side_place": {"rows": [752, 1080]}}):
+    for bad in ({"field_y0": "abc"}, {"bar": "no_such_bar"}, {"field_y0": 160, "later": {"field_dy": 3}}, {"field_y0": 160, "side_place": {"rows": [752, 1080]}},
+                {"feild_y0": 90, "bar": "small"}, {"bar": "large_top", "end_veiws": True}, {"later": {"from_frame": 4000, "feild_dy": 90}}, {"side_place": {"rows": [752, 1080], "centre": 900, "swop": True}}):
         (d / "match.json").write_text(json.dumps({"broadcast": bad}))
         with pytest.raises(ValueError, match="m1"):
             L.match_spec("m1")
@@ -274,6 +276,7 @@ def test_alliance_views_drawn_above_the_field():
     from frc_vision_scout import views
     lay = views.layout_views(s)
     assert lay["name"] == "split" and lay["masks"] == L.over_views(s) and lay["views"]["red"][0] == 0
+    assert lay["masks"][-1] == (0, 875, 1920, 1080)          # a robot cut off there has no ground point, as at the lower edge of a whole view
     for bad in ([-1, 300], [300, 200], [0, 700]):
         try:
             L.spec_from({**s.as_dict(), "views_rows": bad})
@@ -307,4 +310,20 @@ def test_a_broadcast_that_changes_during_the_match():
     after[:540] = before[90:630]
     assert L.as_before(after, 99, spec) is after and L.as_before(before, 5000, L.STANDARD) is before
     got = L.as_before(after, 100, spec)
-    assert (got[90:630] == before[90:630]).all() and not got[646:].any() and (after[:540] == before[90:630]).all()      # the frame given stays as it is
+    assert not got[90:90 + 150].any() and (got[240:630] == before[240:630]).all()               # the bar over the picture (150 rows) came along with it: black
+    assert not got[646:].any() and (after[:540] == before[90:630]).all()                       # the frame given stays as it is
+
+
+@pytest.mark.parametrize("name, views", [("cmp2026", (752, 1080)), ("large_low_views", (0, 335)), ("cmp2026_full", (0, 0))])
+def test_other_cameras_in_the_views_leave_the_field_alone(name, views):
+    f = np.full((1080, 1920, 3), 90, np.uint8)
+    got = L.as_before(f, 100, replace(L.COMPOSITES[name], later=(100, 0, False)))
+    assert not got[views[0]:views[1]].any() and (np.delete(got, np.s_[views[0]:views[1]], axis=0) == 90).all()
+
+
+def test_a_box_in_a_view_goes_back_to_where_the_broadcast_draws_it():
+    box, at = [100, 700, 200, 800], lambda s: L.view_box_as_broadcast([100, 700, 200, 800], s)      # noqa: E731
+    assert at(L.STANDARD) == at(L.COMPOSITES["cmp2026"]) == at(L.Spec(bar="large_top")) == box
+    assert at(L.COMPOSITES["large_low_views"]) == [100, 160, 200, 260]
+    assert at(L.Spec(views_y0=646, views_swap=True)) == [1060, 700, 1160, 800]
+    assert at(replace(L.COMPOSITES["cmp2026"], side_place=L.SidePlace(700, 1040, 900, 900))) == [100, 660, 200, 760]

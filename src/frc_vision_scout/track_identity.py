@@ -74,11 +74,38 @@ def read_votes(match_id: str, tr: pd.DataFrame, reads: list[dict]):
     return votes, unused
 
 
+def longest_conflict(votes: list[dict], team, times: dict) -> dict | None:
+    """The longest stretch of reads of one other team on a slot without a read of the slot's own team in between:
+    {team, frames: [first, last], reads, seconds}; None without a read of another team. votes: read_votes()[slot];
+    times: frame -> seconds. Reads of the same frame count as one moment for the order: a frame that also has a read
+    of the own team ends the stretch."""
+    by_frame = {}
+    for v in votes:
+        by_frame.setdefault(int(v["frame"]), []).append(v["team"])
+    best, cur = None, None
+    for f in sorted(by_frame):
+        seen = by_frame[f]
+        if team in seen:
+            cur = None
+            continue
+        other = max(set(seen), key=lambda t: (seen.count(t), cur is not None and t == cur["team"]))
+        if cur is None or cur["team"] != other:
+            cur = {"team": other, "frames": [f, f], "reads": 0, "seconds": 0.0}
+        cur = {**cur, "frames": [cur["frames"][0], f], "reads": cur["reads"] + seen.count(other),
+               "seconds": round(float(times[f] - times[cur["frames"][0]]), 2)}
+        if best is None or (cur["seconds"], cur["reads"]) > (best["seconds"], best["reads"]):
+            best = cur
+    return best
+
+
 # Automatic identity (FRC_IDENTITY_AUTO; identity.py): flag rule for "a person should check this alliance"
 FLAG_MIN_READS = 5       # a robot with fewer confident reads (hand + automatic) on its slot than this is thinly read
 FLAG_THIN_ROBOTS = 2     # ... and an alliance with at least this many thinly read robots is flagged
 FLAG_FILL_MARGIN = 5     # a vote fill whose best assignment beats the next by fewer votes than this is flagged
-FLAG_CONFLICT_READS = 2  # a slot carrying at least this many automatic reads of another team is flagged
+FLAG_CONFLICT_S = 0.6    # a slot is flagged when automatic reads of one other team lie on it at moments at least this many
+#                          seconds apart, with no read of its own team in between: the sign of a robot that carries a
+#                          wrong name. Single reads that go astray (two robots in one box) do not flag, however many
+#                          reads the slot has.
 NAMED_BY = {"bumper_read": "hand_read", "auto_read": "auto_read", "elimination": "elimination", "fill": "fill",
             "override": "override", "unassigned": "unassigned", "absent": "absent",
             "matcher": "matcher"}   # matcher first (identity_match.py): named by the same-robot matcher's reads
@@ -123,7 +150,7 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                       "note": ("on the field out of sight: " if absent[s].get("basis") == "checked_hidden" else "did not play: ") + absent[s]["reason"]}
             continue
         al = "red" if s[0] == "R" else "blue"
-        lab = [t for t in slot_paths[s] if t in read_team]
+        lab = [t for t in slot_paths[s] if t in read_team and read_team[t] == slot_team[s]]      # (another team's read the chain overruled names nobody)
         frames = sorted({f for t in lab for f in tracks[t]["frames"]})
         v = votes[s]
         bad = [x for x in v if x["team"] != slot_team[s]]
@@ -237,6 +264,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                              f"{fill_margin:g} along the track: {dict(cv[s])}; fill margin {fill['margin']} votes)")
         alliances[al] = {"fill": fill}
     slots_out = {}
+    times = dict(zip(tr["frame"].astype(int), tr["t"]))
     for s in SLOTS:
         o = out[s]
         hand_ok = len(o["read_frames"]) if o["method"] != "fill" else 0
@@ -246,6 +274,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                         **({"absent": True} if o.get("absent") else {}),
                         "hand_reads": hand_ok, "auto_reads_agreeing": len(a_ok), "auto_reads_conflicting": len(a_bad),
                         "auto_conflicting_frames_teams": [[x["frame"], x["team"]] for x in a_bad][:20],
+                        "auto_conflict_longest": longest_conflict(av[s], o["team"], times) if a_bad else None,
                         "confident_reads": hand_ok + len(a_ok),
                         "crop_votes": {str(k): int(v) for k, v in sorted(cv[s].items())}}
     for al, pre in (("red", "R"), ("blue", "B")):
@@ -275,10 +304,11 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         f = alliances[al]["fill"]
         if f and (f["margin"] is None or f["margin"] < FLAG_FILL_MARGIN):
             reasons.append(f"fill_margin_small: {f['margin']} votes (< {FLAG_FILL_MARGIN})")
-        conf = [s for s in slots if slots_out[s]["auto_reads_conflicting"] >= FLAG_CONFLICT_READS]
+        conf = [(s, c) for s in slots
+                if (c := slots_out[s]["auto_conflict_longest"]) and c["seconds"] >= FLAG_CONFLICT_S]
         if conf:
-            reasons.append("conflicting_reads: " + ", ".join(f"{s} {slots_out[s]['auto_reads_conflicting']}"
-                                                             for s in conf))
+            reasons.append("conflicting_reads: " + ", ".join(
+                f"{s} read as {c['team']} {c['reads']} times over {c['seconds']:.1f} s" for s, c in conf))
         alliances[al].update(needs_check=bool(reasons), reasons=reasons)
     return {
         "_doc": ("How each slot got its team when automatic identity is on (FRC_IDENTITY_AUTO; identity.py). named_by: "
@@ -294,8 +324,8 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
            if auto.get("source") == "combined" and auto.get("combine") else {}),
         "flag_rule": (f"alliance flagged when >= {FLAG_THIN_ROBOTS} robots have < {FLAG_MIN_READS} confident reads, "
                       f"or a slot is named by elimination / fill (or unassigned), or the fill margin is < "
-                      f"{FLAG_FILL_MARGIN} votes, or a slot carries >= {FLAG_CONFLICT_READS} automatic reads of "
-                      f"another team"),
+                      f"{FLAG_FILL_MARGIN} votes, or automatic reads of one other team lie on a slot at "
+                      f"moments >= {FLAG_CONFLICT_S:g} s apart with no read of its own team in between"),
         "needs_check": any(alliances[al]["needs_check"] for al in alliances),
         "alliances": alliances, "slots": slots_out}
 

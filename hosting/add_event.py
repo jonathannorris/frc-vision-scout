@@ -56,6 +56,9 @@ def copy_events(eks: list[str], dash: Path, skip: list[str] = (), only: list[str
         wake = Path(WAKE).expanduser()
         if not wake.exists() or subprocess.run([str(wake)]).returncode != 0 or not pc_awake():
             sys.exit("error: the PC did not wake; nothing copied")
+    # rsync says nothing of a name it does not find
+    if only and subprocess.run(SSH + [PC, "ls " + " ".join(f"{PC_DASH}{mid}/{f}" for mid in only for f in ("meta.json", "frames.json"))], stdout=subprocess.DEVNULL).returncode != 0:
+        sys.exit("error: a match named with --only is not on the PC (see above); nothing copied")
     cmd = ["rsync", "-a", "-z", "-e", " ".join(SSH)]
     cmd += [f"--exclude={mid}/" for mid in skip]  # first matching rule wins, so these go before the includes
     for pat in (only or [f"{ek}_*" for ek in eks]):

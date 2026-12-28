@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_match_window as TMW  # noqa: E402
 
 from frc_vision_scout import dashboard_export as E  # noqa: E402
+from frc_vision_scout import layout as L  # noqa: E402
 from frc_vision_scout import match_window as MW  # noqa: E402
 from frc_vision_scout import render as R  # noqa: E402
 from frc_vision_scout import track_views as TV  # noqa: E402
@@ -68,7 +69,7 @@ def _add_views(od: Path, strict: dict | None = None):
         "borrowed": {"blue": ["2026test_qm9", 12]}}, **(strict or {})}}}))
 
 
-def _export(tmp: Path, views: bool, stale_views_file: bool = False, trim: bool = True, strict: dict | None = None):
+def _export(tmp: Path, views: bool, stale_views_file: bool = False, trim: bool = True, strict: dict | None = None, broadcast: dict | None = None):
     m = TMW._Monkey()
     od = tmp / "out" / MID
     try:
@@ -77,6 +78,9 @@ def _export(tmp: Path, views: bool, stale_views_file: bool = False, trim: bool =
             _add_views(od, strict)
         elif stale_views_file:   # an earlier run's view file beside tracks.csv without pos_state: not read
             (od / "view_positions.csv").write_text("frame,slot,view,x0,y0,x1,y1\n1,R1,red,1,2,3,4\n")
+        if broadcast:
+            p = od / "match.json"
+            p.write_text(json.dumps({**(json.loads(p.read_text()) if p.exists() else {}), "broadcast": broadcast}))
         m(E, "OUT_DIR", tmp / "out")
         m(E, "DASH_DIR", tmp / "dash")
         m(E, "VIDEO_DIR", tmp / "videos")
@@ -102,6 +106,13 @@ def test_without_pos_state_the_export_is_unchanged():
         assert not {"pos_state", "pos_view", "pos_vbox"} & set(t)
 
 
+def test_view_boxes_stand_where_the_broadcast_draws_the_view():
+    """Chesapeake draws its alliance views above the field, 540 rows above their place in the canonical frame the boxes were found in."""
+    with tempfile.TemporaryDirectory() as a:
+        _, frames, _, _ = _export(Path(a), views=True, broadcast=L.COMPOSITES["large_low_views"].as_dict())
+    assert frames["tracks"]["R1"]["pos_vbox"][0] == [170, 160, 250, 220]
+
+
 def test_pos_state_view_boxes_and_meta_record():
     with tempfile.TemporaryDirectory() as a:
         meta, frames, _, _ = _export(Path(a), views=True)
@@ -122,6 +133,8 @@ def test_pos_state_view_boxes_and_meta_record():
     assert f0 + k70[0] == 70 and r1["pos_view"] == "r" * len(k70)
     assert r1["pos_vbox"][0] == [170, 700, 250, 760]                  # video pixels, rounded
     assert frames["tracks"]["B2"]["pos_view"][0] == "b" and frames["tracks"]["B2"]["pos_vbox"][0][1] == 651
+    p = meta["robots"]["R1"]["path"]                                  # the paths (team heat maps, auto page): seen by any camera
+    assert {(c, _pos_state(p["f0"] + i * p["step"], 0)) for i, c in enumerate(p["status"])} == {("d", "d"), ("d", "v"), ("c", "c")}
     av = meta["alliance_views"]
     assert av["setting"] == "on" and av["fits"] == {"red": "own", "blue": "borrowed"}
     assert av["borrowed_from"] == {"blue": "2026test_qm9"} and av["vbox_frame"] == [1920, 1080]

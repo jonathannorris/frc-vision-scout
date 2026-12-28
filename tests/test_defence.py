@@ -76,6 +76,23 @@ def test_a_clock_that_stands_still_does_not_count():
     assert _def(CLOSE, clock=clock)["R1"] == pytest.approx(19.0, abs=0.1)   # the last value's own second is in the stop
 
 
+def test_the_clock_that_stands_before_teleop_and_over_a_cut_takes_nothing_from_play():
+    m, f = _match(CLOSE, clock=[[0, 140]] + [[130 + i * FPS, 139 - i] for i in range(N // FPS)])      # 2:20 from long before teleop to 1 s into it
+    f["tracks_f0"] = 0
+    for t in f["tracks"].values():
+        t["x"], t["y"], t["status"] = t["x"][:1] * 100 + t["x"], t["y"][:1] * 100 + t["y"], "d" * 100 + t["status"]
+    d = close_defence(m, f, NEUTRAL)["R1"]
+    assert d["def_s"] == 40.0 and d["usable"] == 1.0
+    clock = [[100 + i * FPS, 140 - i] for i in range(10)] + [[400, 130]] + [[490 + i * FPS, 129 - i] for i in range(27)]
+    assert _def(CLOSE, clock=clock, cuts=[[415, 475]])["R1"] == 38.0                                      # the two seconds of the cut, nothing beside it
+
+
+def test_a_robot_seen_all_the_time_counts_however_long_the_clock_stood():
+    clock = [[100 + i * FPS, 140 - i] for i in range(15)]
+    d = close_defence(*_match(CLOSE, clock=clock), NEUTRAL)["R1"]
+    assert d["usable"] == 1.0 and d["def_s"] == pytest.approx(14, abs=0.1)
+
+
 def test_an_unread_clock_still_counts():
     assert _def(CLOSE, clock=[])["R1"] == 40.0
 
@@ -83,6 +100,18 @@ def test_an_unread_clock_still_counts():
 def test_a_broadcast_stall_is_not_match_time():
     r = close_defence(*_match(CLOSE, cuts=[[400, 700]]), NEUTRAL)["R1"]
     assert r == {"def_s": 30.0, "defd_s": 0.0, "usable": 1.0}
+
+
+def test_positions_held_over_a_cut_make_nobody_stopped_or_unseen():
+    """The tracks hold the last place through a cut; those 14 s with the match around them were 15 s at one place, and a short gap beside it a long one."""
+    m, f = _match(CLOSE, cuts=[[400, 820]])
+    for t in f["tracks"].values():
+        for k in "xy":
+            t[k][300:720] = [t[k][299]] * 420
+    assert close_defence(m, f, NEUTRAL)["R1"]["def_s"] == 26.0
+    for t in f["tracks"].values():
+        t["status"] = "d" * 285 + "c" * 435 + "d" * (N - 720)
+    assert close_defence(m, f, NEUTRAL)["R1"] == {"def_s": 26.0, "defd_s": 0.0, "usable": 1.0}
 
 
 def test_gaps_up_to_two_seconds_are_bridged_longer_ones_are_not():

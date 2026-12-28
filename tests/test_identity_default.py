@@ -207,6 +207,17 @@ def test_unset_is_combined_with_certainty(tmp_path, monkeypatch):
     assert ICERT.load_inputs(M)["D"] is not None      # combined: the grades use the matcher's answers too
 
 
+def test_the_readers_names_are_not_graded_on_an_earlier_matcher_run(tmp_path, monkeypatch):
+    """A match named with both is named again by the reader alone: the matcher's files still lie in the work folder."""
+    _dirs(tmp_path, monkeypatch)
+    _inputs(monkeypatch)
+    _track(monkeypatch)
+    assert ICERT.load_inputs(M)["D"] is not None
+    _track(monkeypatch, FRC_IDENTITY_MODE="reader")
+    got = ICERT.load_inputs(M)
+    assert got["D"] is None and got["C"] is None and got["reads"]
+
+
 # ------------------------------------------------------------------------------------------ (c) fallbacks
 def _reader_names(tmp_path, monkeypatch):
     _track(monkeypatch, FRC_IDENTITY_MODE="reader")
@@ -560,3 +571,18 @@ def test_a_match_is_graded_by_the_rule_it_was_named_with(tmp_path, monkeypatch):
         monkeypatch.setenv(IC.MISSING_ENV, now)
         D = ICERT.load_inputs(M)["D"]
         assert set(D[D.team.notna()].slot.str[0]) == {"R", "B"} - {side}, now
+
+
+def test_a_piece_with_two_names_speaks_neither_for_nor_against_a_teams_photos(tmp_path, monkeypatch):
+    """The answers of a second hold for all three robots of an alliance together, so a piece can change its name when a partner's piece ends. The last second's name counted for all of it.
+    And what was read in a replay counts for nothing."""
+    from frc_vision_scout import stalls as ST
+
+    _dirs(tmp_path, monkeypatch)
+    C = pd.DataFrame([dict(slot=s, stretch=0, frame=f, x0=x, y0=100.0) for s, x in (("R1", 100.0), ("R2", 600.0)) for f in range(0, 300, 30)])
+    D = pd.DataFrame([dict(slot="R1", stretch=0, frame=f, team=12 if f < 270 else 11) for f in range(0, 300, 30)] + [dict(slot="R2", stretch=0, frame=f, team=12) for f in (0, 30)])
+    read = lambda f, x: dict(frame=f, team=12, alliance="red", box=[x, 100.0, x + 80, 160.0])      # noqa: E731
+    decision = {"season": True, "gallery": {"12": [5, 0], "11": [0, 5]}}
+    (cfg.out_dir(M) / "auto_reads.json").write_text(json.dumps({"reads": [read(0, 100.0), read(60, 600.0), read(150, 600.0)]}))
+    monkeypatch.setattr(ST, "frame_map", lambda m: ST.FrameMap([(140, 200)]))
+    assert IC.numbers_of_match(M, D, C, decision) == {12: (1, 0)}

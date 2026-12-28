@@ -729,6 +729,15 @@ def test_throws_from_the_outpost_are_found_and_robots_launches_are_none():
     assert VL.throw_shown(cam, VL.RIGHT, 1) >= VL.VIEW_ENOUGH > VL.throw_shown(_camera("red"), VL.LEFT, 0)
 
 
+def test_a_throws_length_is_measured_in_the_limits_own_frames(monkeypatch):
+    """FIELD_ENOUGH and VIEW_ENOUGH are frames at 30 a second: at 25 the same camera shows the same throw as long."""
+    from frc_vision_scout import config as cfg
+
+    at30 = VL.throw_shown(_camera(), VL.RIGHT, 1)
+    monkeypatch.setattr(cfg, "FPS", 25.0)
+    assert VL.throw_shown(_camera(), VL.RIGHT, 1) == pytest.approx(at30, abs=1.5)
+
+
 def test_the_views_throws_replace_the_field_cameras(tmp_path, monkeypatch):
     import json
 

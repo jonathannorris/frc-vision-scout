@@ -8,7 +8,8 @@ The rule (that of data/work/dead_defence_20261206, defence_v3, its zone clause o
   - both are past the neutral zone on that opponent's side (contact in the neutral zone is not counted),
   - both positions are usable: detected, seen in an alliance camera, or inside a gap of at most GAP_S,
   - the video runs: frames where the match clock stands still for more than STALL_S, and the cuts of a broadcast stall
-    (meta broadcast_stalls / match_window), are left out,
+    (meta broadcast_stalls / match_window), are left out; the robots' positions are held over a cut, so its frames are taken out before
+    gaps and standing robots are looked for,
   - the robot has not stopped: not inside STOPPED_S seconds spent within STOPPED_FT (a dead or stuck robot beside an opponent is
     not defending).
 Checked against video on 22 Dec 2026, judged blind from pictures by a Claude agent, no person, before the last point was added: of 24
@@ -35,7 +36,7 @@ import os
 import sys
 from pathlib import Path
 
-RULE = 4                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 6                 # raise it when the rule changes: every cached result is then worked out again
 CLOSE_FT, GAP_S, STALL_S = 5.0, 2.0, 1.3
 STOPPED_S, STOPPED_FT = 15.0, 1.0
 MIN_USABLE = 0.6         # of teleop
@@ -48,6 +49,15 @@ def _runs(mask):
     import numpy as np
     d = np.diff(np.concatenate([[0], np.asarray(mask, np.int8), [0]]))
     return zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1))
+
+
+def cut_frames(meta, f):
+    """per frame of f: in a cut of a broadcast stall"""
+    import numpy as np
+    out = np.zeros(len(f), bool)
+    for a, b, *_ in (meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or []:
+        out |= (f >= a) & (f < b)
+    return out
 
 
 def _stopped(x, y, use, fps):
@@ -69,7 +79,7 @@ def _stopped(x, y, use, fps):
 
 
 def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dict[str, dict]:
-    """{slot: {"def_s", "defd_s", "usable"}}: seconds of close defence, seconds it was defended itself, and the share of teleop its position was usable for. `neutral` is
+    """{slot: {"def_s", "defd_s", "usable"}}: seconds of close defence, seconds it was defended itself, and the share of teleop (while the video ran) its position was usable for. `neutral` is
     the neutral zone's (low, high) x in metres; the blue alliance's side is below it, the red one's above."""
     import numpy as np
     fps, f0, ev = float(meta["fps"]), int(frames["tracks_f0"]), meta["events"]
@@ -79,35 +89,37 @@ def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dic
         return {}
     f = np.arange(f0, f0 + n)
     teleop = (f >= ev["teleop_start"]) & (f < ev["match_end"])
-    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
-        teleop[max(0, a - f0):max(0, b - f0)] = False   # not match time at all
+    keep = ~cut_frames(meta, f)
+    teleop &= keep                      # a cut is not match time at all
     clock = np.full(n, np.nan)
     steps = (frames.get("overlay") or {}).get("timer_s") or []
     for i, (a, v) in enumerate(steps):
         b = steps[i + 1][0] if i + 1 < len(steps) else f0 + n
         if v is not None and b > f0:
             clock[max(0, a - f0):b - f0] = v
+    clock[~teleop] = np.nan             # each phase and each side of a cut by itself: 2:20 stands before teleop too, and a cut holds the clock
     live = teleop.copy()
     edge = np.flatnonzero(np.concatenate([[True], ~(clock[1:] == clock[:-1]), [True]]))
     for a, b in zip(edge[:-1], edge[1:]):
         if (b - a) / fps > STALL_S:   # a run of one value; an unread clock (nan) never makes a run
             live[a:b] = False
+    whole_n, live, n = n, live[keep], int(keep.sum())       # from here on without the frames of a cut
     x, y = np.full((6, n), np.nan), np.full((6, n), np.nan)
     use = np.zeros((6, n), bool)
     for k, s in enumerate(SLOTS):
         t = tracks.get(s) or {}
         st = t.get("status") or ""
-        if len(st) != n:
+        if len(st) != whole_n:
             continue
-        x[k], y[k] = np.array(t["x"], float), np.array(t["y"], float)
+        x[k], y[k] = np.array(t["x"], float)[keep], np.array(t["y"], float)[keep]
         pos = t.get("pos_state")
-        c = np.frombuffer((pos if isinstance(pos, str) and len(pos) == n else st).encode(), "S1")
+        c = np.frombuffer((pos if isinstance(pos, str) and len(pos) == whole_n else st).encode(), "S1")[keep]
         use[k] = (c == b"d") | (c == b"v")
         for a, b in _runs(c == b"c"):
             if (b - a) / fps <= GAP_S and a > 0 and b < n:
                 use[k, a:b] = True
         use[k] &= np.isfinite(x[k]) & np.isfinite(y[k])
-    out, whole, got = {}, max(1, int(teleop.sum())), np.zeros((6, n), bool)      # got: an opponent defends it
+    out, whole, got = {}, max(1, int(live.sum())), np.zeros((6, n), bool)      # got: an opponent defends it
     with np.errstate(invalid="ignore"):
         for k, s in enumerate(SLOTS):
             theirs = (x < neutral[0]) if k < 3 else (x > neutral[1])

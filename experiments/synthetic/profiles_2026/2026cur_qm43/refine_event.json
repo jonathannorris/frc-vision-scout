@@ -1,0 +1,113 @@
+{
+ "2026cur": {
+  "foam": [
+   0.754,
+   0.592,
+   0.086
+  ],
+  "cameras": {
+   "view_exposure": {
+    "view_red": -4.31,
+    "view_blue": -4.34
+   },
+   "exposure": -3.98
+  },
+  "finish": {
+   "view_red": {
+    "gain": [
+     1.018,
+     0.991,
+     0.979
+    ],
+    "far_focus": null
+   },
+   "view_blue": {
+    "gain": [
+     1.041,
+     0.99,
+     0.927
+    ],
+    "far_focus": null
+   }
+  },
+  "floor": {
+   "base": [
+    0.0608,
+    0.0641,
+    0.0772
+   ]
+  },
+  "materials": {
+   "match_red": {
+    "color": [
+     0.425,
+     0.052,
+     0.062
+    ]
+   },
+   "match_blue": {
+    "color": [
+     0.018,
+     0.114,
+     0.51
+    ]
+   },
+   "concrete": {
+    "color": [
+     0.035,
+     0.034,
+     0.038
+    ],
+    "rough": 0.62
+   },
+   "floor_board": {
+    "color": [
+     0.06,
+     0.06,
+     0.066
+    ],
+    "rough": 0.5
+   }
+  },
+  "paint": {
+   "as red": {
+    "color": [
+     0.3051,
+     0.0321,
+     0.0408
+    ]
+   },
+   "as blue": {
+    "color": [
+     0.03,
+     0.0561,
+     0.24
+    ]
+   }
+  },
+  "hall_gain": 0.89,
+  "stands": {
+   "x": [
+    -26,
+    43
+   ],
+   "split": 8.3,
+   "y": 16.8,
+   "z": 0.45,
+   "rows": 15,
+   "fill": 0.38,
+   "left": [
+    "shirt_black",
+    "shirt_navy",
+    "shirt_grey",
+    "shirt_green"
+   ],
+   "right": [
+    "shirt_black",
+    "shirt_grey",
+    "shirt_red",
+    "shirt_teal"
+   ]
+  }
+ }
+}

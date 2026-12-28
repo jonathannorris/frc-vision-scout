@@ -13,6 +13,9 @@ export const int = (v) => (fin(v) ? Math.round(+v).toLocaleString("en-US") : "�
 export const pct = (v) => (fin(v) ? `${Math.round(+v * 100)}%` : "–");
 export const plural = (n, w, ws = `${w}s`) => `${int(n)} ${n === 1 ? w : ws}`;
 
+// The bucket has only the newest file, whatever version is asked for (hosting/src/worker.js). In a page opened before the last update, whose index
+// names the teams of then, a newer file could put a robot's numbers beside another team: it is not used
+const ofIndex = (d, entry) => { if (d.version !== entry.version) throw new Error("the site's data has been updated, load the page again"); return d; };
 let seasonCache = null;
 // season.json?v=<content hash from index.json>, so the hosted cache never serves an old aggregate. An index without
 // the entry has no season numbers: the build failed, or they were held back (hosting/sync.py --hold-unchecked). What the bucket still has
@@ -20,7 +23,7 @@ let seasonCache = null;
 export async function loadSeason(index) {
   if (!seasonCache) {
     if (!index.season) throw new Error("not in this version of the site's data");
-    seasonCache = loadJSON(`/data/${index.season.file}`, index.season.version);
+    seasonCache = loadJSON(`/data/${index.season.file}`, index.season.version).then((d) => ofIndex(d, index.season));
     seasonCache.catch(() => { seasonCache = null; });
   }
   return seasonCache;
@@ -34,9 +37,12 @@ export async function loadFigures(index) {
   if (!index.season_matches) return null;
   if (!figCache) {
     figCache = loadJSON(`/data/${index.season_matches.file}`, index.season_matches.version).then((d) => {
+      ofIndex(d, index.season_matches);
       const F = d.fields || [], S = d.slots || [];
-      // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null
-      d.get = (id, slot) => {
+      const made = new Map(index.matches.map((m) => [m.id, m.exported_at]));
+      // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null. exported: of the meta.json they are shown with; null for another export's
+      d.get = (id, slot, exported) => {
+        if (exported && exported !== made.get(id)) return null;
         const m = d.matches && d.matches[id], i = S.indexOf(slot);
         if (!m || i < 0 || !m.s || !m.s[i]) return null;
         return Object.fromEntries(F.map((k, j) => [k, m.s[i][j]]));
@@ -110,10 +116,11 @@ export function officialCount(ek) { const ev = TBA.events[ek]; return (ev && ev.
 // ------------------------------------------------------------------ team rankings (one event, or all events)
 // el: the container; ek: event key or null (all events); opts.eventSelect: show the event selector (Teams page; choosing
 // an event opens that event's Rankings tab); opts.filter(team) -> bool: rows to show (the Teams page search);
+// opts.page: draw this many rows, with a button for as many more, in a box of its own whose column names stay in view (the Teams page);
 // opts.groups: only these groups of columns (the event page keeps the video numbers and the official ones in separate tables)
 export class RankTable {
-  constructor(app, el, { eventSelect = false, groups = null } = {}) {
-    this.app = app; this.el = el; this.eventSelect = eventSelect; this.groups = groups; this.video = !groups || groups.includes("trk");
+  constructor(app, el, { eventSelect = false, groups = null, page = 0 } = {}) {
+    this.app = app; this.page = page; this.most = page || Infinity; this.el = el; this.eventSelect = eventSelect; this.groups = groups; this.video = !groups || groups.includes("trk");
     this.sort = this.video ? { id: "fuel", desc: true } : { id: "orank", desc: false }; this.showFew = true; this.filter = null;
   }
 
@@ -125,7 +132,7 @@ export class RankTable {
         ${this.eventSelect ? `<label class="sel">Event <select data-rank-ev><option value="">All events</option>${Object.entries(season.events).map(([k, e]) => `<option value="${esc(k)}"${k === this.ek ? " selected" : ""}>${esc(e.short_name || e.name || k || "No event")}</option>`).join("")}</select></label>` : ""}
         <label class="chk${this.video ? "" : " hidden"}"><input type="checkbox" data-rank-few${this.showFew ? " checked" : ""}> Show teams with fewer than ${min} matches</label>
       </div>
-      <div class="table-wrap" data-rank-table></div>
+      ${this.page ? `<div class="table-wrap tall" data-rank-table tabindex="0" role="region" aria-label="All numbers, a table that scrolls"></div><div data-rank-more></div>` : `<div class="table-wrap" data-rank-table></div>`}
       <p class="note small">Click a column heading to sort (again to reverse).${!this.video ? sbNote(season, this.ek) : ` Distances in feet and speeds in ft/s. Fuel per robot is the pipeline's split of the
         score bar's alliance counter by the scoring attempts seen (TBA has alliance totals only), so it depends on partners and on what the camera sees; how
         many attempts go in is not measured. Per-match averages from fewer than ${min} tracked matches are marked <span class="few-tag">few</span> and ranked after the others.
@@ -177,7 +184,7 @@ export class RankTable {
       ${!has("sb") ? "" : `<th colspan="${span("sb")}" class="g-sb sb-col"><a class="tba" href="${SB_SITE}${ek ? `/event/${encodeURIComponent(ek)}` : ""}" target="_blank" rel="noopener" title="${ek ? `${esc(ek)} on Statbotics` : "Statbotics"}: ratings from official match scores, not from video">EPA, as on Statbotics</a></th>`}</tr>`;
     const head2 = `<tr><th class="n" title="position in the current sort among teams with at least ${min} matches">#</th>${cols.map((c) => `<th class="${c.id === "team" ? "" : "n"}${GRP_CLS[c.grp] || ""}" ${c.id === col.id ? `aria-sort="${this.sort.desc ? "descending" : "ascending"}"` : ""}>
       ${c.noSort ? `<span title="${esc(c.title)}">${esc(c.label)}</span>` : `<button type="button" class="sort${c.id === col.id ? " on" : ""}" data-sort="${c.id}" title="${esc(c.title || "")}">${esc(c.label)}${c.id === col.id ? (this.sort.desc ? " ▾" : " ▴") : ""}</button>`}</th>`).join("")}</tr>`;
-    const body = shown.map((r) => {
+    const body = shown.slice(0, this.most).map((r) => {
       const s = r.s, few = s.n < min, o = r.o;
       const g = s.grades || {};
       const cell = {
@@ -208,7 +215,12 @@ export class RankTable {
       if (this.sort.id === c.id) this.sort.desc = !this.sort.desc;
       else this.sort = { id: c.id, desc: !(c.id === "team" || c.asc) };
       this.renderTable();
+      if (this.page) { wrap.scrollTop = 0; wrap.querySelector(`[data-sort="${c.id}"]`)?.focus({ preventScroll: true }); }
     };
+    const more = this.el.querySelector("[data-rank-more]"), left = shown.length - this.most;
+    if (!more) return;
+    more.innerHTML = left > 0 ? `<button type="button" class="ec-more">Show ${int(Math.min(this.page, left))} more</button> <span class="note small">${int(this.most)} of ${int(shown.length)} teams</span>` : "";
+    if (left > 0) more.firstChild.onclick = () => { this.most += this.page; this.renderTable(); (more.querySelector("button") || wrap).focus({ preventScroll: true }); };
   }
 }
 

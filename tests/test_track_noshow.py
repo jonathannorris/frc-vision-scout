@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from frc_vision_scout.track_noshow import (EMPTY_GE3, EMPTY_MAX_SHARE, FLAG_GE3, MAX_SHARE, absent_teams, alliance_presence,
                                            chain_share, checked_doubtful, checked_list, checked_played, decide,
@@ -248,3 +249,41 @@ def test_a_robot_listed_as_hidden_gets_no_track_and_is_no_no_show():
     # beside an absent team another one nobody could settle: it stays doubtful
     r = decide(_presence(0.0), TEAMS, {111}, shares, listed={222: {"team": 222}}, unsure={"red": [{"team": 333, "page_note": "May not have played."}]})["red"]
     assert list(absent_teams(r)) == [222] and r["doubt"]["teams"] == [333] and r["doubt"]["note"] == "May not have played."
+
+
+def test_a_hidden_robot_that_drove_keeps_its_track_and_its_partners_their_numbers():
+    """2026nhdur qm22: 1922 scored 19 in auto and stood out of sight from 70 s on; as "hidden" alone its 27 fuel went to a partner (43 > 68)."""
+    shares = {111: 0.8, 222: 0.7, 333: 0.3, 444: 0.9, 555: 0.9, 666: 0.9}
+    everyone = {111, 222, 333, 444, 555, 666}
+    e = {"team": 333, "alliance": "red", "hidden": True, "drove": True, "page_note": "It drove at first."}
+    assert decide(_presence(0.3), TEAMS, everyone, shares)["red"]["decision"] == "none"
+    r = decide(_presence(0.3), TEAMS, everyone, shares, unsure={"red": [e]})["red"]
+    assert r["decision"] == "flag" and absent_teams(r) == {} and r["doubtful_teams"] == [333] and r["note"] == e["page_note"]      # nothing is stitched again
+    assert "driving but mostly out of sight" in r["reason"]
+    r = decide(_presence(0.3), TEAMS, everyone, shares, unsure={"red": [{"team": 333, "hidden": True, "drove": True}]})["red"]
+    assert r["note"].startswith("On the field") and "May not" not in r["note"]
+    # without the word, and with it set to false: as before
+    for x in ({"team": 333, "hidden": True}, {"team": 333, "hidden": True, "drove": False}):
+        r = decide(_presence(0.3), TEAMS, everyone, shares, unsure={"red": [x]})["red"]
+        assert r["decision"] == "empty" and list(absent_teams(r)) == [333] and r["basis"] == "checked_hidden"
+    # beside an absent robot, and beside one that stood hidden all match: those go, this one stays
+    r = decide(_presence(0.3), TEAMS, everyone, shares, listed={222: {"team": 222}}, unsure={"red": [e]})["red"]
+    assert list(absent_teams(r)) == [222] and r["doubt"]["teams"] == [333] and r["doubt"]["note"] == e["page_note"]
+    r = decide(_presence(0.3), TEAMS, everyone, shares, unsure={"red": [e, {"team": 222, "hidden": True}]})["red"]
+    assert list(absent_teams(r)) == [222] and r["basis"] == "checked_hidden" and r["doubt"]["teams"] == [333]
+
+
+def test_an_unknown_word_in_the_checked_list_is_an_error(tmp_path):
+    f = tmp_path / "no_show_checks.json"
+    good = {"_doc": "x", "absent": [{"team": 1, "alliance": "red", "checked_by": "a", "date": "d", "method": "m", "confirmation": "c", "page_note": "p", "note": "n"}],
+            "played": [{"alliance": "blue", "note": "n"}], "doubtful": [{"team": 2, "alliance": "red", "hidden": True, "drove": True}]}
+    f.write_text(json.dumps(good))
+    assert list(checked_list(f)) == [1] and list(checked_played(f)) == ["blue"] and checked_doubtful(f)["red"][0]["drove"] is True
+    for bad, says in (({"doubtful": [{"team": 2, "alliance": "red", "hidden": True, "droev": True}]}, "droev"), ({"absent": [{"team": 1, "hidden": True}]}, "hidden"),
+                      ({"doubtfull": []}, "doubtfull"), ({"doubtful": [{"team": 2, "alliance": "red", "hidden": "yes"}]}, "true or false"),
+                      ({"doubtful": [{"team": 2, "alliance": "red", "drove": True}]}, "beside")):
+        f.write_text(json.dumps(bad))
+        for read in (checked_list, checked_played, checked_doubtful):
+            with pytest.raises(ValueError, match=says):
+                read(f)
+    assert checked_list(tmp_path / "none.json") == {} and checked_doubtful(tmp_path / "none.json") == {}

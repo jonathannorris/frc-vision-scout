@@ -279,6 +279,9 @@ def assemble(base,sled,bounds,spec,rng):
 
 def enclosure(k, mount):
     """Closed polycarbonate shell on a drive base with a fixed internal shelf."""
+    if mount.get('bare_drive'):
+        from pit_hardware import bare_drive
+        return bare_drive(k)
     w, height = mount['half_width'], mount['deck']
     skin, frame = mount['skin'], mount['trim']
     for s in (-1,1):

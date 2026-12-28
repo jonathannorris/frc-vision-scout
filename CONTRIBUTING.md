@@ -23,8 +23,8 @@ You need [uv](https://docs.astral.sh/uv/), Git, and Node for the website's tests
 | The website's tests | yes, a second | `node --test tests/dashboard/*.mjs tests/hosting/*.mjs` |
 | The pipeline's tests | yes, about 12 minutes on a Mac mini (M4) | `uv sync`, then `uv run python -m pytest tests` |
 | Your own analysis of the data | yes | [frcscout.app/data](https://frcscout.app/data) |
-| Finding robots in a video, and every step after it | **no** | needs the robot detector, which is not public at the moment |
-| Naming robots by their looks | **no** | needs the trained matcher and a photo library, neither public |
+| Finding robots in a video, and every step after it | **no** | needs the trained models, a separate download: [docs/models.md](docs/models.md) |
+| Naming robots by their looks | **no** | needs the matcher from the same download. Our photo library is not public; the software fills an empty one as it works through an event |
 
 The website, with the real data of Einstein 2026 (16 matches, about 40 MB on disk):
 
@@ -44,7 +44,7 @@ You can train a detector of your own from your own labelled pictures with `src/f
 - **The website** (`dashboard/`, plain JavaScript without a build step): the easiest part to change and see at once. Phones come first.
 - **The fuel split and the statistics** (`src/frc_vision_scout/seasons/y2026/fuel*.py`, `src/frc_vision_scout/epa.py`): numbers in, numbers out, with tests.
 - **Next season**: [docs/seasons.md](docs/seasons.md) says what belongs to one year's game and what does not.
-- **Known limits**: the list in the [README](README.md#status-and-limits).
+- **Known limits**: [docs/status.md](docs/status.md).
 
 ## Sending a change
 

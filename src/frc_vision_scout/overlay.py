@@ -313,7 +313,7 @@ def parse(kind: str, s: str | None):
         m = re.fullmatch(r"(\d)/(\d):?(\d\d)", s)
         return (int(m[1]), int(m[2]), int(m[3])) if m else None
     if kind == "team":
-        return (int(s),) if re.fullmatch(r"\d{2,5}", s) else None
+        return (int(s),) if re.fullmatch(r"\d{1,5}", s) else None
     return None
 
 
@@ -591,6 +591,13 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         i19 = _late_auto_start(t, fr, i219_any)
         if i19 is not None:
             ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
+    elif i19 is not None and fr[i19] < cfg.FPS:
+        # the video starts within the first two seconds of auto: 0:20 was read up to 0:19, or the next change says when the match began
+        if not (t[:i19] == game.AUTO_S).any():
+            later = _late_auto_start(t, fr, len(t) if i219_any is None else i219_any)
+            i19 = i19 if later is None else later
+        if t[i19] < game.AUTO_S - 1 or (t[:i19] == game.AUTO_S).any():
+            ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
     if i19 is not None and "match_start_note" in ev:
         v = int(t[i19])
         ev["match_start"] = int(fr[i19] - (game.AUTO_S - v) * cfg.FPS)   # may be < 0 (before the first video frame)
@@ -718,9 +725,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     extra = ["bar", "red_arrow_score", "blue_arrow_score"]
     out = df[COLUMNS + raw_cols + extra]
     part = "" if step == 1 else f"_step{step}"      # a sampled read goes to files of its own: every later stage takes overlay.csv for one row per frame
-    tmp = od / f".overlay{part}.csv.tmp"
-    out.to_csv(tmp, index=False, float_format="%.4g")
-    tmp.replace(od / f"overlay{part}.csv")
+    cfg.write_atomic(od / f"overlay{part}.csv", out.assign(t=out["t"].map("{:.4f}".format)).to_csv(index=False, float_format="%.4g"))      # t in full: later stages take the frame rate from it
 
     summary = build_summary(df, ev, team_reads, step, elapsed)
     if by_clock is not None:   # key only present when no shift was read
@@ -806,25 +811,25 @@ def recheck_end(folder) -> dict | None:
         if isinstance(summ.get("frames_in_match"), int):
             summ["frames_in_match"] -= old - new["match_end"]
     for p, text in ((pc, "".join(lines)), (ps, json.dumps(summ, indent=2))):      # the summary last: it marks the pair as done
-        tmp = p.with_name(f".{p.name}.tmp")
-        with open(tmp, "w", newline="") as fh:
-            fh.write(text)
-        tmp.replace(p)
+        cfg.write_atomic(p, text)
     return {"from": old, "to": new["match_end"], "note": note}
 
 
 def video_gaps(df: pd.DataFrame, ev: dict) -> list[dict]:
     """Places where the recording skips match time: between two consecutive readable in-match timer values the
-    clock drops by more than the video time elapsed + 1.5 s (e.g. 0:11 -> 0:00 in one frame). Teleop only (the
+    clock drops by more than the video time elapsed + 1.5 s (e.g. 0:11 -> 0:00 in one frame). What a reading stood longer than its second is video time too:
+    a bar that held while the match went on (standstill.py) skips nothing. Teleop only (the
     auto -> teleop jump 0:00 -> 2:20 is normal); each gap is reported with the missing seconds."""
     if ev.get("teleop_start") is None:
         return []
     d = df[(df["frame"] >= ev["teleop_start"]) & df["timer_s"].notna()]
     f, t = d["frame"].to_numpy(), d["timer_s"].to_numpy(float)
-    out = []
+    out, since = [], 0                                       # since: where the reading before began
     for i in range(1, len(d)):
-        dt_video = (f[i] - f[i - 1]) / cfg.FPS
-        drop = t[i - 1] - t[i]
+        if t[i] == t[i - 1]:
+            continue
+        dt_video = max((f[i] - f[i - 1]) / cfg.FPS, (f[i] - f[since]) / cfg.FPS - 1)
+        drop, since = t[i - 1] - t[i], i
         if drop > dt_video + 1.5:
             out.append({"frame": int(f[i]), "timer_before_s": float(t[i - 1]), "timer_after_s": float(t[i]),
                         "missing_s": round(drop - dt_video, 1)})
@@ -874,20 +879,31 @@ def _vote(values):
     return int(u[c.argmax()])
 
 
-def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int, elapsed: float) -> dict:
+def final_values(df: pd.DataFrame) -> dict:
+    """The last readable score and fuel while the bar still shows after the buzzer; without such a frame the last ones of the match. A bar that has been
+    set back to 0 : 0 for the next match says nothing about this one (2026nhdur qm71, 2026iscmp qm57): from there on it is not read."""
     inmatch = df["phase"].isin(["auto", "transition", "teleop"])
-    bar = df["bar"]
+    post_bar = (df["phase"] == "post") & df["bar"]
 
     def last_valid(col, mask):
         s = df.loc[mask, col].dropna()
         return None if s.empty else int(s.iloc[-1])
 
-    post_bar = (df["phase"] == "post") & bar
-    final_mask = post_bar if post_bar.any() else inmatch
-    final = {
-        c: last_valid(c, final_mask)
-        for c in ["red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target"]
-    }
+    if any(last_valid(c, inmatch) for c in ("red_fuel", "blue_fuel")):
+        reset = df.index[post_bar & (df["red_fuel"] == 0) & (df["blue_fuel"] == 0)]
+        if len(reset):
+            back = pd.concat([(df[c] == 0) & bool(last_valid(c, inmatch)) for c in ("red_score", "blue_score", "red_fuel", "blue_fuel")], axis=1).any(axis=1)      # the four can be set back one after the other
+            reset = df.index[post_bar & back]
+            read = df[["red_score", "blue_score", "red_fuel", "blue_fuel"]].notna().any(axis=1)
+            post_bar &= (df.index < reset[0]) & read
+    mask = post_bar if post_bar.any() else inmatch
+    return {c: last_valid(c, mask) for c in ("red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target")}
+
+
+def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int, elapsed: float) -> dict:
+    inmatch = df["phase"].isin(["auto", "transition", "teleop"])
+    bar = df["bar"]
+    final = final_values(df)
     teams = {
         side: [_vote([tr[side][k] for tr in team_reads]) for k in range(3)] for side in ("red", "blue")
     }
@@ -917,7 +933,7 @@ def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int,
         "events": {k: v for k, v in ev.items()},
         "events_t": {k: (None if v is None else round(v / cfg.FPS, 3)) for k, v in ev.items()},
         "final": final,
-        "final_note": "last readable value while the score bar is still shown after the teleop timer hits 0:00",
+        "final_note": "last readable value while the score bar is still shown after the teleop timer hits 0:00, before it is set back to 0 : 0",
         "teams": teams,
         "team_reads": len(team_reads),
         "shift_changes": shifts,

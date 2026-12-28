@@ -62,7 +62,7 @@
   <section class="say wrap">
     <h1>We turn FRC match videos into open scouting data.</h1>
     <p class="lead">Vision models and code find each robot in the broadcast, then trace where it drives and what it scores. Anyone can use the data:
-      <b id="nMatches">3,981</b> matches and <b id="nTeams">1,289</b> teams so far.</p>
+      <b id="nMatches">4,613</b> matches and <b id="nTeams">1,562</b> teams so far. <a class="to-film" href="#film">Watch the video</a></p>
   </section>
 
   <!-- ============================================================ 2. the proof: the real broadcast, the same moment on the
@@ -161,7 +161,7 @@
         <div class="door" id="teamDoor">
           <label for="teamNo">Your team</label>
           <div class="field">
-            <input id="teamNo" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" enterkeyhint="go" placeholder="Team number"
+            <input id="teamNo" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" enterkeyhint="go" placeholder="Team number or name"
               role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="teamList" aria-describedby="teamMsg">
             <button class="seek" id="teamGo" type="button" aria-label="Open this team"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.6 12.6 17 17"/></svg></button>
             <div class="list" id="teamList" role="listbox" aria-label="Teams" hidden></div>
@@ -258,9 +258,9 @@
       <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored the fuel, and reads
         clock, score and fuel off the score bar.</p>
       <p><b>A simulation adds the fuel.</b> Each match is rebuilt in 3D from the data. Nobody can track hundreds of pieces of fuel, so how each one flies and rolls is worked out to fit the score.</p>
-      <!-- 24 and 25 Dec 2026, home PC, whole events (detection of one group beside the naming of another): 45 to 51 matches an hour at best, about 106 s
-           a match over one night with an event that needs the alliance cameras. Camera set-up and checks by hand are not in it. -->
-      <p><b>It is quicker than the match.</b> Our PC, with one AMD Radeon RX 9070 XT graphics card, takes about 1.5 to 2 minutes per match when it works through an event.</p>
+      <!-- 27 Dec 2026, home PC: the 85 matches of 2026vtbur in 43.4 minutes, field camera only (the Data page's "How long a match takes" has the steps).
+           54 s: the 78 matches of 2026onwat in 70 minutes, with both alliance cameras. -->
+      <p><b>It is quicker than the match.</b> Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match. <a href="/data#how-long-a-match-takes">How long each step takes</a></p>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>
@@ -268,6 +268,18 @@
       <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong.</dd></div>
       <div><dt>Open</dt><dd>All of it is free to use. <a href="/data">Download the data</a></dd></div>
     </dl>
+  </section>
+
+  <!-- ============================================================ the video on YouTube. A picture that links to it; js/film.js opens
+       YouTube's player in its place when it is pressed, so nothing of YouTube's loads before that. -->
+  <section class="film wrap" id="film">
+    <div class="film-say">
+      <h2>From match video to data, in under two minutes</h2>
+      <p>What the software sees, what it writes down, and what you can do with it.</p>
+      <a class="go" href="https://youtu.be/Covtbsz5g5w" rel="noopener">Watch on YouTube</a>
+    </div>
+    <div class="film-box" id="filmBox"><a href="https://youtu.be/Covtbsz5g5w" rel="noopener" data-film="Covtbsz5g5w" aria-label="Play the video, 1 minute 51 seconds">
+      <img src="img/landing/film.jpg" width="960" height="540" loading="lazy" alt=""><span class="film-play" aria-hidden="true"><i></i>1:51</span></a></div>
   </section>
 
   <!-- ============================================================ 6. the whole dataset, as pictures (js/seasonnumbers.js, from

@@ -7,7 +7,7 @@ from pathlib import Path
 R = Path.home() / "frc-rematch"; sys.path.insert(0, str(R / "code_first/experiments/vast_rematch")); sys.path.insert(0, str(R / "code_first/src"))
 import first_matches as F
 run = sys.argv[1]; q = json.loads((R / "queue.json").read_text()); q["env"]["PYTHONPATH"] = str(R / "code_first/src"); entry = next(e for e in q["events"] if (e.get("run") or e["event"]) == run); ev = entry["event"]; data = R / "data"
-ms = [F.match_key(m) for m in sys.argv[2:]] or sorted(p.name for p in (R / "first/before" / run).iterdir())
+ms = [F.match_key(m) for m in sys.argv[2:]] or sorted(p.name for p in (R / "first/before" / run).glob("2*"))
 
 
 def strip(o):
@@ -30,7 +30,7 @@ def one(m):
     if size: return m, f"NOT CHANGED: files of another size {size}"
     a, b = ([strip(json.loads((d / f).read_text())) for f in ("frames.json", "meta.json")] for d in (old, new))
     if a != b: return m, "NOT CHANGED: differs in " + ", ".join(["frames"] * (a[0] != b[0]) + [f"meta.{k}" for k in a[1] if a[1][k] != b[1].get(k)]) + f"; grades {F.grades(old / 'frames.json')} / {F.grades(new / 'frames.json')}"
-    if not sec.exists(): shutil.copytree(R / "staged" / run / m, sec)
+    F.keep_before(sec, **{".": R / "staged" / run / m})
     F.replace_folders([(t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (old, R / "staged" / run / m)])
     shutil.rmtree(t); return m, f"first version back, the same as saved ({paths} folder names in the two reports)"
 

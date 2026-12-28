@@ -1,6 +1,7 @@
 """Fuel split from the launches counted in the alliance views (fuel_views.py, FRC_FUEL_FROM_VIEWS, experiment 103).
 Drawn tables, no video. Run with pytest."""
 import json
+import os
 
 import numpy as np
 import pandas as pd
@@ -342,6 +343,34 @@ def test_a_failed_counter_leaves_no_old_files(match, monkeypatch):
     assert FV.read(m, None, 0, N - 1)["alliances"] == []
 
 
+def test_counts_older_than_the_field_cameras_attempts_are_not_current(match):
+    m, views = match
+    views()
+    od = cfg.out_dir(m)
+    (od / VL.REPORT_FILE).write_text("{}")
+    at = lambda f, t: os.utime(od / f, (t, t))      # noqa: E731
+    for f, t in (("tracks.csv", 100), ("launches.csv", 200), (VL.EVENTS_FILE, 300), (VL.ROBOTS_FILE, 300), (VL.REPORT_FILE, 300)):
+        at(f, t)
+    assert FV.counts_current(m)
+    at("launches.csv", 400)
+    assert not FV.counts_current(m)
+
+
+def test_a_missing_video_stops_the_count(match, monkeypatch):
+    """no video, and kept sightings that do not fit: the match would get the field camera's split, and look finished"""
+    from frc_vision_scout.seasons.y2026 import shots_detect as SD
+
+    m, views = match
+    views()
+
+    def run(mid):
+        raise SD.no_picture(mid, "view_ball_sightings.npz")
+
+    monkeypatch.setattr(VL, "run", run)
+    with pytest.raises(SD.NoPicture, match="no video"):
+        FV.count_launches(m)
+
+
 def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and_a_wider_high(match, monkeypatch):
     m, views = match
     monkeypatch.setenv(FV.ENV, "1")
@@ -573,3 +602,51 @@ def test_a_count_of_too_few_is_kept_where_the_older_launches_explain_less(match,
     assert n["R1", "total"]["attempts_low"] is True and n["B1", "total"]["attempts_low"] is False
     full.to_csv(od / "launches.csv", index=False)                    # older launches all over the match: they explain as much
     assert split(m)[0].extra["views"]["low"] == ["red"]
+
+
+def test_a_robot_that_did_not_play_has_no_attempts_at_all(match, monkeypatch, tmp_path):
+    """2026onwel_qm17: far fewer attempts than fuel, and the high of the robot that was not there was all of its alliance's fuel, 75."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views([(100 + 7 * i, "R1", "own_hub", 0) for i in range(35)] + [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)])
+    p = tmp_path / m / "tracks.csv"
+    t = pd.read_csv(p)
+    assert fuel.LOST.absent(split(m)[0]) == set()
+    t.loc[t.slot == "R3", ["x_m", "y_m"]] = np.nan
+    t.loc[t.slot == "R3", "status"] = "absent"
+    t.to_csv(p, index=False)
+    inp = split(m)[0]
+    assert fuel.LOST.absent(inp) == {"R3"}
+    v = {**inp.extra["views"], "low": ["red"], "alliances": ["blue"]}
+    kw = dict(bar={("red", n): 25 for n, _, _ in inp.periods}, unseen={("R3", "total"): 9}, lost={("R3", "total"): (0, 4)})
+    old, new = ({(r["slot"], r["period"]): r for r in FV.robot_launches(v, inp.periods, inp.teams, **kw, **k)} for k in ({}, dict(absent={"R3"})))
+    assert old["R3", "teleop"]["shots_high"] > 0
+    gone = [r for (s, _), r in new.items() if s == "R3"]
+    assert len(gone) == sum(s == "R3" for s, _ in old) and all((r["shots"], r["shots_low"], r["shots_high"], r["shots_added"]) == (0, 0, 0, 0) for r in gone)
+    assert {k: r for k, r in new.items() if k[0] != "R3"} == {k: r for k, r in old.items() if k[0] != "R3"}
+
+
+def test_an_attempt_belongs_to_the_alliance_of_its_robot(match, monkeypatch):
+    """The shots stage may give a flight to a robot of the other alliance than its best fit's. With counts for one alliance only it was in both, or in none."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    p = cfg.out_dir(m) / "launches.csv"
+    L = pd.read_csv(p)
+    L.loc[L.slot == "B1", "best_slot"] = "R1"      # blue's 12 and one of red's
+    L.loc[L.index[L.slot == "R2"][0], "best_slot"] = "B1"
+    L.to_csv(p, index=False)
+    views(fitted=("red",))                          # red is counted in its alliance view, blue by the field camera
+    inp, _, rf, _ = split(m)
+    assert rf.loc[("B1", "total")].hub_launches_detected == 12 and abs(rf.loc[("B1", "total")].fuel_est - 12) <= 1      # were lost: 0
+    assert (inp.launches.slot == "R2").sum() == 10                                                                    # one of them was there twice
+
+
+def test_the_counting_tail_ends_where_the_arrow_comes_on_again(match):
+    """The bar counts on for some seconds after a hub's arrow goes off. What it counts once the arrow is on again is no such tail, but made it up to 6 s long."""
+    m, _ = match
+    p = cfg.out_dir(m) / "overlay.csv"
+    o = pd.read_csv(p)
+    o["red_arrow"] = ~o.frame.between(200, 229)
+    o.to_csv(p, index=False)
+    inp = fuel.load_inputs(m)
+    assert 20 <= inp.tail < 30

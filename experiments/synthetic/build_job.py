@@ -31,6 +31,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 
+import bar_clean  # noqa: E402
 import field_model as FM  # noqa: E402
 import contact_sim as CS  # noqa: E402
 import fuel_sim as FS
@@ -525,6 +526,7 @@ def main():
                     help="use the named outlets, independent turret feeds and wide volleys in each profile with --aimed-fuel")
     ap.add_argument("--precise-flight-truth", action="store_true",
                     help="keep team shooter ball positions at motion key precision for later camera refits")
+    ap.add_argument("--raw-bar", action="store_true", help="keep the real bar's misread moments in the simulated score")
     ap.add_argument("--sim-targets", action="store_true",
                     help="advance the recorded fuel targets when the simulated fuel reaches each threshold")
     ap.add_argument("--sync-wall-clock", action="store_true",
@@ -555,6 +557,8 @@ def main():
                          "on, roll over and bounce off the bumps as drawn; other parts not met; rebuilds such a job exactly. "
                          "flat: the behaviour before, floor fuel on flat carpet height wherever it lies (sunk into the "
                          "bumps), which rebuilds a job made before 19 Dec 2026 exactly")
+    ap.add_argument("--settle-corners",action="store_true",help="With --settle-contacts, spread wall jams through adjacent floor balls")
+    ap.add_argument("--settle-contacts",action="store_true",help="Separate compressed floor samples in the field-mode live replay")
     ap.add_argument("--layout", default="auto", choices=["auto", *BC.LAYOUTS],
                     help="the broadcast's screen layout (broadcast.LAYOUTS). auto: by the match's event (the 2026 "
                          "Championship's divisions and Einstein have their own; everything else is Ontario's). A layout "
@@ -852,6 +856,11 @@ def main():
                                                  BALL_R, a.seed, fseed, a.p_collect, returns=returns, **ss_kw)
                 shots, shot_info, spos, sstate, sev, spawns = air
                 xy, present, collected, *zz = ground
+                if a.settle_contacts:
+                    if a.fuel_floor != 'field':
+                        raise ValueError("Contact projection requires field floor")
+                    from sample_contacts import project
+                    print("Sample contacts:",project(xy,present,zz[0],spos,sstate,BALL_R,(L,W),hubs,surf,corners=a.settle_corners))
                 rnd = 1
             else:
                 FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=fseed,
@@ -1043,6 +1052,9 @@ def main():
         screen = dict(layout=layout, fitted=scam, size=[SC.OUT_W, fh], window_y0=y0,
                       note="the field picture the render covers; 'fitted' (the window's camera) is the truth's")
         plan = SC.pinhole_plan(scam, supersample=a.supersample, out_size=(SC.OUT_W, fh))
+        if cal.get("source_ranges"):
+            import timed_field
+            plan=timed_field.include(plan,screen,cal['source_ranges'])
         print(f"layout: {layout}; field picture {SC.OUT_W} x {fh}, the 540-row window from row {y0}")
     else:
         plan = SC.pinhole_plan(cam, supersample=a.supersample)
@@ -1106,6 +1118,9 @@ def main():
             playoff_overlay(a.match, meta, overlay)
         if scoring is not None:                      # the bars count the simulated balls, not the real match's
             overlay["read"] = SP.bar_read(overlay.get("read"), shot_info)
+            if not a.raw_bar:                        # digits misread for a moment would show as jumps of the score
+                overlay["read"], left_out = bar_clean.clean(overlay["read"], overlay["events"]["match_end"])
+                print("score bar: misread moments left out:", left_out)
             overlay["fuel_from"] = "simulated"
             if a.sim_targets:
                 for al in ("red", "blue"):
@@ -1155,11 +1170,17 @@ def main():
         job["layout"] = layout
         job["camera"]["screen"] = screen
         job["camera"]["cycles_polynomial"] = SC.cycles_polynomial(screen["fitted"], out_size=tuple(screen["size"]))
+    timed=cal.get('source_ranges',[])
+    if timed:
+        job['camera']['source_ranges']=timed
     (out / "job.json").write_text(json.dumps(job))
 
     # ---- 3D truth (the 2D truth is added by finish.py from the fitted camera and the rendered ID pass)
     frames = []
+    base_cam=cam
     for s, f in zip(bfr, src):
+        if timed:
+            cam=timed_field.select(base_cam,timed,f)
         rs = []
         for slot, m in robots.items():
             x, y, yaw, sp = pose(slot, f)
@@ -1188,6 +1209,7 @@ def main():
                 else:
                     bs.append(dict(flight=j, xyz=cur[0], state=cur[1], uv=pixel.tolist(), **fl_info[j]))
         frames.append(dict(source_frame=f, blender_frame=s, t=(f - meta["events"]["match_start"]) / fps, robots=rs, flight_balls=bs))
+    cam=base_cam
     truth = dict(match=a.match, fps=fps, camera=cam, teams={s: robots[s]["team"] for s in robots}, contact=contact,
                  note="positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
                       "or the structures; ride over the bumps simulated; headings, robot shapes and floor fuel invented; "
@@ -1227,6 +1249,8 @@ def main():
         truth["note"] += (" Each release gives the outlet name, volley_id and actual volley_size. turret_angle_rad "
                           "is relative to the intake in the chassis plane, positive to the left. axis_bearing_rad "
                           "is the field azimuth before scatter. velocity_xyz_mps is the initial world velocity.")
+    if timed:
+        truth["source_ranges"]=timed
     (out / "truth3d.json").write_text(json.dumps(truth))
     if scoring is not None:                   # the scoring truth alone, small enough to hand around
         (out / "scoring_truth.json").write_text(json.dumps(dict(

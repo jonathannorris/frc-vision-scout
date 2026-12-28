@@ -885,11 +885,16 @@ def period_of_frames(ovd: dict, n: int) -> list:
     return period
 
 
+def seen_codes(pos) -> list[str]:
+    """pos_state as path codes: "d" = seen, by the field camera or an alliance camera ("v"), "c" = estimated."""
+    return ["d" if c == "v" else c for c in pos]
+
+
 def robot_window_stats(d: dict, status: list, zone: list, period: list, ms: int, me: int, fps: float,
                        n: int, cut=None) -> dict:
     """One robot's heat grid, 10 Hz path and zone seconds per period over the match, frames max(0, ms) .. me - 1
     (the match start, or the first video frame when the video starts later, to the last frame before the buzzer).
-    d: per-frame "x", "y" (metres, None where untracked); status / zone: per-frame codes. Shared with match_window.py,
+    d: per-frame "x", "y" (metres, None where untracked); status (seen_codes) / zone: per-frame codes. Shared with match_window.py,
     which recomputes these from a published frames.json. cut: a stalls.FrameMap; its cut frames (broadcast stalls,
     not match time) add nothing to the heat grid or the zone seconds (the path keeps its 10 Hz steps in video
     frames; there the robots hold their last position before the cut)."""
@@ -1049,6 +1054,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
             status[s_], zone[s_] = fm.hold_list(status[s_]), fm.hold_list(zone[s_])
             if pos is not None:
                 pos[s_] = fm.hold_list(pos[s_])
+    seen = status if pos is None else {s: seen_codes(pos[s]) for s in SLOTS}      # for the paths and the auto page
     team_of = {}
     for s in SLOTS:
         if teams[s]:
@@ -1148,7 +1154,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 on[period[f]] += 1 if arr[f] == 1 else 0
         hub_active[al] = {p: round(on[p] / tot[p], 3) for p in tot}
     robots = {s: {"slot": s, "team": team_of[s], "alliance": alliance[s],
-                  **robot_window_stats(per[s], status[s], zone[s], period, ms, me, fps, n, fm)} for s in SLOTS}
+                  **robot_window_stats(per[s], seen[s], zone[s], period, ms, me, fps, n, fm)} for s in SLOTS}
 
     # ---------------- tables
     tables = {}
@@ -1214,7 +1220,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
 
     false_slots = (rep.get("low_precision_slots", [])
                    if "lowprec=false" in str(rep.get("estimate_config", "")) else [])
-    auto = auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
+    auto = auto_section(per, seen, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
                         set(false_slots), fm)
     if auto is not None and doubt:   # the Auto view's per-robot facts are numbers too: left out for doubtful robots
         for s in doubt:
@@ -1294,7 +1300,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "overlay": overlay_steps, "launches": launches,
     }
     if pos is not None:   # alliance views in the tracker: ADDED fields only (status and everything else unchanged)
-        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings, fm)
+        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings, fm, bspec)
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["alliance_views"] = vmeta
@@ -1321,7 +1327,7 @@ VIEW_CODE = {"red": "r", "blue": "b"}
 
 
 def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps: float,
-                 warnings: list[str], fm=None) -> tuple[dict, dict]:
+                 warnings: list[str], fm=None, spec=None) -> tuple[dict, dict]:
     """The export's alliance-view fields (tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER on).
     Per slot, added to frames.json tracks[slot]:
       pos_state  one character per frame f0..f1 (index = frame - tracks_f0, exactly as status): d field detection,
@@ -1338,6 +1344,7 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
     borrowed fit (borrowed_from names it) failed the check against this match's field detections, so the view gave
     nothing."""
     from . import track_views as TV
+    from .layout import STANDARD, view_box_as_broadcast
     from .side_views import base as view_base
 
     vp = src.get("view_positions.csv")
@@ -1346,7 +1353,7 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
         for f, s, v, a, b, c2, d in zip(vp.col("frame"), vp.col("slot"), vp.col("view"), vp.col("x0"), vp.col("y0"),
                                         vp.col("x1"), vp.col("y1")):
             if s in obs and num(a) is not None and num(d) is not None:
-                obs[s].append((int(float(f)), v.strip(), num(a), num(b), num(c2), num(d)))
+                obs[s].append((int(float(f)), v.strip(), *view_box_as_broadcast((num(a), num(b), num(c2), num(d)), spec or STANDARD)))
     else:
         warnings.append("tracks.csv has pos_state but view_positions.csv is missing: no alliance-view boxes")
     if fm is not None and not fm.empty:   # broadcast stalls: a cut frame holds the box of the frame before the cut

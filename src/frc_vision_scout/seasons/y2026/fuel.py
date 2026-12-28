@@ -286,7 +286,7 @@ def load_inputs(match_id: str) -> Inputs:
         a = arrow[al]
         offs = np.flatnonzero(a[:-1] & ~a[1:]) + 1
         for i in offs:
-            seg = inc[al][i:i + TAIL_MAX]
+            seg = inc[al][i:i + TAIL_MAX][~np.logical_or.accumulate(a[i:i + TAIL_MAX])]      # up to where it turns on again
             nz = np.flatnonzero(seg > 0)
             if len(nz):
                 tails.append(int(nz.max()))
@@ -323,7 +323,7 @@ def load_inputs(match_id: str) -> Inputs:
         views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
         views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
-        views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[hub.best_slot.fillna("").map(lambda s: bool(s) and alliance_of(s) == al)] for al in ALLIANCES}, inc, f0)
+        views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[FV.side_of(hub) == al] for al in ALLIANCES}, inc, f0)
         views["low"] = [al for al in views["low"] if al not in views["few"]]
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
@@ -450,6 +450,8 @@ def contributions(inp: Inputs, cfg: Config) -> pd.DataFrame:
             src = "HP" if c.startswith("HP_") else c
             rows.append((i, al, src, 1.0 / k, lf, coasted or r.unassigned_reason == "coasted", True))
     df = pd.DataFrame(rows, columns=["launch", "alliance", "src", "w", "frame", "coasted", "split"])
+    if not rows:                               # no attempt in the match: columns that can still be masks and weights
+        df = df.astype({"w": float, "frame": int, "coasted": bool, "split": bool})
     if cfg.hp == "teleop_robot":
         from .shots import HP_XY
 
@@ -539,11 +541,11 @@ def kernel_loss(params, inp: Inputs, E_by_al: dict, groups=None, offsets=None) -
         for j in range(E.shape[0]):
             sh = 0 if offsets is None else offsets.get((al, j), 0)
             K = gamma_kernel(shape, scale, loc, shift=sh, trunc=False)
-            cols.append(np.convolve(E[j], K)[:inp.n])
+            cols.append(CG.explained(conv_k, E[j], K, CG.over(inp, al)))
         X = np.stack(cols)
         m = inp.counting[al]
         Xb = _binned(X * m)
-        yb = _binned(inp.inc[al] * m)
+        yb = _binned(CG.told(inp, al) * m)
         _, res = nnls(Xb.T, yb.astype(float))
         tot += res ** 2
     return float(tot)
@@ -608,13 +610,15 @@ def kernel_checks(inp: Inputs, params: tuple, C: pd.DataFrame, E_by_al: dict) ->
                                                launches=round(float(E_by_al[al][j].sum()), 1))
     # flight time / distance classes
     L = inp.launches
+    if not len(L):
+        return out
     disc = L.vz ** 2 - 2 * 9.81 * (HUB_Z - L.launch_z)
     flight = np.where(disc >= 0, (L.vz + np.sqrt(disc.clip(lower=0))) / 9.81, np.nan)
-    hx = np.where(L.best_slot.map(alliance_of) == "red", GEO.HUB_RED[0], GEO.HUB_BLUE[0])
-    hy = np.where(L.best_slot.map(alliance_of) == "red", GEO.HUB_RED[1], GEO.HUB_BLUE[1])
+    red = FV.side_of(L) == "red"
+    hx, hy = np.where(red, GEO.HUB_RED[0], GEO.HUB_BLUE[0]), np.where(red, GEO.HUB_RED[1], GEO.HUB_BLUE[1])
     dist = np.hypot(L.launch_x - hx, L.launch_y - hy)
     out["flight_time_s_by_slot"] = {s: round(float(np.nanmedian(flight[(L.slot == s).to_numpy()])), 3)
-                                    for s in SLOTS if (L.slot == s).sum() >= 5}
+                                    for s in SLOTS if (L.slot == s).sum() >= 5 and np.isfinite(flight[(L.slot == s).to_numpy()]).any()}
     out["hub_distance_m_by_slot"] = {s: round(float(np.nanmedian(dist[(L.slot == s).to_numpy()])), 2)
                                      for s in SLOTS if (L.slot == s).sum() >= 5}
     # near/far split as separate sources: offset of the far class
@@ -1057,7 +1061,7 @@ def cross_validate_eff(inp: Inputs, kparams: tuple, conf: Config) -> dict:
 # ============================================================================ tables
 def wasted_flags(inp: Inputs, med_lag: int) -> pd.DataFrame:
     L = inp.launches.copy()
-    al = L.best_slot.map(alliance_of)
+    al = FV.side_of(L)
     cnt = np.zeros(len(L), bool)
     after = np.zeros(len(L), bool)
     for a in ALLIANCES:
@@ -1458,7 +1462,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         counting=dict(tail_frames=inp.tail, tail_s=round(inp.tail / cfg.FPS, 2),
                       definition="the hub counts at counter frame c when its arrow is on, or turned off at most "
                                  "tail frames before c (tail = longest delay of a counter increase after an arrow "
-                                 "turned off, measured on this match); the bar stops at match end + BAR_SLACK"),
+                                 "turned off and before it is on again, measured on this match); the bar stops at match end + BAR_SLACK"),
         low_precision_slots=inp.lowprec,
         kernel=dict(fit=kinfo["fit"], median_lag_frames=med_lag, checks=checks),
         efficiency=dict(cv=cv),
@@ -1525,7 +1529,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
                 (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
             bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb),
-            lost=LOST.attempts(inp))
+            lost=LOST.attempts(inp), absent=LOST.absent(inp))
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     (od / SS.FILE).unlink(missing_ok=True)      # never the bar of an earlier run
     if bar := inp.extra.get("bar"):
@@ -1588,7 +1592,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             k = int(np.searchsorted(inp.frames, inp.events["teleop_start"]))
             bar_auto = int(inp.counter[al][k - 1]) if k else 0      # (0: the recording begins in teleop)
             bar_total = int(inp.counter[al][-1])
-            aft = W[(W.best_slot.map(alliance_of) == al) & W.after_buzzer]
+            aft = W[(FV.side_of(W) == al) & W.after_buzzer]
             g[al] = dict(bar_total=bar_total, official_total=off[al]["auto"] + off[al]["teleop"],
                          gap=off[al]["auto"] + off[al]["teleop"] - bar_total,
                          bar_auto_at_teleop_start=bar_auto, official_auto=off[al]["auto"],

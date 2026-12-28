@@ -3,6 +3,7 @@
 | Page | Read it for |
 |---|---|
 | [architecture.md](architecture.md) | The system end to end: the broadcast frame, each pipeline stage and how well it measures, the machines and data flow, the website, hosting, the 3D replay, lessons learned, where things stand |
+| [status.md](status.md) | What to trust and what not, every event with the version that made it, and notes on single events |
 | [pipeline.md](pipeline.md) | Running the pipeline: setup, commands, per-match inputs, output files, screen layouts, detector, scoring attempts and fuel, the batch runner, the data folder, known limits |
 | [identity.md](identity.md) | Which robot is which team: the bumper reader, the visual matcher, how the two are combined, name certainty grades, and the experiments behind them |
 | [headings.md](headings.md) | Which way each robot points: the optional heading step, its settings and how well it measures |
@@ -20,3 +21,25 @@ Elsewhere in the repository: [dashboard/README.md](../dashboard/README.md) (the 
 
 The explainer pages are the living, illustrated versions; these Markdown pages are the in-repo summary and can lag
 behind them.
+
+## What is in which folder
+
+| Path | What it holds |
+|---|---|
+| [`src/frc_vision_scout/`](../src/frc_vision_scout/) | The pipeline package: `overlay*` score bar, `field*` calibration, `detect*` detector, `identity*` team names (reader, matcher, grades), `view*` alliance views, `track*` tracker, `stalls` broadcast freezes, `not_shown` and `distance_seen` what the video did not show, `one_pass` and `kept_crops` one reading of the video, `native*` the parts in Blood, `render` review outputs, `dashboard_*` export, `batch` event runner, `season_queue` background queue, `tba` and `statbotics` clients, `epa` ratings, `cli` |
+| [`src/frc_vision_scout/seasons/`](../src/frc_vision_scout/seasons/) | What belongs to one year's game: field, clock and layouts of 2024, 2025 and 2026, and 2026's scoring (`shots*` fuel flights, `view_*` scoring counter, `fuel*` fuel split, `results_screen`) ([docs/seasons.md](seasons.md)) |
+| [`dashboard/`](../dashboard/) | The static website (HTML, CSS, JavaScript, no build step) and a local server, `server.py` |
+| [`hosting/`](../hosting/) | Cloudflare Worker, site build, data sync with its privacy check, the script that brings an event in from the batch machine, and the one that counts the site for the docs |
+| [`experiments/replay3d/`](../experiments/replay3d/) | The three.js 3D replay, developed here and copied into `dashboard/js/replay3d/` |
+| [`experiments/synthetic/`](../experiments/synthetic/) | Simulated matches with exact truth, and the overlay videos |
+| [`experiments/sim_truth_eval/`](../experiments/sim_truth_eval/) | Scores each stage against the simulated matches |
+| [`experiments/split_check/`](../experiments/split_check/) | Judges the fuel split between partners against official fuel counts, with the rating's noise taken out |
+| [`experiments/orientation/`](../experiments/orientation/) | The robot heading study |
+| [`experiments/robot_types/`](../experiments/robot_types/) | What kind of scoring mechanism each robot has, read from match video, for the 3D replay |
+| [`experiments/new_game_detector/`](../experiments/new_game_detector/) | Teaching the robot detector a new game from a few labelled pictures |
+| [`experiments/pc_rematch/`](../experiments/pc_rematch/), [`experiments/vast_rematch/`](../experiments/vast_rematch/) | Whole events on the home PC and on rented machines: setup, checks before an event goes out |
+| [`experiments/review/`](../experiments/review/) | A page on which a person marks blind picture cases |
+| [`docs/`](.) | These docs, the [season queue](season-queue.md), and the architecture explainer's source page |
+| [`tests/`](../tests/) | Tests for the pipeline (Python) and the site (`node --test`) |
+| [`.claude/`](../.claude/skills/) | `launch.json` (local preview servers) and `skills/` (routines for Claude Code: process a match, add an event, publish, work on the site, report results, overlay videos, simulated matches) |
+| `pyproject.toml`, `uv.lock`, `.python-version` | Python 3.12 project managed with uv |

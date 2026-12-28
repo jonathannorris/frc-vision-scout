@@ -128,7 +128,6 @@ STREAM_RATIO = 2.0          # every other candidate must be this many times fart
 # is kept as one launch (the fragment with more points); see dedupe_rows.
 EARLY_F = 10
 DUP_DFL = 3
-RATE_WIN = 30               # frames (1 s) box window for rates
 BURST_GAP = 30              # frames
 BURST_PAD = 8               # frames
 BURST_MIN = 2               # launches: a lone launch (often a bounce or a misattributed fragment) is not shooting
@@ -153,11 +152,14 @@ SEAM_ENV = "FRC_SHOTS_SEAM_MERGE"
 class RobotTable:
     """Per-slot lookup of robot field position / status by frame."""
 
-    def __init__(self, tracks: pd.DataFrame):
+    def __init__(self, tracks: pd.DataFrame, fm=None):
+        """fm: the match's stalls.FrameMap; the frames of a cut then do not make a robot's last sighting older."""
         self.f0 = int(tracks.frame.min())
         self.f1 = int(tracks.frame.max())
         self.tail = 0   # frames after f1 in which a ball tracklet may still start (detect_launches' flight tail)
         self.xy, self.det, self.team, self.alliance, self.age = {}, {}, {}, {}, {}
+        at = np.arange(self.f0, self.f1 + 1)
+        at = at if fm is None else fm.to_m(at)
         for s in SLOTS:
             d = tracks[tracks.slot == s].sort_values("frame")
             assert len(d) == self.f1 - self.f0 + 1, f"{s}: tracks.csv must have one row per frame"
@@ -173,13 +175,13 @@ class RobotTable:
                 if self.det[s][i]:
                     last = i
                 if last is not None:
-                    a[i] = i - last
+                    a[i] = at[i] - at[last]
             nxt = None
             for i in range(n - 1, -1, -1):
                 if self.det[s][i]:
                     nxt = i
                 if nxt is not None:
-                    a[i] = min(a[i], nxt - i)
+                    a[i] = min(a[i], at[nxt] - at[i])
             self.age[s] = a
         n = self.f1 - self.f0 + 1
         for s, (x, y) in list(HP_XY.items()) + list(HUBX_XY.items()):
@@ -772,7 +774,8 @@ def _spread(a: np.ndarray, k: np.ndarray) -> np.ndarray:
     return np.convolve(np.pad(a, (0, max(0, len(k) - len(a)))), k, mode="same")[:len(a)]
 
 
-def box_rate(counts: np.ndarray, win: int = RATE_WIN) -> np.ndarray:
+def box_rate(counts: np.ndarray) -> np.ndarray:
+    win = int(round(cfg.FPS))      # 1 s at the match's own rate
     return _spread(counts, np.ones(win) / (win / cfg.FPS))
 
 
@@ -880,7 +883,7 @@ def _mean_conf(L: pd.DataFrame, n: int, f0: int, at=None) -> np.ndarray:
         if 0 <= i < n:
             s[i] += r.conf
             c[i] += 1
-    k = np.ones(2 * RATE_WIN + 1)
+    k = np.ones(2 * int(round(cfg.FPS)) + 1)
     S, C = _spread(s, k), _spread(c, k)
     return np.where(C > 0, S / np.maximum(C, 1e-9), 0.0)
 
@@ -965,10 +968,12 @@ def stream_window(match_id: str) -> tuple[int, int]:
 
 def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | None = None,
                     verbose: bool = True) -> tuple[pd.DataFrame, dict]:
+    from ... import stalls as ST
+
     cal = load_calibration(match_id)
     rm = RayModel(cal)
     tracks = load_tracks(match_id)
-    rob = RobotTable(tracks)
+    rob = RobotTable(tracks, ST.frame_map(match_id))
     ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
     n_video = video_frames(match_id)
     last = track_window(ev, n_video)[1]   # the last match frame (match_window.py)
@@ -1010,6 +1015,9 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
         rows = [classify(fl, rob, rm, ap=ap) if ap["low_camera"] else classify(fl, rob, rm) for fl in flights]
     for r in rows:
         r["stream_px"] = np.nan
+    # before a flight can settle an ambiguous one beside it, or be taken for the same ball
+    left = drop_stall_launches(match_id, pd.DataFrame(rows, columns=["launch_frame", "slot"]).reset_index(), stats)["index"].tolist()
+    flights, rows = [flights[i] for i in left], [rows[i] for i in left]
     if ap["stream"] == "on":
         resolve_by_stream(flights, rows, cal)
     else:
@@ -1031,9 +1039,7 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     late = L.launch_frame > last
     stats["match_window"] = {"last_match_frame": int(last), "after_buzzer_launches_dropped": int(late.sum()),
                              "after_buzzer_attributed_dropped": int((late & (L.slot.fillna("") != "")).sum())}
-    L = L[~late].reset_index(drop=True)
-    L = drop_stall_launches(match_id, L, stats)
-    return L, stats
+    return L[~late].reset_index(drop=True), stats
 
 
 def drop_stall_launches(match_id: str, L: pd.DataFrame, stats: dict) -> pd.DataFrame:

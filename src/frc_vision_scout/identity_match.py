@@ -440,6 +440,8 @@ def events_of(m: str) -> tuple[int, int]:
 
 class MatchData:
     def __init__(self, m):
+        from .stalls import frame_map
+
         self.m = m
         self.m0, self.m1 = events_of(m)
         md = match_dir(m)
@@ -451,6 +453,11 @@ class MatchData:
         self.e = np.load(md / "emb.npz")["e"].astype(np.float32)
         sf = pd.read_csv(md / "stretch_frames.csv.gz")
         self.sid = {s: g.set_index("frame").stretch for s, g in sf.groupby("slot")}
+        fm = frame_map(m)
+        if not fm.empty:      # a broadcast stall: the tracks repeat the last box over a frozen or replayed picture; no crop and no second of it counts
+            self.C["stretch_uncut"] = self.C.stretch
+            self.C.loc[fm.dropped(self.C.frame), "stretch"] = -1
+            self.sid = {s: x.where(~fm.dropped(x.index), -1) for s, x in self.sid.items()}
         mj = json.loads((cfg.out_dir(m) / "match.json").read_text())
         self.teams = {al: [int(x) for x in mj["teams"][al]] for al in ("red", "blue")}
         self.tr = pd.read_csv(pass_tracks_path(m, "track_noreads"), low_memory=False)
@@ -544,7 +551,7 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
     if cut is not None:   # the combined naming reads each crop's stretch, and its score for each team of its alliance
         for j in range(3):
             X.C[f"score{j}"] = np.round(S3[:, j], 4)
-    if cut is not None or X.was_cut:
+    if "stretch_uncut" in X.C or X.was_cut:
         X.C.to_csv(match_dir(m) / "crops.csv.gz", index=False)
     R, cache = decide_match(X, sc)
     R["match"] = m

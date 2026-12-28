@@ -106,7 +106,7 @@ def test_results_fetched_during_an_event_are_fetched_again_after_it(tmp_path, mo
 
     monkeypatch.setattr(epa.tba, "Client", Client)
     monkeypatch.setattr(epa, "slim_matches", lambda ms, ev: ms)
-    for k, day in (("early", "2026-03-03T20:00:00+00:00"), ("late", "2026-03-04T08:00:00+00:00")):
+    for k, day in (("early", "2026-03-03T20:00:00+00:00"), ("late", "2026-03-05T08:00:00+00:00")):
         epa.write_json(tmp_path / "2026" / f"2026{k}.json", {"fetched_at": day, "matches": ["had"]})
     assert epa.fetch([2026], tmp_path) == 0
     assert asked == ["/events/2026", "/event/2026early/matches"]
@@ -123,3 +123,16 @@ def test_without_a_year_it_is_the_latest_season_with_results(tmp_path, monkeypat
     with pytest.raises(SystemExit):
         epa.main(["--results", str(tmp_path), "rate"])
     assert seen[0][0] == 2026
+
+
+def test_the_evening_of_the_last_day_is_not_after_the_event(tmp_path):
+    p = tmp_path / "2026casf.json"
+    ev = {"key": "2026casf", "end_date": "2026-04-05"}
+    for at, done in (("2026-04-06T00:30:00+00:00", False), ("2026-04-06T23:00:00+00:00", False), ("2026-04-07T01:00:00+00:00", True)):      # half past five in San Francisco
+        p.write_text(json.dumps({"fetched_at": at}))
+        assert epa.whole(p, ev) is done
+
+
+def test_a_season_rated_in_other_parts_has_no_fuel():
+    assert epa.row([10.0, 2.0]) == {"epa": 10.0, "auto": None, "tele": None, "fuel": None}
+    assert epa.row([10.0, 2.0, 3.0]) == {"epa": 10.0, "auto": 2.0, "tele": 3.0, "fuel": 5.0}

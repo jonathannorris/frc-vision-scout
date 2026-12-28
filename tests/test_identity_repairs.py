@@ -125,3 +125,89 @@ def test_a_lower_margin_keeps_the_end_views_reads(dirs):
     write([12.0, 8.5, 3.0], [end, {**end, "team": 6, "margin": 11.0}])
     got = lambda m: [(r["frame"], r["team"]) for r in I.load_auto("m", m)["reads"]]      # noqa: E731
     assert got(10.0) == [(0, 1), (0, 5), (0, 6)] and got(8.0) == [(0, 1), (0, 5), (0, 6), (20, 1)] and got(12.0) == [(0, 1), (0, 5)]
+
+
+@pytest.mark.parametrize("argv, same", [(["identify"], True), (["run"], True), (["track", "--auto-identity"], True), (["track"], False)])
+def test_every_command_that_names_robots_has_the_batchs_settings(monkeypatch, argv, same):
+    """`track --auto-identity` alone did not have them, and took the weak and lone reads the batch had decided on back."""
+    import os
+
+    from frc_vision_scout import cli
+
+    for k in (*I.PIPELINE_DEFAULTS, "FRC_IDENTITY_AUTO", "FRC_IDENTITY_CASCADE", "FRC_IDENTITY_SMALL", "FRC_IDENTITY_LONE"):
+        monkeypatch.setenv(k, "")
+        monkeypatch.delenv(k)
+    seen = []
+    monkeypatch.setattr(cli, "cmd_run", lambda a: seen.append(dict(os.environ)))
+    monkeypatch.setattr(cli, "run_stage", lambda *a, **k: seen.append(dict(os.environ)))
+    cli.main([argv[0], "m", *argv[1:], *(["--auto-identity"] if argv == ["run"] else [])])
+    assert ("FRC_IDENTITY_WEAK" in seen[0], "FRC_IDENTITY_WINDOWS" in seen[0]) == (same, same)
+
+
+# ------------------------------------------------------------------------------------------ the second round
+def test_the_main_views_reads_alone_are_not_a_reading(dirs, monkeypatch):
+    """Written for the tracker pass inside the reading; a run stopped before the end views leaves them."""
+    from frc_vision_scout import batch, cli
+
+    od = cfg.out_dir("m")
+    monkeypatch.setattr(cli, "OUT_DIR", dirs / "out")
+    monkeypatch.setattr(batch, "OUT_DIR", dirs / "out")
+    I.write_outputs("m", field_scores([12.0]), TEAMS, {**I.DEFAULTS, "read_margin": 10.0}, {"pretrack_interim": "main-view reads only"})
+    assert not I.read_whole("m") and not batch.stage_done({"match": "m", "stages": {}}, "identify")
+    for f in ("tracks.csv", "identities.json", "robot_summary.csv", "track_report.json"):      # what that tracker pass left
+        (od / f).write_text("of the pass inside the reading")
+    ran = []
+    monkeypatch.setattr(cli, "check_inputs", lambda *a, **k: None)
+    monkeypatch.setattr(I, "run", lambda m, force: ran.append("identify") or write([12.0]))
+    monkeypatch.setattr("frc_vision_scout.identity_weak.before_track", lambda m: None)
+    monkeypatch.setattr("frc_vision_scout.track.run", lambda m: ran.append("track"))
+    assert cli.run_stage("identify", "m") and I.read_whole("m") and batch.stage_done({"match": "m", "stages": {}}, "identify")
+    assert not cli.run_stage("identify", "m")
+    assert cli.run_stage("track", "m") and ran == ["identify", "track"]
+
+
+def test_the_end_views_detector_obeys_the_device_that_was_asked_for(monkeypatch):
+    from frc_vision_scout import detect
+
+    seen = []
+    monkeypatch.setattr(detect, "YoloRobotDetector", lambda w, conf, device, **k: seen.append((device, k)) or object())
+    for v, want in (("cpu", "cpu"), ("cuda:1", "cuda:1"), ("", "auto")):
+        monkeypatch.setenv("FRC_DETECT_DEVICE", v)
+        EV._DET.clear()
+        EV.detector()
+        assert seen[-1] == (want, {})
+    EV._DET.clear()
+
+
+def test_the_front_of_a_robot_without_a_hub(dirs, monkeypatch):
+    """Seasons before 2026: how a robot drives still says which side leads."""
+    import frc_vision_scout.field_geometry as G
+    from frc_vision_scout import headings as H
+
+    for n in ("HUB_BLUE", "HUB_RED"):
+        monkeypatch.delattr(G, n)
+    fr = np.arange(200)
+    pd.DataFrame({"frame": fr, "slot": "R1", "x_m": 2 + 2.0 * fr / 30, "y_m": 4.0}).to_csv(cfg.out_dir("m") / "tracks.csv", index=False)
+    D = pd.DataFrame({"frame": [60, 90], "slot": "R1", "angle": 0.0, "sure": 1, "quarter": 0, "front_p": 0.9})
+    assert H.evidence("m", D, {}, 30.0)["R1"]["drive"] == [2, 0, 0, 0]
+
+
+def test_nothing_is_read_from_a_broadcast_stall(dirs, monkeypatch):
+    """The short reading looks at a few of a robot's crops: frozen ones would use up its looks, and are thrown away afterwards."""
+    from frc_vision_scout import stalls as ST
+
+    od = cfg.out_dir("m")
+    (od / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 0, "match_end": 200}}))
+    detections(11).drop(columns="overlap").to_csv(od / "detections.csv", index=False)
+    monkeypatch.setattr(ST, "frame_map", lambda m: ST.FrameMap([(50, 90)], [(150, 170)]))
+    d, sel = I.select_crops("m", I.settings())
+    assert d.frame.tolist() == [0, 20, 40, 100, 120, 140, 180, 200] and sel["candidates"] == 8
+    seen = {}
+    monkeypatch.setattr(cfg, "use_match", lambda m: None)
+    monkeypatch.setattr(EV, "geometry", lambda m: {"hidden": []})
+    monkeypatch.setattr(EV, "settle_pose", lambda pose, d, tr, hidden: pose)
+    monkeypatch.setattr(I, "score_windows", lambda r, d, crops, wset, batch: seen.update(frames=d.frame.tolist(), crops=crops) or (np.zeros((0, 6)), [], {"model_calls_s": 0.0}))
+    end = detections(11).assign(view="red", cx0=0, cy0=0)
+    tr = pd.DataFrame({"frame": [0], "slot": "R1", "team": 1, "alliance": "red", "status": "detected", "x_m": 1.0, "y_m": 1.0})
+    EV.run("m", None, TEAMS, {**I.settings(), "end_margin": 10.0, "end_tied": 0}, sel, tracks=tr, end_data=(end, list(range(11)), {"red": {"ok": True}}, {}))
+    assert seen == {"frames": [0, 20, 40, 100, 120, 140, 180, 200], "crops": [0, 1, 2, 5, 6, 7, 9, 10]}

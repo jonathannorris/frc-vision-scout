@@ -40,7 +40,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | full-frame camera (`small` or `large` bar) | some matches of Durham and Humber, Kentwood | at the bottom | none |
 | `cmp2026` | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City | small, at the top, blue on the left | two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default) below the field |
 | `cmp2026_full` | single matches of the same events | the same | switched off |
-| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it |
+| `large_low_views` | Chesapeake | large, at the bottom | the alliance views above the field, cut to their upper 335 rows; put back below it, and a robot cut off at the last of them counts as cut. Until 27 Dec 2026 the bumper reader left out everything below the event's name in them (83 to 92% of the robot boxes there), so matches read before that have hardly any numbers from these views |
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
@@ -50,7 +50,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 - **A new layout of this kind** is one line in `COMPOSITES` and one in `STRIPS` (the coloured strip beside the field picture that tells it from others). Its side
   views are read only when [`side_place`](#side-views-elsewhere-broadcastside_place-in-matchjson) says where they are.
 - **A broadcast that changes its layout during the match** is entered by hand: `"later": {"from_frame": ..., "field_dy": ..., "views": false}` in `broadcast`. `layout_change.py`
-  warns of it for every match whose camera is fitted anew ([seasons.md](seasons.md#a-new-season-step-by-step)).
+  warns of it for every match whose camera is fitted anew. A word in `broadcast` that the program does not know stops the match with its name ([seasons.md](seasons.md#a-new-season-step-by-step)).
 - **Videos of 1280 x 720** (Israel) are enlarged to 1920 x 1080 as they are opened (`video.open_video`), so everything after that sees one size.
 
 ### Interlaced pictures (`FRC_DEINTERLACE`, on by default since 23 Dec 2026)
@@ -60,7 +60,7 @@ striped, and a number on a moving bumper cannot be read. `interlace.py` finds th
 stage sees it (`video._iter_raw`, `video.read_frame`). It keeps the even rows as they are and replaces an odd row only where the picture is striped, so still things keep their full height.
 Other matches get their frames untouched, the same array. `FRC_DEINTERLACE=0` switches it off.
 
-- **How it is found:** the comb of the moving places (`view_balls.row_comb`) on 14 pairs of frames, once per match (3 s), kept in `data/work/<match>/interlace.json`. Over 1.0 is woven.
+- **How it is found:** the comb of the moving places (`view_balls.row_comb`) on 14 pairs of frames, once per match (3 s), kept in `data/work/<match>/interlace.json` with the rows measured (another layout: measured again). Over 1.0 is woven.
 - **Who has it** (one match of each of 21 events, experiment 101): Curie 1.5 to 2.1 in both parts; all others 0.54 or less, but for the field cameras of McMaster, Waterloo and Niagara,
   0.65 to 0.75. Those were woven and then scaled, so the rows no longer separate. ffmpeg's `idet` calls them interlaced too, but undoing it there (bwdif) changed nothing for the better:
   accepted reads 650 to 631 and 925 to 914, confirmed names 84.8 to 87.6 % and 88.9 to 89.3 %. They are left as they are.
@@ -206,7 +206,7 @@ false boxes on single frames (59 against 27 on 372 frames), which did not turn i
 cases, with all 8 check cases right: none of version 4's 8 boxes used by the tracker was "no robot", and over 12 place and name cases version 4 was
 right 5 times, version 3 three times and 4 were undecided. Name confidence at the time: confirmed 2,093 against 1,969 s,
 unknown 4,470 against 4,178 s. Which version made the matches on the site
-is in the [README](../README.md#status-and-limits); version 3 is kept as `robot_pose_v3.pt`.
+is in the [status page](status.md); version 3 is kept as `robot_pose_v3.pt`.
 
 Version 3 (installed 2026-12-04) is YOLO11s-pose from the COCO weights, two
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
@@ -332,7 +332,8 @@ replayed boxes match at the clock's own delay and clearly worse a few frames bes
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
-match frames. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
+match frames. Robots' names do not come from the cut frames either: no weak read, no matcher picture and no picture
+for the event's photo store is taken there. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
@@ -344,7 +345,8 @@ A stretch of 5 seconds or more also gets a sentence for the match page in the st
 entry gives the sentence itself. Fuel scored while no picture is shown goes to no robot. The same entry serves a black or broken picture anywhere in the match.
 When the field is first shown more than half a second after the match start, because of such a stretch or because the video begins late, the auto view gives
 no starting place (`start.not_shown_s` says how long), and the pages say so:
-the first place seen later is not where a robot started. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
+the first place seen later is not where a robot started. A video that begins within the first two seconds counts as well (27 Dec 2026): until then
+its first frame was taken for the match start, up to 1.8 s late. On 26 Dec 2026 this took the starting places out of 21 Ontario matches whose video begins 1.9 to 4.2 s
 into the match (Durham qualifications 29, 30, 33, 38, 39 and 42; Humber 19, 23, 24, 26, 28 and 31 to 40); nothing else in them changed. Look for these stretches before an event is detected (`experiments/pc_rematch/view_right.py`).
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
@@ -448,6 +450,9 @@ the overlay stage from the last part of the video, as broadcast, five pictures a
 
 A screen counts only when it is fully shown, both columns add up to the big score, the line at the top names this match, its auto fuel is within 5 of the
 bar's and its total is not below the bar's. Otherwise the match stays as it is and `fuel_report.json` / `meta.json` `results_screen` say why.
+The Turkish screen (YAKIT, KULE, "Sıralama 11 / 51", "Maç 4") is read like the English one. One column may show the score 0 with fuel in its rows: a red card in
+the playoffs takes the score, not the fuel (2026tuhc_sf9m1); the other column still has to add up. At 2026tuhc 64 of 66 videos show the screen, and all 128
+alliance totals read from it are exactly the official count.
 
 The fuel stage adds what is missing in the 3 s after the end, where the attempts made before the buzzer should have counted by the usual delay, so the
 split between robots treats it like any other fuel. Nothing after the buzzer enters tracks, times or attempts; the page shows the addition in the closing
@@ -514,7 +519,8 @@ Three rules of the stitching threw away robots the detector sees plainly (experi
    number on a shirt at the rail, read on the robot in front of it, made that robot's whole piece unusable, because T was
    seen elsewhere at that moment. Now another robot of the alliance may take the piece at a cost (`track_milp.Relax`).
    Reads count by weight (`track_joint.weigh_reads`): a clear read 1, a doubted one 0.25, a label that rests on doubted
-   reads alone 0.05 however often the shirt was read. A read that is overruled stays evidence against the name, so the
+   reads alone 0.05 however often the shirt was read. The matcher's label (1) stays until a team has at least that weight in
+   reads. A read that is overruled stays evidence against the name, so the
    grade falls to unknown there until something else supports the name.
    One case stays a ban: a team read three or more times on one piece at places over 80 px apart in the picture. That
    number moves along with the robot, so it is the robot's own; a shirt at the rail stays where it is. Without this,
@@ -525,6 +531,18 @@ Three rules of the stitching threw away robots the detector sees plainly (experi
 4. **Unclear bumper crops count a little** (`track_joint.weak_cost`). Crops too unclear for a read (margin 3 to 10) are a
    small cost against the teams they do not name. Of two ways to join pieces that fit the motion about equally well, the
    one the crops agree with wins. This also works at events without a photo store.
+5. **A piece is cut where its number changes for good** (`track.split_at_reads`). When a robot drives behind the hub and a
+   partner comes out, the box goes over to the partner: one piece of `2026chcmp_qm27` was read as 888 and later as 1908, and
+   all of it was 888. Both teams need two clear reads on their side of the cut, and at most a tenth of the reads may be on
+   the wrong side. The cut is where the box jumps most in place and size between the last read of the one and the first of
+   the other. 8 of 64 matches had such a piece. `track_report.json` lists the cuts (`tracklets_split_at_reads`).
+6. **One robot, one bonus** (`track_views.known`). An alliance view may place a robot 1 to 2 m (3 to 7 ft) off, and its piece
+   is then not tied to the field camera's. Read as the same team, both earned the bonus, and two short view pieces pushed
+   out a long field piece (`2026chcmp_qm32`, 1262 for 146 frames). Within 3 m (10 ft) of a field piece of its team with at
+   least as much read weight, a view piece earns none.
+7. **A robot may end on a view piece with its own number.** A chain had to end on a field piece, so a robot that stood out of
+   the field camera's sight until the end took a partner's last piece (`2026chcmp_qm12`: 122 was 5549 for 1.7 s). It still
+   has to begin on one.
 
 ### Position offset correction (`FRC_POSITION_OFFSET_M`)
 
@@ -630,7 +648,17 @@ view pass use them with these rules:
 6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
    quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
    lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
-   follows on the robot within 2 s.
+   follows on the robot within 2 s. A crop marked `partner` or `graphic` does not count as a weak vote in the certainty
+   grades either; those two are looked for from the votes' margin (4) up, `lone` from 5.
+   A crop marked `lone` stays a weak vote: it is the robot's own crop as far as anyone can tell, and to leave it out because it
+   disagrees would make the name look surer than it is.
+   The other check of lone reads (`FRC_IDENTITY_LONE`, [identity.md](identity.md#weak-reads-that-agree-experiment-111-24-dec-2026)) takes back a read of
+   any camera. A read of an alliance or side view says so with `"view"` in `auto_reads.json`; in files from before 27 Dec 2026, which do not
+   have it, the read is found by its frame, number and gap.
+   A number that the field camera and a side view read on one robot in the same frame is two reads: two pictures, each read by itself. Tried on
+   26 Dec 2026 as one read: in four events 28 of 2,112 robots fell from confirmed to probable for a few seconds; Claude looked at 20 of
+   them, and the name was right in all 20. With the alliance views in the tracker it is one (`identity_certainty.attach_reads`): there the
+   same crop comes twice, once through the identify stage and once through the tracker's view piece.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
 8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
@@ -766,7 +794,8 @@ only, `c` estimated, empty when absent. `view_positions.csv` lists every view ob
 
 Readers that need to know `pos_state`: anything that treats coasted frames as "not seen" must count `v` frames as
 seen. The review video (`render.py`: `pos_coasted`, `not_seen_mask`), the site's match page, its 3D view and the overlay
-videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The
+videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The paths
+in `meta.json` (team heat maps) and the auto page have one code for both cameras: `path.status` is `d` for seen, `c` for estimated. The
 statistics (distance, zones, season totals) still go by the tracked position, seen or not.
 
 ### All views as equal witnesses (`FRC_VIEWS_JOINT`, on with `FRC_VIEWS_TRACKER` since 22 Dec 2026)
@@ -808,7 +837,7 @@ unchanged: a frame placed from a view is still `c` in `status`.
 |---|---|---|---|
 | `pos_state` | string | one character per frame, index = frame - `tracks_f0` (exactly as `status`) | `d` field detection, `v` seen in an alliance view only, `c` estimated, `-` no row. `d` and `-` are where `status` has them; `v` only where `status` has `c` |
 | `pos_view` | string | one character per `v` of `pos_state`, in frame order | `r` red alliance view, `b` blue alliance view |
-| `pos_vbox` | list of `[x0, y0, x1, y1]` | one entry per `v` of `pos_state`, in frame order | the robot's box in that view, integer video pixels of the 1920x1080 frame (the whole broadcast frame, not the field window) |
+| `pos_vbox` | list of `[x0, y0, x1, y1]` | one entry per `v` of `pos_state`, in frame order | the robot's box in that view, integer video pixels of the 1920x1080 frame (the whole broadcast frame, not the field window). Exports of Chesapeake from before 28 Dec 2026 have it 540 rows too low |
 
 So the box of frame `f` is `pos_vbox[k]` (view `pos_view[k]`), where `k` is the number of `v` characters in
 `pos_state` before index `f - tracks_f0`; the trim to the match window keeps the three in step
@@ -912,6 +941,10 @@ flowchart TD
   named robots are doubtful, whatever the rule says: their numbers stay out, those of their partners stay in. An
   absence wins over it, and it wins over `"played"`. First used at Asheville (2026ncash), where a robot can stand
   unseen on the far side of its own hub (qm21: a bumper corner in the same place all match).
+- A robot that stood out of sight for most of the match but drove in sight for a part of it is entered as `"doubtful"` with
+  `"hidden": true` and `"drove": true`: its track stays and the fuel is split as without the entry, only its own numbers are
+  left out. With `"hidden"` alone the track goes, and what the robot scored itself went to its partners (2026nhdur qm22:
+  1922's 27 fuel, 19 of them in auto, made 2523's 43 into 68). A word in the file that the tracker does not know is an error.
 - Each emptied slot carries a basis: `checked_list`, or in exports before 25 Dec 2026 also `rule` (detector only) and
   `rule_dq` (detector plus the official record), a short note for the page and the long reason with the shares and percentages.
 - An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no
@@ -1339,7 +1372,7 @@ counter's files are missing or older than the tracks.
 - **Far too few attempts counted.** An alliance cannot score more than it sent. With fewer than 0.8 counted attempts (robots and
   human player) per piece of fuel on the bar over the match, that alliance is split by the field camera, as without a usable view, and no robot
   of it gets grade A. Its rows in `robot_launches` keep their source and get `attempts_low: true` and a high of at least the
-  alliance's fuel. Over the match only: by period the ratio is noise, and the limit by period above covers it.
+  alliance's fuel (a robot that did not play has 0, 0 and 0 there, as everywhere). Over the match only: by period the ratio is noise, and the limit by period above covers it.
 - In Ontario launches weigh more where the counter finds fewer of them: within 1.5 m (5 ft) of the alliance camera (79% found under
   the right robot) and where the tracker did not see the robot (80%), against 92% elsewhere (13 simulated matches). Their high goes
   up by half their number.
@@ -1727,6 +1760,17 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   exist. Slots still unnamed after elimination get a vote fill from confident crops (margin at least 4).
   `identities.json` methods: `bumper_read` (manual), `auto_read`, `elimination`, `fill`. `identity.json` lists per
   slot how it was named and per alliance whether it needs a check (`needs_check` with reasons).
+  The reason `conflicting_reads` means that clear reads of one other team lie on a slot at moments at least 0.6 s apart
+  with no read of its own team in between (`track_identity.longest_conflict`; `auto_conflict_longest` per slot). Until
+  28 December 2026 two such reads anywhere in the match were enough. With about 250 reads for each robot, as in events
+  with side views, that flagged every second match, mostly for single reads that landed on the robot beside it. On 690
+  matches of eight events the new rule flags 67 slots instead of 236. Of 16 slots a Claude agent found to sit on another
+  robot for about a second or more, it keeps 15. A limit on the share of conflicting reads does worse: above 2% it flags 76 slots
+  and keeps 11, because a short wrong name is a small share in a match with many reads.
+  The 0.6 s were chosen on those matches, so the rule was then fixed and tried on one more event, Hartford (88 matches).
+  It flags 13 slots there instead of 48. A Claude agent looked at all 48 without knowing which rule had flagged them:
+  2 of the 13 really sat on another robot, and so did 1 of the 35 that only the old rule flags (one more could not be
+  told). So the rule misses some wrong names of a second or so, and most flagged slots are still right.
 - Appearance cost with automatic identity (`FRC_IDENTITY_APP`, default `q95`): a team without reads gets a fixed
   colour distance at the 95th percentile of read tracklets' distances to their own team (it was the 75th, which let
   an unread team take another robot's track for 11 s in `2026onham_qm22`).
@@ -1782,7 +1826,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Defaults of the batch runner and of the single-match command: `identity.PIPELINE_DEFAULTS` in
   `src/frc_vision_scout/identity.py` holds them, and `identity.apply_pipeline_defaults()` puts each one into the
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
-  `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
+  `cli.main` calls it for `frc-vision-scout identify` and for `run` and `track` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
   `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`, `FRC_IDENTITY_WEAK=1`. To keep an old value, set the variable explicitly
   (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`

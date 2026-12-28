@@ -2,8 +2,7 @@
 
 On this branch (experiment 76) the views are used inside the tracker (track_views.py, on unless FRC_VIEWS_TRACKER=0), and the
 view pass is its own GPU step, `python -m frc_vision_scout.views --match <m>[,<m>...]` (a second decode of the match,
-about 13-19 s on the home PC's Radeon RX 9070 XT), run before the tracker; detect.run does not do it here and step 4
-(recover, experiment 59) is not called. With FRC_VIEWS_TRACKER on, fit_view also checks that the lens model does not
+about 13-19 s on the home PC's Radeon RX 9070 XT), run before the tracker; detect.run does not do it here. With FRC_VIEWS_TRACKER on, fit_view also checks that the lens model does not
 fold inside the view (DIST_MODES, LENS_PRIOR) and observations keeps cut boxes (track_views.prepare).
 
 Below the field camera, the broadcast shows two "alliance views": low cameras at a corner of each alliance wall, looking
@@ -34,10 +33,6 @@ detector gives it.
    dropped (cut-off robots: the bumper point is unreliable); bumper point ray -> plane z = 0.10 m; moved by the
    tracker's position offset away from the VIEW camera; kept within MAX_RANGE_M of the view camera and inside the
    field limits. Measurement covariance: pixel noise through the view camera plus FLOOR_SD per axis.
-4. Recovery (recover, called by track.run between smoothing passes): an observation within CLAIM_M of a robot that has
-   a field detection in that frame is that robot (not used). Otherwise it is used for a robot only when exactly one
-   robot of its alliance is within RECOVER_M of it and that robot has no field detection in that frame. Several
-   observations for one robot in one frame: the nearest is used. Nothing else is ever moved by a view.
 """
 from __future__ import annotations
 
@@ -62,10 +57,7 @@ EDGE_PX = 4              # boxes this close to a view edge are cut off: dropped
 MAX_RANGE_M = 12.0       # observations farther from the view camera than this are dropped
 FLOOR_SD = 0.30          # m per axis added to the propagated pixel noise (fit and key-point error)
 PX_SIGMA0, PX_SIGMA_W = 5.0, 0.06   # as track.py
-CLAIM_M = 1.0            # within this of a field-detected robot: that robot, not used
-RECOVER_M = 2.0          # used only when exactly one robot of the alliance is this close, and it is coasting
-PASSES = 2               # recover, re-smooth, recover again
-DETECTIONS_FILE, CAMERAS_FILE, POSITIONS_FILE = "view_detections.csv", "view_cameras.json", "view_positions.csv"
+DETECTIONS_FILE, CAMERAS_FILE = "view_detections.csv", "view_cameras.json"
 COLUMNS = ["frame", "view", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]
 
 # x0, y0, x1, y1 in canonical-frame pixels (video.iter_frames). band = rows fed to the detector (padded to `pad`).
@@ -571,6 +563,12 @@ def to_field(po: dict, uv: np.ndarray, z: float) -> np.ndarray:
     uv = np.asarray(uv, np.float64).reshape(-1, 2)
     K, dist = np.array(po["K"], float), np.array(po["dist"], float)
     n = cv2.undistortPoints(uv.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
+    # OpenCV stops after five rounds, which far from the lens's middle is short of the answer: the rest by Newton's rule on the radius
+    r, k1, k2 = np.hypot(*n.T), *dist[:2]
+    want, r0 = np.hypot(*((uv - K[:2, 2]) / [K[0, 0], K[1, 1]]).T), np.maximum(r, 1e-9)
+    for _ in range(8):
+        r = r - (r * (1 + k1 * r ** 2 + k2 * r ** 4) - want) / np.maximum(1 + 3 * k1 * r ** 2 + 5 * k2 * r ** 4, SLOPE_MIN)
+    n *= (r / r0)[:, None]
     R, _ = cv2.Rodrigues(np.array(po["rvec"], float))
     C = (-R.T @ np.array(po["tvec"], float).reshape(3, 1)).ravel()
     d = (R.T @ np.c_[n, np.ones(len(n))].T).T
@@ -645,7 +643,7 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
         bottom |= ((d.view == v) & (d.y1 >= y1 - EDGE_PX)).to_numpy()
         keep |= (d.view == v).to_numpy()
     for mx0, my0, mx1, my1 in lay["masks"]:
-        bottom |= ((d.y1 >= my0 - EDGE_PX) & (d.y0 < my0) & (d.x1 > mx0) & (d.x0 < mx1)).to_numpy()
+        bottom |= ((d.y1 >= my0 - EDGE_PX) & (d.y1 <= my1 + EDGE_PX) & (d.y0 < my0) & (d.x1 > mx0) & (d.x0 < mx1)).to_numpy()      # seen again below it: not cut
     if cut_sd is None:
         keep &= inside
     elif not bottom_ray:   # experiment 76: robots cut at the side are kept, robots cut at the bottom are not
@@ -712,131 +710,6 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
     o = o[np.isfinite(o[["cxx", "cxy", "cyy"]]).all(axis=1)].reset_index(drop=True)
     log["observations"] = int(len(o))
     return o
-
-
-# ------------------------------------------------------------------------------------------------ identity evidence
-# Experiment 60: view detections linked to the tracks the identity step names, for appearance crops (the matcher) and
-# bumper reads (the reader). Rule fixed before any measurement.
-LINK_M, CLEAR_M = 1.0, 2.0   # own-alliance detected slot within 1 m; no OTHER robot (either alliance) within 2 m
-LINK_EPOCH = 15              # one view crop per slot per 2 Hz epoch (the matcher's own crop rate)
-CROP_K, CROP_MIN, CROP_PX = 1.8, 90, 192   # identity_match_model.cut's square crop
-
-
-def link(obs: pd.DataFrame, tr: pd.DataFrame, m0: int, m1: int) -> pd.DataFrame:
-    """View observations (observations()) linked to track slots. obs rows outside window(m0, m1) are dropped. A row
-    is linked to the slot of its alliance that has a full-field detection in that frame and is within LINK_M of the
-    view position, only when no other robot of either alliance (any status but absent) is within CLEAR_M: a view box
-    near two robots is linked to neither. Keeps the most confident row per slot and epoch. Columns: frame, view,
-    alliance, conf, fx, fy, x0..y1 (view box, canonical frame), slot, d_m, d_other_m, fbox (the slot's full-field
-    box), epoch."""
-    lo, hi = window(m0, m1)
-    obs = obs[(obs.frame >= lo) & (obs.frame <= hi)]
-    T = tr[(tr.status != "absent") & tr.x_m.notna() & tr.frame.isin(obs.frame.unique())]
-    Tf = {f: g for f, g in T.groupby("frame")}
-    rows = []
-    for r in obs.itertuples():
-        g = Tf.get(r.frame)
-        if g is None:
-            continue
-        d = np.hypot(g.x_m.to_numpy() - r.fx, g.y_m.to_numpy() - r.fy)
-        own = (g.alliance.to_numpy() == r.alliance) & (g.status.to_numpy() == "detected")
-        if not own.any():
-            continue
-        i = int(np.argmin(np.where(own, d, np.inf)))
-        if d[i] > LINK_M:
-            continue
-        other = np.delete(d, i)
-        if len(other) and other.min() <= CLEAR_M:
-            continue
-        rows.append(dict(frame=int(r.frame), view=r.view, alliance=r.alliance, conf=float(r.conf), fx=r.fx, fy=r.fy,
-                         x0=r.x0, y0=r.y0, x1=r.x1, y1=r.y1, slot=g.slot.iloc[i], d_m=round(float(d[i]), 3),
-                         d_other_m=round(float(other.min()), 3) if len(other) else None,
-                         fbox=[float(g[c].iloc[i]) for c in ("x0", "y0", "x1", "y1")]))
-    L = pd.DataFrame(rows)
-    if not len(L):
-        return L
-    L["epoch"] = (L.frame - m0) // LINK_EPOCH
-    L = L.sort_values("conf", ascending=False).drop_duplicates(["slot", "epoch"]).sort_values(["frame", "slot"])
-    return L.reset_index(drop=True)
-
-
-def cut_view(img: np.ndarray, b, rect) -> np.ndarray:
-    """The matcher's square crop (identity_match_model.cut: CROP_K x the box's longer side, at least CROP_MIN px, grey
-    outside, CROP_PX px) with the picture limited to the view rectangle `rect` of the canonical frame."""
-    import cv2
-
-    cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-    s = max(CROP_K * max(b[2] - b[0], b[3] - b[1]), CROP_MIN)
-    x0, y0, si = int(round(cx - s / 2)), int(round(cy - s / 2)), int(round(s))
-    canvas = np.full((si, si, 3), 110, np.uint8)
-    ax0, ay0, ax1, ay1 = max(rect[0], x0), max(rect[1], y0), min(rect[2], x0 + si), min(rect[3], y0 + si)
-    if ax1 > ax0 and ay1 > ay0:
-        canvas[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] = img[ay0:ay1, ax0:ax1]
-    return cv2.resize(canvas, (CROP_PX, CROP_PX), interpolation=cv2.INTER_AREA if si > CROP_PX else cv2.INTER_CUBIC)
-
-
-def pad_view(img: np.ndarray, b, rect, pad: float = 0.15) -> tuple[np.ndarray, int, int]:
-    """The reader's crop (identity.cut_crops: box padded by 15 %, native pixels) clipped to the view rectangle.
-    Returns (crop, x origin, y origin)."""
-    w, h = b[2] - b[0], b[3] - b[1]
-    xa, xb = int(max(rect[0], b[0] - pad * w)), int(min(rect[2], b[2] + pad * w))
-    ya, yb = int(max(rect[1], b[1] - pad * h)), int(min(rect[3], b[3] + pad * h))
-    return img[ya:yb, xa:xb].copy(), xa, ya
-
-
-# ------------------------------------------------------------------------------------------------ recovery (track.run)
-def recover(frames: np.ndarray, XS: dict, field_used: dict, obs: pd.DataFrame, slots: list[str]) -> tuple[dict, dict]:
-    """Observations used per slot: {slot: {frame: (z (2,), R (2, 2), obs index)}} and counts. XS: slot -> (N, 4)
-    smoothed states over `frames` (contiguous); field_used: slot -> (N,) bool, a field detection was used."""
-    f0 = int(frames[0])
-    al = {s: "red" if s[0] == "R" else "blue" for s in slots}
-    used: dict = {s: {} for s in slots}
-    n = {"claimed": 0, "no_robot_near": 0, "two_or_more_near": 0, "near_robot_detected": 0, "candidate": 0}
-    F = obs[["fx", "fy"]].to_numpy(float)
-    for f, idx in obs.groupby("frame").indices.items():
-        k = int(f) - f0
-        if k < 0 or k >= len(frames):
-            continue
-        pos = {s: XS[s][k, :2] for s in slots}
-        det = {s: bool(field_used[s][k]) for s in slots}
-        for i in idx:
-            z = F[i]
-            dist = {s: float(np.hypot(*(pos[s] - z))) for s in slots}
-            if any(det[s] and dist[s] < CLAIM_M for s in slots):
-                n["claimed"] += 1
-                continue
-            near = [s for s in slots if al[s] == obs.alliance.iat[i] and dist[s] < RECOVER_M]
-            if not near:
-                n["no_robot_near"] += 1
-                continue
-            if len(near) > 1:
-                n["two_or_more_near"] += 1
-                continue
-            s = near[0]
-            if det[s]:
-                n["near_robot_detected"] += 1
-                continue
-            n["candidate"] += 1
-            if f not in used[s] or dist[s] < used[s][f][3]:
-                R = np.array([[obs.cxx.iat[i], obs.cxy.iat[i]], [obs.cxy.iat[i], obs.cyy.iat[i]]])
-                used[s][int(f)] = (z, R, int(i), dist[s])
-    out = {s: {f: v[:3] for f, v in m.items()} for s, m in used.items()}
-    n["robot_frames"] = int(sum(len(m) for m in out.values()))
-    return out, n
-
-
-def fill_status(view_k: np.ndarray, field_k: np.ndarray, n: int) -> np.ndarray:
-    """Frames (indices into 0..n-1) shown as placed from a view: those with a used view observation, and frames without
-    any used observation lying between two used view observations at most VIEW_STEP frames apart."""
-    out = np.zeros(n, bool)
-    out[view_k] = True
-    vk = np.sort(view_k)
-    for a, b in zip(vk[:-1], vk[1:]):
-        if 1 < b - a <= VIEW_STEP:
-            seg = np.arange(a + 1, b)
-            out[seg[~field_k[seg]]] = True
-    out[field_k] = False
-    return out
 
 
 # ------------------------------------------------------------------------------------------------ standalone pass

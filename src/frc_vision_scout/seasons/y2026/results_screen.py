@@ -5,7 +5,8 @@ buzzer the broadcast shows the match's results with AUTO FUEL and TELEOP FUEL pe
 
 A screen is taken only when all of this holds (read(), agrees()):
   * the white and grey rows and the red and blue head are where the screen has them, not half faded;
-  * for both alliances the five numbers add up to the big score;
+  * for both alliances the five numbers add up to the big score. One may have the score 0 with fuel in its rows: a red card in the playoffs takes
+    the score, not the fuel (2026tuhc_sf9m1). The other one must add up;
   * the match named on it is this match (a preview or another match's screen is not);
   * its auto fuel is the bar's (within AUTO_SLACK) and its total is not below the bar's last value.
 Nothing here uses the official count.
@@ -38,6 +39,7 @@ SCORE = (186, 308)
 HEAD = (16, 66, 600, 1610)            # y0, y1, x0, x1 of the line that names the match
 WHITE, GREY = ((395, 408), (447, 460), (556, 569), (609, 622)), ((338, 349), (500, 511), (660, 671))
 CLEAR = ((760, 860), (1060, 1160))    # columns without text in the rows
+BESIDE = ((750, 768), (1152, 1170))   # the same in the grey rows: Turkey's screen has "UZAKTAN KONTROL" (773 to 1148) where the others have "TELEOP"
 _templates: dict = {}
 
 
@@ -50,13 +52,13 @@ def sides(frame: np.ndarray) -> tuple[str, str] | None:
     if frame.shape[:2] != (1080, 1920):
         return None
     f = frame.astype(np.int16)
-    for x0, x1 in CLEAR:
+    for (x0, x1), (g0, g1) in zip(CLEAR, BESIDE):
         for y0, y1 in WHITE:
             q = f[y0:y1, x0:x1].reshape(-1, 3)
             if q.min(1).mean() < 236 or q.std(0).max() > 9:
                 return None
         for y0, y1 in GREY:
-            q = f[y0:y1, x0:x1].reshape(-1, 3).mean(0)
+            q = f[y0:y1, g0:g1].reshape(-1, 3).mean(0)
             if not (195 < q.min() and q.max() < 238 and q.max() - q.min() < 14):
                 return None
     out = []
@@ -105,7 +107,7 @@ def head_glyphs(img: np.ndarray) -> tuple[list, list[int]]:
 
 def names(img: np.ndarray, match_id: str) -> bool:
     """whether the line names this match: "Qualification 20 of 50", "Upper Bracket - Round 1 - Match 2", "Final 1", "Einstein Final 1",
-    "Final Tiebreaker". A space is 11 to
+    "Final Tiebreaker", in Turkey "Sıralama 20 / 50", "Alt Kademe - 2. Tur - Maç 5". A space is 11 to
     17 px, two ones stand up to 12 apart: so the glyphs are counted, not cut into words."""
     m = re.fullmatch(r"\d{4}[a-z0-9]+_(qm|sf|f)(\d+)(?:m(\d+))?", match_id)
     g, gap = head_glyphs(img)
@@ -121,12 +123,16 @@ def names(img: np.ndarray, match_id: str) -> bool:
     if level == "qm":
         a = wide[0] if wide else len(g)
         rest, w = g[a:], gap[a:]
-        if not k + 4 <= len(rest) <= k + 5 or not says(rest[:k], m[2]) or min(w[k - 1], w[k + 1]) < 11:
-            return False
-        s, worst = _digits(rest[k + 2:], img.shape[0], "head")                 # of how many
-        return worst <= REJECT and int(s) >= int(m[2])
+        for n in (2, 1):                                                       # "20 of 50", in Turkey "20 / 50"
+            if k + n + 2 <= len(rest) <= k + n + 3 and says(rest[:k], m[2]) and min(w[k - 1], w[k + n - 1]) >= 11:
+                s, worst = _digits(rest[k + n:], img.shape[0], "head")         # of how many
+                if worst <= REJECT and int(s) >= int(m[2]):
+                    return True
+        return False
     if level == "sf":
-        return len(wide) >= 5 and gap[-k] >= 13 and says(g[-k:], m[2])
+        # a 4 stands 12 px from the word before it ("Maç 4"), as two ones do: then that glyph must be no digit
+        apart = gap[-k] >= 13 or gap[-k] >= 11 and _digits(g[-k - 1:-k], img.shape[0], "head")[1] > REJECT
+        return len(wide) >= 5 and apart and says(g[-k:], m[2])
     if len(wide) not in (1, 2):                                                # "Einstein Final 1"
         return False
     return says(g[wide[-1]:], m[3]) if m[3] in ("1", "2") else len(g) - wide[-1] > 5
@@ -138,12 +144,17 @@ def read(frame: np.ndarray, match_id: str) -> dict | None:
     if s is None:
         return None
     out: dict = {}
+    carded = 0
     for al, place, (x0, x1) in zip(s, ("left", "right"), SIDES):
         c0, c1 = CELL[place]
         v = {k: number(frame[y0:y1, c0:c1], "d", "cell") for k, (y0, y1) in ROWS.items()}
         v["score"] = number(frame[SCORE[0]:SCORE[1], x0 + 20:x1 - 20], "w", "score")
-        if None in v.values() or sum(v[k] for k in ROWS) != v["score"]:
+        if None in v.values():
             return None
+        if sum(v[k] for k in ROWS) != v["score"]:
+            carded += 1
+            if v["score"] or carded > 1:
+                return None
         out[al] = v
     y0, y1, x0, x1 = HEAD
     out["named"] = names(frame[y0:y1, x0:x1], match_id)
@@ -215,17 +226,20 @@ def tail(total: int, inc: np.ndarray, due: np.ndarray, lost: int, end: int, fps:
 
 
 def find(frames, match_id: str) -> dict:
-    """The first screen read the same twice. frames: (index, picture as broadcast)"""
-    before, seen = None, 0
+    """The first screen of this match read the same twice; one that names another match (a recording can show the one before or after) only when no other comes.
+    frames: (index, picture as broadcast)"""
+    before, seen, other = None, 0, None
     for i, f in frames:
         if sides(f) is None:
             continue
         seen += 1
         r = read(f, match_id)
         if r is not None and r == before:
-            return {**r, "frame": int(i)}
+            if r["named"]:
+                return {**r, "frame": int(i)}
+            other = other or {**r, "frame": int(i)}
         before = r if r is not None else before
-    return {"why": "the results screen could not be read" if seen else "no results screen in the video"}
+    return other or {"why": "the results screen could not be read" if seen else "no results screen in the video"}
 
 
 def run(match_id: str, match_end: int | None = None) -> dict:

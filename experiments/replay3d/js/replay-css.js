@@ -51,6 +51,8 @@ export const CSS = `
 .r3d .mname { font-weight: 700; font-size: 15px; }
 .r3d .mevent { color: var(--muted); font-size: 12px; }
 .r3d .score { display: flex; align-items: stretch; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
+/* the video has red on the right: its score bar has blue first, so ours too */
+.r3d.redright .score { flex-direction: row-reverse; }
 .r3d .score .al { min-width: 74px; padding: 4px 10px 5px; text-align: center; }
 .r3d .score .al.red { background: linear-gradient(180deg, rgba(224, 48, 62, 0.55), rgba(224, 48, 62, 0.25)); }
 .r3d .score .al.blue { background: linear-gradient(180deg, rgba(58, 116, 255, 0.55), rgba(58, 116, 255, 0.25)); }

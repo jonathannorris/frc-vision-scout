@@ -176,6 +176,8 @@ section.say { margin-top: 0; }
 #teamList .main { min-width: 3em; }
 .list .name { flex: 0 1 auto; min-width: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list .side { flex: none; margin-left: auto; font-size: 13.5px; color: var(--text-2); white-space: nowrap; }
+/* an event: its short name, and under it the official name with the dates */
+.list a.two { flex-wrap: wrap; gap: 0 12px; } .list .two .main { flex: 1 0 100%; } .list .two .name { flex: 1 1 0; font-size: 13.5px; color: var(--text-2); }
 /* the search button of the team field: the page's first thing to do */
 .seek { position: absolute; right: 6px; top: 6px; width: 40px; height: 40px; padding: 10px; border: 0; border-radius: 4px; background: var(--fuel); cursor: pointer; }
 .seek::before { content: ""; position: absolute; inset: -6px; } /* the whole end of the field takes a tap */
@@ -338,6 +340,22 @@ section.say { margin-top: 0; }
   .trust dt { font-size: 20px; }
   .trust dd { font-size: 15.5px; }
   .foot { margin-top: 56px; padding-bottom: 32px; font-size: 14px; }
+}
+
+/* ---------------------------------------------------------------- the video on YouTube */
+.film { margin-top: var(--gap); scroll-margin-top: 16px; }
+.film-say p { margin-top: 6px; color: var(--text-2); max-width: 34em; }
+.film-box { position: relative; aspect-ratio: 16 / 9; margin: 6px calc(var(--pad) * -1) 0; background: #000; }
+.film-box a, .film-box img, .film-box iframe { display: block; width: 100%; height: 100%; border: 0; }
+.film-box a:focus-visible { outline-offset: -3px; }
+.film-play { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border-radius: 8px; background: var(--fuel); color: #121316; font-weight: 700; font-variant-numeric: tabular-nums; }
+.film-play i { border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: currentColor; }
+@media (hover: hover) { .film-box a:hover .film-play { background: #fff; } }
+.to-film { color: var(--text); white-space: nowrap; text-decoration-color: var(--fuel); text-decoration-thickness: 2px; }
+@media (min-width: 600px) { .film-box { margin-left: 0; margin-right: 0; } }
+@media (min-width: 960px) {
+  .film { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); column-gap: 48px; margin-top: 56px; }
+  .film-say p { margin-top: 12px; } .film-box { margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

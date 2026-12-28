@@ -2,7 +2,7 @@
 """Count the exported site data, and write the counts into the docs. Standard library only.
 
     python3 hosting/site_counts.py             # print them (about 10 seconds, changes nothing)
-    python3 hosting/site_counts.py --write     # also rewrite the marked parts of README.md and docs/architecture/index.html
+    python3 hosting/site_counts.py --write     # also rewrite the marked parts of docs/status.md and docs/architecture/index.html
                                                # (about 80 seconds: it reads every match's tracks for the "not seen" share)
     ... --data <folder>                        # another export folder than data/dashboard
 
@@ -191,7 +191,7 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
                    f"to {lost[-1][0]:.1f}% at {lost[-1][1]}. The site shows such a robot as not seen, but distance, zones and season "
                    f"totals still count the estimated stretch."})
     js = lambda items, ind: "\n".join(f"{ind}{json.dumps(i, ensure_ascii=False)}," for i in items)  # noqa: E731
-    return {"README.md": {"events": "\n".join(md)},
+    return {"docs/status.md": {"events": "\n".join(md)},
             "docs/architecture/index.html": {"facts": js(facts, "  "), "status": js(status, "  ")}}
 
 
@@ -245,7 +245,7 @@ def show(idx: dict, n: dict[str, Counter], root: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Count the exported site data; with --write, put the counts into the docs")
-    ap.add_argument("--write", action="store_true", help="rewrite the marked parts of README.md and the architecture page")
+    ap.add_argument("--write", action="store_true", help="rewrite the marked parts of docs/status.md and the architecture page")
     ap.add_argument("--data", type=Path, default=ROOT / "data/dashboard", help="the export folder (default data/dashboard)")
     a = ap.parse_args()
     idx, n = count(a.data, seen=a.write)

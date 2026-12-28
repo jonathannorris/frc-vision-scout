@@ -34,10 +34,8 @@ def own_export() -> bool:
     """Is there a list of matches that did not come from the site (or was built anew since)?"""
     if not (OUT / "index.json").exists():
         return False
-    if not MARK.exists():
-        return True
-    said = [x.split()[-1] for x in MARK.read_text().splitlines() if x.startswith("index.json ")]
-    return bool(said) and said[0] != hashlib.sha256((OUT / "index.json").read_bytes()).hexdigest()
+    said = MARK.read_text().split() if MARK.exists() else []
+    return hashlib.sha256((OUT / "index.json").read_bytes()).hexdigest() not in said     # nor in the mark of a download before 27 Dec 2026, which cannot tell
 
 
 def save(path: str) -> bytes:
@@ -52,7 +50,7 @@ def save(path: str) -> bytes:
 
 def main(event: str = "2026cmptx") -> None:
     if own_export():
-        sys.exit(f"{OUT} holds an export already; nothing fetched")
+        sys.exit(f"{OUT} holds an export already (or a download from before 27 Dec 2026: move it away to fetch a new one); nothing fetched")
     zips = json.loads(get("downloads/index.json"))["events"]
     if event not in zips:
         sys.exit(f"no event {event!r} on the site; there are: {', '.join(sorted(zips))}")

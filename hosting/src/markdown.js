@@ -7,7 +7,7 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { eventLine, groupLines, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { eventLine, groupLines, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
 import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
@@ -105,7 +105,7 @@ const WINNER = { red: "Red", blue: "Blue" };
 
 // ------------------------------------------------------------------ the pages: each gives the text, or null for a page that does not exist
 // x: { site, index (text), read(name, version) -> text or null, asset(path) -> text or null }
-const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && await x.read(p.file, p.version); return s ? compact(s) : null; };
+const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && compact(await x.read(p.file, p.version) || "{}"); return s && (/"version":"([^"]*)"/.exec(s.slice(0, 200)) || [])[1] === p.version ? s : null; }; // not another build's (home.js, ofIndex)
 const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
 const eventFile = async (x, ek, e) => { const s = e && e.file && await x.read(e.file, generated(x)); return s ? JSON.parse(s) : null; };
 
@@ -145,7 +145,7 @@ async function event(x, ek) {
   const nameOf = (label, m) => (m ? `[${t(label)}](${x.site}/match/${m.id})` : `${t(label)} (no replay)`), side = (a) => (a.teams || []).join(", ");
   const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
   return page(`# ${t(e.name || ek)}`,
-    `${[week ? `Week ${week}` : "", fmtDates(e), [e.city, e.state_prov].filter(Boolean).map(t).join(", ")].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
+    `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${x.site}/data/downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : "No tracked matches at this event.",
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
@@ -183,7 +183,7 @@ async function team(x, number) {
     const rows = [...found.values()].filter((m) => m.event_key === ek).map((m) => { const o = byKey.get(m.tba_match_key) || null; return { o, label: (o && o.label) || m.tba_label || m.id, playoff: !!o && o.comp_level !== "qm", t: { id: m.id, teams: { [slots.get(m.id)]: number } } }; })
       .sort((a, b) => (a.o && b.o ? order(a.o, b.o) : !a.o - !b.o));
     const lo = (g) => figs.get(g.id, slots.get(g.id));
-    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
+    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) && !isReplayed(figs.matches[g.id]) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
     return { ek, name: eventLine(ek, info[ek] || {}).name, games, rank: ((files[i] && files[i].rankings && files[i].rankings.teams) || {})[number], of: files[i] && files[i].rankings && files[i].rankings.count };
   });
   const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
@@ -212,7 +212,7 @@ async function match(x, id) {
   if (!at) return null;
   const m = at.v, info = indexEvents(x.index)[ek] || {}, [file, f, ev] = await Promise.all([x.read(`${id}/meta.json`, m.exported_at), seasonFile(x, "season_matches"), eventFile(x, ek, info)]);
   if (!file) return null;
-  const meta = JSON.parse(file), figs = figuresOf(f, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
+  const meta = JSON.parse(file), figs = figuresOf(meta.exported_at === m.exported_at ? f : null, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
   const extra = [["Tower", "tower_points"], ["Fouls", "foul_points"], ["Adjustment", "adjust_points"]].filter(([, k]) => T && (T.red[k] || T.blue[k]));
   const parts = T ? PARTS.filter(([, k]) => fin((T.red.hub || {})[k]) && fin((T.blue.hub || {})[k])) : [], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((o) => /_sf\d/.test(o.key));
   const counts = isReplayed(meta) ? [] : matchCounts(meta), first = firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);
@@ -244,7 +244,7 @@ async function data(x) {
   const lines = groupLines(Object.keys(zips).filter((k) => info[k]).map((k) => eventLine(k, info[k])), "district").flatMap(([, l]) => l);
   const columns = (cols) => list(cols.map(([k, what]) => `\`${k}\`: ${t(what)}`));
   return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
-    list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([id, name, what]) => `[${name}](https://claude.ai/artifact/${id}): ${what}`)]),
+    list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
     "## Raw match data", "One ZIP per event, with two JSON files for each match. A script has to send a User-Agent of its own: Python's default one is refused.",
     table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${x.site}/data/downloads/${z.file}?v=${z.version})`]; })),
     list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${x.site}/data/2026onnob_sf7m1/meta.json`,
@@ -252,7 +252,8 @@ async function data(x) {
       `\`field.json\`: the field's size, zones and structures: ${x.site}/data/field.json`, `The list of these ZIPs: ${x.site}/data/downloads/index.json`, "Units in the files: metres and metres per second."]),
     "## Training pictures", "The pictures our models learned from, free to use for training. Software made the labels of the real ones, so some are wrong. The rights to the broadcast footage stay with its owners.",
     list([`Bumper numbers: ${int(TRAINING.real)} real pictures and ${int(TRAINING.rendered)} drawn in Blender. What each file holds: ${TRAINING.base}/README.md`, `Robots with boxes: ${int(MORE_TRAINING[0].pictures)} pictures, some of them drawn in Blender. What each file holds: ${MORE_TRAINING[0].base}/README.md`,
-      `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`]),
+      `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`,
+      `Which way a robot faces: ${int(MORE_TRAINING[2].pictures)} pictures, each with an angle. What each file holds: ${MORE_TRAINING[2].base}/README.md`]),
     "## Season files", list([`Averages of every team, by event and over the season: ${x.site}/data/season.json`, `Every robot in every match: ${x.site}/data/season_matches.json`, `The list of matches: ${x.site}/data/index.json`]),
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
@@ -266,8 +267,8 @@ export function pageOf(path) {
   try { p = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { return null; }
   const [name, arg, ...tab] = p;
   if (!name) return (x) => home(x);
-  if (p.length === 1 && path !== "/data/") return { events, teams, data }[name] || null;
-  const one = { event, team, match }[name];
+  if (p.length === 1 && path !== "/data/") return { __proto__: null, events, teams, data }[name] || null;
+  const one = { __proto__: null, event, team, match }[name];
   return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
 }
 

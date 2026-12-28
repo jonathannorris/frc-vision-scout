@@ -84,7 +84,6 @@ def load_src_labels(path) -> dict[int, list[dict]]:
                      for a, x0, y0, x1, y1, bx, by, fl in rs] for f, rs in L.items()}
 
 
-EVAL_FILES = ("eval_labels.json", "eval_labels2.json", "eval_labels_ext.json")
 MIN_EVAL_GAP = 45   # frames: no training image may be this close to an eval frame of the same match
 # Blind test frames of the generalisation study (data/work/generalisation/detect/<match>/frames.json): no training
 # image may lie within +-MIN_TEST_GAP_S seconds of one (analysis frames, the match's own frame rate).
@@ -97,9 +96,8 @@ def eval_frames(match_id: str) -> set[int]:
 
     d = work_dir(match_id, "detect")
     out = set()
-    for name in EVAL_FILES:
-        if (d / name).exists():
-            out |= {int(k) for k in json.loads((d / name).read_text())}
+    for p in d.glob("eval_labels*.json"):
+        out |= {int(k) for k in json.loads(p.read_text())}
     return out
 
 
@@ -246,8 +244,8 @@ def train(match_id: str, epochs: int = 100, base: str = "yolo11n-pose.pt", imgsz
     from .detect import LAYOUT_WEIGHTS
 
     dst = MODELS_DIR / f"robot_pose_{out_name or match_id}.pt"
-    if not install and dst.name in LAYOUT_WEIGHTS.values() and dst.exists():      # before the hours of training
-        raise ValueError(f"{dst.name} is in use for its broadcast layout; give the new weights another --name")
+    if not install and dst.name in LAYOUT_WEIGHTS.values():      # before the hours of training
+        raise ValueError(f"{dst.name} is what the detector takes for its broadcast layout; give the new weights another --name")
     from ultralytics import YOLO
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)

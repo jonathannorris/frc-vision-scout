@@ -703,3 +703,59 @@ def test_a_restored_pass_brings_its_own_joins(tmp_path, monkeypatch):
         (od / IM.JOINS_FILE).write_text("the reader's")
         assert IM.restore_track_pass(m, "track_matched")
         assert ((od / IM.JOINS_FILE).read_text() if (od / IM.JOINS_FILE).exists() else None) == joins
+
+
+def test_no_picture_of_a_broadcast_stall_names_a_robot(tmp_path, monkeypatch):
+    """Two of R1's three crops lie in a cut: they show whoever stood there in the replay."""
+    from frc_vision_scout import stalls
+
+    m = f"{EV}_qm20"
+    lib = _decidable(tmp_path, monkeypatch, m)
+    monkeypatch.setenv(IM.RISKY_CUT_ENV, "0")
+    first = pd.read_csv(IM.match_dir(m) / "crops.csv.gz")
+    IM.decide(m, lib, None)
+    assert set(_answers(m)) == {12}
+    kept = stalls.frame_map
+    monkeypatch.setattr(stalls, "frame_map", lambda m_, od=None: stalls.FrameMap([(380, 480)]))
+    for risky in ("0", "1", "1"):
+        monkeypatch.setenv(IM.RISKY_CUT_ENV, risky)
+        IM.decide(m, lib, None)
+        D, C = pd.read_csv(IM.match_dir(m) / "decide.csv.gz"), pd.read_csv(IM.match_dir(m) / "crops.csv.gz")
+        assert 12 not in _answers(m) and 11 in _answers(m) and C.stretch.tolist()[1:] == [-1, -1]
+        assert (D.stretch[D.frame.between(380, 479)] == -1).all() and (D.stretch[D.frame < 380] >= 0).all()
+    monkeypatch.setattr(stalls, "frame_map", kept)
+    monkeypatch.setenv(IM.RISKY_CUT_ENV, "0")
+    IM.decide(m, lib, None)
+    assert set(_answers(m)) == {12} and pd.read_csv(IM.match_dir(m) / "crops.csv.gz").equals(first)
+
+
+def test_no_picture_of_a_broadcast_stall_enters_the_photo_store(tmp_path, monkeypatch):
+    from frc_vision_scout import stalls
+
+    _dirs(tmp_path, monkeypatch)
+    m = f"{EV}_qm21"
+    md, od, n = IM.match_dir(m), cfg.out_dir(m), 8
+    box = {"x0": 10.0, "y0": 10.0, "x1": 90.0, "y1": 70.0}
+    fr = np.arange(0, 15 * n, 15)                                         # 0, 15, ... 105
+    pd.DataFrame({"slot": "R1", "stretch": 0, "frame": fr, "gate_pass": True, **box}).to_csv(md / "crops.csv.gz", index=False)
+    np.savez(md / "emb.npz", e=np.arange(n * 2, dtype=np.float16).reshape(-1, 2))
+    (md / "stretch_labels.json").write_text(json.dumps({"R1|0": 11}))
+    T = pd.DataFrame({"frame": np.arange(120), "slot": "R1", "x_m": 1.0, "y_m": 2.0, **box})      # the held box, all along
+    T.to_csv(IM.match_dir(m, "track_noreads") / "tracks.csv", index=False)
+    T.to_csv(od / "tracks.csv", index=False)
+    (od / "identities.json").write_text(json.dumps({"R1": {"team": 11}}))
+    read = lambda f: {"frame": f, "team": 11, "margin": 20.0, "box": list(box.values()), "source": "automatic"}      # noqa: E731
+    (od / "auto_reads.json").write_text(json.dumps({"reads": [read(29)]}))
+    st = IL.Store(EV, "mX")
+
+    def frames(cuts, reader_ran=True):
+        monkeypatch.setattr(stalls, "frame_map", lambda m_, od_=None: stalls.FrameMap(cuts))
+        IL.library_update(m, st, reader_ran=reader_ran)
+        P, e = st.load(m)
+        assert e[:, 0].tolist() == [2 * f // 15 for f in P.frame]        # still each photo's own embedding
+        return P.frame.tolist()
+
+    assert frames([]) == list(range(0, 90, 15))                           # within 2 s of the read
+    assert frames([(30, 70)]) == [0, 15, 75] == frames([(30, 70)], reader_ran=False)[:3]
+    (od / "auto_reads.json").write_text(json.dumps({"reads": [read(40)]}))
+    assert frames([(30, 70)]) == []                                       # a read from the frozen picture backs nothing

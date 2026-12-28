@@ -6,9 +6,12 @@
 //   2. fills the counts from data/index.json and runs the two search fields, teams and events.
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
-import { eventLine, groupLines, whenOf } from "./eventnames.js";
+import { eventLine, findEvents, groupLines, searchEvent } from "./eventnames.js";
 import { seasonPictures } from "./seasonnumbers.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
+import { film } from "./film.js";
+
+film(document);
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
@@ -269,7 +272,7 @@ async function startClip() {
 let teamRows = null; // [{ num, name, n }] once data/index.json is here
 let teamNames = {};
 let icons; // the teams' own icons, asked for when the team field is first used; undefined until they are here
-let eventGroups = null; // [[district, events]] of every event, once data/index.json is here
+let eventGroups = null; // [[district, events as the search shows them (eventnames.js searchEvent)]], once data/index.json is here
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
 function fillSite(index) {
@@ -278,7 +281,8 @@ function fillSite(index) {
   teamRows = Object.entries(index.teams || {}).map(([num, list]) => ({ num, n: list.length })).sort((a, b) => a.num - b.num);
   const put = (id, n) => { if (n > 0 && $(id)) $(id).textContent = n.toLocaleString("en-US"); };
   put("nMatches", (index.matches || []).length); put("nTeams", teamRows.length);
-  eventGroups = groupLines([...perEvent.keys()].filter((k) => index.events && index.events[k]).map((k) => eventLine(k, index.events[k])), "district");
+  const eks = [...perEvent.keys()].filter((k) => index.events && index.events[k]);
+  eventGroups = groupLines(eks.map((k) => eventLine(k, index.events[k])), "district").map(([head, lines]) => [head, lines.map((l) => searchEvent(l.key, index.events[l.key], eks))]);
   for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${perEvent.size} events`;
   // the events written in the page: today's number of matches, and none that has left the dataset
   for (const a of document.querySelectorAll("a[data-event]")) {
@@ -288,7 +292,7 @@ function fillSite(index) {
 }
 
 // A text field with our own list under it (the ARIA combobox pattern): arrows move, Enter opens the marked line, Escape
-// closes. `find(text)` gives the lines, [{ head }] or [{ href, main, name, side }]; `none(text)` what to say when there are none.
+// closes. `find(text)` gives the lines, [{ head }] or [{ href, main, name, side }], with `two` the name and side on a second line; `none(text)` what to say when there are none.
 function combo({ door, input, list, msg, find, none, openEmpty, button }) {
   let links = [], at = -1;
   const mark = (i) => {
@@ -310,6 +314,7 @@ function combo({ door, input, list, msg, find, none, openEmpty, button }) {
       const a = document.createElement("a");
       a.href = r.href; a.tabIndex = -1; a.id = `${list.id}-${links.length}`; a.setAttribute("role", "option"); a.setAttribute("aria-selected", "false");
       if (r.icon) a.insertAdjacentHTML("beforeend", iconHtml(icons, r.icon));
+      if (r.two) a.className = "two";
       a.append(span("main", r.main)); if (r.name) a.append(span("name", r.name)); a.append(span("side", r.side));
       links.push(a);
       return a;
@@ -345,8 +350,8 @@ function combo({ door, input, list, msg, find, none, openEmpty, button }) {
 function finder() {
   const touch = window.matchMedia("(pointer: coarse)").matches;
   const input = $("teamNo"), eventInput = $("eventName");
-  // digits match the start of a number, words any part of a name; a phone shows its number pad, so there it is the number
-  if (!touch) { input.inputMode = "text"; input.placeholder = "Team number or name"; } else eventInput.readOnly = true;
+  // digits match the start of a number, words any part of a name. On a phone the events are chosen from the list, without a keyboard over it
+  if (touch) eventInput.readOnly = true;
   const teams = combo({
     door: $("teamDoor"), button: $("teamGo"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
@@ -366,9 +371,9 @@ function finder() {
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,
     find(text) {
       if (!eventGroups) return [{ href: "/events", main: "All events", side: "" }]; // the list is not here yet
-      const q = text.toLowerCase(), rows = [];
+      const rows = [];
       for (const [head, list] of eventGroups) {
-        const hits = list.map((l) => ({ href: `/event/${encodeURIComponent(l.key)}`, main: l.name, side: whenOf(l) })).filter((r) => `${r.main} ${r.side} ${head}`.toLowerCase().includes(q));
+        const hits = (text ? findEvents(list, text) : list).map((e) => ({ href: `/event/${encodeURIComponent(e.key)}`, main: e.name, name: e.full, side: e.dates, two: true }));
         if (hits.length) rows.push({ head }, ...hits);
       }
       return rows;

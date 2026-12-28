@@ -63,7 +63,7 @@ def test_the_reference_picture_is_made_again_for_another_video_layout_or_match_t
     assert times() == 0                                    # no video: what is there is all there is
     video.write_bytes(b"a third")
     (config.work_dir(m, "field") / "reference_from.json").unlink()
-    assert times() == 0                                    # made before this was written down
+    assert (times(), times()) == (1, 0)                    # made before this was written down, or by hand from the whole video
 
 
 def test_a_start_that_kept_nothing_does_not_win(match, monkeypatch):
@@ -88,8 +88,10 @@ def test_a_tag_seen_only_early_is_printed(match, monkeypatch, capsys):
     t = FL.tags_of([(0, 10, q)], 40)
     assert t[10]["early_minus_late_px"] is None
     monkeypatch.setattr(FL, "detect_tags", lambda frames: t)
+    (config.work_dir(m, "field") / "reference_from.json").write_text("{}")
     FL.build(m)
     assert "not known" in capsys.readouterr().out
+    assert not (config.work_dir(m, "field") / "reference_from.json").exists()      # its pictures are not build_auto's
 
 
 @pytest.mark.parametrize("fps, want", [(29.97, 30), (29.6, 30), (30.0, 30), (25.0, 25)])

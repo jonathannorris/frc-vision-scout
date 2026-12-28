@@ -272,7 +272,8 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True, det: pd.Data
         ok = np.isfinite(T.ppm)
         if rect is not None:
             hid = _hidden(T[["x0", "y0", "x1", "y1"]].to_numpy(float), masks)
-            cut_off = (T.x0 < rect[0] + 6) | (T.x1 > rect[2] - 6) | (T.y1 > rect[3] - 6)
+            low = min([rect[3], *(g[1] for g in masks if g[0] <= rect[0] and g[2] >= rect[2])])      # Chesapeake shows only the views' upper rows
+            cut_off = (T.x0 < rect[0] + 6) | (T.x1 > rect[2] - 6) | (T.y1 > low - 6)
             ok &= (rng < VIEW_RANGE_M) & (hid < HIDDEN_MAX) & ~cut_off
         out.append(T[ok])
     return (_no_doubles(pd.concat(out, ignore_index=True)).sort_values(["frame", "cam"]).reset_index(drop=True),
@@ -827,7 +828,6 @@ def evidence(match_id: str, D: pd.DataFrame, turns: dict, fps: float = 30.0) -> 
     launch: bursts of launches at the own hub (BURST_S apart, robot slower than AIM_MPS), by the side facing the hub,
     counted only when a side does (within 20 degrees); a turret spreads them, a fixed shooter does not."""
     from .config import out_dir, rule_fps
-    from .field_geometry import HUB_BLUE, HUB_RED
 
     od, out, fps = out_dir(match_id), {}, rule_fps(fps)
     tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "slot", "x_m", "y_m"])
@@ -847,6 +847,8 @@ def evidence(match_id: str, D: pd.DataFrame, turns: dict, fps: float = 30.0) -> 
         drive = np.bincount(side(np.degrees(np.arctan2(vx[:, 1], vx[:, 0])))[k], minlength=4)
         launch = np.zeros(4, int)
         if la is not None and "target" in la:
+            from .field_geometry import HUB_BLUE, HUB_RED      # 2026
+
             f = np.sort(la[(la.slot == s) & (la.target == "own_hub")].launch_frame.to_numpy(int))
             hub = np.asarray(HUB_BLUE if s[0] == "B" else HUB_RED, float)[:2] - x
             brg = np.degrees(np.arctan2(hub[:, 1], hub[:, 0]))
@@ -875,6 +877,8 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     from .box_colours import looks
 
     slot = link(frame, looks(od, frame, z["al"].astype(int), cam, xy), cam, xy, tr[tr.frame.isin(set(frame.tolist()))])
+    cuts = ST.frame_map(match_id, od)
+    slot[cuts.dropped(frame)] = -1      # a broadcast stall: a frozen or replayed picture says nothing, not about the seconds around it either
     P = (z["p"].astype(np.float32) / 255.0) ** 2
     P /= np.maximum(P.sum(1, keepdims=True), 1e-9)
     rel, _, own, qf = summary(P)
@@ -888,7 +892,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     f0 = a + (info.get("phase", 0) - a) % step
     n = max(0, (b - 1 - f0) // step + 1)
     grid, near = f0 + step * np.arange(n), max(1, int(round(GAP_S * fps / step)))
-    cuts, fronts = ST.frame_map(match_id, od), load_fronts(info["weights"])
+    fronts = load_fronts(info["weights"])
     teams = tr.dropna(subset=["team"]).groupby("slot").team.agg(lambda t: t.mode().iloc[0])
     rows, counts = [], {}
     for s, name in enumerate(SLOTS):

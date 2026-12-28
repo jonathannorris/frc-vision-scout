@@ -150,6 +150,55 @@ def test_a_lone_read_against_the_other_crops_does_not_count(match, monkeypatch):
     assert json.loads(files[1].read_text())["reads"] == json.loads(before[1])["reads"] and pd.read_csv(files[0]).margin.tolist()[2] == 11.6
 
 
+def end_scored(monkeypatch, frames, pred, margin):
+    """end_scored.csv.gz of the match: crops of the blue side view, all of them on the first robot."""
+    from frc_vision_scout import config as cfg, identity_endview as EV
+
+    monkeypatch.setattr(EV, "assign", lambda E, pose, T: E.assign(slot="B1", assign="ok"))
+    wd = cfg.work_dir("m", "identity")
+    wd.mkdir(parents=True, exist_ok=True)
+    (wd / "end_pose.json").write_text("{}")
+    E = pd.DataFrame({"frame": frames, "view": "blue", "alliance": "blue", "pred": pred, "margin": margin, "bx": 5.0 * np.array(frames), "by": 0.0, "doubt": 0,
+                      "slot": "B1", "assign": "ok", "left_out": ""})
+    E.to_csv(wd / "end_scored.csv.gz", index=False)
+    return E
+
+
+@pytest.mark.parametrize("old", [False, True])      # old: a file from before the end views' reads said "view"
+def test_a_lone_read_of_a_side_view_does_not_count(match, monkeypatch, old):
+    from frc_vision_scout import identity_endview as EV
+
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "1")
+    scored(match, 272, [4.0, 6.0, 5.0, 8.9, 2.0])
+    E = end_scored(monkeypatch, [60, 90], [5408, 5408], [11.6, 3.0])
+    p = match / I.READS_FILE
+    d = json.loads(p.read_text())
+    d["reads"] = EV.end_reads(E, pd.read_csv(match / "tracks.csv"), 10.0)
+    assert [r["view"] for r in d["reads"]] == ["blue"]
+    if old:
+        d["reads"][0].pop("view")
+    p.write_text(json.dumps(d, indent=1))
+    assert IW.apply("m", "0") == {"lone": 1}
+    assert json.loads(p.read_text())["reads"] == [] and I.load_auto("m")["reads"] == []
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "0")
+    IW.apply("m", "0")
+    assert json.loads(p.read_text())["reads"] == d["reads"]
+
+
+def test_the_read_of_the_other_camera_stays(match, monkeypatch):
+    from frc_vision_scout import identity_endview as EV
+
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "1")
+    scored(match, [272, 272, 5408, 272, 272], [4.0, 6.0, 11.6, 5.0, 2.0])
+    p = match / I.READS_FILE
+    d = json.loads(p.read_text())
+    E = pd.DataFrame({"frame": [60], "view": "blue", "alliance": "blue", "pred": 5408, "margin": 11.6, "slot": "B1", "assign": "ok"})
+    d["reads"] += EV.end_reads(E, pd.read_csv(match / "tracks.csv"), 10.0)      # same frame, number and gap
+    p.write_text(json.dumps(d, indent=1))
+    assert IW.apply("m", "0") == {"lone": 1}
+    assert [r["view"] for r in json.loads(p.read_text())["reads"]] == ["blue"]
+
+
 @pytest.mark.parametrize("pred, margin", [([272, 272, 5408, 272, 272], [4.0, 3.0, 11.6, 2.0, 2.0]),       # the others do not add up to more
                                           ([272, 272, 5408, 272, 272], [9.0, 9.0, 15.2, 9.0, 2.0]),       # clear enough to stand alone
                                           ([272, 5408, 5408, 272, 272], [9.0, 10.5, 11.6, 9.0, 9.0])])    # two of them
@@ -219,3 +268,68 @@ def test_photos_are_added_to_a_match_in_the_store(match, tmp_path):
     rec = store.record("m")
     assert rec["reader_ran"] and rec["weak_teams"] == [272] and rec["photos"] == 2
     assert IL.add_weak_photos("m", store) == {"photos": 0}
+
+
+def side_view(match, monkeypatch, margins, left_out, pred=272):
+    """Five crops of the first robot in a side view, as the identify stage writes them; every crop ties to that robot."""
+    from frc_vision_scout import config as cfg, identity_endview as EV
+
+    f = np.array([0, 20, 60, 120, 200])
+    E = pd.DataFrame({"frame": f, "view": "blue", "x0": f + 10.0, "y0": 700.0, "x1": f + 90.0, "y1": 760.0, "conf": 0.9, "alliance": "blue", "bx": f + 50.0, "by": 750.0,
+                      "pred": pred, "second": 5408, "margin": margins, "doubt": 0, "left_out": left_out})
+    wd = cfg.work_dir("m", "identity")
+    E.to_csv(wd / "end_scored.csv.gz", index=False)
+    (wd / "end_pose.json").write_text(json.dumps({"blue": {"ok": True}}))
+    monkeypatch.setattr(EV, "assign", lambda sc, pose, tr: sc.assign(slot="B1", slot_team=-1, d1=1.0, d2=99.0, **{"assign": "ok"}))
+    p = match / I.SCORES_FILE
+    pd.read_csv(p).assign(margin=1.0).to_csv(p, index=False)      # the field view says nothing
+    return wd / "end_scored.csv.gz"
+
+
+def test_weak_side_view_crops_become_reads_from_the_file(match, monkeypatch):
+    """The empty mark `left_out` comes back from the file as NaN: no crop of a side view became a read, though the file said it counts as one."""
+    p = side_view(match, monkeypatch, [4.0, 6.0, 5.0, 8.9, 8.0], ["", "", "", "", "partner"])
+    assert IW.apply("m", "1")["reads"] == 3
+    assert sorted(r["frame"] for r in json.loads((match / I.READS_FILE).read_text())["reads"]) == [20, 60, 120]
+    assert pd.read_csv(p).counts_as.fillna(-1).tolist() == [-1, 10.0, 10.0, 10.0, -1]
+
+
+def test_a_crop_that_gives_no_read_does_not_count_as_one(match, monkeypatch):
+    """A crop can tie to a robot the field camera has only carried on: there is no box to put the read on."""
+    from frc_vision_scout import config as cfg
+
+    p, tp = side_view(match, monkeypatch, [4.0, 6.0, 5.0, 8.9, 8.0], ""), cfg.WORK_DIR / "m" / "matcher" / "track_noreads" / "tracks.csv"
+    T = pd.read_csv(tp)
+    T.loc[(T.slot == "B1") & (T.frame == 60), "status"] = "coasted"
+    T.to_csv(tp, index=False)
+    IW.apply("m", "1")
+    reads = [r["frame"] for r in json.loads((match / I.READS_FILE).read_text())["reads"]]
+    E = pd.read_csv(p)
+    assert 60 not in reads and sorted(reads) == E.frame[E.counts_as.notna()].tolist()
+
+
+def test_the_lone_rule_holds_for_a_read_of_an_alliance_view(match, monkeypatch):
+    """A read of an alliance view did not say so in auto_reads.json, and the rule looks for the read by its view."""
+    from frc_vision_scout import identity_endview as EV
+
+    p = side_view(match, monkeypatch, [4.0, 6.0, 11.6, 5.0, 2.0], "", pred=[272, 272, 5408, 272, 272])
+    E, T, rp = pd.read_csv(p), pd.read_csv(match / "tracks.csv"), match / I.READS_FILE
+    doc = json.loads(rp.read_text())
+    doc["reads"] = EV.end_reads(EV.assign(E, {}, T), T, 10.0)
+    rp.write_text(json.dumps(doc))
+    assert [(r["frame"], r["team"], r["view"]) for r in doc["reads"]] == [(60, 5408, "blue")]
+    monkeypatch.setenv("FRC_IDENTITY_LONE", "1")
+    assert IW.apply("m", "0") == {"lone": 1} and json.loads(rp.read_text())["reads"] == []
+    IW.apply("m", "0", lone_top=0.0)
+    assert json.loads(rp.read_text())["reads"] == doc["reads"]
+
+
+def test_a_frozen_picture_does_not_speak_again(match, monkeypatch):
+    """The tracks repeat the last box through a broadcast stall (2 s of it here), so the crops cut there tie to the robot like any other."""
+    from frc_vision_scout import stalls
+
+    assert IW.apply("m", "1", dry=True)["reads"] == 3
+    monkeypatch.setattr(stalls, "frame_map", lambda m, od=None: stalls.FrameMap([(50, 150)]))
+    assert IW.apply("m", "1", dry=True)["reads"] == 0
+    monkeypatch.setattr(stalls, "frame_map", lambda m, od=None: stalls.FrameMap([(150, 190)]))
+    assert IW.apply("m", "1", dry=True)["reads"] == 3

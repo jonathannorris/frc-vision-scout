@@ -190,11 +190,12 @@ def bars(job: dict, s: dict) -> Image.Image:
     # the event's name
     d.rectangle(ov.get("title_bounds", [398, 15, 1522, 67]), fill=INK + (242,))
     _text(d, (960, 42), ov.get("title", ""), font("regular", 27), WHITE)
-    # the borders round the two hub views
-    d.rectangle([0, 540, 959, 544], fill=RED)
-    d.rectangle([955, 540, 959, H], fill=RED)
-    d.rectangle([960, 540, W, 544], fill=BLUE)
-    d.rectangle([960, 540, 964, H], fill=BLUE)
+    if not job.get("single_field"):
+        # the borders round the two hub views
+        d.rectangle([0, 540, 959, 544], fill=RED)
+        d.rectangle([955, 540, 959, H], fill=RED)
+        d.rectangle([960, 540, W, 544], fill=BLUE)
+        d.rectangle([960, 540, 964, H], fill=BLUE)
     # top strip: a word box each side, the match's label between
     d.rectangle([450, 916, 629, 959], fill=WHITE)
     d.rectangle([630, 916, 1289, 959], fill=INK)
@@ -324,6 +325,11 @@ def compose(field: np.ndarray, views: dict, job: dict, frame: int) -> np.ndarray
     field picture is that layout's field rows (taller than 540 at the championship)."""
     if job.get("layout"):
         return layout_compose(field, views, job, frame, LAYOUTS[job["layout"]])
+    if job.get("single_field"):
+        if field.shape != (H,W,3) or job.get("views"):
+            raise ValueError("Expected a single 1920 by 1080 picture")
+        s = state(job, frame)
+        return _apply(field.copy(), (id(job), "wide", tuple(sorted(s.items()))), job, s)
     out = np.zeros((H, W, 3), np.uint8)
     out[:540] = field[:540, :W]
     for v in job.get("views") or []:

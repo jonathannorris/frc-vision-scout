@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { simItem, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
+import { simItem, slug, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
 import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
 
 const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
@@ -72,6 +72,15 @@ test("the simulated matches: each has its still, video, data and score, and one 
   const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
   assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
 });
+test("every title of the page is a link to itself, and the homepage's link leads to one of them", () => {
+  const read = (f) => readFileSync(new URL(`../../dashboard/${f}`, import.meta.url), "utf8"), src = read("js/datapage.js");
+  const slugs = [...src.matchAll(/\$\{title\("([^"]+)"/g)].map((m) => slug(m[1]));
+  assert.equal(slugs.length, 8); assert.equal(new Set(slugs).size, 8);
+  assert.ok(!/<h2[ >]/.test(src));
+  const links = [...read("index.html").matchAll(/href="\/data#([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(links, ["how-long-a-match-takes"]); assert.ok(links.every((l) => slugs.includes(l)));
+  for (const s of slugs) assert.ok(!read("app.html").includes(`id="${s}"`), s);
+});
 test("the finals of earlier seasons: no score, and the real match is on The Blue Alliance", () => {
   const dir = new URL("../../dashboard/img/landing/", import.meta.url), rows = JSON.parse(readFileSync(new URL("sim_past.json", dir), "utf8"));
   assert.equal(new Set(rows.map((r) => r.match)).size, 6);
@@ -91,7 +100,14 @@ test("the training pictures: every file has an address on the public bucket, and
   assert.ok(all.every((f) => /^[\w]+\.(tar|csv\.gz|jsonl\.gz)$/.test(f)));
   for (const x of MORE_TRAINING) {
     assert.match(x.base, new RegExp(`^https://pub-[0-9a-f]+\\.r2\\.dev/training/${x.name}$`)); assert.ok([...x.tars, ...x.tables].every((f) => /^\w+\.(tar|csv\.gz)$/.test(f)) && new Set(x.tars).size === x.tars.length && x.mb > 1000);
-    assert.ok(trainingScript.includes(x.name));
   }
-  assert.ok(trainingScript.startsWith("SET=bumper-numbers-2026 ") && trainingScript.includes("SHA256SUMS") && `${trainingScript.match(/BASE=(\S+)\/\$SET/)[1]}/bumper-numbers-2026` === TRAINING.base);
+  assert.ok(trainingScript.startsWith("SET=bumper-numbers-2026\n") && !trainingScript.includes("#") && trainingScript.includes("SHA256SUMS") && `${trainingScript.match(/BASE=(\S+)\/\$SET/)[1]}/bumper-numbers-2026` === TRAINING.base);
+});
+
+test("how long a match takes: whole events add up, and then against now is the 3.3 times the page says", async () => {
+  const { EVENT_TIMES, THEN_NOW } = await import("../../dashboard/js/datapage.js");
+  for (const [name, , matches, minutes, s] of EVENT_TIMES) assert.ok(Math.abs((minutes * 60) / matches - s) < 1, name);
+  assert.equal((178 / 54).toFixed(1), "3.3");
+  const sum = (k) => THEN_NOW.reduce((a, r) => a + r[k], 0);
+  assert.ok(sum(1) > 178 && sum(2) > 54, "steps overlap: they add up to more than the time a match");
 });
