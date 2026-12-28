@@ -2,7 +2,7 @@
 // page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
 // with Statbotics' rating. Matches reads season.json and season_matches.json only; Scouting (its maps, js/heat.js) and Autos also
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
-import { hasCounts, countSeg, countKey } from "./fuelcount.js";
+import { hasCounts, countSeg, countKey, isReplayed } from "./fuelcount.js";
 import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
@@ -44,7 +44,7 @@ export function teamEvents(app, team, figs) {
   return [...eks].sort((a, b) => (eventInfo(a).start_date || "9999").localeCompare(eventInfo(b).start_date || "9999") || a.localeCompare(b)).map((ek) => {
     const all = eventRows(app, ek), rows = all.filter((r) => (r.t && slots.has(r.t.id)) || (r.o && sideOf(r.o))), byId = new Map(rows.filter((r) => r.t).map((r) => [r.t.id, r]));
     const games = (C.teamGames(rows, figs).get(String(team)) || []).map((g) => {
-      const o = byId.get(g.id).o, a = o && played(o) ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
+      const o = byId.get(g.id).o, a = o && played(o) && !isReplayed(figs.matches[g.id]) ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
       return { ...g, slot: slots.get(g.id), lo: f.fuel_lo, hi: f.fuel_hi, res: a ? (o.winner === a ? "won" : o.winner ? "lost" : "tied") : null, score: a ? `${o[a].score}–${o[a === "red" ? "blue" : "red"].score}` : "" };
     });
     return { ek, name: eventLine(ek, eventInfo(ek)).name, rows, games, all };

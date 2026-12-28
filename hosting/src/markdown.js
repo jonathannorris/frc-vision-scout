@@ -183,7 +183,7 @@ async function team(x, number) {
     const rows = [...found.values()].filter((m) => m.event_key === ek).map((m) => { const o = byKey.get(m.tba_match_key) || null; return { o, label: (o && o.label) || m.tba_label || m.id, playoff: !!o && o.comp_level !== "qm", t: { id: m.id, teams: { [slots.get(m.id)]: number } } }; })
       .sort((a, b) => (a.o && b.o ? order(a.o, b.o) : !a.o - !b.o));
     const lo = (g) => figs.get(g.id, slots.get(g.id));
-    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
+    const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) && !isReplayed(figs.matches[g.id]) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
     return { ek, name: eventLine(ek, info[ek] || {}).name, games, rank: ((files[i] && files[i].rankings && files[i].rankings.teams) || {})[number], of: files[i] && files[i].rankings && files[i].rankings.count };
   });
   const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
