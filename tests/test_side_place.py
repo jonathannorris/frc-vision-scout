@@ -172,9 +172,20 @@ def test_the_launch_counter_keeps_to_the_field_camera(monkeypatch, tmp_path):
     for b in NEW:
         _match(monkeypatch, tmp_path, b)
         s = L.spec_from(b)
-        assert VL._field_only("m", s) and VL.one_camera(s) == (b in (OWN_CENTRE, TWO_CENTRES, RED_LEFT))
+        assert VL._field_only("m", s) and VL.one_camera(s) == (b in (OWN_CENTRE, TWO_CENTRES, RED_LEFT, LARGE_BAR))
     _match(monkeypatch, tmp_path, None)
     assert not VL._field_only("m", L.STANDARD) and VL._field_only("m", CMP)
+
+
+def test_only_tested_screens_are_counted_in_the_field_camera():
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    top = {"bar": "large_full_top", "field_y0": 256, "end_views": False, "side_views": False}
+    yes = [{**top, "bar_swap": False, "field_rows": [256, 671]}, {**top, "bar_swap": True, "field_rows": [256, 703]}, top]
+    no = [{**top, "field_rows": [256, 617]}, {**top, "field_y0": 440}, {**top, "bar": "large", "field_y0": 285}, {"bar": "large", "field_y0": 285, "field_rows": [405, 825]},
+          {"bar": "small_top", "field_y0": 160, "bar_swap": True, "side_views": False}, {"bar": "small", "field_y0": 150}]
+    assert [VL.one_camera(L.spec_from(b)) for b in yes + no] == [True] * 3 + [False] * 6
+    assert not VL.one_camera(L.STANDARD)
 
 
 def test_the_parts_looked_at_for_weaving():
