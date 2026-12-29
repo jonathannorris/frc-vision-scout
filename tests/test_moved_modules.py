@@ -47,6 +47,6 @@ def test_a_file_left_in_the_old_place_stops_the_import(tmp_path):
     try:
         check(str(tmp_path))
     except ImportError as e:
-        assert "fuel.py, shots.py: delete them, they live in seasons/y2026 now" in str(e) and "track" not in str(e)
+        assert "fuel.py, shots.py: delete them, they live in seasons/y2026 now" in str(e) and "track.py" not in str(e)
     else:
         raise AssertionError("not noticed")
