@@ -786,7 +786,7 @@ some 40 stretches of 4 s or more with 10 fuel or more in them; looked at in pict
 - A match without a stretch is not touched. Of 205 ordinary matches one had a stretch.
 
 Eleven matches whose wrong name was proven in pictures: in ten the robot really there has its boxes back in that stretch (96 to 100 % of them), and the
-rest of the match keeps its names. In the eleventh the labels moved the exchange elsewhere and the first result was kept. In a match where one robot
+rest of the match keeps its names. In the eleventh both names are only taken off the stretch, so the two robots have no position there. In a match where one robot
 only stood behind the other nothing changes. Alliance totals never change. `track_report.json` has the stretches under `pipeline_log.names_again`.
 
 #### Lone reads of another team (26 Dec 2026, `FRC_IDENTITY_LONE_READ`, on by default)
