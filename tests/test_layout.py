@@ -35,6 +35,12 @@ def test_standard_layout_is_the_frame_itself():
     assert L.spec_from({"field_y0": 0, "bar": "small"}).standard
 
 
+def test_crop_cache_keys_keep_the_old_layout_spelling():
+    assert repr(L.STANDARD) == ("Spec(field_y0=0, bar='small', bar_swap=False, end_views=True, side_views=True, "
+                                "field_rows=None, views_y0=0, views_swap=False, views_rows=None, side_place=None, later=None)")
+    assert repr(L.Spec(field_tall=(30, 780))) != repr(L.Spec(field_tall=(40, 790)))
+
+
 def test_spec_defaults_and_validation():
     s = L.spec_from({"field_y0": 250})
     assert (s.field_y0, s.bar, s.bar_swap, s.end_views) == (250, "small", False, False)
@@ -156,9 +162,10 @@ def test_best_field_y0_finds_the_window():
 
 
 def test_export_shift_helper():
-    from frc_vision_scout import dashboard_export as D
-
-    assert D._yshift(None, 250) is None and D._yshift(10.0, 0) == 10.0 and D._yshift(10.0, 250) == 260.0
+    field = L.FieldMap(L.Spec(field_y0=250))
+    assert field.to_frame(20, None) == (20, None)
+    assert L.FieldMap(L.STANDARD).to_frame(20, 10.0) == (20, 10.0)
+    assert field.to_frame(20, 10.0) == (20, 260.0)
 
 
 def test_iter_frames_applies_the_match_layout(monkeypatch, tmp_path):
@@ -336,3 +343,120 @@ def test_large_bar_clock_box_misses_the_red_edge():
     x0, y0, x1, y1 = L.CANON["timer"]
     assert L.normalise(f, L.spec_from({"field_y0": 190, "bar": "large", "end_views": False}))[y0:y1, x0:x1].min() == 255
     assert L.SOURCE["large_full_top"]["timer"] == (850, 163, 1076, 249) and L.SOURCE["large_top"]["timer"][::2] == (850, 1076)
+
+
+@pytest.mark.parametrize("rows", [None, True, 750, "0,750", [], [0], [10, 800, 810], [0.5, 750], [0, "750"],
+                                  [False, 750], [-1, 750], [0, 1081], [1, 541], [10, 520], [800, 10]])
+def test_bad_tall_rows(rows):
+    with pytest.raises(ValueError, match="field_tall"):
+        L.spec_from({"field_tall": rows})
+
+
+@pytest.mark.parametrize("key,value", [("field_y0", 2), ("field_rows", [0, 510]), ("end_views", True), ("side_views", True),
+                                       ("side_place", {}), ("views_y0", 0), ("views_rows", [0, 200]), ("views_swap", False),
+                                       ("later", {"from_frame": 300})])
+def test_tall_excludes_other_windows(key, value):
+    with pytest.raises(ValueError, match=f"field_tall.*{key}"):
+        L.spec_from({"field_tall": [110, 860], key: value})
+
+
+@pytest.mark.parametrize("a,b", [(0, 541), (0, 1080), (118, 869), (250, 1000)])
+def test_tall_field_map(a, b):
+    spec = L.spec_from({"field_tall": [a, b], "field_y0": 0})
+    assert spec == L.Spec(field_tall=(a, b)) == L.spec_from(spec.as_dict())
+    assert spec.as_dict()["field_tall"] == [a, b]
+    assert not spec.standard and not spec.end_views and not spec.side_views
+    field = L.FieldMap(spec)
+    scale = 540 / (b - a)
+    offset = round((1920 - round(1920 * scale)) / 2)
+    assert field.to_canonical(0, a) == (offset, 0)
+    assert field.to_canonical(1500, b) == pytest.approx((offset + 1500 * scale, 540))
+    xy = np.random.default_rng(1).uniform([0, a], [1920, b], (100, 2)).T
+    uv = field.to_canonical(*xy)
+    np.testing.assert_allclose(field.to_frame(*uv), xy, atol=0.01)
+    np.testing.assert_allclose(field.to_canonical(*field.to_frame(*xy)), xy, atol=0.01)
+    assert field.to_frame(None, None) == (None, None)
+    frame = np.full((1080, 1920, 3), 137, np.uint8)
+    out = L.normalise(frame, spec)
+    assert not out[:540, :offset].any() and not out[:540, offset + field.width:].any()
+    assert (out[50, offset:offset + field.width] == 137).all()
+    if b == 1080:
+        assert not out[470:540].any() and (out[940:] == 137).all()
+
+
+@pytest.mark.parametrize("bar,covered", [("small_top", (0, 168)), ("large", (825, 1080)), ("small", (940, 1080))])
+def test_tall_bar_mask_before_shrinking_and_paste(bar, covered):
+    spec = L.spec_from({"field_tall": [51, 1051], "bar": bar})
+    frame = _bar_frame(bar)
+    frame[400:450, 200:300] = (40, 60, 80)
+    original = frame.copy()
+    frame[covered[0]:covered[1]] = 0
+    expected = cv2.resize(frame[51:1051], None, fx=.54, fy=.54, interpolation=cv2.INTER_AREA)
+    out = L.normalise(original, spec)
+    assert np.array_equal(out[:540, 442:1479], expected)
+    assert O.bar_visible(out) and O.bar_visible(L.normalise(original, spec, side_views=True))
+    assert np.array_equal(original[covered[0]:covered[1]], _bar_frame(bar)[covered[0]:covered[1]])
+
+
+@pytest.mark.parametrize("broadcast,expected", [({"field_tall": [0, 750]}, "ok"),
+                                                ({"field_rows": [0, 356], "field_y0": 0}, "ok"),
+                                                ({}, "layout_unsupported")])
+def test_precheck_manual_field_without_seam(tmp_path, monkeypatch, broadcast, expected):
+    from frc_vision_scout import batch, config, video
+
+    frame = _bar_frame("large")
+    video_file = tmp_path / "match.mp4"
+    video_file.touch()
+
+    class Cap:
+        def get(self, prop):
+            return {cv2.CAP_PROP_FRAME_WIDTH: 1920, cv2.CAP_PROP_FRAME_HEIGHT: 1080,
+                    cv2.CAP_PROP_FPS: 30, cv2.CAP_PROP_FRAME_COUNT: 90}[prop]
+
+        def set(self, *args):
+            pass
+
+        def read(self):
+            return True, frame
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(video, "open_video", lambda p: Cap())
+    monkeypatch.setattr(config, "video_path", lambda m: video_file)
+    monkeypatch.setattr(config, "video_frame_step", lambda m: 1)
+    monkeypatch.setattr(config, "load_match_info", lambda m: {"broadcast": {"bar": "large", **broadcast}})
+    result = batch.layout_check("m", n=1)
+    assert result["seam_ratio_median"] == 0 and result["bar_share"] == 1
+    assert result["layout"] == expected
+
+
+def test_tall_calibration_and_raw_ball_camera(monkeypatch):
+    from types import SimpleNamespace
+    from frc_vision_scout import field as F
+    from frc_vision_scout import interlace, shots_detect, view_balls, view_launches, view_passes, views
+
+    spec = L.spec_from({"field_tall": [100, 820], "bar": "small_top"})
+    monkeypatch.setattr(L, "match_spec", lambda m: spec)
+    monkeypatch.setenv("FRC_SHOTS_ABOVE_WINDOW", "1")
+    assert shots_detect.above_window_rows("m") == 0
+    assert not L.has_end_views("m") and views.layout_views(spec) is None
+    assert view_launches.one_camera(spec) and not view_passes.possible("m")
+    assert view_balls.field_area(spec).rows == (168, 820)
+    assert interlace.layout_parts(spec) == {"field": ((100, 820), (168, 820))}
+
+    field = L.FieldMap(spec)
+    assert field.to_canonical(960, 460) == (960, 270)
+    prior = F.scaled_prior(F.AUTO_PRIOR_RECT, field.scale)
+    assert prior["cx"] == (960, 30) and prior["cy"] == (270, 45)
+    limits = F.composite_camera_limits("m")
+    assert limits["fx"] == (300, 6750) and limits["field_view"] == (240, 0, 1680, 540)
+    cam = F._look_at_camera([8, 15, 5], [8, 4, 0], 870, cx=947, cy=249)
+    monkeypatch.setattr(F, "load_calibration", lambda m: SimpleNamespace(camera=cam))
+    raw = view_launches.field_camera("m")
+    points = np.array([[7, 5, 1], [9, 3, 2]])
+    uv, radius = view_launches.FieldViewCamera(cam).both(points)
+    xy, raw_radius = raw.both(points)
+    np.testing.assert_allclose(xy + [0, 168], np.array(field.to_frame(*uv.T)).T, atol=0.01)
+    np.testing.assert_allclose(raw_radius * .75, radius)
+    np.testing.assert_allclose(raw.rays(xy), cam.rays(uv), atol=1e-6)

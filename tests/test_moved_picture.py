@@ -54,12 +54,15 @@ def test_a_turned_camera_is_followed_over_the_floor():
     turns, stood = [[0.0, 0.0, 0.0], [0.01, 0.05, 0.02]], (place + [-0.15, 0.0, 0.0]).tolist()
     point, box = moved_picture({"steadied": [{"frames": [7, 8], "rows": [160, 700], "turned": {
         "camera": usual.to_dict(), "place": [place.tolist(), stood], "turn": turns}}]})
+    tall_point, _ = moved_picture({"broadcast": {"field_tall": [120, 840]}, "steadied": [{
+        "frames": [7, 8], "rows": [120, 840], "turned": {"camera": usual.to_dict(), "place": [place.tolist(), stood], "turn": turns}}]})
     r2 = cv2.Rodrigues(np.array(turns[1]))[0] @ r
     turned = Camera(cv2.Rodrigues(r2)[0].ravel(), -r2 @ np.array(stood), usual.fx, usual.fy, usual.cx, usual.cy, usual.k)
     spots = np.array([[2.0, 1.0, 0.1], [8.0, 4.0, 0.1], [14.0, 7.5, 0.1]])
     for (u, v), (u2, v2) in zip(usual.project(spots), turned.project(spots)):
         assert point(7, u, v + 160) == pytest.approx((u, v + 160), abs=1e-4)      # not turned in this frame
         assert point(8, u, v + 160) == pytest.approx((u2, v2 + 160), abs=1e-4)
+        assert tall_point(8, (u - 240) / .75, v / .75 + 120) == pytest.approx(((u2 - 240) / .75, v2 / .75 + 120), abs=1e-4)
         assert abs(u2 - u) > 30
         assert point(9, u, v + 160) == (u, v + 160)
     x0, y0, x1, y1 = box(8, 900, 400, 960, 450)

@@ -36,8 +36,13 @@ def enabled() -> bool:
 
 def layout_parts(spec) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
     """{part: (its rows in the file's frame, the rows measured: no title, no score bar)}."""
-    from .layout import COMPOSITES, FIELD_ROWS, SIDE_VIEW_ROWS, side_band
+    from .layout import COMPOSITES, FIELD_ROWS, SIDE_VIEW_ROWS, SMALL_BAR, camera_rows, side_band
 
+    if spec.field_tall:
+        a, b = camera_rows(spec)
+        if spec.bar == "small":
+            b = min(b, SMALL_BAR[1])
+        return {"field": (spec.field_tall, (a, b))}
     if spec.standard:
         return {"field": ((0, FIELD_ROWS), (60, FIELD_ROWS)), "views": ((FIELD_ROWS, 1080), (FIELD_ROWS + 20, 905))}
     if spec.side_place:

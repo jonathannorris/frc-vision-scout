@@ -8,6 +8,13 @@ for a in sys.argv[3:]:
     q, c = a.split(":"); m = f"{E}_{q}"; O = Path("data/out") / m; mj = json.loads((O / "match.json").read_text()); y0 = (mj.get("broadcast") or {}).get("field_y0") or 0
     cam = field.Camera.from_dict(json.loads((O / "calibration.json").read_text())["camera"]); far = cam.center[1] > 4.03; hx = HX[c]; a0 = json.loads((O / "overlay_summary.json").read_text())["events"]["match_start"]
     lane = (.3, 3.3) if far else (4.75, 7.8); g = np.array([[hx + dx, y, z] for dx in (-2.6, 2.6) for y in (0, 8.07) for z in (0, 1.9)], float); p = cam.project(g); x1, x2 = int(max(0, p[:, 0].min())), int(min(1920, p[:, 0].max())); y1, y2 = int(max(0, p[:, 1].min())), int(min(540, cam.project(np.array([[hx, 6.6 if far else 1.5, 0]], float))[0][1]))
+    if (mj.get("broadcast") or {}).get("field_tall"):
+        from frc_vision_scout.layout import FieldMap, spec_from
+
+        pixels = FieldMap(spec_from(mj["broadcast"]))
+        x1, y1 = map(round, pixels.to_frame(x1, y1))
+        x2, y2 = map(round, pixels.to_frame(x2, y2))
+        x1, x2 = max(0, x1), min(1920, x2)
     T = {}
     for r in csv.DictReader(open(O / "tracks.csv")):
         if r["x_m"] not in ("", "nan") and int(r["frame"]) >= a0: T.setdefault(r["slot"], []).append((int(r["frame"]), float(r["x_m"]), float(r["y_m"]), r["status"]))

@@ -561,7 +561,7 @@ def layout_check(m: str, n: int = 10) -> dict:
         info.update(layout="layout_unsupported", reason=f"resolution {w}x{h}, not 1920x1080")
     elif not seams:
         info.update(layout="layout_unsupported", reason="no frame could be read")
-    elif not split_ok and spec.field_y0 == 0:
+    elif not split_ok and spec.field_y0 == 0 and not (spec.field_tall or spec.field_rows):
         info.update(layout="layout_unsupported", reason=f"no split field view (seam ratio {info['seam_ratio_median']}"
                                                         f" < {SEAM_MIN}): one camera over the whole frame?")
     elif info["bar_share"] < BAR_SHARE_MIN:

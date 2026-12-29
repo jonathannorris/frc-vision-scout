@@ -36,6 +36,8 @@ J, nov = {}, set(); WIN, NW = 4., 9
 for m, r in S.items():
     if not r["video"] or m not in C or "cal" not in C[m]: continue
     ev = m.split("_")[0]; e = C[m]; b = e.get("broadcast") or {}; lay = "split" if not b or (b.get("field_y0", 0) == 0) else ("cmp2026" if b.get("bar") == "small_top" and b.get("side_views", True) else None); fc = Cam(e["cal"]); f0 = r["f0"]; SL = list(r["robots"])
+    if b.get("field_tall"):
+        lay = None
     views = {}
     for v, box in (PANE.get(lay) or {}).items():
         c = (e.get("fits") or {}).get(v); c = c if c and c.get("ok") else near(m, v) or POOL.get((ev, v))

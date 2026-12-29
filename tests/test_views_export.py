@@ -222,3 +222,35 @@ def test_strict_meta_reports_refused_fits_and_views_used():
     with tempfile.TemporaryDirectory() as a:   # part 2's looser mode: no "used" fields
         meta, _, _, _ = _export(Path(a), views=True)
     assert "used" not in meta["alliance_views"] and "all_views_left_out" not in meta["alliance_views"]
+
+
+def test_tall_marker_and_launch_return_to_video_pixels(tmp_path, monkeypatch):
+    broadcast = {"field_tall": [120, 840]}
+    raw = np.zeros((1080, 1920, 3), np.uint8)
+    raw[320:400, 400:480] = 255
+    field = L.normalise(raw, L.spec_from(broadcast))[:540]
+    y, x = np.nonzero(field[:, :, 0])
+    box = (x.min(), y.min(), x.max() + 1, y.max() + 1)
+    assert box == (540, 150, 600, 210)     # scale 3/4, left margin 240
+    make_source = TMW.make_source
+
+    def marked_source(od):
+        make_source(od)
+        for file, columns in (("tracks.csv", ["x0", "y0", "x1", "y1"]), ("launches.csv", ["u0", "v0", "u1", "v1"])):
+            table = pd.read_csv(od / file)
+            table[columns] = box
+            if file == "tracks.csv":
+                table[["u_px", "v_px"]] = [570, 180]
+            table.to_csv(od / file, index=False)
+
+    monkeypatch.setattr(TMW, "make_source", marked_source)
+    meta, frames, _, _ = _export(tmp_path, views=False, broadcast=broadcast)
+    assert meta["field_view"] == [0, 120, 1920, 840]
+    assert meta["broadcast"]["field_tall"] == [120, 840]
+    track = frames["tracks"]["R1"]
+    assert (track["u"][0], track["v"][0]) == (440, 360)
+    assert [track[k][0] for k in ("b0", "b1", "b2", "b3")] == [400, 320, 480, 400]
+    launches = frames["launches"]
+    shot = dict(zip(launches["fields"], launches["rows"][0]))
+    assert [shot[k] for k in ("u0", "v0", "u1", "v1")] == [400, 320, 480, 400]
+    assert (shot["launch_x"], shot["launch_y"]) == (5, 4)

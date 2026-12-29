@@ -15,7 +15,7 @@ Where things come from
   position exactly as exp56's score56.py did (its tables/pairs_<match>.csv.gz, Hungarian, <= 0.75 m). Crops are cut
   around the bumper side's box at frames where the pair disagrees; the visual side's box at the same frame is drawn
   too when it is clearly somewhere else (IoU < 0.3 or centres more than 0.6 box apart).
-- Crops are cut from the broadcast video at its own resolution (canonical frame rows -> file rows + field_y0) and
+- Crops are cut from the field window (shrunk to canonical size for a tall field) and
   scaled to CELL px. Frames are read sequentially (never seeked), analysis frame i = file frame i * k.
 - Team photos: the site's photo library (exp56 site_library, approved by Claude agents, none by a person), without
   photos from the 26 test matches; then, for Daly teams and teams with few library photos, crops cut from the
@@ -394,6 +394,10 @@ def read_frames(video: str, step, frames: list[int]) -> dict[int, np.ndarray]:
 
 
 def field_window(img: np.ndarray, spec: dict) -> np.ndarray:
+    if spec.get("field_tall"):
+        from frc_vision_scout.layout import normalise, spec_from
+
+        return normalise(img, spec_from(spec))[:FIELD_ROWS]
     y0 = int(spec.get("field_y0", 0) or 0)
     return img[y0:y0 + FIELD_ROWS, :FIELD_W]
 

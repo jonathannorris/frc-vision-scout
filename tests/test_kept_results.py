@@ -219,17 +219,20 @@ def test_without_the_switch_nothing_is_kept_and_only_the_alliance_views_are_sear
     assert not list((root / "work").rglob("*sightings.npz"))
 
 
-def test_the_field_camera_of_the_houston_layout_is_kept_too(match, monkeypatch):
+@pytest.mark.parametrize("tall", [False, True])
+def test_raw_field_camera_is_kept_too(match, monkeypatch, tall):
     import numpy as np
 
-    from frc_vision_scout import video
+    from frc_vision_scout import layout, video
     from frc_vision_scout import view_balls as VB
 
     root, _ = match
     reads = []
     monkeypatch.setattr(video, "_iter_raw", lambda m, step, start, stop: (reads.append(start), ((f, _frame(f)) for f in range(start, min(stop, 400))))[1])
     monkeypatch.setattr(VB, "woven", lambda *a: False)
-    area = VB.field_area()
+    if tall:
+        (root / "out" / M / "match.json").write_text(json.dumps({"video_frame_step": 1, "broadcast": {"field_tall": [0, 541]}}))
+    area = VB.field_area(layout.match_spec(M) if tall else None)
     got = VB.search(M, 0, 339, area=area, raw=True)
     assert len(got[0]) > 300 and len(reads) == 1
     (root / "videos" / f"{M}.mp4").unlink()

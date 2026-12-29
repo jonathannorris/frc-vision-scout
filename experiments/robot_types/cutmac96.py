@@ -20,6 +20,14 @@ for m in open(sys.argv[3]).read().split():
     if os.path.exists(out) or m not in J: continue
     calm(); t0 = time.time(); j = J[m]; fc = Cam(j["cal"]); dy = int((j["broadcast"] or {}).get("field_y0", 0) or 0); h, V = j["H"], j["V"]; lay = PANE.get(j["layout"], {}); FL = (0, dy, 1920, 700 if dy == 160 else dy + 540)
     xyz = np.c_[h[:, 3:5], np.full(len(h), Z_C)].astype(float); uv = fc.project(xyz) + [0, dy]; e = xyz[:, :2] - fc.C[:2]; rg = np.linalg.norm(e, axis=1); sd = np.c_[-e[:, 1], e[:, 0]] / rg[:, None]; P = lambda s: fc.project(np.c_[xyz[:, :2] + s * .5 * sd, np.full(len(h), Z_C)]); ppm = np.linalg.norm(P(1) - P(-1), axis=1); az, dep = np.degrees(np.arctan2(e[:, 1], e[:, 0])), np.degrees(np.arctan2(fc.C[2] - Z_C, rg))
+    field = None
+    if (j["broadcast"] or {}).get("field_tall"):
+        from frc_vision_scout.layout import FieldMap, spec_from
+
+        field = FieldMap(spec_from(j["broadcast"]))
+        FL = (0, field.first, 1920, field.last)
+        uv = np.column_stack(field.to_frame(*uv.T))
+        ppm = ppm / field.scale
     want = {}
     for i, f in enumerate(h[:, 0].astype(int)): want.setdefault(f, []).append(("H", i))
     for i, f in enumerate(V[:, 0].astype(int)): want.setdefault(f, []).append(("V", i))
@@ -37,7 +45,15 @@ for m in open(sys.argv[3]).read().split():
                 if not np.isfinite([*uv[i], ppm[i]]).all(): continue
                 q = ppm[i] / PXM; x0, y0 = uv[i, 0] - CX * q, uv[i, 1] - CY * q; hc[i] = cv2.imencode(".png", cv2.resize(crop(im, x0, y0, x0 + W * q, y0 + H * q, FL), (W, H), interpolation=cv2.INTER_AREA if q > 1 else cv2.INTER_CUBIC))[1].tobytes()
             else:
-                _, s, vw, a, b, c_, d = V[i][:7]; b, d = (b, d) if vw else (b + dy, d + dy); w, hh = c_ - a, d - b; lim = lay[int(vw)] if vw else FL
+                _, s, vw, a, b, c_, d = V[i][:7]
+                if not vw:
+                    if field:
+                        a, b = field.to_frame(a, b)
+                        c_, d = field.to_frame(c_, d)
+                    else:
+                        b, d = b + dy, d + dy
+                w, hh = c_ - a, d - b
+                lim = lay[int(vw)] if vw else FL
                 if not (20 < w < 900 and 10 < hh < 900): continue
                 p = crop(im, a - .12 * w, b - .22 * hh, c_ + .12 * w, d + .12 * hh, lim); z = min(1.6 if not vw else 1., 340 / max(p.shape[:2])); p = cv2.resize(p, None, fx=z, fy=z, interpolation=cv2.INTER_AREA if z < 1 else cv2.INTER_CUBIC); vj[i] = cv2.imencode(".jpg", p, [cv2.IMWRITE_JPEG_QUALITY, 84])[1].tobytes()
     cap.release(); pickle.dump(dict(match=m, H=h, A=np.full((len(h), 4), np.nan, np.float32), hc=hc, az=az, dep=dep, ppm=ppm, V=V, jpg=vj, teams=j["teams"], slots=j["slots"]), open(out + ".tmp", "wb")); os.rename(out + ".tmp", out); print(m, len(h), sum(v is not None for v in vj), round(time.time() - t0, 1), "s", os.path.getsize(out) >> 10, "kB", flush=True)
