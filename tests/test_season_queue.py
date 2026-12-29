@@ -100,6 +100,7 @@ def did(root: Path) -> list[str]:
     return p.read_text().splitlines() if p.exists() else []
 
 
+STOP_S = 3        # the queue gives the card back within this after a game, a PAUSE file or another job's lock: 0.2 s on a quiet PC, 0.7 s at a load of 44
 WAIT_S = 300      # for a queue of real processes, some twenty of them one after the other: 60 to 76 s on a quiet Mac, more beside other work. Only a cap: a test ends as soon as the queue does
 
 
@@ -164,12 +165,16 @@ def interrupted(tmp_path, on, off, at=(3, 9, 20)):
     p = start(root)
     for k in at:
         until(lambda: len(did(root)) >= k)
+        lock = SQ.GpuLock(tmp_path / "gpu-lock", root.resolve())
         on(root)
-        time.sleep(0.4)
-        n = len(did(root))
-        own = SQ.GpuLock(tmp_path / "gpu-lock", root.resolve()).mine()
+        t0, free = time.time(), 0
+        while free < 3 and time.time() - t0 < STOP_S:      # three looks: between two steps the lock is free for a moment too
+            free = 0 if lock.mine() else free + 1
+            time.sleep(0.1)
+        took, n = time.time() - t0, len(did(root))
+        assert free == 3, f"the card was not given back within {took:.1f} s"
         time.sleep(0.5)
-        assert len(did(root)) == n and not own, "it kept working"
+        assert len(did(root)) == n and not lock.mine(), f"it kept working (the card was free after {took:.1f} s)"
         assert "paused" in SQ.Queue(root).status()
         off(root)
     assert p.wait(WAIT_S) == 0
