@@ -47,6 +47,7 @@ import subprocess
 import sys
 import threading
 import time
+from fractions import Fraction
 from pathlib import Path
 
 import cv2
@@ -499,7 +500,7 @@ def main():
     n_have = sum(1 for i in range(len(truth["frames"])) if f"beauty_{i:05d}.png" in names)
     single = bool(screen and screen["layout"] == "wide" and not job.get("views"))
     keep_full = (bool(views) or single) and n_have <= 120
-    fps_i = str(int(round(job["fps"])))
+    fps_i = str(Fraction(job["fps"]).limit_denominator(10000))       # the recording's own rate: 30, 30000/1001, ...
 
     lo, hi = 0, len(truth["frames"])
     if a.frames:

@@ -141,12 +141,10 @@ picture, mask and both hub views). A part is done when `jobs/<job>/render_part<k
 Without the options, `./start_parts.sh <job> <frames>` is the recipe of 14 December: four parts that each build the
 scene themselves (about 19 minutes each) and take turns on the card.
 
-### The newer recipe (19 and 20 December 2026): realism look, range launcher, cheaper render
+### The recipe in use since 22 December 2026: realism look, range launcher, cheaper render
 
-Two Codex runs on `2026oncmp2_qm75` and one on render cost added a second path. It is not yet the default for other
-matches: the owner wants one rendering called final before anything is re-rendered. The commands live in three
-private run notes (not in the repo): `data/work/synth_20261212/codex_realism_20261219/RUN.md`,
-`.../codex_realism2_20261220/RUN.md` and `.../codex_perf_20261220/RUN.md`. In short:
+All public matches of 22 and 28 December were made this way; `start_parts.sh` above is the older path. `experiments/synthetic/RENDER_YOURSELF.md`
+goes through one match on one machine with an example to download. In short:
 
 - **Job:** `build_job.py` with `--headings-file`, `--hopper-profiles robot_profiles.json`, `--aimed-fuel`,
   `--intake-fuel`, and for the per-team shooters `--team-shooters` (plus `--driver-cues`, `--hub-returns`,
@@ -184,8 +182,8 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
   Workbench and needs `vast/lens_masks.py` beside it on the machine. 240 frames went from 416 to 246 s. Build older
   scenes again (about 45 s). README, "Where the render time went".
 - **Measured cost, whole matches (22 December 2026):** an Ontario match 59 to 87 minutes on an RTX 4090 with five workers, a Houston one 121 to
-  130 minutes with four (five do not fit in 24 GB). About $0.60 and $1.05. Copying is 4 to 7 GB a match, 10 to 25 minutes; finishing and checks on
-  the Mac 15 to 40 minutes, one at a time. Keep 45 GB free on the work disk: a match is 12 to 20 GB of pictures until it is packed to the NAS.
+  130 minutes with four (five do not fit in 24 GB). About $0.60 and $1.05. Copying is 4 to 7 GB a match, 10 to 25 minutes; finishing and checks 15 to 40 minutes, one
+  at a time. Unpacked, a match is 25 to 40 GB of pictures; packed on the NAS 5 to 10 GB.
 - **Black balls:** after every range run `python3 scan_box.py jobs/<job> <tag> <first> <end> <parts>` on the machine (needs OpenCV there), draw the
   stretches it prints again with `FRESH_FIELD=1` and a margin of three frames, scan those, then stage them with `fuel_guard.py --replace`.
 - **A new match of an event already built:** README, "All twelve matches again in the new look, and three new ones": turn the end cameras from matched
@@ -194,8 +192,16 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
   cameras' masks are missing: pull with `--view-ids`, and stage black-ball repairs with the current `fuel_guard.py`.
 - **Measured by Codex on one RTX 4090:** Ontario about 41 to 44 min and $0.42 to $0.54 a match, Championship 44 min
   and $0.44 (was 111 min and $1.22).
-- **Not yet done:** the merged render script (realism and cost changes together) has not rendered a frame. Start the
-  next rented render with a short clip and check labels, truth, the timer and both hub lights before the whole match.
+- **What 22 matches on four rented RTX 4090 machines taught (28 December 2026, about $16.50 in all):**
+  - Workers: five need a host with more than 40 GB of memory; with 31 GB use four, or three on a slower processor. Houston is always four.
+  - Look at three stills of every match before the whole one: brightness of the field and end cameras beside the real frame, the hall's flags
+    (`flags.py`; the first two corners of a picture are its top), end cameras lined up (`shift_box` in `refine_2026.json`).
+  - An end camera that swings in the finished video may be right: the real one is sometimes turned by hand. Compare the same frames of the recording.
+  - The real recording's clock can run a second or two off; ours follows the broadcast bar's own times.
+- **Keep the pictures packed, finish anywhere:** `vast/keep_packed.py save` puts the lossless records straight on the NAS (5 GB for an Ontario match, 7 to 10 GB for
+  Houston), `check` compares every file. Destroy the machine only after `check`. `keep_packed.py prepare` then writes the two small files that
+  `vast/feed_packed.py` and `finish.py --strict --stream` need to finish the match on any computer that can read the NAS, with about 2 GB of its own disk.
+  On the home PC's processor, shared with other jobs, that took about 14 minutes for an Ontario match.
 
 ### A match of another event (21 December 2026)
 
@@ -250,7 +256,7 @@ pieces to the Mac's external disk, checks md5 per piece and per picture, unpacks
 parts' timing; `nas_tars.sh` then stores the tar pieces on the NAS). The NAS is slow with many small files, so tar
 pieces are the stored form.
 
-## 6. Finish (Mac, about 40 minutes)
+## 6. Finish (the home PC's processor; not the Mac since 28 December 2026)
 
 ```bash
 J=data/work/synth_20261212/<job>
