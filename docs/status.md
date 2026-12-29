@@ -160,9 +160,16 @@ As of 28 Dec 2026 the site has 6,658 matches, 2,166 teams and 76 official in-sea
   team anywhere in the match). Hartford was the first with the new one, used by every export from 28 December 2026 on (reads of one other
   team at least 0.6 s apart, with no own read in between), which flags about a quarter as many robots. A published match keeps its flag until it
   is exported again for another reason, so do not compare the number of flagged matches between events made with different rules.
-- **Start limit:** a robot that never moves in autonomous gets at most the 8 fuel it may start with for that period. This holds for Iowa and every event added
-  after it, and Long Island, Silicon Valley, Pikes Peak, Lakeland, Columbus, Kearsley, Greater Boston, Finger Lakes and Smoky Mountains were corrected
-  afterwards. The other events that were live before Iowa get this correction step by step; until then such a robot can show too much autonomous fuel there.
+- **Start limit:** a robot can start with 8 fuel. Two versions of the limit exist. On the site: a robot that never moves in autonomous gets at most 8 for that
+  period. This holds for Iowa and every event added after it, and Long Island, Silicon Valley, Pikes Peak, Lakeland, Columbus, Kearsley, Greater Boston, Finger
+  Lakes and Smoky Mountains were corrected afterwards. The other events that were live before Iowa have no limit yet, so such a robot can show too much
+  autonomous fuel there. In the software since the evening of 28 Dec 2026: no robot gets more than 8 until it could first have picked up more, over the whole
+  match.
+- **Human player's limit** (in the software since the evening of 28 Dec 2026): scoring attempts that start well inside the field no longer count for the human
+  player, and one seen throw explains at most two fuel. On 1,749 matches the human players' fuel falls from 8.67% to 8.31%, nearly all of it to nobody.
+- **Older events keep the old split.** The 76 events on the site on 28 Dec 2026 were made before these two changes, and keep their numbers until they are
+  processed again. On simulated matches with exact counts the two changes make no real difference to the average error; they remove results that cannot be
+  right.
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
