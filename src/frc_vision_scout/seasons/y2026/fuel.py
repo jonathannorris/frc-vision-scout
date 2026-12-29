@@ -465,6 +465,7 @@ def load_inputs(match_id: str) -> Inputs:
         inp.extra["start_limits"] = start_limits(tr, pd.read_csv(summary), L, ev, gaps, identities, inp.periods[0][2])
     if gaps:
         inp.extra.update(over=over, gaps=gaps)
+    inp.extra["human_streams"] = _human_streams(inp)
     if use_views and views["alliances"]:
         inp.extra["throws_seen"] = FV.throws_seen(match_id, views, fm, f0, len(frames))
     screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
@@ -882,14 +883,106 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
                              float(p[j]), float(p.max())))
         if al in seen_als:       # the counter's launches: a ball goes to a robot and a period together (_by_period)
             cells[al], rows, inc_int = _by_period(inp, al, E, K, Kt, P, caps, med_lag)
+        # Correct only the integer split. A change of source must not move a counter increase or refit its delay.
+        if inp.extra.get("human_streams"):
+            _split_human(inp, al, C, K, rows, inc_int)
         if al in (thrown := inp.extra.get("throws_seen", {})):
             rows, inc_int = _thrown(inp, S, thrown[al], K, rows, inc_int, CG.over(inp, al))
+        _limit_throws(inp, al, C, K, rows, inc_int)
         if inp.extra.get("start_limits"):
             _limit_start(inp, al, rows, inc_int, E, K, cells.get(al))
         balls[al] = pd.DataFrame(rows, columns=["c", "src", "launch_est", "p", "p_max"])
         cum[al] = np.cumsum(inc_int, axis=1)
         assert (cum[al].sum(0) == np.cumsum(y)).all()
     return Result(cfg, kparams, K, med_lag, betas, frac, unattr, balls, cum, Wd, Wtd, cells)
+
+
+def _human_streams(inp: Inputs) -> dict:
+    """Human-labelled flights repeatedly starting inside the field. Look for one robot in that lane
+    at the edges of a gap. Its interpolated position can be metres from the scoring attempts."""
+    from . import field as G
+
+    t, found = inp.launches, inp.extra.get("found")
+    if not found or not {"launch_x", "launch_y", "first_frame"} <= set(t):
+        return {}
+    result = {}
+    for al in ALLIANCES:
+        h = t[(t.unassigned_reason == "human_player") & (t.best_slot == f"HP_{al}")]
+        x = h.launch_x if al == "blue" else G.FIELD_LENGTH - h.launch_x
+        h = h[(x >= 0.8) & (h.first_frame - h.launch_frame <= 0.4 * cfg.FPS)]
+        if len(h) < 3:
+            continue
+        seen = {s: np.flatnonzero(found[s]) for s in AL_SLOTS[al]}
+        for r in h.itertuples():
+            near = np.hypot(h.launch_x - r.launch_x, h.launch_y - r.launch_y) <= 1.2
+            if (near & ((h.launch_frame - r.launch_frame).abs() <= 1.5 * cfg.FPS)).sum() < 3:
+                continue
+            i = int(r.launch_frame) - inp.f0
+            candidates = []
+            for s, frames in seen.items():
+                j = frames.searchsorted(i)
+                ends = frames[max(0, j - 1):j + 1]
+                if not len(ends) or s in inp.lowprec:
+                    continue
+                if any(ends[0] <= gap["frame"] - inp.f0 <= ends[-1] for gap in inp.extra.get("gaps", ())):
+                    continue
+                dx, dy = (inp.extra["xy"][s][ends] - [r.launch_x, r.launch_y]).T
+                dt = np.abs(ends - i) / cfg.FPS
+                close = (dt <= 1) & (np.hypot(dx, dy) <= 1.2)
+                lane = (np.abs(dy) <= 1.5) & (np.abs(dx) <= 1.2 + 4 * dt)
+                if close.any() or (not found[s][i] and len(ends) == 2 and dt.sum() <= 20 and lane.all()):
+                    candidates.append(s)
+            result[r.Index] = candidates[0] if len(candidates) == 1 else "unattributed"
+    return result
+
+
+def _split_human(inp: Inputs, al: str, C: pd.DataFrame, K: np.ndarray, rows: list, inc: np.ndarray) -> None:
+    """Split only human credit, with the original delay and period. Retain genuine throws in a mixed stream."""
+    h = C[(C.src == "HP") & (C.alliance == al)]
+    dest = h.launch.map(inp.extra["human_streams"])
+    if dest.isna().all():
+        return
+    names = sources(al) + ["unattributed"]
+    E = np.zeros_like(inc, dtype=float)
+    np.add.at(E, (dest.fillna("HP").map(names.index), h.frame - inp.f0), h.w)
+    W = CG.explained(conv_k, E, K, CG.over(inp, al))
+    due = np.zeros(len(names))
+    for k, (c, s, launch, *_) in enumerate(rows):
+        i = c - inp.f0
+        if s != "HP" or W[:, i].sum() <= 1e-12:
+            continue
+        p = W[:, i] / W[:, i].sum()
+        due += p
+        j = int(np.argmax(np.where(p > 0, due, -np.inf)))
+        due[j] -= 1
+        if names[j] != "HP":
+            inc[names.index("HP"), i] -= 1
+            inc[j, i] += 1
+            rows[k] = (c, names[j], launch, float(p[j]), float(p.max()))
+
+
+def _limit_throws(inp: Inputs, al: str, C: pd.DataFrame, K: np.ndarray, rows: list, inc: np.ndarray) -> None:
+    """One throw must not explain an entire scoring stream. Allow one missed throw per observation.
+    Use the oldest still plausible attempt first so it cannot be spent again after the next increase."""
+    h = C[(C.alliance == al) & (C.src == "HP")]
+    frames = h.frame[~h.launch.isin(inp.extra.get("human_streams", {}))].to_numpy(int)
+    extra = inp.extra.get("throws_seen", {}).get(al)
+    if extra is not None:
+        frames = np.r_[frames, inp.f0 + np.flatnonzero(extra)]
+    frames = np.repeat(np.sort(frames), 2)
+    lag = np.flatnonzero(K > 0)
+    j = 0
+    for k, (c, s, launch, *_) in enumerate(rows):
+        if s != "HP":
+            continue
+        while j < len(frames) and frames[j] < c - lag[-1]:
+            j += 1
+        if j < len(frames) and frames[j] <= c - lag[0]:
+            j += 1
+            continue
+        inc[-2, c - inp.f0] -= 1
+        inc[-1, c - inp.f0] += 1
+        rows[k] = (c, "unattributed", launch, 1., 1.)
 
 
 def _limit_start(inp: Inputs, al: str, rows: list, inc: np.ndarray, E, K, cells) -> None:
@@ -1751,8 +1844,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         auto=int(af[(af.alliance == al) & (af.period == "auto")].human_player.iloc[0]),
         detected_hp_hub_launches=int(((inp.launches.unassigned_reason == "human_player") &
                                       (inp.launches.best_slot == f"HP_{al}")).sum()),
-        how="launches.csv rows with unassigned_reason 'human_player' (flight best explained by a release behind "
-            "the alliance wall at the outpost opening) are the HP source's evidence") for al in ALLIANCES}
+        how="Human credit uses outpost throws with one missed throw allowed per observation. Repeated releases "
+            "inside the field go to a single matching robot or remain unattributed.") for al in ALLIANCES}
     # bar vs official
     off = official_fuel(match_id)
     if off:
