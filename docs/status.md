@@ -425,34 +425,34 @@ What the re-match changed, in numbers, and what each part measured in its own te
   looked at pictures of its matches, not a person.
 - **PNW District Sammamish Event** (Pacific Northwest): 67 of 74 matches. Qualification 1, 2, 6 and 24, playoff 1 and final 3 have no approved camera fit yet,
   and in qualification 41 the camera moves within the match. Scoring attempts are not counted. The score bar stops at the buzzer: in 25 of 134 alliances our
-  total is 6 to 22 below the official one. 83% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.94 over 29 teams), but is
-  lower than them in sum (1,426 against 1,764), and human players get 13.4% of the fuel. In two matches one robot did not play: 8248 (qualification 8) and 1899
-  (23). In three matches a robot stood out of the main camera's sight for all or much of the match, so its numbers are left out: 2046 (qualification 39, 56 and
-  playoff 11). Codex looked at pictures of some of its matches, not a person.
-- **FMA District Mount Olive Event** (Mid-Atlantic): 80 of 81 matches. Qualification 49 is not included. Scoring attempts are not counted. The score bar stops
-  at the buzzer: in 26 of 160 alliances our total is 6 to 20 below the official one. 71% of the names are confirmed. Fuel per robot follows the official ratings
-  (correlation 0.97 over 33 teams), but is lower than them in sum (1,019 against 1,154), and human players get 4.0% of the fuel. In one match a robot stood out
-  of the main camera's sight for all or much of the match, so its numbers are left out: 10366 (qualification 37). In 14 matches robots may not have played, so
-  their numbers are left out: 10366 (qualification 1, 7, 21, 33 and 58), 10232 (1, 6 and 50), 5732 (4 and playoff 6), 6860 (1), 8117 (10), 555 (13), 430 (30),
-  223 (43), 8707 (46) and 8771 (58). Codex looked at pictures of its matches, not a person.
+  total is 6 to 22 below the official one. 83% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.94 over 29 teams), but
+  is lower than them in sum (1,426 against 1,764), and human players get 13.4% of the fuel. In two matches one robot did not play: 8248 (qualification 8) and
+  1899 (23). In three matches one robot scored near the far wall behind the score graphic and most of its scoring attempts could not be counted for it, so its
+  numbers are left out: 2046 (qualification 39, 56 and playoff 11). Codex looked at pictures of some of its matches, not a person.
+- **FMA District Mount Olive Event** (Mid-Atlantic): 80 of 81 matches. Qualification 49 has no video. Scoring attempts are not counted. The score bar stops at
+  the buzzer: in 26 of 160 alliances our total is 6 to 20 below the official one. 71% of the names are confirmed. Fuel per robot follows the official ratings
+  (correlation 0.97 over 33 teams), but is lower than them in sum (1,019 against 1,154), and human players get 4.0% of the fuel. In one match a robot's
+  scoring attempts could not be counted for it, so its numbers are left out: 10366 (qualification 37). In 14 matches robots may not have played, so their
+  numbers are left out: 10366 (qualification 1, 7, 21, 33 and 58), 10232 (1, 6 and 50), 5732 (4 and playoff 6), 6860 (1), 8117 (10), 555 (13), 430 (30), 223
+  (43), 8707 (46) and 8771 (58). Codex looked at pictures of its matches, not a person.
 - **FIM District Berrien Springs Event** (Michigan): 86 of 87 matches. Qualification 22 is left out because the camera moves within the match. Scoring attempts
   are not counted. The score bar stops at the buzzer: in 28 of 172 alliances our total is 6 to 24 below the official one. 90% of the names are confirmed. Fuel
   per robot follows the official ratings (correlation 0.97 over 36 teams), but is lower than them in sum (1,281 against 1,521), and human players get 12.0% of
   the fuel. In five matches robots may not have played, so their numbers are left out: 7203 (qualification 1), 7809 (3), 7814 (17), 3620 (24), 2960 (49) and
   11511 (49). In one match the fuel of two partners cannot be told apart, so it is not given for either: 10473 and 5462 (playoff 10). Codex looked at pictures
   of some of its matches, not a person.
-- **FIM District Belleville Event** (Michigan): 92 of 94 matches. Qualification 74 and 75 are left out because the broadcast used another screen layout. Scoring
-  attempts are not counted. The score bar stops at the buzzer: in 37 of 184 alliances our total is 6 to 18 below the official one. 85% of the names are
-  confirmed. Fuel per robot follows the official ratings (correlation 0.96 over 39 teams), but is lower than them in sum (1,404 against 1,680), and human
-  players get 13.3% of the fuel. In seven matches one robot did not play: 8623 (qualification 6, 39, 43, 50 and 54) and 66 (10 and 73). In three matches a robot
-  stood out of the main camera's sight for all or much of the match, so its numbers are left out: 5067 (final 1 and final 3) and 94 (22). Codex looked at
-  pictures of its matches, not a person.
+- **FIM District Belleville Event** (Michigan): 92 of 94 matches. Qualification 74 and 75 are left out because the broadcast used another screen layout.
+  Scoring attempts are not counted. The score bar stops at the buzzer: in 37 of 184 alliances our total is 6 to 18 below the official one. 85% of the names
+  are confirmed. Fuel per robot follows the official ratings (correlation 0.96 over 39 teams), but is lower than them in sum (1,404 against 1,680), and human
+  players get 13.3% of the fuel. In seven matches one robot did not play: 8623 (qualification 6, 39, 43, 50 and 54) and 66 (10 and 73). In two matches a
+  robot's scoring attempts could not be counted for it, so its numbers are left out: 5067 (final 1 and final 3). In qualification 22, 94 stood out of the main
+  camera's sight for all or much of the match, so its numbers are left out. Codex looked at pictures of its matches, not a person.
 - **NE District Granite State Event** (New England): 80 of 83 matches. Qualification 51 and 52 are not processed yet. Scoring attempts are not counted. The
-  score bar stops at the buzzer: in 42 of 160 alliances our total is 6 to 24 below the official one. 89% of the names are confirmed. Fuel per robot follows the
-  official ratings (correlation 0.96 over 34 teams), but is lower than them in sum (1,358 against 1,549), and human players get 8.2% of the fuel. In three
-  matches one robot did not play: 10937 (qualification 1), 10138 (4) and 9055 (29). In one match a robot stood out of the main camera's sight for all or much of
-  the match, so its numbers are left out: 3467 (qualification 47). In one match one robot may not have played, so its numbers are left out: 6690 (qualification
-  68). Codex looked at pictures of its matches, not a person.
+  score bar stops at the buzzer: in 42 of 160 alliances our total is 6 to 24 below the official one. 89% of the names are confirmed. Fuel per robot follows
+  the official ratings (correlation 0.96 over 34 teams), but is lower than them in sum (1,358 against 1,549), and human players get 8.2% of the fuel. In three
+  matches one robot did not play: 10937 (qualification 1), 10138 (4) and 9055 (29). In one match a robot's scoring attempts could not be counted for it, so
+  its numbers are left out: 3467 (qualification 47). In one match one robot may not have played, so its numbers are left out: 6690 (qualification 68). Codex
+  looked at pictures of its matches, not a person.
 - **ONT District University of Waterloo Event**: in qualification 31 the score bar stood still for about 21 seconds, so the autonomous fuel of its robots is too
   low. The match's page says so.
 - **NE District Western NE Event** (New England): 83 of 91 matches. Qualification 4, 10, 28 and 64 are left out because the camera moves within the match, 23
