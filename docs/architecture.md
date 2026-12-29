@@ -143,6 +143,7 @@ A match on video has holes, and the software says so instead of filling them. De
 | Seconds are missing from the recording | They are named, and the fuel scored in them goes to no robot (`clock_gap.py`) |
 | The picture is black, broken or of something else | Entered by hand. No places, speeds or attempts from it |
 | The start was not shown, or the video begins late | No starting place |
+| A robot's first place is on the other alliance's half | No starting place |
 | More than half of a part (auto, a shift, the end game) was not shown | That part is "not known", never 0, and enters no average (`not_shown.py`) |
 | The field camera was moved or turned during the match | The pictures are laid back onto the usual one before measuring; the page still draws on the original video |
 | The broadcast changes its layout during the match | A warning where a camera is fitted anew; the change is then entered by hand (`layout_change.py`) |
