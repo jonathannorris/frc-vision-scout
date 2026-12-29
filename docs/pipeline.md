@@ -1059,6 +1059,11 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   flight plus the hub's own counting delay). Balls with no evidence in their window are `unattributed`. Balls are
   handed out as integers so every frame and period sums exactly. Balls the counter already shows at match start
   count as an increase at that frame (since 2026-12-05).
+- **Start limit** (`fuel.start_limits`, since 28 Dec 2026, from Iowa on): a robot may hold 8 fuel at the start (`START_FUEL`). One that
+  is seen for at least 80% of autonomous, moves less than 1.5 m (`STILL_M`) and stays more than 1.2 m (`SUPPLY_M`) away
+  from the neutral zone, its depot and its outpost, and near which no partner's pass lands, cannot have scored more
+  than that in autonomous. Fuel above 8 is shared among its partners by the evidence for them, or stays `unattributed`
+  without any. A position that is only held is not a sighting, so a robot whose track has gaps is not limited.
 - **Range** (`fuel_low`, `fuel_high`; method `odds_unseen_v1` since 14 Dec 2026, named in `range_method` of
   `robot_fuel.csv`, `fuel_range_method` of `scouting_summary.csv` and `range` of `fuel_report.json`): how far the
   split could move given what was seen. The software does not see every launch, and it sees some robots' launches
