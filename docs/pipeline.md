@@ -2578,6 +2578,27 @@ wall tags) and `corners.jpg` (the four corners enlarged).
   anchor's `landmark_picks.json`: `"wall_tags_elsewhere": {"event": "2026xxxx", "tags": {"31": "hangs one place farther out, seen in qm10 and qm5"}}`. The name alone passes nothing. The tag is left out only if three points at
   that wall (other tags and feet of the tower, at least one of each) and three tags off the walls in each half of the field were read and none of them is more than 4 px off, and only if the named tag is at least three times as far off as the worst of the points at its wall; else the fit stays refused. Fits pinned to that anchor
   take the name over and are checked in the same way (there two points at the wall will do, and the feet may be hidden). Names, reasons and the evidence are in `calibration.json` under `camera_check.walls.tags_elsewhere` and in the match's status.
+- **A traced line can be wrong while the picture looks right.** The program traces the floor edges and the guardrails by itself, and a line has many more samples than there are tags, so one badly traced line bends the whole fit. Two kinds were
+  seen in December 2026:
+  - *The far floor line on the wrong edge.* At two events (2026schar, 2026gacol) the trace followed the dark gap under the far guardrail, about 4.3 px above the edge of the field. The white centre tape ends at the real edge, which shows it. The fit
+    gave way by squeezing the picture: pixel aspect 0.945 where a camera has about 1.00, and all hub tags 5 to 8 in off in the same direction.
+  - *A bowed guardrail on the camera's side.* It pulls the lens at the ends of the field, so there the wall tags are off.
+- **How to find it:** suspect it when the pixel aspect (`fy / fx`) is more than about 0.02 from 1, when tags are off in one common direction, or when the check error stays over 1 px although every point was read well. Fit once more for each traced
+  line with that line left out, and compare **the tags**: read apart from the lines, they are the independent evidence. A smaller error alone proves nothing, because the samples of the line that was taken out no longer count.
+  Take a line out only if the tags at the walls and at the hubs come closer to their places, then look at the drawn fit. Leave it in when they do not.
+- **How to take it out:** set `"check_only": true` at that line in the first fit's `landmarks.json` and fit again. The line is then compared but not fitted, stands under `checks_not_in_fit` in `calibration.json`, and stays out of every fit pinned to this one.
+
+  | First fit | Line taken out | Check error (px) | Tags off, at most (in) | Pixel aspect |
+  |---|---|---|---|---|
+  | 2026schar qm40 | far floor line | 1.13 → 0.44 | 6.2 → 2.2 | 0.950 → 1.005 |
+  | 2026gacol qm40 | far floor line | 1.21 → 0.41 | 7.9 → 2.7 | 0.945 → 1.003 |
+  | 2026necmp2 qm20 | camera-side guardrail | 1.68 → 1.15 | 4.7 → 1.4 | 1.002 → 0.974 |
+  | 2026necmp2 qm50 | camera-side guardrail | 1.07 → 0.96 | 2.2 → 1.0 | 1.002 → 0.991 |
+  | 2026njski qm40 | camera-side guardrail | 0.73 → 0.83 | 3.3 → 1.9 | 1.027 → 1.004 |
+
+  The tags column is each tag's middle, measured level at the tag's own height. At 2026njski the check error went up while the tags came closer, and at 2026necmp2 qm20 the aspect moved away from 1: neither number decides by itself, the tags do.
+  That camera was only turned between the two matches, so a joint fit of both (one place and lens, two aims) could check them: every tag of both within 2.4 in, and inside the picture qm20's own fit within 3.5 in of it, qm50's within 1.8 in on nine tenths of
+  the floor and up to 8 in off at the outermost near corners, where it has no point.
 - **A few px are fine.** Humber's fit (whole event) has no wall tag and is right at the blue wall; at the red wall two tags are 4-6 px off, 4-10 cm on the field. That was left as it is.
 
 The tool also prints the camera's height and the share of the floor in the picture, for the rating of a new event ([the PC's queue](../experiments/pc_rematch/README.md)).
