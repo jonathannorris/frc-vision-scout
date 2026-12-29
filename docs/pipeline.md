@@ -1607,6 +1607,10 @@ in `launches.csv` on the Mac and 421 on the PC, with the same code (24 Dec 2026,
 machine that made the event, or the whole event on one machine, and compare two versions only when one machine made both. Counting again from
 kept sightings does not read the video and gave the same numbers on both (five Utah matches).
 
+The score bar and the camera measurement can be read on a Mac for matches that the PC finishes. In ten matches of one event (29 Dec 2026) both gave the
+same scores and the same clock in every picture. The camera fits were the same in eight; in the other two, places on the floor differ by at most
+1.3 cm (0.5 in). Even so, one machine reads all the bars of an event, and the event's record says which one.
+
 ### Joining the pieces of one flight (tried, not merged)
 
 A ball that is hidden for a moment gives two pieces, and each can become a launch. Experiment 109 joined two pieces also when they share one or two frames anywhere in the

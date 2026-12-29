@@ -91,6 +91,10 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    Without `--from-dir` it copies only from the ssh host named by `FVS_PC`, read-only, and wakes the PC with the script `FVS_PC_WAKE` if needed.
    `--no-copy` rebuilds event files and index from folders already on the Mac; `--no-statbotics` skips ratings.
 
+   **Before the release, see how well the fuel is split between the robots.** The totals can be right while the split is not. Take two numbers over the
+   whole event: the scoring attempts found and given to a robot for each fuel scored, and the share of the robots' fuel with grade C or D. Below 0.6
+   attempts, or above 50%, look at pictures of two matches before the event goes on the site (29 Dec 2026; it held back an event whose totals were all right).
+
 7. **Robot sizes for the 3D replay.** A team without an entry is drawn tall, so work the sizes out again after every added
    event, once its folders are in `data/dashboard`:
 
