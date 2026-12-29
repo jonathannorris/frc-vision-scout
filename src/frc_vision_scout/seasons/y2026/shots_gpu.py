@@ -4,7 +4,7 @@ Turned on by FRC_SHOTS_FAST containing "blobs" (or 1/all) together with FRC_SHOT
 the PC's ROCm GPU); otherwise shots_detect.detect_blobs runs its original OpenCV code.
 
 Per frame, as shots_detect (see its docstring), with these implementations:
-  yellow mask   a 2^24-entry lookup table (BGR -> in fuel colour range) built once per process with cv2.cvtColor +
+  yellow mask   a 2^24-entry lookup table (BGR -> in fuel colour range) built per saturation limit with cv2.cvtColor +
                 cv2.inRange on every possible colour, so it is exactly OpenCV's HSV conversion on this machine;
   morphology    2x2 open (OpenCV's anchor (1,1): erode and dilate both over offsets {-1, 0}) and the 3x3 dilation as
                 max-pooling with neutral borders, as OpenCV's default constant border;
@@ -16,6 +16,7 @@ Equivalence is checked by data/work/gpuport/test_blobs_gpu.py (masks and blobs i
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -24,20 +25,22 @@ from . import shots_detect as SD
 from .shots_fastfit import prefetch as _prefetch
 from ...video import iter_frames
 
-_LUT = None
 BATCH = int(os.environ.get("FRC_SHOTS_GPU_BATCH", 32))
 
 
-def yellow_lut() -> np.ndarray:
+@lru_cache(maxsize=2)
+def yellow_lut(s_min: int = SD.S_MIN) -> np.ndarray:
     """bool[2^24] indexed by (b << 16) | (g << 8) | r: True where shots_detect.yellow_mask would be 255."""
-    global _LUT
-    if _LUT is None:
-        idx = np.arange(1 << 24, dtype=np.uint32)
-        img = np.stack([(idx >> 16) & 255, (idx >> 8) & 255, idx & 255], axis=1).astype(np.uint8).reshape(4096, 4096, 3)
-        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        m = cv2.inRange(hsv, (SD.H_LO, SD.S_MIN, SD.V_MIN), (SD.H_HI, 255, 255))
-        _LUT = (m.reshape(-1) > 0)
-    return _LUT
+    # A few blue levels at a time, so a new limit needs only a small temporary image.
+    lut = np.empty((256, 256, 256), bool)
+    img = np.empty((16, 256, 256, 3), np.uint8)
+    values = np.arange(256, dtype=np.uint8)
+    img[..., 1], img[..., 2] = values[:, None], values
+    for b in range(0, 256, len(img)):
+        img[..., 0] = values[b:b + len(img), None, None]
+        m = SD.yellow_mask(img.reshape(-1, 4096, 3), None, s_min)
+        lut[b:b + len(img)] = m.reshape(img.shape[:-1]) > 0
+    return lut.ravel()
 
 
 class _Morph:
@@ -63,14 +66,14 @@ class _Morph:
 
 
 def detect_blobs_gpu(match_id: str, f_start: int, f_stop: int, progress: int = 0, device: str = "cuda",
-                     amax: int | None = None):
+                     amax: int | None = None, s_min: int | None = None):
     """Same output as shots_detect.detect_blobs (frame, [(u, v, area, w, h), ...]), computed on a torch device.
     amax: largest blob area in px (None = shots_detect.area_max(match_id))."""
     amax = SD.area_max(match_id) if amax is None else amax
     import torch
     dev = torch.device(device)
     mo = _Morph(torch)
-    lut = torch.as_tensor(yellow_lut(), device=dev)
+    lut = torch.as_tensor(yellow_lut(SD.s_min(match_id) if s_min is None else s_min), device=dev)
     keep = torch.ones((SD.TOP, 1920), dtype=torch.bool, device=dev)
     for x0, y0, x1, y1 in SD.MASK_RECTS:
         keep[y0:y1, x0:x1] = False

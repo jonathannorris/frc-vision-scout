@@ -47,10 +47,22 @@ PENDING_GAP = 5            # frames a chain may be continued after it stops
 GAP_R0, GAP_RV = 6.0, 0.25
 
 
-def yellow_mask(top_bgr: np.ndarray, ignore: np.ndarray) -> np.ndarray:
+def s_min_info(match_id: str) -> dict:
+    """The field camera's saturation limit, number of sampled fuel pixels and percentiles."""
+    from . import shots_colour
+
+    return shots_colour.info(match_id, [H_LO, H_HI, S_MIN, V_MIN], TOP, MASK_RECTS)
+
+
+def s_min(match_id: str) -> int:
+    return s_min_info(match_id)["s_min"]
+
+
+def yellow_mask(top_bgr: np.ndarray, ignore: np.ndarray | None, s_min: int = S_MIN) -> np.ndarray:
     hsv = cv2.cvtColor(top_bgr, cv2.COLOR_BGR2HSV)
-    m = cv2.inRange(hsv, (H_LO, S_MIN, V_MIN), (H_HI, 255, 255))
-    m[ignore] = 0
+    m = cv2.inRange(hsv, (H_LO, s_min, V_MIN), (H_HI, 255, 255))
+    if ignore is not None:
+        m[ignore] = 0
     return m
 
 
@@ -237,6 +249,7 @@ def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
 def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
     above = above_window_rows(match_id)
     amax = area_max(match_id)
+    limit = s_min(match_id)
     if above:   # rows above the window: CPU masks on (above + 540)-row strips; no shared or GPU blobs
         frames = iter_frames_above(match_id, above, start=max(0, f_start - H), stop=f_stop + H)
         if _fast_enabled("prefetch"):
@@ -244,7 +257,7 @@ def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
             frames = prefetch(frames)
         from .shots_fastfit import MASK_THREADS
         it = _blobs_from_frames(frames, f_start, progress, MASK_THREADS if _fast_enabled("mpool") else 0, above,
-                                amax)
+                                amax, s_min=limit)
         if _fast_enabled("pipe"):
             from .shots_fastfit import prefetch
             it = prefetch(it, depth=256)
@@ -261,7 +274,7 @@ def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
         dev = _device()
         if dev is not None:   # GPU masks (shots_gpu.py); without a device the original code below runs
             from .shots_gpu import detect_blobs_gpu
-            yield from detect_blobs_gpu(match_id, f_start, f_stop, progress, dev, amax)
+            yield from detect_blobs_gpu(match_id, f_start, f_stop, progress, dev, amax, s_min=limit)
             return
     frames = iter_frames(match_id, start=max(0, f_start - H), stop=f_stop + H)
     if _fast_enabled("prefetch"):
@@ -269,7 +282,7 @@ def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
         frames = prefetch(frames)
     from .shots_fastfit import MASK_THREADS
     threads = MASK_THREADS if _fast_enabled("mpool") else 0
-    it = _blobs_from_frames(frames, f_start, progress, threads, amax=amax)
+    it = _blobs_from_frames(frames, f_start, progress, threads, amax=amax, s_min=limit)
     if _fast_enabled("pipe"):
         # the mask and component work below runs in its own thread (OpenCV releases the GIL), a few hundred frames
         # ahead of the caller, which links and fits in the meantime; the same operations on the same frames
@@ -279,7 +292,7 @@ def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
 
 
 def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0, above: int = 0,
-                       amax: int | None = None, hold_cv: bool = True):
+                       amax: int | None = None, hold_cv: bool = True, s_min: int = S_MIN):
     """The moving-yellow blobs of detect_blobs from an iterator of (frame index, BGR frame).
 
     threads > 1 ("mpool"): the per-frame mask and the per-frame component step run for several frames at once in a
@@ -305,7 +318,7 @@ def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0
         return bl if not above else [(u, v - above, a, w, h) for u, v, a, w, h in bl]
 
     def mask(fr):
-        m = yellow_mask(fr[:top], ignore)
+        m = yellow_mask(fr[:top], ignore, s_min)
         m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ker2)
         return m, (m > 0).astype(np.uint8)
 
@@ -638,15 +651,19 @@ def _video_gone(match_id: str) -> bool:
     return not video_path(match_id).exists()
 
 
-def _kept_signature(match_id: str) -> dict:
-    """_signature without what only a video file can tell, plus the rows read above the window."""
+def _blob_signature(match_id: str) -> dict:
+    """Shared and kept sightings use the same mask. Keep the old key order and HSV format."""
     from ...config import video_frame_step
     from ...layout import match_spec
     from ...picture_times import mark
 
     return {"k": int(video_frame_step(match_id)), **mark(match_id), "layout": match_spec(match_id).as_dict(), "H": H, "TOP": TOP, "BG_MIN": BG_MIN,
-            "mask_rects": [list(r) for r in MASK_RECTS], "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)],
-            "above": above_window_rows(match_id)}
+            "mask_rects": [list(r) for r in MASK_RECTS], "hsv": [H_LO, H_HI, s_min(match_id), V_MIN], "area": [AREA_MIN, area_max(match_id)]}
+
+
+def _kept_signature(match_id: str) -> dict:
+    """_signature without what only a video file can tell, plus the rows read above the window."""
+    return {**_blob_signature(match_id), "above": above_window_rows(match_id)}
 
 
 def save_kept(match_id: str, f_start: int, f_stop: int, items: list) -> None:
@@ -680,18 +697,11 @@ def load_kept(match_id: str, f_start: int, f_stop: int):
 
 
 def _signature(match_id: str) -> dict:
-    import os
-
-    from ...config import video_frame_step, video_path
-    from ...layout import match_spec
-    from ...picture_times import mark
+    from ...config import video_path
 
     p = video_path(match_id)
-    st = os.stat(p)
-    return {"video": p.name, "size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns), "k": int(video_frame_step(match_id)), **mark(match_id), 
-            "layout": match_spec(match_id).as_dict(),   # frames are canonical frames (video.py): same layout, same blobs
-            "H": H, "TOP": TOP, "BG_MIN": BG_MIN, "mask_rects": [list(r) for r in MASK_RECTS],
-            "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)]}
+    st = p.stat()
+    return {"video": p.name, "size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns), **_blob_signature(match_id)}
 
 
 def pack_blobs(items: list) -> dict:
@@ -746,6 +756,7 @@ class BlobCollector:
         from .shots_fastfit import MASK_THREADS
 
         self.match_id = match_id
+        self.limit = s_min(match_id)   # before the first frame, including one_pass.Balls
         self.q: queue.Queue = queue.Queue(maxsize=64)
         self.END = object()
         self.items: list = []
@@ -767,7 +778,8 @@ class BlobCollector:
 
         def work():
             try:
-                self.items.extend(_blobs_from_frames(frames(), 0, 0, th, amax=area_max(match_id), hold_cv=False))
+                self.items.extend(_blobs_from_frames(frames(), 0, 0, th, amax=area_max(match_id), hold_cv=False,
+                                                     s_min=self.limit))
             except BaseException as e:  # noqa: BLE001 - reported by close()
                 self.err.append(e)
                 while not taken.is_set() and self.q.get() is not self.END:   # drain so the producer never blocks
