@@ -2581,24 +2581,27 @@ wall tags) and `corners.jpg` (the four corners enlarged).
 - **A traced line can be wrong while the picture looks right.** The program traces the floor edges and the guardrails by itself, and a line has many more samples than there are tags, so one badly traced line bends the whole fit. Two kinds were
   seen in December 2026:
   - *The far floor line on the wrong edge.* At two events (2026schar, 2026gacol) the trace followed the dark gap under the far guardrail, about 4.3 px above the edge of the field. The white centre tape ends at the real edge, which shows it. The fit
-    gave way by squeezing the picture: pixel aspect 0.945 where a camera has about 1.00, and all hub tags 5 to 8 in off in the same direction.
-  - *A bowed guardrail on the camera's side.* It pulls the lens at the ends of the field, so there the wall tags are off.
-- **How to find it:** suspect it when the pixel aspect (`fy / fx`) is more than about 0.02 from 1, when tags are off in one common direction, or when the check error stays over 1 px although every point was read well. Fit once more for each traced
-  line with that line left out, and compare **the tags**: read apart from the lines, they are the independent evidence. A smaller error alone proves nothing, because the samples of the line that was taken out no longer count.
-  Take a line out only if the tags at the walls and at the hubs come closer to their places, then look at the drawn fit. Leave it in when they do not.
+    gave way by squeezing the picture: pixel aspect 0.945 to 0.950 where a camera has about 1.00, and all hub tags 5 to 8 in off in the same direction.
+  - *A bowed guardrail on the camera's side.* It pulls the lens at the ends of the field.
+- **When to suspect it:** the pixel aspect (`fy / fx`) is more than about 0.02 from 1, tags are off in one common direction, or the check error stays over 1 px although every point was read well. These are reasons to test, not proof.
+- **The test: tags the fit has not seen.** When a line leaves a fit, its error falls because the line's samples no longer count, and the tags that are fitted come closer because nothing pulls against them. Neither proves anything. So leave out one group
+  of tags at a time (the two of a hub face, of a tower or of an outpost together, a trench tag alone), fit once with and once without the line, and measure how far the tags that were left out lie from their places. Take the line out only if they come
+  closer on the whole. A guardrail can be a little wrong and still hold the lens at an end of the field where few tags are: then the test says to leave it in.
 - **How to take it out:** set `"check_only": true` at that line in the first fit's `landmarks.json` and fit again. The line is then compared but not fitted, stands under `checks_not_in_fit` in `calibration.json`, and stays out of every fit pinned to this one.
+  Then look at the drawn fit.
 
-  | First fit | Line taken out | Check error (px) | Tags off, at most (in) | Pixel aspect |
-  |---|---|---|---|---|
-  | 2026schar qm40 | far floor line | 1.13 → 0.44 | 6.2 → 2.2 | 0.950 → 1.005 |
-  | 2026gacol qm40 | far floor line | 1.21 → 0.41 | 7.9 → 2.7 | 0.945 → 1.003 |
-  | 2026necmp2 qm20 | camera-side guardrail | 1.68 → 1.15 | 4.7 → 1.4 | 1.002 → 0.974 |
-  | 2026necmp2 qm50 | camera-side guardrail | 1.07 → 0.96 | 2.2 → 1.0 | 1.002 → 0.991 |
-  | 2026njski qm40 | camera-side guardrail | 0.73 → 0.83 | 3.3 → 1.9 | 1.027 → 1.004 |
+  Five first fits, tested this way on 29 Dec 2026. "Left-out tags" is the root mean square, and in brackets the worst, of the distance of every tag while it was left out, measured level at the tag's own height:
 
-  The tags column is each tag's middle, measured level at the tag's own height. At 2026njski the check error went up while the tags came closer, and at 2026necmp2 qm20 the aspect moved away from 1: neither number decides by itself, the tags do.
-  That camera was only turned between the two matches, so a joint fit of both (one place and lens, two aims) could check them: every tag of both within 2.4 in, and inside the picture qm20's own fit within 3.5 in of it, qm50's within 1.8 in on nine tenths of
-  the floor and up to 8 in off at the outermost near corners, where it has no point.
+  | First fit | Line | Left-out tags with the line (in) | without it (in) | Closer without | Line taken out? |
+  |---|---|---|---|---|---|
+  | 2026schar qm40 | far floor line | 5.4 (8.0) | 1.5 (2.1) | 11 of 11 | yes |
+  | 2026gacol qm40 | far floor line | 7.7 (10.8) | 1.9 (2.9) | 12 of 12 | yes |
+  | 2026necmp2 qm20 | camera-side guardrail | 4.7 (10.1) | 2.5 (5.2) | 8 of 11 | yes |
+  | 2026necmp2 qm50 | camera-side guardrail | 2.5 (5.5) | 2.7 (6.1) | 4 of 10 | no |
+  | 2026njski qm40 | camera-side guardrail | 2.0 (3.4) | 2.7 (6.8) | 8 of 13 | no |
+
+  The last two show why the test is needed: judged by the tags they had fitted, both looked better without the guardrail (worst tag 2.2 to 1.0 in, and 3.3 to 1.9 in). At 2026njski the guardrail holds the lens at the blue outpost, whose left-out tags went
+  from 2.5 and 1.3 to 6.8 and 4.7 in.
 - **A few px are fine.** Humber's fit (whole event) has no wall tag and is right at the blue wall; at the red wall two tags are 4-6 px off, 4-10 cm on the field. That was left as it is.
 
 The tool also prints the camera's height and the share of the floor in the picture, for the rating of a new event ([the PC's queue](../experiments/pc_rematch/README.md)).
