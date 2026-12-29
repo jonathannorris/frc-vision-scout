@@ -2396,6 +2396,8 @@ def collect_info(m: str, st: dict) -> None:
         walls = ((read_json(od / "calibration.json", {}) or {}).get("camera_check") or {}).get("walls") or {}
         if walls.get("walls_to_look_at"):      # field.check_walls, made with the fit itself: a match that reuses a fit carries its answer
             cal["walls_to_look_at"] = walls["walls_to_look_at"]
+        if walls.get("tags_elsewhere"):        # wall tags left out by name at this event, with the reason
+            cal["wall_tags_elsewhere"] = walls["tags_elsewhere"]
         if meta["reused_from"]:
             c = (read_json(od / "calibration.json", {}) or {}).get("reuse_check")
             if c:

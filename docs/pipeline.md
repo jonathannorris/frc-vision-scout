@@ -2511,6 +2511,10 @@ wall tags) and `corners.jpg` (the four corners enlarged).
   put them 3-4 px off, up to 15 cm on the floor at the ends.
 - **The lines must lie on the picture where the fit had no point,** at both ends: corner posts, tops of the walls, floor edge, tags 13-16 and 29-32.
 - **When a wall is off:** the centres of the white tag panels go into `landmark_picks.json`, then fit again. An anchor is carried to the other matches of its event, so its fault would be in all of them.
+- **A tag that hangs somewhere else:** at a few events a tag on a tower is not where the rules put it. When the lines lie on the tower's feet and base in the picture and only that tag is off, name it with the reason in the
+  anchor's `landmark_picks.json`: `"wall_tags_elsewhere": {"event": "2026xxxx", "tags": {"31": "hangs one place farther out, seen in qm10 and qm5"}}`. The name alone passes nothing. The tag is left out only if three points at
+  that wall (other tags and feet of the tower, at least one of each) and three tags off the walls in each half of the field were read and none of them is more than 4 px off, and only if the named tag is at least three times as far off as the worst of the points at its wall; else the fit stays refused. Fits pinned to that anchor
+  take the name over and are checked in the same way (there two points at the wall will do, and the feet may be hidden). Names, reasons and the evidence are in `calibration.json` under `camera_check.walls.tags_elsewhere` and in the match's status.
 - **A few px are fine.** Humber's fit (whole event) has no wall tag and is right at the blue wall; at the red wall two tags are 4-6 px off, 4-10 cm on the field. That was left as it is.
 
 The tool also prints the camera's height and the share of the floor in the picture, for the rating of a new event ([the PC's queue](../experiments/pc_rematch/README.md)).
