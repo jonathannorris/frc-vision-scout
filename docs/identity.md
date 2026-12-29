@@ -771,6 +771,24 @@ Rules 2 with six changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The l
   alliance is right there or was lost within 2 m (6.6 ft) of it. Otherwise the detector only got the colour of a
   half-hidden robot wrong, as it often does, and the name stays.
 
+#### A stretch under a partner's name (29 Dec 2026, `FRC_NAMES_AGAIN`, on by default)
+
+After a collision the tracker can follow the partner under the first robot's number. Bumper reads undo that, but where no number is read the photos could
+not: a piece with a bumper read of another team, read before or after the exchange, gets no matcher label. A count over about 7,000 finished matches found
+some 40 stretches of 4 s or more with 10 fuel or more in them; looked at in pictures, most of the large ones carried the wrong name, and in ten of eleven no number was read there.
+
+`names_again.py` now reads the finished tracks against everything seen of the names (`0` = off):
+
+- **Stretch**: at least 4 s and 8 sights of one partner on a robot's track, no two more than 4 s apart, and at most a quarter as many of the name it
+  carries. Sights are bumper reads (margin 10, doubted ones 15) and the matcher's answers for pieces it gives to one team with a middle margin of 0.2 or more.
+- **Again**: the match is tracked once more with these sights as firm labels, and with those of the partner's own track in the same time, which mostly shows
+  the exchange. An exchange put right can show the next one, so this goes on up to three times. The go with the least time under a partner's name is kept.
+- A match without a stretch is not touched. Of 205 ordinary matches one had a stretch.
+
+Eleven matches whose wrong name was proven in pictures: in ten the robot really there has its boxes back in that stretch (96 to 100 % of them), and the
+rest of the match keeps its names. In the eleventh both names are only taken off the stretch, so the two robots have no position there. In a match where one robot
+only stood behind the other nothing changes. Alliance totals never change. `track_report.json` has the stretches under `pipeline_log.names_again`.
+
 #### Lone reads of another team (26 Dec 2026, `FRC_IDENTITY_LONE_READ`, on by default)
 
 "One odd read" above still made a whole stretch unknown when the robot had no right read of its own near it. In `2026ontor_qm38` one read of 4039
@@ -1191,6 +1209,7 @@ read: the rule reads 10 of them, none wrongly.
 | A lone read on a piece whose other crops say otherwise (`FRC_IDENTITY_LONE`) | On by default with the small reader |
 | No photo from a crop with another team's number (`FRC_PHOTO_NUMBER_GUARD`) | On by default |
 | Look-and-read network; lone reads of another team (`FRC_IDENTITY_LONE_READ`) | On since 27 Dec 2026 |
+| A stretch under a partner's name is tracked again (`FRC_NAMES_AGAIN`) | On since 29 Dec 2026 |
 | Tracker with reads as evidence, elimination, vote fill, check flags | Live |
 | Manual reads (`bumper_reads.json`) | Used on the development matches; hand entries are kept in every re-run |
 | Vision-model line-ups at match start | Experiment |
