@@ -47,13 +47,13 @@ Other layouts are recognised and redrawn into this one before any stage reads a 
 |---|---|---|
 | Bar along the top of the frame | Durham's last qualification matches and playoffs | Nothing is drawn over the two alliance views, so all of them is used |
 | One field camera over the whole frame, small or large score bar | Some Durham and Humber matches, Kentwood | No alliance views, so fewer bumper reads and no counted scoring attempts |
-| Houston championship composite | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Minnesota 10,000 Lakes, Midwest, Orlando, Oklahoma, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Iowa, URI, Minnesota Bluff Country, Long Island (from qualification 29 on) and Western NE (without its side views) | Field camera on the other side of the field, blue on the left, detector weights of its own; its two side views are Ontario's alliance cameras, but cut lower down and moved during matches, so each steady stretch gets a camera of its own. How they are cut differs from event to event, so it has to be measured for each event |
+| Houston championship composite | Houston, the California events, Utah, Israel, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Minnesota 10,000 Lakes, Midwest, Orlando, Oklahoma, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Iowa, URI, Minnesota Bluff Country, Central Illinois, Long Island (from qualification 29 on) and Western NE (without its side views) | Field camera on the other side of the field, blue on the left, detector weights of its own; its two side views are Ontario's alliance cameras, but cut lower down and moved during matches, so each steady stretch gets a camera of its own. How they are cut differs from event to event, so it has to be measured for each event |
 | Houston's screen from the other side, with raised side views | Haliç, Avrasya and Ankara | Small score bar on top, red on the left, detector version 4. Each side view looks down on one half of the field from a corner; they are not used yet, so no scoring attempts are counted. The results screen is in Turkish |
 | Houston's screen with the red alliance on the left | St. Louis | Small score bar on top, detector version 4. The two alliance views show the bumpers at their own height; they are used for names and places, but scoring attempts are not counted |
 | Field camera under a large bar, alliance views below it | UNH | Blue on the left, detector version 4. The two alliance views show the bumpers at their own height; they are used for names and places, but scoring attempts are not counted |
 | Field camera with a small bar, set 32 rows lower than Houston's | Hartford | Blue on the left, detector version 4. The alliance views begin lower too and show the bumpers at their own height; they are used for names and places, but scoring attempts are not counted |
 | Alliance views above the field | Chesapeake | The same two cameras as in Ontario, cut to their upper part. They are put back where Ontario has them |
-| One field camera under a tall score bar | Cabarrus, UNC Asheville, Mid-Atlantic, Indiana, Apollo, Ferris State, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Midland, Monterrey, SunDome and four Michigan divisions | No alliance views are used, so no scoring attempts are counted. Some show the field in fewer rows |
+| One field camera under a tall score bar | Cabarrus, UNC Asheville, Mid-Atlantic, Indiana, Apollo, Ferris State, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Midland, Monterrey, SunDome, Lake City, Lafayette, Chelsea, Bethesda, Sammamish, Mount Olive, Berrien Springs, Belleville, Granite State and four Michigan divisions | No alliance views are used, so no scoring attempts are counted. Some show the field in fewer rows |
 
 Videos with none of these layouts or without a score bar are set aside. A video of 1280 x 720 is enlarged as it is opened, and a picture
 woven from two moments (interlaced) is taken apart, so every later stage sees the same kind of frame.
@@ -358,7 +358,7 @@ The match page's 3D field ([explainer](https://claude.ai/artifact/AghFgbcMYTcJBc
 [`experiments/replay3d/`](../experiments/replay3d/) and copied unchanged into `dashboard/js/replay3d/` by
 `python3 dashboard/copy_replay3d.py`. It takes no new measurements: it is built in the browser from the same
 `frames.json` and `meta.json` the page already loads (converted by `sitedata.js`), plus one season file of robot
-types (`team_types.json`, tall or low, inferred from trench passes; all 2,166 teams on 28 Dec 2026). 67 teams
+types (`team_types.json`, tall or low, inferred from trench passes; all 2,334 teams on 29 Dec 2026). 67 teams
 are drawn from a description of their robot. Since 22 Dec 2026 others get one of six generic robots, by a kind of scoring
 mechanism that a Claude agent read from match video ([`experiments/robot_types/`](../experiments/robot_types/)); no person confirmed
 those readings, and uncertain robots stay plain. On 25 Dec 2026 the look was redone with the colours our Blender
@@ -459,11 +459,11 @@ As of 28 Dec 2026:
 
 - **What is on the site,** which version made each event, the shares of confirmed names and unseen time, flagged matches,
   absent robots and missing matches: the generated table in the [status page](status.md). It is the only
-  place that keeps them. On 28 Dec 2026 it was 6,658 matches of 76 events with 2,166 teams.
+  place that keeps them. On 29 Dec 2026 it was 7,462 matches of 86 events with 2,334 teams.
 - **One set of methods, then small steps:** all 2,037 matches of 23 events were computed again on 23 Dec 2026
-  ([how and what it cost](vast-rematch.md#time-and-cost)). Only hand entries and checked camera fits were kept. Fifty-three events and 27 more matches from Durham and Humber
+  ([how and what it cost](vast-rematch.md#time-and-cost)). Only hand entries and checked camera fits were kept. Sixty-three events and 27 more matches from Durham and Humber
   were added by 28 Dec. Methods went on changing, and a match keeps the version that made it: the first events were read whole with the large number reader, later
-  ones with the short reading, and DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood with the small one. Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH, Hartford, Minnesota 10,000 Lakes, St. Louis, Ferris State, Midwest, Orlando, Oklahoma, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa, Western NE, Midland, Monterrey, URI, SunDome, Minnesota Bluff Country and Ankara were read by the look-and-read network of 27 Dec.
+  ones with the short reading, and DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood with the small one. Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH, Hartford, Minnesota 10,000 Lakes, St. Louis, Ferris State, Midwest, Orlando, Oklahoma, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa, Western NE, Midland, Monterrey, URI, SunDome, Minnesota Bluff Country, Lake City, Lafayette, Chelsea, Central Illinois, Bethesda, Sammamish, Mount Olive, Berrien Springs, Belleville, Granite State and Ankara were read by the look-and-read network of 27 Dec.
 - **Archimedes was made again** on 26 Dec 2026, with a better camera model and a narrower mask for the score bar: 7% more scoring attempts, and fuel per team nearer to the
   official ratings. The other Houston divisions are to follow, so until then they are not all made the same way.
 - **Named twice:** the first 12 matches of an event, and nearly every match in which a team had no photo yet, were named again with the photos of
@@ -502,7 +502,7 @@ As of 28 Dec 2026:
   camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high there, often by 2 to 3 each; the site says so on those matches.
 - **Two new limits in the fuel split** (28 Dec 2026, [pipeline.md](pipeline.md)): no robot gets more than its 8 starting fuel until it could first have picked up more (657 of 8,814 robot
   results change), and the human player gets only what their throws explain (8.67% to 8.31% of the fuel on 1,749 matches). On simulated matches the average error does not really change.
-  Events that were on the site before keep the old split until they are processed again.
+  The ten events added on 29 Dec 2026 have both limits; those that were on the site before keep the old split until they are processed again.
 - **Side cameras in Houston and at three California events:** they were read with a picture centre that had been measured at another event. Places seen by a side camera
   alone (2 to 3% of robot time in Houston, under 2% in California) are typically 0.3 to 2 ft further off than they need be. Houston is to be made again.
 - **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
