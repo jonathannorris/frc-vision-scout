@@ -44,6 +44,8 @@ Model (per alliance a; frames f; all launches are rows of launches.csv with targ
   every frame robots + HP + unattributed == counter exactly, and every period sums exactly too.
   Period of a ball: its expected launch frame c - E[tau | j, c] (unattributed: c - median lag); periods are auto
   (match start .. teleop start, incl. the disabled transition, like the official auto fuel), shift 1..6, post.
+  Before the first possible supply each robot can score at most eight fuel across all periods. Excess
+  goes to partners explaining the same counter increase in that period, otherwise to unattributed.
   beta_j ('eff=robot'): maximum a-posteriori Poisson mixture fit on the counter (EM), on frames where the hub
   counts, with launches whose balls could not be counted removed, and a prior pulling beta_j toward the
   alliance's counted/detected ratio with the weight of BETA_PRIOR launches (stabilises sources with few
@@ -165,45 +167,101 @@ RANGE_REACH_M = 5.5      # m: a robot this close to its own hub could have launc
 
 # ============================================================================ inputs
 START_FUEL = 8             # G303-I
-STILL_M = 1.5              # distance in robot_summary, also guard against a jump to a different robot
+STILL_M = 1.5            # autonomous distance and spread
+ACCEL_MPS2 = 16.0         # assumed upper bound for travel while unseen
 SUPPLY_M = 1.2             # bumper and intake plus position error, from the edge of a supply
 
 
-def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame, ev: dict) -> set[str]:
-    """Slots seen staying away from fresh fuel through auto. A held position is not a sighting."""
+def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame, ev: dict,
+                 gaps=(), identities=None, auto_until=None) -> dict[str, int]:
+    """Slot -> first possible resupply in launch frames, or the end of post if none."""
     from . import field as G
+    from ...track_views import BRIDGE_TOL_M, SPEED_CAP
 
-    if not {"distance_auto_m", "detected_frac_auto"} <= set(summary) or "status" not in tr:
-        return set()
-    a, b = ev["match_start"], ev.get("auto_end")
-    if b is None:
-        return set()
-    limited = set()
+    if "status" not in tr or ev.get("match_end") is None:
+        return {}
+    a, b = ev["match_start"], ev["match_end"]
+    stop = min([b] + [g["frame"] for g in gaps])
+    limits = {}
+    passes = launches[(launches.target == "pass") & (launches.launch_frame >= a)]
+    seen = tr[(tr.frame >= a) & (tr.frame < stop) & (tr.status == "detected")].sort_values("frame")
     for r in summary.itertuples():
-        if not (r.distance_auto_m < STILL_M and r.detected_frac_auto >= 0.8):
-            continue
         s = r.slot
-        t = tr[(tr.slot == s) & (tr.frame >= a) & (tr.frame < b) & (tr.status == "detected")].sort_values("frame")
-        if len(t) < 0.8 * max(b - a, SS.AUTO_S * cfg.FPS) or np.diff(np.r_[a - 1, t.frame, b]).max() - 1 > 4 * cfg.FPS:
+        name = (identities or {}).get(s, {})
+        if (name.get("doubtful") or name.get("absent") or name.get("conflicting_read_votes") or
+                name.get("method") in ("fill", "unassigned") or getattr(r, "doubtful", False)):
             continue
-        x, y = t.x_m.to_numpy(), t.y_m.to_numpy()
-        if not np.isfinite(x + y).all() or np.hypot(np.ptp(x), np.ptp(y)) >= STILL_M:
+        t = seen[seen.slot == s]
+        if t.empty:
             continue
+        if "team" in t:
+            team = t.team.iloc[0]
+            if not t.team.eq(team).all() or getattr(r, "team", team) != team or name.get("team", team) != team:
+                continue
+        f, x, y = t.frame.to_numpy(), t.x_m.to_numpy(), t.y_m.to_numpy()
         # Both alliances in the blue frame, with the outpost at low y.
         if s.startswith("R"):
             x, y = G.FIELD_LENGTH - x, G.FIELD_WIDTH - y
-        if (x >= G.CENTER_X - G.NEUTRAL_HALF - SUPPLY_M).any():
-            continue
         depot = np.hypot(np.maximum(0, x - G.DEPOT_D), np.maximum(0, abs(y - G.DEPOT_BLUE_Y) - G.DEPOT_W / 2))
         chute = np.hypot(x, np.maximum(0, abs(y - G.OUTPOST_BLUE_Y) - G.OUTPOST_OPEN_W / 2))
-        if min(depot.min(), chute.min()) <= SUPPLY_M:
-            continue
-        passes = launches[(launches.target == "pass") & launches.slot.isin(set(AL_SLOTS[alliance_of(s)]) - {s}) &
-                          (launches.launch_frame >= a) & (launches.launch_frame < b)]
-        if any(np.hypot(t.x_m - p.land_x, t.y_m - p.land_y).min() <= SUPPLY_M for p in passes.itertuples()):
-            continue
-        limited.add(s)
-    return limited
+        neutral = G.CENTER_X - G.NEUTRAL_HALF - x - SUPPLY_M
+        d = np.minimum(depot, chute) - SUPPLY_M
+        # Keep the short, well-observed autonomous rule through its scoring period.
+        b_auto = ev.get("auto_end") or a
+        n = f.searchsorted(b_auto)
+        floor = a
+        if (stop > b_auto and getattr(r, "distance_auto_m", np.inf) < STILL_M and
+                getattr(r, "detected_frac_auto", 0.) >= 0.8 and n >= 0.8 * max(b_auto - a, SS.AUTO_S * cfg.FPS) and
+                np.diff(np.r_[a - 1, f[:n], b_auto]).max() - 1 <= 4 * cfg.FPS and
+                np.hypot(np.ptp(x[:n]), np.ptp(y[:n])) < STILL_M and np.minimum(d[:n], neutral[:n]).min() > 0):
+            floor = auto_until or ev.get("teleop_start") or b_auto
+        prior = d.copy()  # distance at each sighting to supplies available at the preceding sighting
+        end = stop
+        feed = stop
+        # A pass may still be there when the robot arrives. Earlier visits do not count.
+        partners = set(AL_SLOTS[alliance_of(s)]) - {s}
+        for p in passes[passes.slot.isin(partners)].itertuples():
+            land = p.end_frame + round(getattr(p, "extrap_s", 0.) * cfg.FPS)
+            j = f.searchsorted(land)
+            if j < len(f):
+                dist = np.hypot(t.x_m.to_numpy()[j:] - p.land_x, t.y_m.to_numpy()[j:] - p.land_y) - SUPPLY_M
+                if floor > a:
+                    feed = min(feed, f[j:][dist <= 0].min(initial=stop))
+                d[j:] = np.minimum(d[j:], dist)
+                prior[j + 1:] = np.minimum(prior[j + 1:], dist[1:])
+                if f[j] > land and dist[0] <= SPEED_CAP * (f[j] - land) / cfg.FPS:
+                    feed = min(feed, land)
+        # A missing stretch may hide a trip to a supply and back.
+        dt = np.diff(f) / cfg.FPS
+        step = np.hypot(np.diff(x), np.diff(y))
+        jump = step > SPEED_CAP * dt + BRIDGE_TOL_M
+        # To drive around the hub the centre must also clear its side by about half a bumper.
+        side = np.maximum(0, G.HUB_SIZE / 2 + 0.4 - abs(y - G.CENTER_Y))
+        around = np.hypot(np.maximum(0, neutral), side)
+        if f[0] > a:
+            # Held positions before the first sighting cannot tell us the start. Use the sighting
+            # for both ends of the shortest trip: start at rest, reverse at the supply, return at speed.
+            leg = max(0., min(prior[0], around[0]))
+
+            def from_rest(m):
+                ramp = min(np.sqrt(2 * m / ACCEL_MPS2), SPEED_CAP / ACCEL_MPS2)
+                return ramp + (m - ACCEL_MPS2 * ramp ** 2 / 2) / SPEED_CAP
+
+            if 2 * from_rest(leg / 2) + from_rest(leg) <= (f[0] - a) / cfg.FPS:
+                end = a
+        trip = np.minimum(d, around)[:-1] + np.minimum(prior, around)[1:]
+        # At 16 m/s² a hidden path can deviate from its chord by at most a * dt² / 8.
+        reach = np.minimum(SPEED_CAP * dt, step + 2 * ACCEL_MPS2 * dt ** 2 / 8)
+        hidden = (np.diff(f) > 1) & (trip <= reach)
+        access = np.minimum(d, neutral)
+        end = min(end, f[(access <= 0) | ~np.isfinite(access)].min(initial=stop),
+                  (f[:-1][jump | hidden] + 1).min(initial=stop))
+        if f[-1] < stop - 1:
+            end = min(end, f[-1] + 1)
+        end = min(feed, max(end, floor))
+        if end > a:
+            limits[s] = int(end) if end < b else 10 ** 9  # include delayed scoring after the buzzer
+    return limits
 
 
 @dataclass
@@ -401,8 +459,10 @@ def load_inputs(match_id: str) -> Inputs:
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps, found=found))
     summary = od / "robot_summary.csv"
-    if summary.exists() and ev.get("auto_end") is not None and not any(g["frame"] <= ev["auto_end"] for g in gaps):
-        inp.extra["start_limits"] = start_limits(tr, pd.read_csv(summary), L, ev)
+    if summary.exists():
+        path = od / "identities.json"
+        identities = json.loads(path.read_text()) if path.exists() else {}
+        inp.extra["start_limits"] = start_limits(tr, pd.read_csv(summary), L, ev, gaps, identities, inp.periods[0][2])
     if gaps:
         inp.extra.update(over=over, gaps=gaps)
     inp.extra["human_streams"] = _human_streams(inp)
@@ -829,9 +889,8 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
         if al in (thrown := inp.extra.get("throws_seen", {})):
             rows, inc_int = _thrown(inp, S, thrown[al], K, rows, inc_int, CG.over(inp, al))
         _limit_throws(inp, al, C, K, rows, inc_int)
-        if inp.extra.get("start_limits", set()).intersection(S):
-            auto = cells[al][:, 0] if al in cells else CG.explained(conv_k, E * (inp.frames < inp.periods[0][2]), K, CG.over(inp, al))
-            _limit_auto(inp, al, rows, inc_int, auto)
+        if inp.extra.get("start_limits"):
+            _limit_start(inp, al, rows, inc_int, E, K, cells.get(al))
         balls[al] = pd.DataFrame(rows, columns=["c", "src", "launch_est", "p", "p_max"])
         cum[al] = np.cumsum(inc_int, axis=1)
         assert (cum[al].sum(0) == np.cumsum(y)).all()
@@ -926,26 +985,31 @@ def _limit_throws(inp: Inputs, al: str, C: pd.DataFrame, K: np.ndarray, rows: li
         rows[k] = (c, "unattributed", launch, 1., 1.)
 
 
-def _limit_auto(inp: Inputs, al: str, rows: list, inc: np.ndarray, weights: np.ndarray) -> None:
-    """Keep the original split outside the excess, including the human player and later periods.
-    Share the excess by the same cumulative deficit rule, using only partners explaining this increase."""
+def _limit_start(inp: Inputs, al: str, rows: list, inc: np.ndarray, E, K, cells) -> None:
+    """Reserve the original split first, then share only excess among partners explaining that period."""
     slots = AL_SLOTS[al]
-    end = inp.periods[0][2]
-    room = {s: START_FUEL for s in slots if s in inp.extra["start_limits"]}
+    ends = inp.extra["start_limits"]
+    room = {s: START_FUEL for s in slots if s in ends}
     excess = []
     for k, (_, s, launch, *_) in enumerate(rows):
-        if s in room and launch < end:
+        if s in room and launch < ends[s]:
             if room[s]:
                 room[s] -= 1
             else:
                 excess.append(k)
     due = np.zeros(3)
+    weights = {}
     for k in excess:
         c, s, launch, _, _ = rows[k]
         i = c - inp.f0
-        w = weights[:3, i].copy()
+        q = next(j for j, (_, _, b) in enumerate(inp.periods) if launch < b)
+        if cells is None and q not in weights:
+            _, a, b = inp.periods[q]
+            keep = (inp.frames >= a) & (inp.frames < b)
+            weights[q] = CG.explained(conv_k, E * keep, K, CG.over(inp, al))
+        w = (cells[:3, q, i] if cells is not None else weights[q][:3, i]).copy()
         for partner, left in room.items():
-            if not left:
+            if not left and launch < ends[partner]:
                 w[slots.index(partner)] = 0
         inc[slots.index(s), i] -= 1
         if w.sum() <= 1e-12:
@@ -956,7 +1020,7 @@ def _limit_auto(inp: Inputs, al: str, rows: list, inc: np.ndarray, weights: np.n
         due += p
         j = int(np.argmax(np.where(w > 0, due, -np.inf)))
         due[j] -= 1
-        if slots[j] in room:
+        if slots[j] in room and launch < ends[slots[j]]:
             room[slots[j]] -= 1
         inc[j, i] += 1
         rows[k] = (c, slots[j], launch, float(p[j]), float(p.max()))
@@ -1119,12 +1183,10 @@ def range_bounds(inp: Inputs, est: Result, odds: float = RANGE_ODDS, unseen: flo
             lo[j] = y * np.divide(a, dl, out=np.zeros(inp.n), where=dl > 1e-12)
             ok = W[j] > 1e-12
             lag[j, ok] = Wt[j, ok] / W[j, ok]
-            if AL_SLOTS[al][j] in inp.extra.get("start_limits", ()):
-                # Only the autonomous part of the running and whole-match range uses up starting fuel.
-                auto = np.rint(inp.frames - lag[j]) < inp.periods[0][2]
-                if al in est.cells:
-                    auto &= ~est.cells[al][j, 1:].any(axis=0)
-                hi[j, auto] = np.diff(np.minimum(START_FUEL, np.cumsum(hi[j, auto])), prepend=0.)
+            end = inp.extra.get("start_limits", {}).get(AL_SLOTS[al][j])
+            if end is not None:
+                early = np.rint(inp.frames - lag[j]) < end
+                hi[j, early] = np.diff(np.minimum(START_FUEL, np.cumsum(hi[j, early])), prepend=0.)
                 lo[j] = np.minimum(lo[j], hi[j])
         out[al] = dict(lo=lo, hi=hi, lag=lag, seen=seen, reach=reach)
     return out
@@ -1348,15 +1410,19 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)), caps[src][pn][1] if src in caps else tot_al)
                 rlo, rhi = shared.get((src, pn), (rlo, rhi))
                 rlo, rhi = LOST.widen(e, rlo, rhi, lost.get((src, pn)), tot_al)      # attempts while the tracker had lost it: maybe a partner's
-                limited = pn == "auto" and src in inp.extra.get("start_limits", ())
-                if limited:
-                    rlo, rhi = min(rlo, START_FUEL), min(rhi, START_FUEL)
+                end = inp.extra.get("start_limits", {}).get(src, a)
+                if a < end:
+                    # Earlier periods have already spent part of the eight. A period may straddle resupply.
+                    spent = int(((Best.src == src) & (Best.launch_est < a)).sum()) if pn != "total" else 0
+                    later = int(((Best.launch_est >= end) & (Best.launch_est < b)).sum()) if end < b else 0
+                    rhi = max(e, min(rhi, START_FUEL - spent + later))
+                    rlo = min(rlo, rhi)
                 # the grade and its reason follow the published range (GRADE_METHOD); lo, hi (the spread over the
                 # named alternative assumptions) only say whether any assumption credits this robot at all
                 g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
                                     coast, split, src in inp.lowprec, counted=tot_al, seen=e + hi > 0)
-                if limited:
-                    why += f". At most {START_FUEL} starting fuel, with no movement to a supply or observed feed"
+                if b <= end:
+                    why += f". At most {START_FUEL} starting fuel across all periods before possible resupply"
                 if (n := int(round(lost.get((src, pn), (0, 0))[0]))) >= LOST_SAID:
                     g = "B" if g == "A" else g
                     why += f"; {n} of its balls were scored while the tracker had lost it and may be a partner's"
@@ -1431,10 +1497,11 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
             lo, hi = running.get(s, (lo, hi))
             if al in lost:
                 lo, hi = LOST.widen(e, lo, hi, tuple(np.cumsum(x[j]) for x in lost[al]), np.cumsum(inp.inc[al]))
-            if s in inp.extra.get("start_limits", ()):
-                auto = inp.frames < inp.periods[0][2]
-                hi[auto] = np.minimum(hi[auto], START_FUEL)
-                lo[auto] = np.minimum(lo[auto], hi[auto])
+            end = inp.extra.get("start_limits", {}).get(s)
+            if end is not None:
+                later = np.cumsum(np.where(inp.frames < end, 0, inp.inc[al]))
+                hi = np.minimum(hi, START_FUEL + later)
+                lo = np.minimum(lo, hi)
             out.append(pd.DataFrame(dict(frame=inp.frames, slot=s, fuel_est=e, fuel_low=lo, fuel_high=hi)))
         un = est.cum[al][len(S)]
         rob = est.cum[al][:3].sum(0)
@@ -1490,6 +1557,9 @@ def teleop_range(inp: Inputs, rf: pd.DataFrame, s: str, caps: dict | None = None
         top = FV.teleop_high(inp.extra["views"], s, inp.periods, {n: c[0] for n, c in caps[s].items()})
         hi = max(e, min(hi, caps[s]["total"][1], top))
     lo, hi = LOST.widen(e, lo, hi, x.loc["total", "_lost_teleop"], int(te.alliance_counted.sum()))
+    if inp.extra.get("start_limits", {}).get(s, 0) >= inp.events["match_end"]:
+        hi = min(hi, START_FUEL - int(x.loc["auto", "fuel_est"]))
+        lo = min(lo, hi)
     return e, lo, hi
 
 
@@ -1656,6 +1726,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                                  "tail frames before c (tail = longest delay of a counter increase after an arrow "
                                  "turned off and before it is on again, measured on this match); the bar stops at match end + BAR_SLACK"),
         low_precision_slots=inp.lowprec, start_fuel_limited=sorted(inp.extra.get("start_limits", ())),
+        start_fuel_until={s: min(end, inp.events["match_end"]) for s, end in inp.extra.get("start_limits", {}).items()},
         kernel=dict(fit=kinfo["fit"], median_lag_frames=med_lag, checks=checks),
         efficiency=dict(cv=cv),
         estimate_config=est.label(),
@@ -1868,6 +1939,8 @@ def to_video_frames(fm, rf: pd.DataFrame, tl: pd.DataFrame, atl: pd.DataFrame, r
 
     tl, atl = timeline(tl, "slot"), timeline(atl, "alliance")
     rep = dict(rep)
+    if "start_fuel_until" in rep:
+        rep["start_fuel_until"] = {s: int(fm.to_v(f)) for s, f in rep["start_fuel_until"].items()}
     rep["frames_match_time"] = rep.get("frames")
     rep["frames"] = [int(fm.to_v(f)) for f in rep["frames"]]
     for al, u in (rep.get("unattributed") or {}).items():
