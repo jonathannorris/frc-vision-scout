@@ -195,5 +195,5 @@ test("an event that is still in the queue has a markdown page; one that is on th
   const r = await site((k) => files[k] && JSON.stringify(files[k])).ask("/event/2026bb"), md = await r.text(); assert.equal(r.status, 200); // through the Worker, which has to serve both files
   for (const want of ["| Qual 1 | 1, 2, 3 | 4, 5, 6 | 5–4 | Red |", "/data/tba/2026bb.json", `${SITE}/queue`]) assert.ok(md.includes(want), want);
   assert.match(await ask("/event/2026aa"), /# Aa Regional/); assert.equal(await ask("/event/2026zz"), null);
-  assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); assert.match(await ask("/events"), /1 more event/);
+  assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); const all = await ask("/events"); assert.match(all, /1 more event/); assert.match(all, /\[Bb\]\([^)]*\/event\/2026bb\) \| [^|]+ \| Not processed yet \| – \|/);
 });

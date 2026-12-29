@@ -14,7 +14,7 @@ import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
 import { ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
-import { about, infoOf, isAside, isInLine, isWorking, readQueue, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
+import { about, infoOf, isAside, isInLine, isWorking, lineOf, readQueue, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
 
 export const MD_PREFIX = "/_md";
 const EVENT = /^\d{4}[a-z0-9]{2,12}$/, MATCH = /^(\d{4}[a-z0-9]{2,12})_[a-z0-9]+$/, TEAM = /^[1-9]\d{0,4}$/;
@@ -130,7 +130,7 @@ async function events(x) {
   if (!s) return page("# Events", "Season numbers are not available at the moment.", list(Object.keys(info).map((k) => `[${t(eventLine(k, info[k]).name)}](${x.site}/event/${k})`)));
   const lines = linesOf(seasonEvents(s), info), all = seasonAll(s), soon = await soonOf(x);
   return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(all.teams)} teams.`, soon.length > 0 && `${plural(soon.length, "more event")} of the season are not processed yet: ${x.site}/queue`,
-    groupLines(lines, "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", int(e.n), int(e.teams)]))]));
+    groupLines([...lines, ...soon.map(lineOf)], "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", ...(e.queued ? ["Not processed yet", "–"] : [int(e.n), int(e.teams)])]))]));
 }
 
 async function event(x, ek) {

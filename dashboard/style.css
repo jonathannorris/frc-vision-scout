@@ -1256,7 +1256,6 @@ body[data-view="teamlist"] .search { display: none; }
 .qp + .qp, .qp .ec-more { margin-top: 12px; }
 @media (min-width: 701px) { .qp-work { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; } }
 .evs-top a { color: var(--focus); }
-.evs-segs { display: flex; flex-wrap: wrap; gap: 10px; } #evsShow button:disabled { opacity: 0.5; }
 #evsList .soon { grid-template-columns: minmax(0, 1fr) auto 46px 25px; } #evsList .soon b { font-weight: 400; color: var(--text-2); } #evsList .q { font-size: 12.5px; text-align: right; line-height: 1.2; } #evsList.week .soon { grid-template-columns: minmax(0, 1fr) auto 72px 25px; }
 @media (max-width: 700px) { #evsList .soon { grid-template-columns: minmax(0, 1fr) auto 44px 24px; } #evsList.week .soon { grid-template-columns: minmax(0, 1fr) auto 70px 24px; } }
 /* the page of an event that is not processed yet (js/soonpage.js) */

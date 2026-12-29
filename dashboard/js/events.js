@@ -1,5 +1,5 @@
 // The Events page (/events): an index of every event, one short line each, in columns by district or by week of the season.
-// The events that are not processed yet (queue.js) come in with "All": /events?show=all. Without a queue there is no such choice.
+// The events that are not processed yet (queue.js) are in it too and say only that; where each one stands is on the Queue page.
 // Made for a full season (about 200 events). Reads index.json, the TBA event files and season.json, all loaded already or
 // by home.js.
 import { esc } from "./data.js";
@@ -7,8 +7,7 @@ import { TBA } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
 import { loadSeason, officialCount, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { isWorking, lineOf, stageWords } from "./queue.js";
-import { setAddress } from "./route.js";
+import { lineOf } from "./queue.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -42,7 +41,10 @@ export class EventsView {
 
   async show() {
     const index = this.app.index, body = $("eventsBody");
-    let season;
+    // asked for before the season's numbers, which are the larger file, so that the list is nearly always drawn once. Never waited for
+    let season, drawn = null;
+    this.soon = [];
+    this.app.waiting().then((soon) => { this.soon = soon.map(lineOf); if (drawn && soon.length) drawn(); });
     try { season = await loadSeason(index); } catch (e) {
       body.innerHTML = `<p class="error">Season numbers not available (${esc(e.message)}). Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
       return;
@@ -56,31 +58,20 @@ export class EventsView {
     body.innerHTML = `
       <div class="evs-top">
         <p>${int(tracked.size)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(this.lines.length, "event")}, with ${int(all.teams)} teams. <a href="/queue">Which events come next?</a></p>
-        <div class="evs-segs"><div class="seg" id="evsShow" role="group" aria-label="Which events">
-          <button type="button" data-show="site">On the site</button><button type="button" data-show="all" disabled>All events</button></div>
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
-          <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div></div>
+          <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div>
       </div>
       <div id="evsList"></div>
       ${missing || gone ? `<p class="note diff">The numbers below cover ${plural(inSeason.size, "match", "matches")}; the match list has ${int(tracked.size)}. They match again after the next export.</p>` : ""}
       ${seasonFigures(all)}`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem("eventsBy", this.by); } catch { /* no storage */ } this.list(); };
-    this.soon = []; this.all = new URLSearchParams(location.search).get("show") === "all";
-    $("evsShow").onclick = (e) => { const b = e.target.closest("[data-show]"); if (!b) return; this.all = b.dataset.show === "all"; setAddress(this.all ? "/events?show=all" : "/events"); this.list(); };
     this.list();
-    const box = $("evsShow"); // the page as it stands now: the queue may come when the visitor has left
-    this.app.waiting().then((soon) => {
-      if (!box.isConnected) return;
-      if (!soon.length) { box.remove(); this.all = false; return; }
-      this.soon = soon.map(lineOf);
-      const b = box.querySelector("[data-show=all]"); b.disabled = false; b.textContent = `All ${int(this.lines.length + soon.length)}`;
-      if (this.all) this.list();
-    });
+    const box = $("evsList"); // the page as it stands now: the queue may come when the visitor has left
+    drawn = () => { if (box.isConnected) this.list(); };
   }
 
   list() {
-    const lines = this.all ? [...this.lines, ...this.soon] : this.lines;
-    for (const b of document.querySelectorAll("#evsShow [data-show]")) { const on = (b.dataset.show === "all") === this.all; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    const lines = [...this.lines, ...this.soon];
     for (const b of document.querySelectorAll("#evsBy [data-by]")) { b.classList.toggle("on", b.dataset.by === this.by); b.setAttribute("aria-pressed", String(b.dataset.by === this.by)); }
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     // a full season is a long scroll on a phone: there the first group is open, and the others open at a tap
@@ -101,7 +92,7 @@ export class EventsView {
 
   line(l, scale) {
     const mid = this.by === "week" ? (isHouston(l) ? "" : l.district) : whenOf(l);
-    if (l.queued) return `<li><a class="soon" href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span class="q">${isWorking(l.queued) ? "Being worked on" : stageWords(l.queued)}</span><span class="mid">${esc(mid)}</span></a></li>`;
+    if (l.queued) return `<li><a class="soon" href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span class="q">Not processed yet</span><span class="mid">${esc(mid)}</span></a></li>`;
     return `<li><a href="/event/${encodeURIComponent(l.key)}"${l.official ? ` title="${int(l.n)} of ${int(l.official)} matches tracked"` : ""}><b>${esc(l.name)}</b>${spark(l.bars, scale)}<span class="mid">${esc(mid)}</span><span class="n">${int(l.n)}</span></a></li>`;
   }
 }
