@@ -112,3 +112,63 @@ def test_the_event_check_names_the_match(tmp_path):
     w = {"camera_check": {"walls": {"walls_to_look_at": {"blue": "no tag read"}}}, "reused_from": "2026x_qm1"}
     (tmp_path / "calibration.json").write_text(json.dumps(w))
     assert check_event.walls(tmp_path) == ["look camera fit of 2026x_qm1 not proven at the blue wall: no tag read"]
+
+
+def elsewhere_case():
+    """Tag 31 hangs 30 cm out of its place; everything else was read where it is."""
+    cam = camera()
+    pts = landmarks(cam, (15, 16, 29, 30, 32, 18, 27, 17, 5, 8, 6), ("c",))
+    pts += [dict(key="blue_upright_far_bottom", uv=cam.project(G.landmark_xyz("blue_upright_far_bottom")[None])[0].tolist())]
+    pts += [dict(key="tag31_c", uv=cam.project(G.tag_corners(31)["c"][None] + [0.0, 0.6, 0.0])[0].tolist())]
+    return cam, pts, dict(event="2026aa", tags={"31": "hangs one place farther out"})
+
+
+def test_a_named_tag_is_left_out_where_the_rest_proves_the_fit():
+    cam, pts, named = elsewhere_case()
+    assert F.check_walls(cam, pts)[0]                                                    # not named: refused
+    problems, num = F.check_walls(cam, pts, elsewhere=named, event="2026aa")
+    assert problems == [] and 31 not in num["tags"]
+    got = num["tags_elsewhere"]
+    assert got["left_out"] and got["event"] == "2026aa" and got["tags"][31]["reason"] == "hangs one place farther out" and got["tags"][31]["px"] > 5
+
+
+@pytest.mark.parametrize("change", ["event", "reason", "foot", "foot off", "hub", "hub off", "wall", "wall off", "all a little"])
+def test_a_named_tag_passes_no_fit_the_rest_does_not_prove(change):
+    cam, pts, named = elsewhere_case()
+    event = "2026bb" if change == "event" else "2026aa"
+    if change == "reason":
+        named["tags"]["31"] = " "
+    key = {"foot": "blue_upright", "hub": "tag18_", "wall": "tag29_"}.get(change.split()[0])
+    if key and change.endswith("off"):
+        next(p for p in pts if p["key"].startswith(key))["uv"][0] += 8.0
+    elif key:
+        pts = [p for p in pts if not p["key"].startswith(key) and not (change == "wall" and p["key"].startswith("tag30_"))]
+    if change == "all a little":                                                         # each within the limit, the named tag not far from them
+        next(p for p in pts if p["key"] == "tag30_c")["uv"][0] += 3.9
+        next(p for p in pts if p["key"] == "tag31_c")["uv"] = (cam.project(G.tag_corners(31)["c"][None])[0] + [9.0, 0.0]).tolist()
+    problems, num = F.check_walls(cam, pts, elsewhere=named, event=event)
+    assert any("does not prove the fit" in p for p in problems) and not num["tags_elsewhere"]["left_out"]
+    assert 31 in num["tags"]                                                             # and the tag is judged as ever
+    pinned = F.check_walls(cam, pts, elsewhere=named, event=event, pinned=True)[0]
+    assert (not pinned) == (change in ("foot", "wall"))                                  # one point fewer at the wall, only in a pinned fit
+
+
+def test_a_lens_wrong_at_the_edge_does_not_pass_by_naming_its_tags():
+    _, pts, _ = elsewhere_case()
+    named = dict(event="2026aa", tags={t: "hangs elsewhere" for t in (29, 30, 31, 32)})
+    assert F.check_walls(camera(k=(0.35, 0.2, 0.0)), pts, elsewhere=named, event="2026aa")[0]
+
+
+def test_tags_that_hang_elsewhere_are_named_once_for_an_event(tmp_path, monkeypatch):
+    import json
+
+    from frc_vision_scout import field_landmarks as FL
+
+    monkeypatch.setattr(FL, "out_dir", lambda m: tmp_path / m)
+    for m in ("a", "b", "c"):
+        (tmp_path / m).mkdir()
+    named = {"event": "2026aa", "tags": {"31": "hangs one place farther out"}}
+    (tmp_path / "a/landmark_picks.json").write_text(json.dumps({"points": [], "wall_tags_elsewhere": named}))
+    (tmp_path / "b/landmarks.json").write_text(json.dumps({"wall_tags_elsewhere": named}))
+    assert FL.tags_elsewhere("a") == FL.tags_elsewhere("c", "b") == named                # its own; pinned to b
+    assert FL.tags_elsewhere("c") is None and FL.tags_elsewhere("c", "a") is None

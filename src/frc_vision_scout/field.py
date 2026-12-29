@@ -707,17 +707,24 @@ COMPOSITE_LIMITS = dict(abs_log_aspect=0.06)
 # here, used in the fit or not: by what the miss means on the floor at the foot of that wall.
 WALL_MISS_MAX_IN = 6.0      # refused above this ...
 WALL_MISS_LOOK_IN = 4.0     # ... and named for a look above this
+# At a few events a wall tag hangs in another place than the rules say. The fit is then right and the tag is off, which
+# looks the same as a wrong fit; so such a tag is named with its reason (landmark_picks.json "wall_tags_elsewhere"), and
+# is left out only where the rest of the picture proves the fit (_elsewhere).
+ELSEWHERE_PX = 4.0          # every other tag, and the feet of the tower at that wall, no farther off than this ...
+ELSEWHERE_TAGS = 3          # ... with this many tags off the walls (hubs, trenches) in each half of the field ...
+ELSEWHERE_WALL = 3          # ... and this many points at the same wall: other tags and feet of the tower, at least one of each
+ELSEWHERE_TIMES = 3.0       # a tag that was moved stands out: off by this many times the worst of the other points at its wall
 WALL_TAGS = G.WALL_TAGS         # the season's: {} where the tags on the alliance walls have not been measured, and nothing is judged
 
 
-def wall_tag_points(pts: list[dict]) -> dict[int, tuple[float, float]]:
-    """{tag: (u, v)}: the middle of every alliance wall tag among the point landmarks (rejected and check-only ones too),
+def wall_tag_points(pts: list[dict], wall: bool = True) -> dict[int, tuple[float, float]]:
+    """{tag: (u, v)}: the middle of every alliance wall tag (wall=False: of every other tag) among the point landmarks (rejected and check-only ones too),
     from its four corners or its "_c" landmark: a tag whose corners were read in the wrong order still has the right
     middle; three corners or fewer have none."""
     got: dict[int, dict] = {}
     for p in pts:
         tag, _, corner = str(p.get("key", "")).removeprefix("tag").partition("_")
-        if tag.isdigit() and any(int(tag) in v for v in WALL_TAGS.values()) and corner in ("tl", "tr", "br", "bl", "c"):
+        if tag.isdigit() and any(int(tag) in v for v in WALL_TAGS.values()) == wall and corner in ("tl", "tr", "br", "bl", "c"):
             got.setdefault(int(tag), {})[corner] = np.asarray(p["uv"], float).ravel()
     out = {}
     for tag, v in sorted(got.items()):
@@ -738,13 +745,59 @@ def wall_miss(cam: Camera, tag: int, uv) -> tuple[float, float]:
     return round(float(np.hypot(*d)), 1), round(inch, 1) if np.isfinite(inch) else float("inf")
 
 
-def check_walls(cam: Camera, pts: list[dict], picture=None, misread=()) -> tuple[list[str], dict]:
+def _elsewhere(cam: Camera, pts: list[dict], seen: dict, named: dict, event: str | None, pinned: bool) -> tuple[list[str], dict]:
+    """(problems, record) of the wall tags named as hanging in another place: {"event": key, "tags": {tag: reason}}. A name
+    alone passes nothing. The other tags on that wall, the tags on the hubs and trenches in both halves of the field and
+    the feet of the tower at that wall must have been read and lie where the fit puts them. A fit pinned to an approved one
+    of the event has its place and lens from there: one point fewer will do, and the feet may be hidden, but not wrong."""
+    tags = {int(t): str(why).strip() for t, why in (named.get("tags") or {}).items()}
+    faults = []
+    if not event or named.get("event") != event:
+        faults.append(f"named for event {named.get('event')}, not {event}")
+    if no := [t for t, why in tags.items() if not why]:
+        faults.append(f"no reason given for {no}")
+    if no := [t for t in tags if not any(t in v for v in WALL_TAGS.values())]:
+        faults.append(f"{no} are not wall tags")
+    off = {t: float(np.hypot(*(np.asarray(uv) - cam.project(G.tag_corners(t)["c"][None])[0]))) for t, uv in wall_tag_points(pts, wall=False).items()}
+    halves = [[t for t in off if (G.TAGS[t][0] < G.CENTER_X) == left] for left in (True, False)]
+    if min(map(len, halves)) < ELSEWHERE_TAGS:
+        faults.append(f"only {len(halves[0])} and {len(halves[1])} tags off the walls read in the two halves of the field, {ELSEWHERE_TAGS} needed in each")
+    if bad := {t: round(v, 1) for t, v in off.items() if not v <= ELSEWHERE_PX}:
+        faults.append(f"other tags are off too (px): {bad}")
+    feet = {}
+    for side, wall in WALL_TAGS.items():
+        if not set(wall) & set(tags):
+            continue
+        rest = {t: seen[t] for t in wall if t in seen and t not in tags and seen[t][2] == "read"}
+        if bad := {t: (px, inch) for t, (px, inch, _) in rest.items() if px > ELSEWHERE_PX or inch > WALL_MISS_LOOK_IN}:
+            faults.append(f"other tags on the {side} wall are off too (px, in): {bad}")
+        at = {}
+        for p in pts:
+            if p.get("key") in getattr(G, "WALL_FEET", {}).get(side, ()):
+                at[p["key"]] = round(float(np.hypot(*(np.asarray(p["uv"], float).ravel() - cam.project(G.landmark_xyz(p["key"])[None])[0]))), 1)
+        if not rest or not (at or pinned) or len(rest) + len(at) < ELSEWHERE_WALL - pinned:
+            faults.append(f"only {len(rest)} other tags and {len(at)} feet of the tower read at the {side} wall; {ELSEWHERE_WALL - pinned} points needed, "
+                          + ("one of them a tag" if pinned else "one of each at least"))
+        if bad := {k: v for k, v in at.items() if not v <= ELSEWHERE_PX}:
+            faults.append(f"the tower's feet are off (px): {bad}")
+        worst = max([px for px, _, _ in rest.values()] + list(at.values()), default=0.0)
+        if bad := {t: seen[t][0] for t in tags if t in wall and t in seen and seen[t][0] < ELSEWHERE_TIMES * worst}:
+            faults.append(f"named tags do not stand out from the other points at the {side} wall, which are up to {worst} px off (px): {bad}")
+        feet |= at
+    record = dict(event=named.get("event"), left_out=not faults,
+                  tags={t: dict(reason=why, **(dict(px=seen[t][0], floor_in=seen[t][1], how=seen[t][2]) if t in seen else {})) for t, why in tags.items()},
+                  other_tags_px={t: round(v, 1) for t, v in sorted(off.items())}, feet_px=feet)
+    return [f"wall tags {sorted(tags)} are named as hanging elsewhere, but the rest does not prove the fit: {f}" for f in faults], record
+
+
+def check_walls(cam: Camera, pts: list[dict], picture=None, misread=(), elsewhere=None, event=None, pinned=False) -> tuple[list[str], dict]:
     """(problems, numbers) of the alliance walls. The tags hang in pairs, and a pair is judged by the mean of its misses on
     the floor (wall_miss). A problem: a pair, read or found by its plates in `picture` (the field view,
     reference_field.png) near its place, that is more than WALL_MISS_MAX_IN off. numbers["walls_to_look_at"] = {wall: why}
     is not "fine", somebody looks at it: a pair more than WALL_MISS_LOOK_IN off, a tag that should be in the picture where
     nothing was found, or only plates far away, which may be something else. `misread`: tags somebody has looked at and
-    found read wrongly (landmarks.json "wall_tags_misread")."""
+    found read wrongly (landmarks.json "wall_tags_misread"). `elsewhere`: tags that hang in another place at this event,
+    with the reason; left out only when the rest proves the fit, and always in numbers["tags_elsewhere"] (_elsewhere)."""
     from . import wall_plates
 
     misread = {int(t) for t in misread}
@@ -754,6 +807,11 @@ def check_walls(cam: Camera, pts: list[dict], picture=None, misread=()) -> tuple
             seen[t] = (*wall_miss(cam, t, (u, v)), "plate" if radius == wall_plates.RADIUS_PX[0] else "far plate")
     seen |= {t: (*wall_miss(cam, t, uv), "read") for t, uv in wall_tag_points(pts).items()}
     seen = {t: v for t, v in sorted(seen.items()) if t not in misread}
+    named_problems, record = [], None
+    if elsewhere:
+        named_problems, record = _elsewhere(cam, pts, seen, elsewhere, event, pinned)
+        if not named_problems:
+            seen = {t: v for t, v in seen.items() if t not in record["tags"]}
     due = wall_plates.expected(picture, cam) if picture is not None else [t for v in WALL_TAGS.values() for t in v]
     look, bad = {}, []
     for side, tags in WALL_TAGS.items():
@@ -770,9 +828,12 @@ def check_walls(cam: Camera, pts: list[dict], picture=None, misread=()) -> tuple
                 bad.append(" and ".join(f"{t} ({seen[t][0]:.0f} px, {seen[t][1]:.0f} in on the floor)" for t in pair if t in near))
     look = {side: f"the floor at the wall is {w:.1f} in off" if isinstance(w, float) else w for side, w in look.items()}
     num = dict(tags={t: dict(px=px, floor_in=inch, how=how) for t, (px, inch, how) in seen.items()}, walls_to_look_at=look)
-    return [f"alliance wall tags {b} missed by more than {WALL_MISS_MAX_IN:.0f} in: look at the tower feet. If the fit "
+    if record:
+        num["tags_elsewhere"] = record
+    return named_problems + [f"alliance wall tags {b} missed by more than {WALL_MISS_MAX_IN:.0f} in: look at the tower feet. If the fit "
             "puts them beside the feet in the picture, the lens is wrong at the edge; if it puts them on the feet, the tags "
-            "were misread or hang differently (then name them in landmarks.json \"wall_tags_misread\")" for b in bad], num
+            "were misread (then name them in landmarks.json \"wall_tags_misread\") or hang elsewhere at this event (then "
+            "name them with the reason in landmark_picks.json \"wall_tags_elsewhere\")" for b in bad], num
 
 
 def composite_camera_limits(match_id: str) -> dict | None:
@@ -1394,7 +1455,11 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
     problems, numbers = check_camera(cam, (summ["all"].get("residual_px") or {}).get("rms"), limits)
     if limits:
         numbers["limits_changed"] = limits
-    wall_problems, numbers["walls"] = check_walls(cam, pts_all, ref, meta.get("wall_tags_misread") or ())
+    wall_problems, numbers["walls"] = check_walls(cam, pts_all, ref, meta.get("wall_tags_misread") or (),
+                                                  meta.get("wall_tags_elsewhere"), match_id.split("_")[0], bool(pin))
+    if odd := numbers["walls"].get("tags_elsewhere"):
+        print(f"{match_id}: wall tags named as hanging elsewhere at {odd['event']}, {'left out' if odd['left_out'] else 'NOT left out'}: "
+              + "; ".join(f"{t} ({v['reason']})" for t, v in odd["tags"].items()), flush=True)
     problems = problems + wall_problems
     cal["camera_check"] = dict(problems=problems, **numbers)
     if pin:

@@ -246,6 +246,17 @@ def load_picks(match_id: str) -> list[tuple]:
     return [tuple(x) for x in json.loads(p.read_text()).get("points", [])]
 
 
+def tags_elsewhere(match_id: str, trusted_source: str | None = None) -> dict | None:
+    """Wall tags that hang in another place than the rules say, {"event": key, "tags": {tag: reason}}: from the match's own
+    landmark_picks.json, else from the fit it is pinned to (the tags of an event stay where they hang). What follows from
+    the name is field.check_walls' to decide."""
+    for m, name in ((match_id, "landmark_picks.json"), (trusted_source, "landmarks.json")):
+        p = out_dir(m) / name if m else None
+        if p is not None and p.exists() and (named := json.loads(p.read_text()).get("wall_tags_elsewhere")):
+            return named
+    return None
+
+
 def _occluders(cam):
     """Image polygons of field elements that hide the floor / rails behind them, with their distance to the camera."""
     from . import field_geometry as G
@@ -556,6 +567,8 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
     picks = load_picks(match_id)
     for key, u, v, s, how, *flag in picks:
         points.append(dict(key=key, uv=[u, v], sigma_px=s, how="manual pick: " + how, check_only=bool(flag and flag[0])))
+    if elsewhere := tags_elsewhere(match_id, trusted_source):      # no points for the fit; what was read of them is in tag_detection
+        points = [p for p in points if p["key"].split("_")[0] not in {f"tag{t}" for t in elsewhere["tags"]}]
     fit_pts = [dict(key=p["key"], uv=list(map(float, p["uv"])), xyz=G.landmark_xyz(p["key"]).tolist(),
                     sigma=p["sigma_px"], how=p["how"], check_only=p.get("check_only", False))
                for p in points if not p.get("check_only")]
@@ -674,6 +687,8 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                        (f"; pinned to {pin['source']}" if pin else "; first fit, focal hypotheses"))
     if pin:
         data["pin"] = pin
+    if elsewhere:
+        data["wall_tags_elsewhere"] = elsewhere
     path = od / "landmarks.json"
     path.write_text(json.dumps(data, indent=1, default=float))
     if verbose:
