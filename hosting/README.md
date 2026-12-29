@@ -268,7 +268,7 @@ The event's row and the totals in the docs go on a branch, for the main session 
 - `data/dashboard/statbotics/` holds older answers from statbotics.io. Used only
   for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2 MB a match that is 17.5 GB for 9,130 matches (29 Dec 2026), and 3.8 GB of ZIPs beside them.
+  At about 2 MB a match that is 20.5 GB for 10,722 matches (29 Dec 2026), and 4.6 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
 ## The processing queue
@@ -311,7 +311,7 @@ It uses The Blue Alliance's cached answers and asks only for what is missing. An
 
 ## Cost, alerts and the spend cap
 
-The site's data was 9,130 matches in 21,635 files, 17,475 MB, on 2026-12-29, and about 21.3 GB with the events' ZIPs (the bucket also keeps
+The site's data was 10,722 matches in 24,839 files, 20,481 MB, on 2026-12-29, and about 25.1 GB with the events' ZIPs (the bucket also keeps
 old index copies and some files the site does not list).
 `python3 hosting/site_counts.py` prints today's. At 2.5 MB a match, ZIPs included, the site's own files alone are now over the 10 GB that R2 stores for free. That sets no limit for new events: one adds less than a cent a month. Inside the free allowances are 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-28, with 48 events: a first visit to a match page makes 6 (index, field, that event's results
@@ -347,7 +347,7 @@ at that time.
   - Optional: a firewall rule on `Referer` to keep the block on other sites embedding the data.
 - **Why not now:** the bucket stays private, and the Worker has kept up with the traffic so far.
 - **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
-  The site has about 21,600 data files for 9,130 matches (29 Dec 2026), so a second season would pass that. The bucket and `sync.py`
+  The site has about 24,800 data files for 10,722 matches (29 Dec 2026), so a second season would pass that. The bucket and `sync.py`
   would also stay as they are.
 - **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
   from R2 is compressed at the edge (the match files are large, so this matters).
