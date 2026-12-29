@@ -1416,7 +1416,25 @@ Known limits:
   1.32 attempts a fuel, and by alliance and period attempts and fuel go together at 0.97 (140 pairs). Of 56 periods with 10 fuel or more one has fewer than 0.8 attempts a fuel
   (`2026tuak2_qm3`, blue, autonomous: 2 for 11). Against the same matches without the count the fuel graded C or D falls from 67 to 13% and the fuel with nobody from 8.7 to 1.4%;
   17 of 60 robots change by 15 fuel or more. No person has looked at those robots.
-- Four live events have this screen but were made before the count, so they have no counted attempts: St. Louis (`2026mosl`), Haliç (`2026tuhc`), Ankara (`2026tuak`) and
+- The large score bar at the top of the frame (`large_full_top`) with the field window from row 256 on is counted since 29 Dec 2026 when the field's picture has at least 415 rows
+  (`view_launches.COUNTED_SCREENS`). Each screen gets its row in that table only after a test of its own: ten matches from the fuel step on, once without and once with the count. By
+  alliance and period:
+
+  | Screen (event, matches) | Attempts a fuel | Attempts and fuel go together at | Periods of 10 fuel or more under 0.8 | Fuel graded C or D | Fuel with nobody | Counted |
+  |---|---|---|---|---|---|---|
+  | large bar on top, 415 rows (`2026txcmp1`, 5) | 1.37 | 0.969 | 1 of 47 | 6 to 3% | 1.5 to 1.2% | yes |
+  | large bar on top, 447 rows (`2026vtbur`, 5) | 1.28 | 0.973 | 0 of 42 | 41 to 10% | 0.6 to 0.5% | yes |
+  | large bar on top, 453 rows (`2026txhou`, 10) | 1.48 | 0.967 | 0 of 38 | 32 to 24% | 2.2 to 1.0% | yes |
+  | large bar at the bottom, 540 rows (`2026ncelo`, 5) | 1.48 | 0.950 | 0 of 37 | 89 to 15% | 7.9 to 0.4% | no |
+  | large bar at the bottom, 420 rows under a stone strip (`2026wilax`, 5) | 1.60 | 0.933 | 0 of 40 | 48 to 19% | 0.2 to 1.5% | no |
+
+  Claude looked at eight robots whose fuel changes by 15 or more, four on each kind of screen: the counted split was the right one in all eight. No person has looked at them. The bar at
+  the bottom stays uncounted all the same, because its attempts follow the score bar less closely. Not tested yet: lower pictures (`2026txcmp`, `2026txmca`), other first rows and the
+  small bar on other screens.
+- 25 live events with the large bar on top were made without the count: the Indiana championship, Columbus and Lafayette, Cabarrus, Granite State and UNH, Farmersville, Manor, Waco and the
+  Mercury division in Texas, Lakeland in Wisconsin, and ten events and the four championship divisions in Michigan. Do not run only their fuel step again with this code: such an event would be made with two
+  versions. They wait for a whole new run.
+- Four live events have the screen with red on the left but were made before the count, so they have no counted attempts: St. Louis (`2026mosl`), Haliç (`2026tuhc`), Ankara (`2026tuak`) and
   Avrasya (`2026tuis5`). Do not run only their fuel step again with this code. At St. Louis it would now count, so the event would be made with two versions; the three in Turkey
   are stored as `cmp2026_red_left_full` in `match.json`, which is not counted, so nothing would change there. They need a whole new run with the layout read again.
 
