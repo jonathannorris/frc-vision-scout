@@ -327,8 +327,24 @@ def test_a_long_stretch_without_a_picture_gets_a_sentence_for_the_match_page():
 
     assert notes({"frames": [200, 1526]}) == ["The broadcast did not show the first 44 seconds of this match. What the robots did in that time is not recorded.", None]
     assert notes({"frames": [1000, 1217]})[0].startswith("The broadcast did not show a usable picture for 7 seconds of this match.")
-    assert notes({"frames": [200, 340]}) == [None, None] and notes({"frames": [0, 340]}) == [None, None]      # under 5 s of the match
+    assert notes({"frames": [1000, 1140]}) == [None, None]      # under 5 s of the match
+    # at the start, a quarter of auto is too much to keep quiet about: from 2 s on
+    assert notes({"frames": [200, 320]})[0] == notes({"frames": [0, 320]})[0] == "The broadcast did not show the first 4 seconds of this match. What the robots did in that time is not recorded."
+    assert notes({"frames": [200, 255]}) == [None, None]
     assert notes({"frames": [200, 1526], "page_note": "The main camera was black."})[0] == "The main camera was black."
+
+
+def test_a_video_that_begins_late_says_so_on_the_match_page():
+    from frc_vision_scout import dashboard_export as DE
+
+    def remarks(match_start, *entries):
+        rec = {"rule": ST.RULE, "stalls": ST.no_picture([{"why": "black", "checked_by": "Claude", **e} for e in entries])}
+        return [x["note"] for x in DE.stall_export(rec, ST.FrameMap(), {"match_start": match_start, "match_end": 5000}, 30.0)["stalls"] if x["kind"] == "remark"]
+
+    assert remarks(-120) == ["The broadcast did not show the first 4 seconds of this match. What the robots did in that time is not recorded."]
+    assert remarks(-30) == [] and remarks(40) == [] and remarks(None) == []      # under 2 s, not late, start not found
+    assert remarks(-330) == []                                                   # over half of auto: not_shown.py says it
+    assert remarks(-60, {"frames": [-60, 60]}) == []                             # the stall that reaches back to the start says it
 
 
 def test_a_start_the_broadcast_did_not_show_is_not_a_starting_place():

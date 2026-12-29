@@ -816,6 +816,7 @@ def no_picture(entries: list | None) -> list[dict]:
 
 
 NOTE_MIN_S = 5.0     # a shorter stretch without a picture gets no sentence on the match page
+START_NOTE_MIN_S = 2.0     # ... at the start of a match, where 5 seconds are a quarter of auto (2026brba_sf5m1: 4 s, and the page said nothing)
 
 
 def picture_note(stall: dict, events: dict, fps: float) -> str:
@@ -824,12 +825,23 @@ def picture_note(stall: dict, events: dict, fps: float) -> str:
         return ""
     (a, b), ms = stall["unseen"], events.get("match_start") or 0
     s = (min(b, events.get("match_end") or b) - max(a, ms)) / fps
-    if s < NOTE_MIN_S:
+    if s < (START_NOTE_MIN_S if a <= ms else NOTE_MIN_S):
         return ""
     if stall.get("page_note"):
         return stall["page_note"]
     what = f"did not show the first {round(s)} seconds" if a <= ms else f"did not show a usable picture for {round(s)} seconds"
     return f"The broadcast {what} of this match. What the robots did in that time is not recorded."
+
+
+def late_start_note(stalls: list[dict], events: dict, fps: float) -> str:
+    """The same sentence for a video that begins after the match did (match_start below 0) when no stall reaches back to the start and says it.
+    "" where half of auto or more is missing: the page says then that auto was not shown (not_shown.py)."""
+    ms = events.get("match_start")
+    if ms is None or not START_NOTE_MIN_S <= (s := -ms / fps) < 10.0:
+        return ""
+    if any(x.get("kind") == "no_picture" and x.get("applied") is not False and x["unseen"][0] <= ms for x in stalls):
+        return ""
+    return f"The broadcast did not show the first {round(s)} seconds of this match. What the robots did in that time is not recorded."
 
 
 def for_match(match_id: str, od: Path | None = None) -> dict:

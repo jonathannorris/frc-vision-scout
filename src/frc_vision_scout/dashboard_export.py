@@ -944,7 +944,8 @@ def stall_export(rec: dict, fm, ev: dict, fps: float) -> dict:
                                                                          ("frozen_value", "resumed_value",
                                                                           "offset_frames", "spread_frames")}}
                        | ({"note": n} if (n := ST.picture_note(x, ev, fps)) else {})      # one sentence for the match page
-                       for x in rec.get("stalls") or []],
+                       for x in rec.get("stalls") or []]
+            + ([{"kind": "remark", "note": n}] if (n := ST.late_start_note(rec.get("stalls") or [], ev, fps)) else []),
             "notes": rec.get("notes") or [],
             "how": "frames stay video frames (the page seeks the video by frame); cut frames hold the last frame "
                    "before the cut and are left out of every count, share and length"}
