@@ -332,14 +332,14 @@ file and leaves other files in the folder alone.
 Season robot types (a designed export, never by hand):
 
 ```sh
-python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 6,162)
+python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 6,239)
 uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
 `src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
-`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (141 kB, 2,009 teams on 28 Dec 2026) with a temporary file and a
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (141 kB, 2,053 teams on 28 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
 unchanged source keeps its version and URL. Run both after every added event: a team without an entry is drawn tall.
 

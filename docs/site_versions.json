@@ -48,6 +48,7 @@
     {"name": "Finger Lakes", "region": "New York", "events": ["2026nyro"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
     {"name": "Smoky Mountains", "region": "Tennessee", "events": ["2026tnkn"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
     {"name": "Long Island", "region": "New York", "events": ["2026nyli2"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
+    {"name": "Iowa", "region": "Iowa", "events": ["2026iacf"], "detector": "houston", "scoring": "two-way", "reader": "look3"},
     {"name": "UNC Asheville", "region": "North Carolina", "events": ["2026ncash"], "detector": "v4", "scoring": "two-way"},
     {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
     {"name": "Niagara", "region": "Ontario", "events": ["2026onwel"], "detector": "v4", "scoring": "two-way"},
