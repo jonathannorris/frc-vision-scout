@@ -2578,6 +2578,30 @@ wall tags) and `corners.jpg` (the four corners enlarged).
   anchor's `landmark_picks.json`: `"wall_tags_elsewhere": {"event": "2026xxxx", "tags": {"31": "hangs one place farther out, seen in qm10 and qm5"}}`. The name alone passes nothing. The tag is left out only if three points at
   that wall (other tags and feet of the tower, at least one of each) and three tags off the walls in each half of the field were read and none of them is more than 4 px off, and only if the named tag is at least three times as far off as the worst of the points at its wall; else the fit stays refused. Fits pinned to that anchor
   take the name over and are checked in the same way (there two points at the wall will do, and the feet may be hidden). Names, reasons and the evidence are in `calibration.json` under `camera_check.walls.tags_elsewhere` and in the match's status.
+- **A traced line can be wrong while the picture looks right.** The program traces the floor edges and the guardrails by itself, and a line has many more samples than there are tags, so one badly traced line bends the whole fit. Two kinds were
+  seen in December 2026:
+  - *The far floor line on the wrong edge.* At two events (2026schar, 2026gacol) the trace followed the dark gap under the far guardrail, about 4.3 px above the edge of the field. The white centre tape ends at the real edge, which shows it. The fit
+    gave way by squeezing the picture: pixel aspect 0.945 to 0.950 where a camera has about 1.00, and all hub tags 5 to 8 in off in the same direction.
+  - *A bowed guardrail on the camera's side.* It pulls the lens at the ends of the field.
+- **When to suspect it:** the pixel aspect (`fy / fx`) is more than about 0.02 from 1, tags are off in one common direction, or the check error stays over 1 px although every point was read well. These are reasons to test, not proof.
+- **The test: tags the fit has not seen.** When a line leaves a fit, its error falls because the line's samples no longer count, and the tags that are fitted come closer because nothing pulls against them. Neither proves anything. So leave out one group
+  of tags at a time (the two of a hub face, of a tower or of an outpost together, a trench tag alone), fit once with and once without the line, and measure how far the tags that were left out lie from their places. Take the line out only if they come
+  closer on the whole. A guardrail can be a little wrong and still hold the lens at an end of the field where few tags are: then the test says to leave it in.
+- **How to take it out:** set `"check_only": true` at that line in the first fit's `landmarks.json` and fit again. The line is then compared but not fitted, stands under `checks_not_in_fit` in `calibration.json`, and stays out of every fit pinned to this one.
+  Then look at the drawn fit.
+
+  Five first fits, tested this way on 29 Dec 2026. "Left-out tags" is the root mean square, and in brackets the worst, of the distance of every tag while it was left out, measured level at the tag's own height:
+
+  | First fit | Line | Left-out tags with the line (in) | without it (in) | Closer without | Line taken out? |
+  |---|---|---|---|---|---|
+  | 2026schar qm40 | far floor line | 5.4 (8.0) | 1.5 (2.1) | 11 of 11 | yes |
+  | 2026gacol qm40 | far floor line | 7.7 (10.8) | 1.9 (2.9) | 12 of 12 | yes |
+  | 2026necmp2 qm20 | camera-side guardrail | 4.7 (10.1) | 2.5 (5.2) | 8 of 11 | yes |
+  | 2026necmp2 qm50 | camera-side guardrail | 2.5 (5.5) | 2.7 (6.1) | 4 of 10 | no |
+  | 2026njski qm40 | camera-side guardrail | 2.0 (3.4) | 2.7 (6.8) | 8 of 13 | no |
+
+  The last two show why the test is needed: judged by the tags they had fitted, both looked better without the guardrail (worst tag 2.2 to 1.0 in, and 3.3 to 1.9 in). At 2026njski the guardrail holds the lens at the blue outpost, whose left-out tags went
+  from 2.5 and 1.3 to 6.8 and 4.7 in.
 - **A few px are fine.** Humber's fit (whole event) has no wall tag and is right at the blue wall; at the red wall two tags are 4-6 px off, 4-10 cm on the field. That was left as it is.
 
 The tool also prints the camera's height and the share of the floor in the picture, for the rating of a new event ([the PC's queue](../experiments/pc_rematch/README.md)).
