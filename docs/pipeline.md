@@ -66,6 +66,28 @@ Other matches get their frames untouched, the same array. `FRC_DEINTERLACE=0` sw
   accepted reads 650 to 631 and 925 to 914, confirmed names 84.8 to 87.6 % and 88.9 to 89.3 %. They are left as they are.
 - **Cost:** about 13 ms a frame and pass on four threads of an M-series Mac, only where it is undone. The pass for the score bar reads the frames as broadcast.
 
+### Uneven recordings (`FRC_PICTURE_TIMES`, on by default since 28 Dec 2026)
+
+Some broadcasts were recorded by a machine that could not keep up. The file has a steady rate, but some of its pictures are the one before once more, and at other places a picture is left
+out. A ball in flight then seems to stop and to jump, and most of its flights are not found. `picture_times.py` finds the true time of every picture and `video.py` reads, for each analysis
+frame, the file's picture nearest to that frame's time. Every stage gets the same pictures, and frame numbers keep their meaning (time = frame / FPS).
+
+- **How it is found:** the change between neighbouring pictures is none for a repeated one, the usual one for the next and about twice that where one is left out. The steps are found for
+  the whole video at once, under the condition that the count stays within six pictures of the file's clock. Three pieces of 8 s are measured first (3 to 5 s of work). Only when more than
+  15% of the steps between analysis frames are wrong in at least two of the three is the whole video measured (about 30 s). The answer is kept in `data/work/<match>/picture_times.json`.
+- **What stays as it was:** an even recording is read at every k-th frame as before, and so is a match whose robots were detected before this existed, because its boxes belong to those
+  pictures. An interlaced video is left alone too: undoing it needs the file's own neighbours. `FRC_PICTURE_TIMES=0` switches it off.
+- **Proof:** on three even videos (30 pictures a second, and two of 60 with every picture doubled) the old and the new code read the same pictures.
+- **What it does** (four matches of the NE District Greater Boston Event, where 34 to 51% of the steps were wrong; the present fuel split in both runs): the fuel that no robot gets falls from
+  328 to 211 of 2,310. In qualification 74, run from the detection on, the counted scoring attempts rise from 522 to 615, while boxes, positions (5 mm apart in the median), headings and jitter stay the same.
+- **Where it does not help enough:** in two of three matches with a scorer known from the pictures the added autonomous fuel goes to that robot (qualification 49: 125 from 1 to 30;
+  13: 2713 from 18 to 38). In qualification 1 it does not: 125 falls from 20 to 3, because hardly any attempts were seen (about 15 for 70 fuel) and the robot is out of sight from 16 s
+  on. In qualification 74 two partners scored, and three slightly different timings divided
+  their fuel 28 / 38, 13 / 47 and 0 / 63 (1 / 0 without the fix). Such a split is a guess, so an uneven recording still
+  needs a look where much autonomous fuel has no robot.
+- **Not solved:** where a picture was left out, the nearest one is still up to one file picture off its time. Using the exact times in the
+  flight calculation as well has not been tried. Events that were on the site before keep their numbers until they are processed again.
+
 ## Setup
 
 - Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-vision-scout` command.

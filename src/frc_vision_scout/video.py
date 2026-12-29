@@ -169,9 +169,15 @@ def iter_frames_selected(
 
 def key_frames(match_id: str) -> dict[int, int]:
     """{analysis frame: its place among the file's key frames} for the key frames that are analysis frames. They can be decoded alone."""
-    k, p = video_frame_step(match_id), video_path(match_id)
+    from .picture_times import picks
+
+    k, p, pk = video_frame_step(match_id), video_path(match_id), picks(match_id)
     st = p.stat()
-    return {i // k: j for j, i in enumerate(_key_places(str(p), st.st_size, st.st_mtime_ns)) if i % k == 0}
+    places = _key_places(str(p), st.st_size, st.st_mtime_ns)
+    if pk is not None:
+        at = {i: j for j, i in enumerate(places)}
+        return {n: at[f] for n, f in enumerate(pk.tolist()) if f in at}
+    return {i // k: j for j, i in enumerate(places) if i % k == 0}
 
 
 @lru_cache(4)
@@ -231,9 +237,15 @@ def _iter_raw(
     if woven:
         yield from ((i, as_before(x, i, spec)) for i, x in _iter_woven(match_id, step, start, stop, want, woven))
         return
+    from .picture_times import picks
+
+    pk = picks(match_id)
     cap = open_video(video_path(match_id))
     if not cap.isOpened():      # else the match has no frames, and a stage run again after its video was archived writes empty results over the good ones
         raise RuntimeError(f"cannot read {video_path(match_id)}")
+    if pk is not None:
+        yield from ((i, x if as_broadcast else as_before(x, i, spec)) for i, x in _iter_picked(cap, pk, step, start, stop, want))
+        return
     if first:
         cap.set(cv2.CAP_PROP_POS_FRAMES, first * k)
     idx = first
@@ -254,6 +266,32 @@ def _iter_raw(
             if sub == k:
                 sub = 0
                 idx += 1
+    finally:
+        cap.release()
+
+
+def _iter_picked(cap, pk: np.ndarray, step: int, start: int, stop: int | None, want: frozenset[int] | None) -> Iterator[tuple[int, np.ndarray]]:
+    """_iter_raw for an unevenly recorded video: analysis frame i is file frame pk[i] (picture_times.py). A file frame may stand for several."""
+    first, last = first_frame(start), len(pk) if stop is None else min(stop, len(pk))
+    asked = [i for i in range(first, last) if (i in want if want is not None else (i - start) % step == 0)]
+    try:
+        if not asked:
+            return
+        f, at, frame = int(pk[asked[0]]), None, None      # f: the file frame the next grab gives; at: the one in `frame`
+        if f:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+        for i in asked:
+            t = int(pk[i])
+            if t != at:
+                while f <= t:
+                    if not cap.grab():
+                        return
+                    f += 1
+                ok, frame = cap.retrieve()
+                if not ok:
+                    return
+                at = t
+            yield i, frame.copy()                         # a copy: the next analysis frame may be the same picture, and readers may draw into theirs
     finally:
         cap.release()
 
@@ -284,12 +322,19 @@ def _iter_woven(match_id: str, step: int, start: int, stop: int | None, want: fr
         cap.release()
 
 
+def _file_frame(match_id: str, i: int) -> int:
+    from .picture_times import picks
+
+    pk = picks(match_id)
+    return i * video_frame_step(match_id) if pk is None else int(pk[i]) if i < len(pk) else int(pk[-1]) + 1 + i
+
+
 def read_frame(match_id: str, frame_index: int) -> np.ndarray:
     if int(frame_index) < 0:   # a seek before the video would return frame 0 under the wrong number
         raise IndexError(f"frame {frame_index} is before the first video frame")
     from . import interlace
 
-    f, woven = int(frame_index) * video_frame_step(match_id), interlace.parts(match_id)
+    f, woven = _file_frame(match_id, int(frame_index)), interlace.parts(match_id)
     if woven:
         frame = next((x for _, x in _iter_woven(match_id, 1, int(frame_index), int(frame_index) + 1, None, woven)), None)
     else:

@@ -66,9 +66,12 @@ def command(path, y0: int, y1: int, step: int) -> list[str]:
 
 def frames(match_id: str):
     """(analysis frame, canonical picture with only the bar in it) of the whole video."""
+    from .picture_times import picks
     from .video import open_video, video_frame_step
 
     path, k = cfg.video_path(match_id), video_frame_step(match_id)
+    if picks(match_id) is not None:
+        raise Unusable("an uneven recording: its pictures are chosen one by one")
     y0, y1, paste = plan(LY.match_spec(match_id))
     cap, first = open_video(path), []
     size = tuple(getattr(cap, "native", None) or (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))

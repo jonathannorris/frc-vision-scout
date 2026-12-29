@@ -394,8 +394,9 @@ def _kept_signature(match_id: str, area: Area = SPLIT) -> dict:
     """The settings the sightings depend on (JSON types, as read back)."""
     from ...config import video_frame_step
     from ...layout import match_spec
+    from ...picture_times import mark
 
-    return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "rows": list(ROWS), "right_x0": RIGHT_X0, "colour": [list(LOW), list(HIGH)],
+    return {"k": int(video_frame_step(match_id)), **mark(match_id), "layout": match_spec(match_id).as_dict(), "rows": list(ROWS), "right_x0": RIGHT_X0, "colour": [list(LOW), list(HIGH)],
             "background": [SHORT, SHORT_MAX, LONG, LONG_STEP, LONG_SHARE, LONG_MIN, DIFFERS], "piece_min": PIECE_MIN, "columns": list(COLUMNS), "mask": list(MASK_SHAPE),
             **({} if area == SPLIT else {"area": asdict(area)})}
 
