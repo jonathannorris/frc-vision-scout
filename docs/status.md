@@ -76,7 +76,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 28 Dec 2026 the site has 6,239 matches, 2,053 teams and 70 official in-season events:
+As of 28 Dec 2026 the site has 6,456 matches, 2,112 teams and 73 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -120,7 +120,7 @@ As of 28 Dec 2026 the site has 6,239 matches, 2,053 teams and 70 official in-sea
 | Saline (Michigan) | 84 of 93 | Version 4 | two-way | 84 | none | none | 91 / 3 / 6% | 4.5% |
 | Kearsley (Michigan) | 87 of 97 | Version 4 | two-way | 87 | none | none | 91 / 3 / 6% | 4.6% |
 | Columbus (Indiana) | 86 of 89 | Version 4 | two-way | 86 | none | none | 84 / 7 / 9% | 6.5% |
-| Lakeland (Wisconsin) | 75 of 81 | Version 4 | two-way | 75 | none | none | 78 / 6 / 16% | 13.8% |
+| Lakeland (Wisconsin) | 80 of 81 | Version 4 | two-way | 80 | none | none | 78 / 7 / 16% | 13.7% |
 | Silicon Valley (California) | 83 of 89 | Houston weights | two-way | 83 | 83 | 83 | 76 / 7 / 17% | 14.1% |
 | Pikes Peak (Colorado) | 80 of 82 | Houston weights | two-way | 80 | 80 | 80 | 82 / 6 / 12% | 9.4% |
 | Greater Boston (New England) | 90 of 90 | Houston weights | two-way | 90 | 90 | 90 | 92 / 2 / 6% | 4.8% |
@@ -128,6 +128,9 @@ As of 28 Dec 2026 the site has 6,239 matches, 2,053 teams and 70 official in-sea
 | Smoky Mountains (Tennessee) | 92 of 93 | Houston weights | two-way | 92 | 92 | 92 | 92 / 3 / 5% | 3.9% |
 | Long Island (New York) | 85 of 87 | Houston weights | two-way | 85 | 57 | 57 | 67 / 9 / 24% | 18.4% |
 | Iowa (Iowa) | 77 of 87 | Houston weights | two-way | 76 | 66 | 77 | 75 / 9 / 17% | 13.3% |
+| Western NE (New England) | 83 of 91 | Houston weights | two-way | 83 | none | none | 73 / 8 / 19% | 15.6% |
+| Midland (Michigan) | 79 of 93 | Version 4 | two-way | 79 | none | none | 91 / 3 / 5% | 3.9% |
+| Monterrey (Mexico) | 50 of 87 | Version 4 | two-way | 50 | none | none | 86 / 5 / 9% | 6.0% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
 | Niagara | 69 of 69 | Version 4 | two-way | 69 | 69 | 69 | 87 / 5 / 8% | 4.6% |
@@ -141,26 +144,26 @@ As of 28 Dec 2026 the site has 6,239 matches, 2,053 teams and 70 official in-sea
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.2% |
 
-- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Haliç, Avrasya, UNH, Hartford, St. Louis, Ankara, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, Ferris State, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Minnesota 10,000 Lakes, Midwest, Orlando, Oklahoma, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: Indiana State Championship, Chesapeake District Championship, Mid-Atlantic District Championship, Haliç, Avrasya, UNH, Hartford, St. Louis, Ankara, Apollo, Aptiv, DTE Energy Foundation, Consumers Energy, Kentwood, Hemlock, Ferris State, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Midland, Monterrey, UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Minnesota 10,000 Lakes, Midwest, Orlando, Oklahoma, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa, Western NE and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento, Southern California State Championship, Northern California State Championship, Chesapeake District Championship, Israel District Championship, Tallahassee, South Florida, Rocket City, Green Country, New York Tech Valley, Greater Pittsburgh, Minnesota 10,000 Lakes, Midwest, Orlando, Oklahoma, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster, Windsor and Houston championship.
-- **Names:** over the 6,239 matches with grades 83 / 7 / 10% of named time is confirmed, probable and unknown.
-  1181 matches are flagged for a check of the names.
-- **Robots that did not play:** 429 in 400 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 426, by the owner 1). 159 more in 147 matches "may not have played" and are left out of averages.
-- **Not on the site:** 278 of 6,517 official matches (57 in Houston, 48 in Ontario, 33 in Michigan, 23 in California, 19 in Oklahoma, 17 in Israel, 14 in New England, 11 in New York, 10 in Iowa, 6 in Türkiye, 6 in Texas, 6 in Illinois, 6 in Wisconsin, 5 in Indiana, 4 in Florida, 3 in Pennsylvania, 2 in Utah, 2 in Chesapeake, 2 in Colorado, 1 in Alabama, 1 in Minnesota, 1 in Missouri, 1 in Tennessee).
+- **Names:** over the 6,456 matches with grades 83 / 7 / 10% of named time is confirmed, probable and unknown.
+  1226 matches are flagged for a check of the names.
+- **Robots that did not play:** 439 in 409 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 436, by the owner 1). 170 more in 156 matches "may not have played" and are left out of averages.
+- **Not on the site:** 332 of 6,788 official matches (57 in Houston, 48 in Ontario, 47 in Michigan, 37 in Mexico, 23 in California, 22 in New England, 19 in Oklahoma, 17 in Israel, 11 in New York, 10 in Iowa, 6 in Türkiye, 6 in Texas, 6 in Illinois, 5 in Indiana, 4 in Florida, 3 in Pennsylvania, 2 in Utah, 2 in Chesapeake, 2 in Colorado, 1 in Alabama, 1 in Minnesota, 1 in Missouri, 1 in Wisconsin, 1 in Tennessee).
 <!-- /site-counts:events -->
 
-- **Two rules for the name-check flag:** every event in this table except Hartford, Minnesota 10,000 Lakes, St. Louis, Ferris State, Midwest, Orlando, Oklahoma, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island and Iowa was flagged by the old rule (two clear reads of another
+- **Two rules for the name-check flag:** every event in this table except Hartford, Minnesota 10,000 Lakes, St. Louis, Ferris State, Midwest, Orlando, Oklahoma, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa, Western NE, Midland and Monterrey was flagged by the old rule (two clear reads of another
   team anywhere in the match). Hartford was the first with the new one, used by every export from 28 December 2026 on (reads of one other
   team at least 0.6 s apart, with no own read in between), which flags about a quarter as many robots. A published match keeps its flag until it
   is exported again for another reason, so do not compare the number of flagged matches between events made with different rules.
-- **Start limit:** from Iowa on, a robot that never moves in autonomous gets at most the 8 fuel it may start with for that period. Long Island was
-  corrected afterwards. The other events that were live before Iowa get this correction step by step; until then such a robot can show too much
-  autonomous fuel there.
+- **Start limit:** a robot that never moves in autonomous gets at most the 8 fuel it may start with for that period. This holds for Iowa and every event added
+  after it, and Long Island, Silicon Valley, Pikes Peak, Lakeland, Columbus, Kearsley, Greater Boston, Finger Lakes and Smoky Mountains were corrected
+  afterwards. The other events that were live before Iowa get this correction step by step; until then such a robot can show too much autonomous fuel there.
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own. DTE Energy Foundation, Aptiv, Apollo, South Florida, Rocket City and Kentwood were read with the
-  small number reader, Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH, Hartford, Minnesota 10,000 Lakes, St. Louis, Ferris State, Midwest, Orlando, Oklahoma, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa and Ankara with its successor of 27 Dec 2026, all other events with the large one.
+  small number reader, Green Country, New York Tech Valley, Greater Pittsburgh, Chesapeake's championship, Haliç, Avrasya, UNH, Hartford, Minnesota 10,000 Lakes, St. Louis, Ferris State, Midwest, Orlando, Oklahoma, Mt Pleasant, Wayne State, Saline, Kearsley, Columbus, Lakeland, Silicon Valley, Pikes Peak, Greater Boston, Finger Lakes, Smoky Mountains, Long Island, Iowa, Western NE, Midland, Monterrey and Ankara with its successor of 27 Dec 2026, all other events with the large one.
 
 ## Time and versions
 
@@ -355,6 +358,28 @@ What the re-match changed, in numbers, and what each part measured in its own te
   lower than them in sum (1,675 against 1,984), and human players get 13.9% of the fuel. In six matches one robot did not play: 9551 (qualification 1), 31 (4),
   34 (27), 8711 (42), 4500 (44) and 1806 (58). In six matches a robot stood out of the main camera's sight for all or much of the match, so its numbers are left
   out: 9472 (qualification 1), 10661 (7), 3160 (19), 5968 (20), 2457 (21) and 31 (70). This was checked by Claude, not by a person.
+- **NE District Western NE Event** (New England): 83 of 91 matches. Qualification 4, 10, 28 and 64 are left out because the camera moves within the match, 23
+  and 38 and playoff 4 because two robots of an alliance could not be told apart for part of the match, and playoff 9 because its picture is not usable. 13
+  seconds of the recording are missing in qualification 47. Robots near the rail and behind the hubs are often out of sight. Scoring attempts are not counted.
+  The score bar stops at the buzzer: in 29 of 166 alliances our total is 6 to 14 below the official one. 73% of the names are confirmed. Fuel per robot follows
+  the official ratings (correlation 0.97 over 38 teams), but is lower than them in sum (1,468 against 1,648), and human players get 8.3% of the fuel. In two
+  matches a robot stood out of the main camera's sight for all or much of the match, so its numbers are left out: 1991 (qualification 16 and 68). In five
+  matches one robot may not have played, so its numbers are left out: 1027 (qualification 2), 9710 (3), 8567 (68), 10945 (71) and 6346 (73). This was checked by
+  Claude, not by a person.
+- **FIM District Midland Event** (Michigan): 79 of 93 matches. Qualification 1 to 11 are missing because small extra pictures cover the corners of the field
+  picture. Qualification 16 and 26 are left out because names were swapped for part of the match, and 24 because one robot was in sight for too little of it.
+  Scoring attempts are not counted. The score bar stops at the buzzer: in 11 of 158 alliances our total is 6 to 14 below the official one. 91% of the names are
+  confirmed. Fuel per robot follows the official ratings (correlation 0.94 over 39 teams), but is lower than them in sum (1,119 against 1,399), and human
+  players get 17.8% of the fuel. In four matches one robot did not play: 9662 (qualification 19), 9731 (31), 9238 (42) and 8873 (68). In two matches one robot
+  may not have played, so its numbers are left out: 9662 (qualification 13) and 9238 (74). This was checked by Claude, not by a person.
+- **Regional Monterrey** (Mexico): 50 of 87 matches. It is the first event from Mexico. Qualification 1 to 24 are missing because the broadcast gave no steady
+  field picture. Qualification 31, 37 and 38 are left out because the camera zooms, 32 because the score bar came late, 39 and 55 because the field is not shown
+  in the first seconds, 53 and 54 because a black block covers the blue end of the field, and playoff 9 because two robots of an alliance could not be told
+  apart for part of the match. Qualification 43, 49, 52 and 56 are not processed yet or have no approved camera fit. Scoring attempts are not counted. The score
+  bar stops at the buzzer: in 20 of 100 alliances our total is 6 to 17 below the official one. 86% of the names are confirmed. Fuel per robot follows the
+  official ratings (correlation 0.95 over 43 teams), but is lower than them in sum (1,328 against 1,587), and human players get 9.4% of the fuel. In five
+  matches robots did not play: 6170 (qualification 27), 3354 (34), 6832 (44), 4723 (44), 6606 (46) and 7421 (playoff 11). This was checked by Claude, not by a
+  person.
 - **Iowa Regional** (Iowa): 77 of 87 matches, the first event from Iowa. Qualification 5, 20, 37, 62 and 67, playoff 11 and finals 1 and 3 are filmed from the
   stands without the score bar, playoff 1 skips 49 seconds, and in qualification 65 names were swapped for part of the match, so these ten are left out. Short
   pieces of the recording are missing in qualification 14, 27, 28 and 46. When robots overlap near a hub, scoring can be credited to the wrong partner. All 154
@@ -383,12 +408,12 @@ What the re-match changed, in numbers, and what each part measured in its own te
   them in sum (2,144 against 2,407), and human players get 8.7% of the fuel. In seven matches robots did not play: 20 (qualification 5 and 21), 7030 (21 and
   47), 7903 (3), 1450 (7), 191 (25) and 3799 (36). In three matches a robot stood out of the main camera's sight for all or much of the match, so its numbers
   are left out: 578 (qualification 39), 4458 (49) and 1450 (79). This was checked by Claude, not by a person.
-- **NE District Greater Boston Event** (New England): all 90 matches. The far corners of both alliance zones lie outside the
-  picture. In 62 matches the camera was still being aimed for up to a second after the start. The score bar stops at the buzzer: in 74 of 180 alliances our
-  total is 6 to 37 below the official one. 92% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.96 over 37 teams), but is
-  lower than them in sum (2,530 against 2,726), and human players get 0.9% of the fuel. In six matches one robot did not play: 5962 (qualification 11, 53 and
-  65), 3958 (35 and 61) and 8023 (17). In qualification 45 two robots, 5459 and 5735, stood out of the main camera's sight for much of the match, so their numbers
-  are left out. This was checked by Claude, not by a person.
+- **NE District Greater Boston Event** (New England): all 90 matches. The far corners of both alliance zones lie outside the picture. In 62 matches the camera
+  was still being aimed for up to a second after the start. The score bar stops at the buzzer: in 74 of 180 alliances our total is 6 to 37 below the official
+  one. 92% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.96 over 37 teams), but is lower than them in sum (2,523
+  against 2,726), and human players get 0.9% of the fuel. In six matches one robot did not play: 5962 (qualification 11, 53 and 65), 3958 (35 and 61) and 8023
+  (17). In qualification 45 two robots, 5459 and 5735, stood out of the main camera's sight for much of the match, so their numbers are left out. In
+  qualification 74 the autonomous fuel of 125 and 5962 cannot be shared between them, so their fuel is not given. This was checked by Claude, not by a person.
 - **Pikes Peak Regional** (Colorado): 80 of 82 matches. It is the first event from Colorado. The score bar of qualification 30 and 31 could not be read, so they
   are left out. The alliance walls and near corners are partly outside the picture. The score bar stops at the buzzer: in 33 of 160 alliances our total is 6 to
   25 below the official one. 82% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.97 over 33 teams), but is lower than
@@ -402,17 +427,17 @@ What the re-match changed, in numbers, and what each part measured in its own te
   robots did not play: 7607 (qualification 20, 25, 33, 39, 45 and 54), 10372 (6, 11, 17, 21 and 66), 6822 (16, 38 and 62), 2813 (22 and 26), 6814 (34 and 39),
   5499 (2), 100 (8), 1868 (14) and 1967 (33). In three matches a robot stood out of the main camera's sight for all or much of the match, so its numbers are
   left out: 6059 (qualification 26 and 39) and 5499 (playoff 12). This was checked by Claude, not by a person.
-- **WIN District Lakeland Event** (Wisconsin): 75 of 81 matches. It is the first event from Wisconsin. Qualification 48, 60, 61 and 62 and playoff 4 are not
-  processed yet, and 18 has no video. Scoring attempts are not counted, because the views below the main picture are not used. The score bar stops at the
-  buzzer: in 26 of 150 alliances our total is 6 to 20 below the official one. 78% of the names are confirmed. Fuel per robot follows the official ratings
-  (correlation 0.97 over 33 teams), but is lower than them in sum (1,048 against 1,238), and human players get 14.1% of the fuel. In two matches one robot did
-  not play: 6381 (qualification 13) and 2077 (28). In four matches a robot stood out of the main camera's sight for all or much of the match, so its numbers are
-  left out: 3197 (qualification 10 and 13), 537 (10), 8701 (11) and 2077 (35). This was checked by Claude, not by a person.
+- **WIN District Lakeland Event** (Wisconsin): 80 of 81 matches. It is the first event from Wisconsin. Qualification 18 has no video. Scoring attempts are not
+  counted, because the views below the main picture are not used. The score bar stops at the buzzer: in 26 of 160 alliances our total is 6 to 20 below the
+  official one. 78% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.96 over 33 teams), but is lower than them in sum
+  (1,057 against 1,241), and human players get 13.9% of the fuel. In two matches one robot did not play: 6381 (qualification 13) and 2077 (28). In four matches
+  a robot stood out of the main camera's sight for all or much of the match, so its numbers are left out: 3197 (qualification 10 and 13), 537 (10), 8701 (11)
+  and 2077 (35). This was checked by Claude, not by a person.
 - **FIN District Columbus Event** (Indiana): 86 of 89 matches. Qualification 2 and 62 are left out because names were swapped for part of the match, and 31 has
   no video. In qualification 28, 32 and 39 the broadcast shows something other than the usual field picture for a moment, and the video of 42 loses the last
   five seconds or so. Scoring attempts are not counted, because the views below the main picture are not used. The score bar stops at the buzzer: in 25 of 172
-  alliances our total is 6 to 20 below the official one. 84% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.94 over 37
-  teams), but is lower than them in sum (1,218 against 1,412), and human players get 10.5% of the fuel. In two matches one robot did not play: 3559
+  alliances our total is 6 to 20 below the official one. 84% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.95 over 37
+  teams), but is lower than them in sum (1,217 against 1,412), and human players get 10.5% of the fuel. In two matches one robot did not play: 3559
   (qualification 4) and 9071 (5). In two matches a robot stood out of the main camera's sight for all or much of the match, so its numbers are left out: 6956
   (qualification 14) and 9790 (26). This was checked by Claude, not by a person.
 - **FIM District Kearsley Event** (Michigan): 87 of 97 matches. Qualification 1, 2, 56, 79, 80 and 82 and playoff 4 have no approved camera fit yet.
