@@ -642,8 +642,9 @@ def _kept_signature(match_id: str) -> dict:
     """_signature without what only a video file can tell, plus the rows read above the window."""
     from ...config import video_frame_step
     from ...layout import match_spec
+    from ...picture_times import mark
 
-    return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "H": H, "TOP": TOP, "BG_MIN": BG_MIN,
+    return {"k": int(video_frame_step(match_id)), **mark(match_id), "layout": match_spec(match_id).as_dict(), "H": H, "TOP": TOP, "BG_MIN": BG_MIN,
             "mask_rects": [list(r) for r in MASK_RECTS], "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)],
             "above": above_window_rows(match_id)}
 
@@ -683,10 +684,11 @@ def _signature(match_id: str) -> dict:
 
     from ...config import video_frame_step, video_path
     from ...layout import match_spec
+    from ...picture_times import mark
 
     p = video_path(match_id)
     st = os.stat(p)
-    return {"video": p.name, "size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns), "k": int(video_frame_step(match_id)),
+    return {"video": p.name, "size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns), "k": int(video_frame_step(match_id)), **mark(match_id), 
             "layout": match_spec(match_id).as_dict(),   # frames are canonical frames (video.py): same layout, same blobs
             "H": H, "TOP": TOP, "BG_MIN": BG_MIN, "mask_rects": [list(r) for r in MASK_RECTS],
             "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)]}

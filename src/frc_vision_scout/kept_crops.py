@@ -37,13 +37,13 @@ def path(m: str):
 
 def key(m: str, a: int, b: int, s: dict) -> dict:
     """Everything the pictures depend on."""
-    from . import detect, identity_endview as EV, interlace
+    from . import detect, identity_endview as EV, interlace, picture_times
     from .layout import match_spec
     from .video import video_frame_step
 
     v, w = cfg.video_path(m), detect.weights_for(m)
     return {"version": VERSION, "period": (int(a), int(b)), "step": int(s["step"]), "min_conf": float(s["min_conf"]), "min_box_w": float(s["min_box_w"]),
-            "video": (v.name, v.stat().st_size), "frame_step": video_frame_step(m), "layout": repr(match_spec(m)), "woven": repr(interlace.parts(m)),
+            "video": (v.name, v.stat().st_size), "frame_step": video_frame_step(m), **picture_times.mark(m), "layout": repr(match_spec(m)), "woven": repr(interlace.parts(m)),
             "weights": (w.name, w.stat().st_size), "end": (EV.STEP, EV.MIN_CONF, EV.POSE_FRAMES, os.environ.get("FRC_VIEWS_TAGS", ""))}
 
 
@@ -170,13 +170,13 @@ def looks_path(m: str):
 def looks_key(m: str, a: int, b: int, rate: float) -> dict:
     import cv2
 
-    from . import detect, identity_match_model as MM, interlace
+    from . import detect, identity_match_model as MM, interlace, picture_times
     from .layout import match_spec
     from .video import video_frame_step
 
     v, w = cfg.video_path(m), detect.weights_for(m)
     return {"version": VERSION, "period": (int(a), int(b)), "step": int(round(MM.FPS / rate)), "cut": (MM.PX, MM.SIDE_K, MM.SIDE_MIN, MM.FW, MM.FH),
-            "opencv": cv2.__version__, "video": (v.name, v.stat().st_size), "frame_step": video_frame_step(m), "layout": repr(match_spec(m)),
+            "opencv": cv2.__version__, "video": (v.name, v.stat().st_size), "frame_step": video_frame_step(m), **picture_times.mark(m), "layout": repr(match_spec(m)),
             "woven": repr(interlace.parts(m)), "weights": (w.name, w.stat().st_size)}
 
 
