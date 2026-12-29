@@ -138,6 +138,9 @@ test("a hidden robot: the export's own field, or the note's first words in older
   // one robot whose own fuel could not be counted, though it was in full view (2026casnv_qm16, 254)
   const own = doubt({ hidden: true, doubt_note: "On the field. It scored most of its alliance's 93 fuel in autonomous, but 89 of them could not be counted for it. Its numbers are left out." });
   assert.equal(doubtText(own), "on the field, but part of its auto fuel could not be counted"); assert.equal(hiddenSay(own), "was on the field, but part of its auto fuel could not be counted.");
+  // the scoring attempts of the whole match, not only of autonomous (2026wasam_qm39, 2046; 2026nhbed_qm47, 3467)
+  const tries = doubt({ hidden: true, doubt_note: "On the field, but it scored near the far wall behind the score graphic, so its scoring attempts could not be counted for it." });
+  assert.equal(doubtText(tries), "on the field, but its scoring attempts could not be counted"); assert.equal(hiddenSay(tries), "was on the field, but its scoring attempts could not be counted.");
   m.robots.R1.doubt_note = "On the field, but it tipped over about 11 seconds in and lay on its side to the end. Its numbers are left out.";
   assert.equal(doubtShort(m, "R1"), "On the field, but tipped over: numbers left out"); assert.equal(doubtText(m.robots.R1), "on the field, but tipped over");
 });

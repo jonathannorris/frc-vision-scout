@@ -588,6 +588,7 @@ export const HIDDEN_TEXT = "on the field, but out of sight";
 const hiddenText = (r) => (/\btipped over\b/i.test(r.doubt_note || "") ? "on the field, but tipped over" :
   /\bmostly not recognised\b/i.test(r.doubt_note || "") ? "on the field, but mostly not recognised" :
   /\bcannot be (told apart|shared between)\b/i.test(r.doubt_note || "") ? "on the field, but its fuel cannot be told from a partner's" :
+  /\bscoring attempts could not be counted for it\b/i.test(r.doubt_note || "") ? "on the field, but its scoring attempts could not be counted" :
   /\bcould not be counted for it\b/i.test(r.doubt_note || "") ? "on the field, but part of its auto fuel could not be counted" : HIDDEN_TEXT);
 // the same as the start of a sentence about the team; the note follows it
 export const hiddenSay = (r) => (hiddenText(r) === HIDDEN_TEXT ? "was hidden from the camera." : `was ${hiddenText(r)}.`);
