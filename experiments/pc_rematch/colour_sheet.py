@@ -10,11 +10,18 @@ sys.path.insert(0, str(Path(os.environ.get("CODE", R / "code_first")) / "src"));
 T = {}
 for m, g in Q.groupby("m"):
     cfg.use_match(m); od = cfg.out_dir(m); e = load_summary(m)["events"]; d = TR.prepare_detections(m, int(e["match_start"]), int(e["match_end"]) - 1, load_calibration(m), {}, raw=pd.read_csv(od / "detections.csv")); t = TR.split_at_events(TR.build_tracklets(d), d, {}); t0 = {(int(d.frame.iloc[x["dets"]].min()), int(d.frame.iloc[x["dets"]].max())): x["dets"] for x in t}
-    tm = json.load(open(od / "match.json")); Y = tm["broadcast"]["field_y0"]; v = open_video(next((Path.home() / "nas/Backup/FRC Match Tracker Data/videos_r2_2026").glob(f"{ev} -*/{m}.mp4"))); st = max(1, round(v.get(5) / 30))
+    from frc_vision_scout.batch import NAS_CANDIDATES
+    from frc_vision_scout.layout import normalise, spec_from
+    tm = json.load(open(od / "match.json"))
+    spec = spec_from(tm.get("broadcast"))
+    root = NAS_CANDIDATES[0].parent / "FRC Match Tracker Data" / "videos_r2_2026"
+    v = open_video(next(root.glob(f"{ev} -*/{m}.mp4")))
+    st = max(1, round(v.get(5) / 30))
     for r in g.itertuples():
         q = d.iloc[t0[r.f0, r.f1]]; q = q[q.conf >= .5]; I = []
         for k in (.1, .5, .9):
-            b = q.iloc[int(k * (len(q) - 1))]; v.set(1, int(b.frame) * st); ok, i = v.read(); i = i[Y:]; cx, cy, w = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, max(b.x1 - b.x0, 1.4 * (b.y1 - b.y0)) * .75; h = w * .7; x0, y0 = int(max(0, cx - w)), int(max(0, cy - h)); I.append(cv2.resize(i[y0:int(cy + h), x0:int(cx + w)], (300, 210), interpolation=cv2.INTER_CUBIC))
+            b = q.iloc[int(k * (len(q) - 1))]; v.set(1, int(b.frame) * st); ok, i = v.read(); i = normalise(i, spec) if spec.field_tall else i[spec.field_y0:]
+            cx, cy, w = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, max(b.x1 - b.x0, 1.4 * (b.y1 - b.y0)) * .75; h = w * .7; x0, y0 = int(max(0, cx - w)), int(max(0, cy - h)); I.append(cv2.resize(i[y0:int(cy + h), x0:int(cx + w)], (300, 210), interpolation=cv2.INTER_CUBIC))
         c = np.hstack(I); z = np.zeros((24, 900, 3), np.uint8); cv2.putText(z, f"{r.Index + 1} {m.split('_')[1]} f{r.f0} red {' '.join(map(str, tm['teams']['red']))} blue {' '.join(map(str, tm['teams']['blue']))}", (4, 17), 0, .5, (0, 255, 255), 1); T[r.Index] = np.vstack([z, c])
 for k in range(0, len(Q), 16):
     c = [T[i] for i in range(k, min(k + 16, len(Q)))]; c += [np.zeros_like(c[0])] * (len(c) % 2); cv2.imwrite(f"{out}_{k // 16}.jpg", np.vstack([np.hstack(c[i:i + 2]) for i in range(0, len(c), 2)]), [1, 88])

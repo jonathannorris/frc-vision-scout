@@ -45,12 +45,16 @@ rows that hold it, the rest of the window is blacked out. Their bars are known o
 Such a layout is told by its bar AND by the coloured strip that borders the field picture (STRIPS), so another event with the same bar over a whole picture is not taken for it. A new
 one of this kind is one line in COMPOSITES and one in STRIPS. Its side views are not used (side_views false) unless match.json says where they are drawn ("side_place", SidePlace).
 
+For a taller field picture (necmp1 and necmp2), set "field_tall" to [first row, end row exclusive] by hand.
+The full width of those 541-1080 rows shrinks uniformly to 540 rows, centred between black margins. FieldMap
+converts field points both ways. This layout has no alliance views or extra strip above the field window.
+
 normalise() turns a frame of such a layout into a canonical frame: rows 0-539 are the field window, every score-bar
 element (fuel counters, scores, timer, shift, team numbers, hub arrows, the colour patches bar_visible tests) is resized
 from where this layout draws it into the rectangle the small bar uses, and rows the bar covers in the source are
 blacked out (the detector and the launch finder must not see bar graphics as robots or balls). Every stage reads frames
 through video.iter_frames / read_frame, which apply normalise(), so every output (pixels in detections.csv,
-calibration.json, tracks.csv, launches.csv) is in canonical-frame pixels. dashboard_export adds field_y0 back so the
+calibration.json, tracks.csv, launches.csv) is in canonical-frame pixels. dashboard_export undoes the field mapping so the
 site's drawings land on the broadcast video.
 
 Per-match setting: match.json "broadcast" (written by the batch precheck when it recognises a layout, or by hand):
@@ -171,22 +175,44 @@ class Spec:
     field_y0: int = 0
     bar: str = "small"
     bar_swap: bool = False
-    end_views: bool = True
-    side_views: bool = True      # False: a composite whose side views are switched off (written out only then)
+    end_views: bool | None = None
+    side_views: bool | None = None      # False: a composite whose side views are switched off (written out only then)
     field_rows: tuple[int, int] | None = None     # frame rows of the field picture when they do not fill the window
     views_y0: int = 0            # split layout: first row of the alliance views' picture, when the field picture covers rows below 540 (2025)
     views_swap: bool = False     # ... the blue alliance's view is the left one
     views_rows: tuple[int, int] | None = None      # the split layout's alliance views, their upper part, drawn in these frame rows instead of below the field
     side_place: SidePlace | None = None     # where another layout than cmp2026 draws side views of its kind (None: it has none, or their rows were never measured: they are not read)
     later: tuple[int, int, bool] | None = None     # the broadcast changes during the match: (first analysis frame, rows the field picture has to go down again, alliance views still shown)
+    field_tall: tuple[int, int] | None = None
+
+    def __post_init__(self) -> None:
+        for key in ("end_views", "side_views"):
+            if getattr(self, key) is None:
+                object.__setattr__(self, key, self.field_tall is None)
+        rows = self.field_tall
+        if rows is None:
+            return
+        if (not isinstance(rows, (list, tuple)) or len(rows) != 2 or any(type(r) is not int for r in rows)
+                or not 0 <= rows[0] < rows[1] <= 1080 or rows[1] - rows[0] <= FIELD_ROWS):
+            raise ValueError("broadcast.field_tall: expected two integers [first, end] with 0 <= first < end <= 1080 and end - first > 540")
+        object.__setattr__(self, "field_tall", tuple(rows))
+        for key in ("field_y0", "field_rows", "end_views", "side_views", "side_place", "views_y0", "views_swap", "views_rows", "later"):
+            if getattr(self, key):
+                raise ValueError(f"broadcast.field_tall cannot be combined with {key}={getattr(self, key)!r}")
+
+    def __repr__(self) -> str:
+        # kept_crops uses this string in both cache keys. Keep the old spelling for existing layouts.
+        parts = [f"{k}={getattr(self, k)!r}" for k in KEYS if k != "field_tall" or self.field_tall is not None]
+        return f"Spec({', '.join(parts)})"
 
     @property
     def standard(self) -> bool:
-        return self.field_y0 == 0 and self.bar == "small" and not self.bar_swap
+        return self.field_tall is None and self.field_y0 == 0 and self.bar == "small" and not self.bar_swap
 
     def as_dict(self) -> dict:
         return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views,
                 **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {}),
+                **({"field_tall": list(self.field_tall)} if self.field_tall else {}),
                 **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {}),
                 **({"views_rows": list(self.views_rows)} if self.views_rows else {}),
                 **({"side_place": self.side_place.as_dict()} if self.side_place else {}),
@@ -197,11 +223,40 @@ STANDARD = Spec()
 KEYS, LATER_KEYS, SIDE_KEYS = tuple(f.name for f in fields(Spec)), ("from_frame", "field_dy", "views"), ("rows", "centre", "swap", "name_box")
 
 
+class FieldMap:
+    """Field pixels in the canonical window and in the broadcast. Keep the scale exact and round only the raster."""
+
+    def __init__(self, spec: Spec):
+        self.first, self.last = spec.field_tall or (spec.field_y0, spec.field_y0 + FIELD_ROWS)
+        self.scale = FIELD_ROWS / (self.last - self.first)
+        self.width = round(1920 * self.scale)
+        self.x_off = round((1920 - self.width) / 2)
+
+    def to_canonical(self, x, y):
+        return self.x_off + x * self.scale, (y - self.first) * self.scale
+
+    def to_frame(self, u, v):
+        """Missing coordinates in a track or launch stay missing."""
+        if self.scale == 1:
+            return u, v + self.first if v is not None and self.first else v
+        return (None if u is None else (u - self.x_off) / self.scale,
+                None if v is None else v / self.scale + self.first)
+
+
 def spec_from(d: dict | None) -> Spec:
     """Spec from a match.json "broadcast" value (None / {} = the standard layout). end_views defaults to True only for
-    the split layout (field_y0 0): a full-frame camera has no hub close-ups."""
+    the split layout (field_y0 0 without field_tall): a full-frame camera has no hub close-ups."""
     if not d:
         return STANDARD
+    tall = d.get("field_tall")
+    if "field_tall" in d:
+        if tall is None:
+            raise ValueError("broadcast.field_tall: expected [first, end] rows")
+        for key in d:
+            if key.startswith("views_") or key in ("field_rows", "side_place", "later"):
+                raise ValueError(f"broadcast.field_tall cannot be combined with {key}")
+        if d.get("field_y0", 0) != 0:
+            raise ValueError("broadcast.field_tall requires field_y0 0")
     for name, given, known in (("broadcast", d, KEYS), ("broadcast.later", d.get("later") or {}, LATER_KEYS), ("broadcast.side_place", d.get("side_place") or {}, SIDE_KEYS)):
         if odd := sorted(set(given) - set(known)):
             raise ValueError(f"{name} {', '.join(map(repr, odd))}: expected {', '.join(known)}")
@@ -228,7 +283,8 @@ def spec_from(d: dict | None) -> Spec:
         if not 0 <= sp.top < sp.bottom <= 1080:
             raise ValueError(f"broadcast.side_place rows {sp.top}, {sp.bottom}: expected rows of the frame")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
-                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr, side_place=sp,
+                end_views=(y0 == 0 and tall is None) if ev is None else bool(ev), side_views=bool(d.get("side_views", tall is None)),
+                field_rows=fr, field_tall=tall, side_place=sp,
                 views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)), views_rows=vr,
                 later=(int(la["from_frame"]), int(la.get("field_dy", 0)), bool(la.get("views", True))) if la else None)
 
@@ -297,6 +353,8 @@ def open_end_views(spec: Spec) -> bool:
 
 def over_views(spec: Spec) -> list[tuple[int, int, int, int]]:
     """Graphics drawn over the views of open_end_views, in canonical pixels: nothing in 2026, in another season what its bar says; with views_rows the event's name, the stone between the views and the rows below them that the broadcast does not show."""
+    if spec.field_tall:
+        return []
     if spec.views_rows:
         a, b = spec.views_rows
         return [(x0, y0 - a + FIELD_ROWS, x1, y1 - a + FIELD_ROWS) for x0, y0, x1, y1 in VIEWS_COVERED] + [(0, FIELD_ROWS + b - a, 1920, 1080)]      # last: the black under them, where a robot's box is cut off
@@ -415,9 +473,21 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
     if rows is not None:   # black out the bar where the source draws it (bottom half: below the field window)
         out[rows[0]:rows[1]] = 0
     y0 = spec.field_y0
-    if y0:
+    if spec.field_tall:
+        import cv2
+
+        field = FieldMap(spec)
+        picture = out[field.first:field.last]
+        if spec.bar == "small" and field.last > SMALL_BAR[1]:
+            # This bar stays in place in the lower half. Mask only the copy being shrunk.
+            picture = picture.copy()
+            picture[SMALL_BAR[1] - field.first:] = 0
+        shrunk = cv2.resize(picture, None, fx=field.scale, fy=field.scale, interpolation=cv2.INTER_AREA)
+        out[:FIELD_ROWS] = 0
+        out[:FIELD_ROWS, field.x_off:field.x_off + field.width] = shrunk
+    elif y0:
         out[:FIELD_ROWS] = frame[y0:y0 + FIELD_ROWS]
-    if rows is not None:   # bar rows inside the field window
+    if rows is not None and not spec.field_tall:   # bar rows inside an unscaled field window
         a, b = max(rows[0] - y0, 0), min(rows[1] - y0, FIELD_ROWS)
         if a < b:
             out[a:b] = 0
@@ -432,7 +502,7 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
             return out
     if spec.views_swap:
         out[FIELD_ROWS:] = np.hstack([out[FIELD_ROWS:, 960:], out[FIELD_ROWS:, :960]])
-    if spec.bar in game.BARS and side_views:
+    if spec.bar in game.BARS and side_views and not spec.field_tall:
         return out
     geo = source_geometry(spec)
     if geo is not None:
@@ -476,7 +546,14 @@ def camera_rows(spec: Spec) -> tuple[int, int]:
         return 0, SIDE_VIEW_ROWS[0]
     if spec.side_place and not spec.field_rows:          # the same kind of screen
         return 0, side_band(spec, spec.side_place)[0]
-    if spec.field_rows:                                  # a strip between other pictures
+    if spec.field_tall:
+        a, b = spec.field_tall
+        if r := BAR_ROWS[spec.bar]:
+            if r[0] == 0:
+                a = max(a, r[1])
+            else:
+                b = min(b, r[0])
+    elif spec.field_rows:                                # a strip between other pictures
         a, b = spec.field_rows
     elif spec.end_views:                                 # the split layout: the alliance views lie below
         a, b = spec.field_y0, spec.field_y0 + FIELD_ROWS
@@ -518,7 +595,8 @@ def bar_boxes(spec: Spec, match_id: str | None = None) -> list[tuple[int, int, i
 
 def above_rows(spec: Spec) -> int:
     """Rows of camera picture above the field window that the launch finder may read: field_y0 for a layout whose bar
-    style has measured masks (ABOVE_MASKS), else 0."""
+    style has measured masks (ABOVE_MASKS), else 0. A tall field always has field_y0 0. An unscaled strip would
+    not line up with the resized picture."""
     return int(spec.field_y0) if (spec.field_y0 > 0 and spec.bar in ABOVE_MASKS) else 0
 
 

@@ -46,8 +46,16 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
 | `large_top_stone` | the divisions of Michigan's state championship (Apollo's screen is close to it) | large, at the top | two low cameras below the field, not read |
 
-- **A field picture of fewer rows** than the window of 540 (`field_rows`): the rest of the window is blacked out.
-- **A new layout of this kind** is one line in `COMPOSITES` and one in `STRIPS` (the coloured strip beside the field picture that tells it from others). Its side
+- **A field picture of fewer rows** than the window of 540 (`field_rows`) leaves the rest of the window black.
+  A strip at the top can use `"field_y0": 0`. The batch check does not require a split at row 540 for either explicit row range.
+- **A taller field picture** (necmp1 and necmp2) uses `field_tall` in the match's `broadcast` settings. Enter the
+  measured rows by hand. For example, `{"field_tall": [75, 825], "bar": "large"}` selects rows 75 through 824.
+  The range must span 541 to 1080 rows inside the 1920 × 1080 frame. After masking the bar, `normalise` shrinks the
+  picture equally in both directions to 540 rows and centres it between black margins. Calibration, detections,
+  tracks and shots use these canonical pixels. The dashboard converts them back to video pixels.
+  Leave `field_y0` at zero and omit `field_rows`, `side_place`, `views_*` and `later`. Alliance and side views are
+  off, and the shot finder reads no extra rows above the window.
+- **Automatic recognition of a short field layout** needs one line in `COMPOSITES` and one in `STRIPS` (the coloured strip beside the field picture that tells it from others). Its side
   views are read only when [`side_place`](#side-views-elsewhere-broadcastside_place-in-matchjson) says where they are.
 - **A broadcast that changes its layout during the match** is entered by hand: `"later": {"from_frame": ..., "field_dy": ..., "views": false}` in `broadcast`. `layout_change.py`
   warns of it for every match whose camera is fitted anew. A word in `broadcast` that the program does not know stops the match with its name ([seasons.md](seasons.md#a-new-season-step-by-step)).

@@ -32,6 +32,13 @@ def test_a_lower_half_that_goes_black():
     assert C.compare(b, b, 540)["warning"] is None
 
 
+def test_tall_field_shift_is_in_broadcast_pixels():
+    a = np.random.default_rng(11).integers(0, 255, (540, 1440), np.uint8)
+    r = C.compare(a, np.roll(a, (-15, 9), axis=(0, 1)), None, scale=0.75)
+    np.testing.assert_allclose(r["field_moved_px"], [12, -20], atol=0.3)
+    assert "lower_same" not in r
+
+
 def test_a_video_that_lacks_the_end_is_not_looked_at(monkeypatch, tmp_path):
     import json
 

@@ -41,6 +41,16 @@ def _events(od, a, b):
     (od / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": a, "match_end": b}}))
 
 
+def test_tall_picture_pnp_uses_the_shrunken_focal_grid():
+    field = L.FieldMap(L.Spec(field_tall=(90, 900)))
+    xyz = np.random.default_rng(23).uniform([-4, -2, 5], [4, 2, 9], (20, 3))
+    raw = 500 * xyz[:, :2] / xyz[:, 2:] + [960, 495]
+    pixels = np.column_stack(field.to_canonical(*raw.T))
+    cam, error = FL._initial_camera([dict(xyz=p, uv=q) for p, q in zip(xyz, pixels)], field.scale)
+    assert error < .01
+    assert (cam.cx, cam.cy, cam.fx, cam.fy) == pytest.approx((960, 270, 500 * field.scale, 500 * field.scale))
+
+
 def test_the_reference_picture_is_made_again_for_another_video_layout_or_match_time(match, monkeypatch):
     m, od, video, built = match
     monkeypatch.setattr(FL, "load_picks", lambda _m: (_ for _ in ()).throw(Stop()))
@@ -72,7 +82,7 @@ def test_a_start_that_kept_nothing_does_not_win(match, monkeypatch):
     cam = F._look_at_camera([8.27, -20.0, 5.0], [8.27, 4.0, 0.0], 1500.0)
     grid = [dict(yd=yd, y=-yd, z=5.0, score=9, tag_rms=0.5, f=1500.0, cam=cam) for yd in (FL.SEARCH_Y[0] + 1, FL.SEARCH_Y[1] - 1)]
     monkeypatch.setattr(FL, "load_picks", lambda _m: [])
-    monkeypatch.setattr(FL, "_initial_camera", lambda pts: (cam, 0.5))
+    monkeypatch.setattr(FL, "_initial_camera", lambda pts, scale: (cam, 0.5))
     monkeypatch.setattr(FL, "position_search", lambda *a, **k: grid)
     monkeypatch.setattr(FL, "alignment_score", lambda *a, **k: {"total": 40})
     for order in ((float("nan"), 1.5), (1.5, float("nan"))):

@@ -3,14 +3,17 @@ as the correlation of the edge pictures (320 wide). A run of low values = anothe
 import cv2, json, sys, numpy as np
 from pathlib import Path
 from frc_vision_scout.batch import match_order_key
+from frc_vision_scout.layout import FieldMap, spec_from
 cv2.setNumThreads(1); O, e = Path(sys.argv[1]), sys.argv[2]; W = sys.argv[3:]; root = Path.home() / "nas/Backup/FRC Match Tracker Data/videos_r2_2026"
 def edge(i): g = cv2.GaussianBlur(cv2.cvtColor(i, cv2.COLOR_BGR2GRAY), (3, 3), 0).astype(np.float32); m = np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)); return np.minimum(m, 120)
 def ncc(a, b): a = a - a.mean(); b = b - b.mean(); return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum() + 1e-9))
 for d in sorted(O.glob(e + "_*"), key=lambda p: match_order_key(p.name)):
     m = d.name.split("_")[1]
     if (W and m not in W) or not (d / "calibration.json").exists(): continue
-    ev = json.loads((d / "overlay_summary.json").read_text())["events"]; a, b = ev["match_start"], ev["match_end"]; y0 = json.loads((d / "match.json").read_text())["broadcast"]["field_y0"]; h = json.loads((d / "calibration.json").read_text())["image_size"][1]
-    c = cv2.VideoCapture(str(next(root.glob(f"{e} -*/{d.name}.mp4")))); st = max(1, round(c.get(5) / 30)); G = lambda i: cv2.resize(i[y0:y0 + h], (640, round(640 * h / i.shape[1])), interpolation=cv2.INTER_AREA)
+    ev = json.loads((d / "overlay_summary.json").read_text())["events"]; a, b = ev["match_start"], ev["match_end"]
+    pixels = FieldMap(spec_from(json.loads((d / "match.json").read_text()).get("broadcast")))
+    h = pixels.last - pixels.first if pixels.scale != 1 else json.loads((d / "calibration.json").read_text())["image_size"][1]
+    c = cv2.VideoCapture(str(next(root.glob(f"{e} -*/{d.name}.mp4")))); st = max(1, round(c.get(5) / 30)); G = lambda i: cv2.resize(i[pixels.first:pixels.first + h], (640, round(640 * h / i.shape[1])), interpolation=cv2.INTER_AREA)
     want = sorted(set(range(a, a + 900, 6)) | set(range(a + 900, b, 45))); V = {}; n = -1; c.set(1, a * st); n = a * st - 1
     for f in want:
         while n < f * st - 1: c.grab(); n += 1

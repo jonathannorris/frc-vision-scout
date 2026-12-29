@@ -1190,11 +1190,11 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     t_start = time.time()
     od = out_dir(match_id)
     wd = work_dir(match_id, "track")
-    from .field import check_camera
+    from .field import check_camera, composite_camera_limits
 
     def camera():
         c = load_calibration(match_id)
-        return c, check_camera(c.camera)[1].get("hard")
+        return c, check_camera(c.camera, limits=composite_camera_limits(match_id))[1].get("hard")
 
     cal, hard = _once("camera", camera)
     if hard:   # fail here, readably, not as a non-finite MILP cost later (2026onwat qm52-57)

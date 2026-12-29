@@ -54,7 +54,7 @@ import heapq
 import json
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 import cv2
@@ -1552,10 +1552,17 @@ def field_pane(spec=None, match_id: str | None = None) -> Pane:
 def field_camera(match_id: str) -> FieldViewCamera:
     """The match's field camera in the rows of the searched area. The calibration is in the field window's rows (layout.normalise)."""
     from ...field import load_calibration
-    from ...layout import match_spec
+    from ...layout import FieldMap, match_spec
 
     spec = match_spec(match_id)
-    return FieldViewCamera(load_calibration(match_id).camera, spec.field_y0 - VB.field_area(spec).rows[0])
+    field = FieldMap(spec)
+    cam = load_calibration(match_id).camera
+    if spec.field_tall:
+        # Both the native and Python searches use these intrinsics for rays and ball radii.
+        cx, cy = field.to_frame(cam.cx, cam.cy)
+        cam = replace(cam, cx=cx, cy=cy, fx=cam.fx / field.scale, fy=cam.fy / field.scale)
+        return FieldViewCamera(cam, -VB.field_area(spec).rows[0])
+    return FieldViewCamera(cam, field.first - VB.field_area(spec).rows[0])
 
 
 def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
@@ -1641,10 +1648,10 @@ def _field_only(match_id: str, spec) -> bool:
 
 
 def one_camera(spec) -> bool:
-    """A layout counted in its field camera (Houston, California)."""
+    """A layout counted in its field camera (Houston, California or a tall field)."""
     from ...layout import is_cmp2026
 
-    return is_cmp2026(spec)
+    return spec.field_tall is not None or is_cmp2026(spec)
 
 
 def scene(match_id: str, passes: bool = False) -> Scene | None:

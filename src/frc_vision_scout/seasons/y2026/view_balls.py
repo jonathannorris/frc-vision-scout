@@ -425,7 +425,7 @@ def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT, workers
         return None
     meta, p = kept
     with np.load(p, allow_pickle=False) as z:
-        if area == FIELD:
+        if area == FIELD and "yellow" in z.files:
             from ...parallel import fork_map
 
             y = {"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}
@@ -464,7 +464,10 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
     from ...config import video_path
     from .shots_detect import _video_gone, keep_enabled, no_picture
 
-    if area == FIELD and (match_id, first, last) in _HELD:
+    # A raw 541-row picture rounds down to 540 rows for the half-size mask. Only the canonical
+    # search shares the split layout's deferred yellow masks. Raw searches store balls directly.
+    canonical = not raw and area == FIELD
+    if canonical and (match_id, first, last) in _HELD:
         return _HELD[match_id, first, last][:2]
     keep = keep_enabled()
     got = _load_kept(match_id, first, last, area, workers) if keep or _video_gone(match_id) else None
@@ -477,8 +480,8 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
         return got
     if got is not None:
         print(f"  balls of the {'alliance views' if area == SPLIT else 'field camera'}: kept ones", flush=True)
-    now = [area] if got is None and not (keep and area == FIELD) else []
-    field = keep and (area == FIELD and got is None or area == SPLIT and field_wanted() and not _field_kept(match_id, first, last) and video_path(match_id).exists())
+    now = [area] if got is None and not (keep and canonical) else []
+    field = keep and (canonical and got is None or area == SPLIT and field_wanted() and not _field_kept(match_id, first, last) and video_path(match_id).exists())
     if now or field:
         found, yellow, grey = _search(match_id, first, last, workers, now, raw, field)
         if keep:

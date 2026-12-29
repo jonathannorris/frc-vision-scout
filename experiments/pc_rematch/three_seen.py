@@ -27,9 +27,13 @@ for a in [x for x in sys.argv[2:] if ":" in x]:
     if not o: continue
     Path(o).mkdir(parents=True, exist_ok=True); y0 = (json.loads((O / "match.json").read_text()).get("broadcast") or {}).get("field_y0") or 0; B = Path.home() / "nas/Backup"; T = []
     V = next(x for r in ("FRC 2026 Match Videos", "FRC Match Tracker Data/videos_r2_2026") for x in (B / r).glob(E + " -*")); v = video.open_video(next(z for z in V.glob(O.name + ".*") if z.suffix in (".mp4", ".webm", ".mkv"))); st = max(1, round(v.get(5) / 30))
+    from frc_vision_scout.layout import normalise, spec_from
+    spec = spec_from(json.loads((O / "match.json").read_text()).get("broadcast"))
     for r in R[:3]:
         v.set(1, int(r[4]) * st); ok, im = v.read()
         if not ok: print("no picture of frame", r[4]); continue
+        if spec.field_tall:
+            im = normalise(im, spec)
         for b in r[5]: cv2.rectangle(im, (int(b[0]) - 4, int(b[1] + y0) - 4), (int(b[2]) + 4, int(b[3] + y0) + 4), (255, 0, 255), 2)
         im = im[y0 + 140:y0 + 560]; cv2.putText(im, f"{q} {c} {(r[4] - s) / hz:.1f} s, {r[2]} frames", (8, 30), 0, .9, (0, 255, 255), 2); T.append(im)
     if T: cv2.imwrite(f"{o}/{q}_{c}.jpg", np.vstack(T), [1, 88])

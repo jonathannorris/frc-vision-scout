@@ -26,11 +26,12 @@ def _edges(g: np.ndarray) -> np.ndarray:
     return cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
 
 
-def compare(first: np.ndarray, last: np.ndarray, lower: int | None) -> dict:
+def compare(first: np.ndarray, last: np.ndarray, lower: int | None, scale: float = 1.0) -> dict:
     """first, last: grey median pictures of the canonical frame's field rows with the lower half below; lower: the row the lower half begins at, None without one."""
     top = min(lower or 540, 540)
     a, b = _edges(first[60:top]), _edges(last[60:top])
     (dx, dy), sure = cv2.phaseCorrelate(a, b, cv2.createHanningWindow(a.shape[::-1], cv2.CV_32F))
+    dx, dy = dx / scale, dy / scale      # report the displacement in broadcast pixels
     out: dict = {"field_moved_px": [round(dx, 1), round(dy, 1)], "sure": round(sure, 2)}
     warn = []
     if sure >= SURE and max(abs(dx), abs(dy)) >= MOVED_PX:
@@ -50,7 +51,7 @@ def compare(first: np.ndarray, last: np.ndarray, lower: int | None) -> dict:
 def look(match_id: str) -> dict:
     """compare() for a match whose clock has been read."""
     from . import config as cfg
-    from .layout import has_end_views, match_spec
+    from .layout import FieldMap, has_end_views, match_spec
     from .video import iter_frames_selected
 
     fps = cfg.use_match(match_id)
@@ -65,7 +66,13 @@ def look(match_id: str) -> dict:
         if not got:                      # the video ends before the match's last seconds
             return {"warning": None, "note": "not looked at: the video lacks the last seconds of the match" if med else "not looked at: no frame could be read"}
         med.append(np.median(got, 0).astype(np.uint8))
-    return compare(med[0], med[1], 540 if has_end_views(match_id) and match_spec(match_id).later is None else None)      # "later" entered: put back and masked already
+    spec = match_spec(match_id)
+    if spec.field_tall:
+        field = FieldMap(spec)
+        # The stationary edges of the black margins would favour a shift of zero.
+        left, right = field.x_off, field.x_off + field.width
+        return compare(med[0][:, left:right], med[1][:, left:right], None, field.scale)
+    return compare(med[0], med[1], 540 if has_end_views(match_id) and spec.later is None else None)      # "later" entered: put back and masked already
 
 
 def main(argv: list[str]) -> None:

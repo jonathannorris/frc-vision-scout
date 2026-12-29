@@ -21,7 +21,7 @@ field_landmarks.py).
 API
   load_calibration(match_id) -> Calibration
   Calibration.image_to_field(uv, height_m=0.0) -> (N,2) field x,y
-  Calibration.field_to_image(xyz) -> (N,2) pixels (full-frame)
+  Calibration.field_to_image(xyz) -> (N,2) pixels (canonical frame)
   field_floor_polygon(match_id) -> (N,2) image polygon of the carpet
   zone_of(xy) -> zone name(s)
   draw_field(ax) -> draws the field top-down, red end on the left, far side (y=0) at the top
@@ -344,6 +344,14 @@ FOLD_PRIOR_T = np.linspace(0.05, 1.1, 22)   # rad (the composite fields reach 0.
 FOLD_MIN_SLOPE = 0.1
 FIT_PRIORS = {"rectilinear": AUTO_PRIOR_RECT, "rectilinear_nofold": AUTO_PRIOR_RECT_NOFOLD}
 
+
+def scaled_prior(prior, scale: float):
+    """The tall picture's midpoint still lands at (960, 270). Pixel distances from it shrink with the picture."""
+    if scale == 1 or prior is None:
+        return prior
+    return {**prior, **{k: (prior[k][0], prior[k][1] * scale) for k in ("cx", "cy")}}
+
+
 # Camera parameters in "centre form" (camera centre instead of tvec), used when some of them are held fixed (`pin`):
 #  * event pin (field_landmarks.build_auto with a trusted fit of the same event): the broadcast camera sits on a fixed
 #    mount for the whole event and only pans, tilts and zooms, so a re-aimed / re-zoomed match keeps the trusted fit's
@@ -504,7 +512,7 @@ def load_landmarks(match_id: str, path: Path | None = None):
     return d, pts, lines
 
 
-def fit(pts, lines, verbose=True, cam_init: Camera | None = None, prior=None, pin: dict | None = None):
+def fit(pts, lines, verbose=True, cam_init: Camera | None = None, prior=None, pin: dict | None = None, scale: float = 1.0):
     # 1) pose/intrinsics from point landmarks only, multi-start (plus cam_init, e.g. a PnP camera from
     #    field_landmarks.build_auto, for camera positions far from the centre-line starts below)
     #    With cam_init the points-only stage is skipped: when the point landmarks are (nearly) coplanar, e.g. only
@@ -519,7 +527,7 @@ def fit(pts, lines, verbose=True, cam_init: Camera | None = None, prior=None, pi
     for dist in (4.0, 8.0, 14.0) if cam_init is None else ():
         for h in (3.0, 6.0, 9.0):
             for f in (600.0, 900.0, 1300.0):
-                cam0 = _look_at_camera([G.CENTER_X, FIELD_WIDTH + dist, h], [G.CENTER_X, G.CENTER_Y, 0.0], f)
+                cam0 = _look_at_camera([G.CENTER_X, FIELD_WIDTH + dist, h], [G.CENTER_X, G.CENTER_Y, 0.0], f * scale)
                 try:
                     cam, _, sol = pp.solve(cam0)
                 except Exception:
@@ -537,6 +545,7 @@ def fit(pts, lines, verbose=True, cam_init: Camera | None = None, prior=None, pi
     # 2) joint fit with line samples, then reject gross outliers (> 5 sigma) and refit
     if prior is None:
         prior = AUTO_PRIOR if cam_init is not None else None
+    prior = scaled_prior(prior, scale)
     prob = _Problem(pts, lines, prior, pin)
     cam, free, sol = prob.solve(cam)
     r = prob.residuals(np.r_[prob.cam_vec(cam), free])
@@ -841,6 +850,11 @@ def composite_camera_limits(match_id: str) -> dict | None:
     from . import layout as LAYOUT
 
     spec = LAYOUT.match_spec(match_id)
+    if spec is not None and spec.field_tall:
+        field = LAYOUT.FieldMap(spec)
+        return dict(fx=tuple(f * field.scale for f in PLAUSIBLE["fx"]),
+                    pp_dx_px=PLAUSIBLE["pp_dx_px"] * field.scale, pp_dy_px=PLAUSIBLE["pp_dy_px"] * field.scale,
+                    field_view=(field.x_off, 0, field.x_off + field.width, LAYOUT.FIELD_ROWS))
     # "field_rows": the field picture is one of several drawn into the frame, also when the layout is written by hand into match.json (2026txcmp2)
     return dict(COMPOSITE_LIMITS) if spec is not None and (LAYOUT.is_composite(spec) or spec.field_rows) else None
 
@@ -876,7 +890,7 @@ def check_camera(cam: Camera, residual_rms_px: float | None = None, limits: dict
         num["residual_rms_px"] = round(float(residual_rms_px), 3)
         if residual_rms_px > lim["residual_rms_px"]:
             probs.append(f"fit residual RMS {residual_rms_px:.2f} px > {lim['residual_rms_px']} px")
-    x0, y0, x1, y1 = FIELD_VIEW
+    x0, y0, x1, y1 = lim.get("field_view", FIELD_VIEW)
     m = 0.3
     xs, ys = np.meshgrid(np.arange(-m, FIELD_LENGTH + m + 1e-9, 0.25), np.arange(-m, FIELD_WIDTH + m + 1e-9, 0.25))
     worst_rt, n_bad_nb, vis_floor, max_th = 0.0, 0, None, 0.0
@@ -1343,7 +1357,7 @@ def reuse_check(meas: dict, from_match: str) -> dict:
     worst = max((float(np.hypot(*t["minus_model_px"])) for t in judged), default=None)
     ok = (worst is not None and worst <= REUSE_MAX_TAG_PX and len(judged) >= 2 and
           (shift is None or np.hypot(shift["dx_px"], shift["dy_px"]) <= REUSE_MAX_SHIFT_PX))
-    hard = check_camera(cam)[1].get("hard") or []
+    hard = check_camera(cam, limits=composite_camera_limits(from_match))[1].get("hard") or []
     extra = {}
     if hard:   # a source camera that cannot map the field is never copied (2026onwat_qm52 -> qm53-57)
         ok = False
@@ -1405,6 +1419,8 @@ def compared_lines(match_id: str) -> tuple[str, ...]:
 # ============================================================================ CLI
 @TM.part("solving the camera")
 def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
+    from .layout import FieldMap, match_spec
+
     od = out_dir(match_id)
     meta, pts_all, lines_all = load_landmarks(match_id, landmarks)
     pts = [p for p in pts_all if not p["check_only"]]
@@ -1412,7 +1428,8 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
     cam_init = Camera.from_dict(meta["camera_init"]) if meta.get("camera_init") else None
     prior = FIT_PRIORS.get(meta.get("fit_prior"))   # None (no key: older landmarks.json): AUTO_PRIOR
     pin = meta.get("pin")
-    cam, free, prob, pts2, lines2, rejected = fit(pts, lines, cam_init=cam_init, prior=prior, pin=pin)
+    cam, free, prob, pts2, lines2, rejected = fit(pts, lines, cam_init=cam_init, prior=prior, pin=pin,
+                                                 scale=FieldMap(match_spec(match_id)).scale)
     if not sum(prob.nl):
         # 2026-12-06 (2026onsca_qm4): no guardrail / floor / centre-line sample in the fit (the automatic traces found
         # none along a wrong starting camera) left the camera undetermined and evaluate() crashed with "need at least
