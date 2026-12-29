@@ -6,7 +6,7 @@ import { nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, plural } from "./home.js";
 import { niceMax } from "./eventcharts.js";
 import { teamEvents, defenceCount, defendedCount, firstEvent, autosOf, metasOf, byStart, num } from "./teampage.js";
-import { notShown } from "./autoview.js";
+import { startUnknown } from "./autoview.js";
 import { eventWords } from "./teamsummary.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { go } from "./route.js";
@@ -191,7 +191,7 @@ export class CompareView {
       const ek = firstEvent(has), ev = has.find((e) => e.ek === ek), metas = await metasOf(ev.games, f.team);
       if (!el.isConnected) return; // another page, or other teams
       const autos = autosOf(ev.games, metas);
-      el.innerHTML = eventWords(f.team, `At ${esc(ev.name)}`, this.app.field, { starts: byStart(autos), autos: autos.filter((a) => !notShown(a.r)).length, heat: { matches: 0 } }) || `Not known: too few autos seen at ${esc(ev.name)}.`;
+      el.innerHTML = eventWords(f.team, `At ${esc(ev.name)}`, this.app.field, { starts: byStart(autos), autos: autos.filter((a) => !startUnknown(a.r)).length, heat: { matches: 0 } }) || `Not known: too few autos seen at ${esc(ev.name)}.`;
     }
   }
 }

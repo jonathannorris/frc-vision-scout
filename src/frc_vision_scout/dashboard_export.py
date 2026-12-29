@@ -1681,6 +1681,7 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
                              r.get("target") or "unknown", status[s][lf]])
         fr = rf.get((s, "auto")) or {}
         sx, sy = own[0]
+        no_start = {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None}
         ex, ey = own[-1]
         robots[s] = {
             "slot": s, "team": team_of[s], "alliance": al, "has_track": True,
@@ -1690,9 +1691,9 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
             "longest_gap_s": round(longest / fps, 2),
             "coasted_s": [[round((a - a0) / fps, 2), round((b - a0) / fps, 2)] for a, b in coast_runs],
             "start": {"x": d["x"][frames[0]], "y": d["y"][frames[0]], "status": st[0], "lane": lane_of(sy),
-                      "depth_m": round(L - sx, 2), "zone": zones_out[0]["zone"] if zones_out else None} if not_shown <= START_SEEN_S
-            else {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None,
-                  "not_shown_s": round(not_shown, 2)},
+                      "depth_m": round(L - sx, 2), "zone": zones_out[0]["zone"] if zones_out else None} if not_shown <= START_SEEN_S and L - sx <= L / 2
+            # every robot starts on its own side: the other half is a guess, or another robot taken for this one
+            else no_start | ({"not_shown_s": round(not_shown, 2)} if not_shown > START_SEEN_S else {"other_half": True}),
             "end": {"x": d["x"][frames[-1]], "y": d["y"][frames[-1]], "status": st[-1], "lane": lane_of(ey),
                     "depth_m": round(L - ex, 2), "zone": zones_out[-1]["zone"] if zones_out else None},
             "furthest": {"depth_m": round(depth[kmax], 2), "t": round((frames[kmax] - a0) / fps, 2),

@@ -353,7 +353,7 @@ def test_a_start_the_broadcast_did_not_show_is_not_a_starting_place():
     from frc_vision_scout import dashboard_export as E
 
     n, a0, a1 = 120, 10, 100
-    x = [None if f < 40 else 3.0 + f / 100 for f in range(n)]
+    x = [None if f < 40 else 13.0 + f / 100 for f in range(n)]
     per = {s: {"x": x, "y": [4.0 if v is not None else None for v in x], "sp": [0.0] * n} for s in E.SLOTS}
     ovd = {"phase": ["auto" if a0 <= f < a1 else "x" for f in range(n)]}
 
@@ -365,10 +365,28 @@ def test_a_start_the_broadcast_did_not_show_is_not_a_starting_place():
     assert start([(10, 40)]) == {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None, "not_shown_s": 1.0}
     assert start([(10, 25), (25, 40)])["not_shown_s"] == 1.0
     for shown in ([], [(50, 60)], [(0, 10)], [(10, 25)]):      # shown at the start, or within half a second: as ever
-        assert start(shown)["x"] == 3.4 and "not_shown_s" not in start(shown)
+        assert start(shown)["x"] == 13.4 and "not_shown_s" not in start(shown)
     ovd["phase"][:10] = ["auto"] * 10       # the video begins during auto
     assert start([], -81)["not_shown_s"] == 2.7 and start([], -81)["x"] is None and start([(0, 9)], -81)["not_shown_s"] == 3.0
-    assert start([], -15)["x"] == 3.4
+    assert start([], -15)["x"] == 13.4
+
+
+def test_a_start_on_the_other_alliances_half_is_not_a_starting_place():
+    """every robot starts on its own side: a first place beyond the middle line is a guess or another robot, so none is given; the path stays"""
+    from frc_vision_scout import dashboard_export as E
+
+    n, mid = 60, E.G.FIELD_LENGTH / 2
+
+    def auto(x):
+        per = {s: {"x": [x] * n, "y": [4.0] * n, "sp": [0.0] * n} for s in E.SLOTS}
+        return E.auto_section(per, {s: "d" * n for s in E.SLOTS}, {s: "0" * n for s in E.SLOTS}, {s: "red" if s[0] == "R" else "blue" for s in E.SLOTS},
+                              {s: 1 for s in E.SLOTS}, None, None, {}, {"phase": ["auto"] * n}, {"match_start": 0}, 30.0, n, set())["robots"]
+
+    none = {"x": None, "y": None, "status": "-", "lane": None, "depth_m": None, "zone": None, "other_half": True}
+    left, right = auto(mid - 0.1), auto(mid + 0.1)      # red's own wall is at x = length, blue's at 0
+    assert left["R1"]["start"] == none and right["B1"]["start"] == none
+    assert left["B1"]["start"]["x"] == mid - 0.1 and right["R1"]["start"]["x"] == mid + 0.1 and "other_half" not in right["R1"]["start"]
+    assert left["R1"]["has_track"] and left["R1"]["path"]["x"][0] == round(mid - 0.1, 2)
 
 
 def test_off_switch_gives_an_empty_map(monkeypatch, tmp_path):

@@ -8,7 +8,7 @@ import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
-import { drawAutos, LANES, notShown, quality } from "./autoview.js";
+import { drawAutos, LANES, startUnknown, quality } from "./autoview.js";
 import { teleopHeat, drawTeamHeat, GAP_S } from "./heat.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE, ESTIMATES } from "./pages.js";
 import { setAddress } from "./route.js";
@@ -230,10 +230,10 @@ export function firstEvent(evs, enough = 6) { return ([...evs].reverse().find((e
 // the event the address asks for (?event=<key>, or "all"): only one the team has tracked matches at, else null
 export const askedEvent = (search, has) => { const ek = new URLSearchParams(search).get("event"); return has.some((e) => e.ek === ek) || (ek === "all" && has.length > 1) ? ek : null; };
 const DEEP = 11; // metres of field shown from the own wall: autos seldom go further
-// the autos of the shown matches by where the robot started, the most used first (left out where the broadcast did not show the start)
+// the autos of the shown matches by where the robot started, the most used first (left out where the start is not known)
 export function byStart(autos) {
   const m = new Map();
-  for (const a of autos) { if (notShown(a.r)) continue; const k = LANES[a.r.start && a.r.start.lane] ? a.r.start.lane : "hub"; if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
+  for (const a of autos) { if (startUnknown(a.r)) continue; const k = LANES[a.r.start && a.r.start.lane] ? a.r.start.lane : "hub"; if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
   return [...m].map(([lane, list]) => { const f = list.map((a) => a.fuel).filter((v) => v !== null); return { lane, name: LANES[lane], list, fuel: f.length ? mean(f) : null }; }).sort((a, b) => b.list.length - a.list.length);
 }
 // the tracked autos of some matches, with the match's file of each
@@ -353,7 +353,7 @@ export class TeamView {
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
     $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored, grey where it passed. <a href="/team/${encodeURIComponent(team)}/auto${this.query()}">See every auto</a>` : "Not tracked in these matches.";
-    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}`, field, { starts: byStart(autos), autos: autos.filter((a) => !notShown(a.r)).length, heat, query: this.query() });
+    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}`, field, { starts: byStart(autos), autos: autos.filter((a) => !startUnknown(a.r)).length, heat, query: this.query() });
     this.draw = () => { drawTeamHeat(box.querySelector("[data-map=teleop]"), field, heat); drawAutos(box.querySelector("[data-map=auto]"), field, autos, "own"); };
     this.draw();
   }
@@ -369,7 +369,7 @@ export class TeamView {
     if (this.app.view !== "team" || this.app.team !== team || this.ek !== ek || !$("tpAutos")) return; // the visitor moved on while loading
     const autos = autosOf(games, metas);
     if (!autos.length) { $("tpAutos").innerHTML = `<p class="dim">No tracked autos here.</p>`; return; }
-    const starts = byStart(autos), known = autos.filter((a) => !notShown(a.r)).length, first = window.matchMedia("(max-width: 700px)").matches ? 6 : 12, field = this.app.field;
+    const starts = byStart(autos), known = autos.filter((a) => !startUnknown(a.r)).length, first = window.matchMedia("(max-width: 700px)").matches ? 6 : 12, field = this.app.field;
     const paint = () => {
       const list = this.open ? autos : autos.slice(0, first);
       $("tpAutos").innerHTML = `${known ? "<h2>Where it starts</h2>" : ""}

@@ -97,7 +97,7 @@ export function drawAutos(canvas, field, autos, ends = false) {
     g.globalAlpha = one ? 1 : 0.6;
     if (!a.r.launches_false) for (const b of autoBursts(a.r, a.A, a.m)) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, b.pass ? PASSING : SCORING, one ? 2 : 1.4); }
     const s = pts.find((p) => p);
-    if (s && !notShown(a.r)) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
+    if (s && !startUnknown(a.r)) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
   }
   g.globalAlpha = 1;
 }
@@ -188,6 +188,8 @@ function burstMarks(g, T, bursts, falseL = false) {
 
 // seconds at the start of the match in which the broadcast did not show the field: where the robots started is not known then
 export const notShown = (r) => (r.start && r.start.not_shown_s) || 0;
+// no starting place: the start was not shown, or the export found the robot on the other alliance's half, where no robot starts (start.other_half)
+export const startUnknown = (r) => !!notShown(r) || !!(r.start && r.start.other_half);
 // the same for a match: the longest of its robots
 export const matchNotShown = (meta) => Math.max(0, ...Object.values((meta.auto && meta.auto.robots) || {}).map(notShown));
 // seconds to add to the auto times of the export (bursts, path, frames), which count from the first frame of auto on the video. Where the video begins
@@ -208,7 +210,7 @@ export function autoTimesLine(team, r, bursts, lead = 0) {
 }
 // where a robot started and when it scored and passed in auto (bursts: autoBursts), in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s. Passing at 8 s."
 export function autoWords(r, bursts, lead = 0) {
-  const lane = (r.start && LANES[r.start.lane]) || LANES.hub, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
+  const lane = (r.start && LANES[r.start.lane]) || LANES.hub, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : startUnknown(r) ? "Where it started is not known." : `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
   const when = (what, pass) => { const at = timesAt(r, bursts, pass, lead); return at ? ` ${what} at ${at}.` : ""; };
   return `${start}${when("Scoring", false)}${when("Passing", true)}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
@@ -441,7 +443,7 @@ export class AutoView {
         burstMarks(g, T, autoBursts(r, A, m), r.launches_false);
         const p0 = this.pts[s].find((p) => p), p1 = [...this.pts[s]].reverse().find((p) => p);
         if (p1) endMarker(g, ...T.px(p1.x, p1.y), slotColor(s));
-        if (p0 && !notShown(r)) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
+        if (p0 && !startUnknown(r)) startMarker(g, ...T.px(p0.x, p0.y), slotColor(s), p0.d, size * 0.85, s);
         g.globalAlpha = 1;
       }
       this.mapStatic = { c, key };
