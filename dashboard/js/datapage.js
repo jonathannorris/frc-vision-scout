@@ -286,7 +286,7 @@ export class DataView {
         <div><dt>piece_list.csv</dt><dd>2025 only: one row per piece, with what was planned for it.</dd></div>
         <div><dt>match.json</dt><dd>The teams. There is no score and no list of scoring attempts.</dd></div>
       </dl></details>
-      <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 33 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
+      <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 37 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
 ` : ""}
       ${title("How accurate is it?")}
       <p>${ACCURACY_SAYS.how}</p>
