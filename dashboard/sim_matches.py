@@ -38,7 +38,8 @@ WHEN = (2026, 1, 1, 0, 0, 0)
 # (match, its video, top edge of the field picture on the video's screen), in the page's order: newest look first
 MATCHES = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", y) for m, v, y in (
     ("2026oncmp_f1m2", "dec28", 0), ("2026oncmp1_sf4m1", "dec28", 0), ("2026oncmp2_qm14", "dec28", 0),
-    ("2026cur_qm43", "dec28", 160), ("2026gal_qm2", "dec28", 160), ("2026hop_qm21", "dec28", 160), ("2026new_qm59", "dec28", 160),
+    ("2026cmptx_f1m3", "dec28", 160), ("2026arc_qm47", "dec28", 160), ("2026cur_qm43", "dec28", 160), ("2026gal_qm2", "dec28", 160),
+    ("2026hop_qm21", "dec28", 160), ("2026joh_qm29", "dec28", 160), ("2026mil_qm40", "dec28", 160), ("2026new_qm59", "dec28", 160),
     ("2026onham_qm2", "dec28", 0), ("2026onnob_qm36", "dec28b", 0), ("2026ontor_f1m1", "dec28", 251), ("2026ontor_qm10", "dec28", 250),
     ("2026onosh_qm6", "dec28", 0), ("2026onwat_qm17", "dec28", 0), ("2026onwat_qm9", "dec28", 0), ("2026onwin_qm11", "dec28", 0),
     ("2026onbar_qm60", "dec28b", 0), ("2026onbar_qm30", "dec28", 0), ("2026onwel_qm52", "dec28", 0),
