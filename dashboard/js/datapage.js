@@ -240,6 +240,11 @@ export function simItem(r, event, label) {
     <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span>${score(0)}<br><span class="blue">${esc(side(3, 6))}</span>${score(1)}</p></div>
     <p class="dt-simget"><a class="dt-get" href="${esc(r.video)}" target="_blank" rel="noopener" aria-label="Watch the simulated ${esc(name)}">Video</a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
 }
+// the matches of this season in three groups that fold, the first one open: [name, its items]; a group keeps the order of sim.json
+export function simGroups(rows) {
+  const kind = (k) => (/^\d{4}oncmp/.test(k) ? "Ontario provincials" : /^\d{4}on/.test(k) ? "Ontario district events" : "Championship in Houston");
+  return ["Ontario provincials", "Championship in Houston", "Ontario district events"].map((name) => [name, rows.filter((r) => kind(r.match) === name)]).filter(([, of]) => of.length);
+}
 // a title that is a link to itself, so that a part of the page can be shared: /data#spreadsheets. The homepage links to how-long-a-match-takes
 export const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "");
 const title = (text, tag = "h2", cls = "") => `<${tag} class="dt-title${cls && ` ${cls}`}" id="${slug(text)}"><a href="/data#${slug(text)}">${text}</a></${tag}>`;
@@ -255,7 +260,7 @@ export class DataView {
     const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
     const asked = index.matches.find((m) => m.id === new URLSearchParams(location.search).get("match"));
     const options = groups.map(([name, lines]) => `<optgroup label="${esc(name)}">${lines.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join("")}</optgroup>`).join("");
-    const simList = sims.filter((r) => this.app.matchById.has(r.match)).map((r) => { const m = this.app.matchById.get(r.match); return simItem(r, eventLine(m.event_key, eventInfo(m.event_key)).name, m.tba_label || r.match); });
+    const simList = sims.filter((r) => this.app.matchById.has(r.match)), simCard = (r) => { const m = this.app.matchById.get(r.match); return simItem(r, eventLine(m.event_key, eventInfo(m.event_key)).name, m.tba_label || r.match); };
     el.innerHTML = `<div class="dt">
       <h1>Data</h1>
       <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far. <a href="/queue">Which events come next?</a></p>
@@ -265,7 +270,7 @@ export class DataView {
       ${simList.length ? `${title("Simulated matches")}
       <p>${simList.length} matches drawn in Blender to test our software. The robots follow a real match, but the scoring is made up, so don't scout from these. The data is exact, because the video was drawn from it.</p>
       <p><a class="dt-get" href="${SIM_PLAYLIST}" target="_blank" rel="noopener">Watch the playlist on YouTube</a></p>
-      <ul class="dt-list dt-sims">${simList.join("")}</ul>
+      ${simGroups(simList).map(([name, rows], i) => `<details class="dt-cols dt-simgroup"${i ? "" : " open"}><summary>${name} <span>${plural(rows.length, "match", "matches")}</span></summary><ul class="dt-list dt-sims">${rows.map(simCard).join("")}</ul></details>`).join("\n      ")}
       <details class="dt-cols"><summary>What is in a simulated match's data</summary><dl>
         <div><dt>positions.csv</dt><dd>Every robot in every video frame: where it is, its speed and heading, how much of it the camera shows, and its box in the video. The oldest two matches have no boxes.</dd></div>
         <div><dt>fuel.csv</dt><dd>Every piece of fuel sent: when, from where, by which robot, and whether it went in.</dd></div>
@@ -281,7 +286,7 @@ export class DataView {
         <div><dt>piece_list.csv</dt><dd>2025 only: one row per piece, with what was planned for it.</dd></div>
         <div><dt>match.json</dt><dd>The teams. There is no score and no list of scoring attempts.</dd></div>
       </dl></details>
-      <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 15 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
+      <p class="dt-more">To train your own software there are <a href="${SIM_MORE}" target="_blank" rel="noopener">bigger downloads</a>: 33 matches with a mask of every robot in every frame, and 25,811 pictures of bumpers with random numbers.</p>
 ` : ""}
       ${title("How accurate is it?")}
       <p>${ACCURACY_SAYS.how}</p>
