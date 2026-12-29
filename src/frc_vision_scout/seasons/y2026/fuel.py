@@ -170,11 +170,25 @@ START_FUEL = 8             # G303-I
 STILL_M = 1.5            # autonomous distance and spread
 ACCEL_MPS2 = 16.0         # assumed upper bound for travel while unseen
 SUPPLY_M = 1.2             # bumper and intake plus position error, from the edge of a supply
+STAND_M = 0.5              # a robot that stays this close to a place has not left it (hits by partners, position error)
+LOAD_S = 1.0               # a shorter gap in the track hides no loading
+STAND_GAP_S = 15.0         # unseen for this long at most, at rest in the same place before and after: hidden there by partners, not away
+
+
+def _left(f: np.ndarray, leaves, i: np.ndarray, stop: int) -> int:
+    """The frame at which a robot that is beside loose fuel at the sightings i first moves; stop if it never does."""
+    k = leaves(int(i[0])) if len(i) else None
+    return stop if k is None else int(f[k])
 
 
 def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame, ev: dict,
                  gaps=(), identities=None, auto_until=None) -> dict[str, int]:
-    """Slot -> first possible resupply in launch frames, or the end of post if none."""
+    """Slot -> first possible resupply in launch frames, or the end of post if none.
+
+    A robot that stands where it was gets nothing new (29 Dec 2026). Before, the limit also ended for one that never moved: when it began the match within
+    SUPPLY_M of the neutral zone's edge (every robot at the starting line beside the hub), when a partner's attempt that came down near it was taken for a pass,
+    or when a partner hid it for longer than a trip takes. All three now count only once it has moved STAND_M from there. The depot and
+    the outpost end the limit at once as before: there a robot is loaded where it stands."""
     from . import field as G
     from ...track_views import BRIDGE_TOL_M, SPEED_CAP
 
@@ -202,6 +216,22 @@ def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame
         # Both alliances in the blue frame, with the outpost at low y.
         if s.startswith("R"):
             x, y = G.FIELD_LENGTH - x, G.FIELD_WIDTH - y
+        px, py = t.x_m.to_numpy(), t.y_m.to_numpy()
+
+        def leaves(i):      # the first sighting from i on away from where it stood then
+            k = np.flatnonzero(np.hypot(px[i:] - px[i], py[i:] - py[i]) > STAND_M)
+            return i + int(k[0]) if len(k) else None
+
+        def stood(k):       # at rest in the second up to sighting k and in the one from the next on (or the 10 nearest sightings)
+            for q in (slice(max(0, min(f.searchsorted(f[k] - cfg.FPS), k - 9)), k + 1),
+                      slice(k + 1, max(f.searchsorted(f[k + 1] + cfg.FPS, "right"), k + 11))):
+                if len(px[q]) < 10 or np.hypot(*(np.ptp(np.percentile(v[q], [10, 90])) for v in (px, py))) > STAND_M / 2:
+                    return False
+            return True
+
+        same = np.r_[(np.hypot(np.diff(px), np.diff(py)) <= STAND_M) & (np.diff(f) <= STAND_GAP_S * cfg.FPS), False]
+        for k in np.flatnonzero(same[:-1] & (np.diff(f) > LOAD_S * cfg.FPS)):
+            same[k] = stood(k)
         depot = np.hypot(np.maximum(0, x - G.DEPOT_D), np.maximum(0, abs(y - G.DEPOT_BLUE_Y) - G.DEPOT_W / 2))
         chute = np.hypot(x, np.maximum(0, abs(y - G.OUTPOST_BLUE_Y) - G.OUTPOST_OPEN_W / 2))
         neutral = G.CENTER_X - G.NEUTRAL_HALF - x - SUPPLY_M
@@ -218,6 +248,7 @@ def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame
         prior = d.copy()  # distance at each sighting to supplies available at the preceding sighting
         end = stop
         feed = stop
+        near, far = [], d.copy()       # sightings beside a pass that has landed; distance to the nearest supply, passes too
         # A pass may still be there when the robot arrives. Earlier visits do not count.
         partners = set(AL_SLOTS[alliance_of(s)]) - {s}
         for p in passes[passes.slot.isin(partners)].itertuples():
@@ -226,10 +257,11 @@ def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame
             if j < len(f):
                 dist = np.hypot(t.x_m.to_numpy()[j:] - p.land_x, t.y_m.to_numpy()[j:] - p.land_y) - SUPPLY_M
                 if floor > a:
-                    feed = min(feed, f[j:][dist <= 0].min(initial=stop))
-                d[j:] = np.minimum(d[j:], dist)
+                    feed = min(feed, _left(f, leaves, np.flatnonzero(dist <= 0) + j, stop))
+                near.append(np.flatnonzero(dist <= 0) + j)
+                far[j:] = np.minimum(far[j:], dist)
                 prior[j + 1:] = np.minimum(prior[j + 1:], dist[1:])
-                if f[j] > land and dist[0] <= SPEED_CAP * (f[j] - land) / cfg.FPS:
+                if f[j] > land and dist[0] <= SPEED_CAP * (f[j] - land) / cfg.FPS and not (j and same[j - 1]):
                     feed = min(feed, land)
         # A missing stretch may hide a trip to a supply and back.
         dt = np.diff(f) / cfg.FPS
@@ -249,12 +281,12 @@ def start_limits(tr: pd.DataFrame, summary: pd.DataFrame, launches: pd.DataFrame
 
             if 2 * from_rest(leg / 2) + from_rest(leg) <= (f[0] - a) / cfg.FPS:
                 end = a
-        trip = np.minimum(d, around)[:-1] + np.minimum(prior, around)[1:]
+        trip = np.minimum(far, around)[:-1] + np.minimum(prior, around)[1:]
         # At 16 m/s² a hidden path can deviate from its chord by at most a * dt² / 8.
         reach = np.minimum(SPEED_CAP * dt, step + 2 * ACCEL_MPS2 * dt ** 2 / 8)
-        hidden = (np.diff(f) > 1) & (trip <= reach)
-        access = np.minimum(d, neutral)
-        end = min(end, f[(access <= 0) | ~np.isfinite(access)].min(initial=stop),
+        hidden = (np.diff(f) > LOAD_S * cfg.FPS) & (trip <= reach) & ~same[:-1]
+        end = min(end, f[(d <= 0) | ~np.isfinite(np.minimum(d, neutral))].min(initial=stop),
+                  *(_left(f, leaves, i, stop) for i in (np.flatnonzero(neutral <= 0), *near)),
                   (f[:-1][jump | hidden] + 1).min(initial=stop))
         if f[-1] < stop - 1:
             end = min(end, f[-1] + 1)
