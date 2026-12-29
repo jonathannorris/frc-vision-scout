@@ -146,6 +146,19 @@ def test_batch_robot_check_file_and_acceptance(tmp_path, monkeypatch):
     assert "accepted_by" not in rc and batch.robot_check_stops(rc)
 
 
+def test_lens_is_inverted_as_far_as_it_reaches():
+    """Two wide lenses, fitted on real pictures. The first spreads the edge of the picture so much that Newton's method,
+    started at the distorted angle, ran away from a root that exists at 54 degrees. The second turns back at 71 degrees:
+    a pixel farther out than that has no ray, and must not come back from a wrong one as a place on the field."""
+    for k in ([0.25571485, 0.43174881, -0.19703543], [-0.02877437, 0.03192463, -0.04635843]):
+        turn = field._kb_turn(tuple(k))
+        th = np.linspace(0.0, turn - 0.01, 2000)
+        assert np.abs(field._kb_undistort(field._kb_distort(th, k), k) - th).max() < 1e-6
+        out = field._kb_undistort(field._kb_distort(np.array([turn]), k) + np.linspace(0.001, 1.0, 200), k)
+        assert np.isfinite(out).all() and np.abs(out - turn).max() < 1e-6
+    assert np.isnan(field._kb_undistort(np.array([np.nan]), k)).all()
+
+
 if __name__ == "__main__":
     import tempfile
     from pathlib import Path

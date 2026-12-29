@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass, field as dc_field
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -64,7 +65,18 @@ def _kb_distort(theta, k):
     return theta * poly
 
 
+@lru_cache(maxsize=256)
+def _kb_turn(k):
+    """The largest ray angle the lens polynomial can be inverted for: where it stops increasing (at most 90 degrees)."""
+    t = np.linspace(0.0, np.pi / 2 - 1e-6, 4001)
+    down = np.flatnonzero(np.diff(_kb_distort(t, k)) <= 0)
+    return float(t[down[0]] if len(down) else t[-1])
+
+
 def _kb_undistort(theta_d, k, iters=20):
+    """The ray angle for a distorted angle. Newton's method, and halving of the interval for the values it misses: from a
+    start past the point where the polynomial turns back (a lens that spreads the edge of the picture) it runs away from
+    a root that exists. A pixel farther out than the lens polynomial reaches gets the outermost angle it does reach."""
     th = theta_d.copy()
     for _ in range(iters):
         t2 = th * th
@@ -77,6 +89,17 @@ def _kb_undistort(theta_d, k, iters=20):
             d = d + (2 * i + 1) * ki * tp
         th = th - f / d
         th = np.clip(th, 0, np.pi / 2 - 1e-6)
+    turn = _kb_turn(tuple(float(x) for x in k))
+    miss = ~(np.abs(_kb_distort(th, k) - theta_d) < 1e-7) | (th > turn)
+    miss &= np.isfinite(theta_d)
+    if miss.any():
+        want = theta_d[miss]
+        lo, hi = np.zeros_like(want), np.full_like(want, turn)
+        for _ in range(50):
+            mid = 0.5 * (lo + hi)
+            low = _kb_distort(mid, k) < want
+            lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
+        th[miss] = 0.5 * (lo + hi)
     return th
 
 
