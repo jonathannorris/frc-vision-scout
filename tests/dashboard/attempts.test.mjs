@@ -135,6 +135,9 @@ test("a hidden robot: the export's own field, or the note's first words in older
   // the same where only a part of the match cannot be divided (2026mabos_qm74, 125 and 5962)
   const part = doubt({ hidden: true, doubt_note: "On the field. In autonomous 84 of the alliance's 93 fuel cannot be shared between 1 and 2: both scored at the same time. Their numbers are left out." });
   assert.equal(doubtText(part), "on the field, but its fuel cannot be told from a partner's");
+  // one robot whose own fuel could not be counted, though it was in full view (2026casnv_qm16, 254)
+  const own = doubt({ hidden: true, doubt_note: "On the field. It scored most of its alliance's 93 fuel in autonomous, but 89 of them could not be counted for it. Its numbers are left out." });
+  assert.equal(doubtText(own), "on the field, but part of its auto fuel could not be counted"); assert.equal(hiddenSay(own), "was on the field, but part of its auto fuel could not be counted.");
   m.robots.R1.doubt_note = "On the field, but it tipped over about 11 seconds in and lay on its side to the end. Its numbers are left out.";
   assert.equal(doubtShort(m, "R1"), "On the field, but tipped over: numbers left out"); assert.equal(doubtText(m.robots.R1), "on the field, but tipped over");
 });

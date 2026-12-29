@@ -205,7 +205,7 @@ async function team(x, number) {
     return { ek, name: eventLine(ek, info[ek] || {}).name, games, rank: ((files[i] && files[i].rankings && files[i].rankings.teams) || {})[number], of: files[i] && files[i].rankings && files[i].rankings.count };
   });
   const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
-  const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} it may not have played or was out of sight` : ""].filter(Boolean).join(" and ");
+  const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} where it may not have played, was out of sight, or its fuel could not be counted or told from a partner's` : ""].filter(Boolean).join(" and ");
   const blind = games.filter((g) => (found.get(g.id).human_throws_not_shown || []).includes(slots.get(g.id)[0] === "R" ? "red" : "blue")).length, sb = S && S.sb;
   const year = +eks[0].slice(0, 4), soon = (await soonOf(x)).filter((e) => e.teams.includes(number));
   return page(`# Team ${number}${who.nickname ? `, ${t(who.nickname)}` : ""}`, [who.city, who.state_prov, who.country].filter(Boolean).map(t).join(", "),
