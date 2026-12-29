@@ -216,7 +216,9 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - The matches' files go up like the photos, 250 at a time through one `wrangler r2 bulk put`, with the same `wrangler login`
   and no token; the record is saved after every batch. At most about 200 files a minute, to stay under Cloudflare's API limit;
   measured on 24 Dec 2026 on a busy Mac: 3,500 files in 27 minutes, about 130 a minute, so 400 matches take six to seven minutes, their ZIPs not counted.
-  When Cloudflare answers with an internal error (10001, or 500), start the same command again after a few minutes: finished batches are skipped.
+  When Cloudflare's own servers fail (500, 502, 503, 504 or "internal error"), the file is tried again after 10, 30, 60, 120 and 240 seconds, and a failed
+  batch goes up file by file. Six failures of one file, more than an hour lost this way, or any other error (a 4xx) stops the run; started again, it skips what is recorded.
+  With `--verify`, `index.json` goes up only after every other uploaded file was fetched through the site and is the same.
   `--changed-only --verify` then compares only what was left, so compare the earlier batches with the site too. Before 24 Dec 2026 every file was a wrangler of its own, 1.5 to 3 s each. The other files (lists, event files, ZIPs) still go up one by one, `index.json` last.
 
 ## Add a finished event from the batch PC

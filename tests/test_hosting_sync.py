@@ -315,6 +315,107 @@ def test_a_batch_is_one_call_with_every_file(monkeypatch):
     assert seen == [(("r2", "bulk", "put", "b"), "application/json", files)]
 
 
+def answer(text=b"", code=1):
+    return sync.subprocess.CompletedProcess((), code, b"", text)
+
+
+BAD_GATEWAY = (b"\xe2\x9c\x98 [ERROR] Failed to fetch /accounts/x/r2/buckets/b/objects/downloads/2026gal.zip - 502: Bad Gateway;\n\n"
+               b"<!DOCTYPE html><title>api.cloudflare.com | 502: Bad gateway</title><span>Error code 502</span>" + b"<div class='w-1/3 md:py-8 400'></div>" * 200
+               + b"\nIf you think this is a bug, please open an issue\n")
+
+
+@pytest.fixture
+def cloud(monkeypatch):
+    """wrangler gives these answers one after the other, then all is well; the waits are only written down"""
+    answers, calls, waits = [], [], []
+    monkeypatch.setattr(sync, "wrangler", lambda *a, **k: calls.append(a) or (answers.pop(0) if answers else answer(code=0)))
+    monkeypatch.setattr(sync.time, "sleep", waits.append)
+    monkeypatch.setitem(sync.outage, "seconds", 0.0)
+    return answers, calls, waits
+
+
+@pytest.mark.parametrize("said, theirs", [
+    (BAD_GATEWAY, True), (b"APIError: Failed to fetch /x - 503: Service Unavailable;", True), (b"/x - 504: Gateway Timeout;", True),
+    (b"/x - 500: Internal Server Error;", True), (b"We encountered an internal error. Please try again. [code: 10001]", True),
+    (b"/x - 403: Forbidden;", False), (b"/x - 429: Too Many Requests;", False), (b"/x - 404: Not Found; internal error", False),
+    (b"You are not logged in", False), (b"501: Not Implemented", False), (b"", False)])
+def test_only_errors_of_cloudflares_own_are_tried_again(cloud, said, theirs):
+    answers, calls, waits = cloud
+    answers.append(answer(said))
+    if theirs:
+        sync.r2_put("b", "field.json", b"{}")
+        assert len(calls) == 2 and waits == [10]
+    else:
+        with pytest.raises(SystemExit):
+            sync.r2_put("b", "field.json", b"{}")
+        assert len(calls) == 1 and waits == []
+
+
+def test_a_file_gets_six_tries_and_a_readable_error(cloud):
+    answers, calls, waits = cloud
+    answers += [answer(BAD_GATEWAY)] * 6
+    with pytest.raises(SystemExit) as e:
+        sync.r2_put("b", "downloads/2026gal.zip", b"x")
+    assert len(calls) == 6 and waits == [10, 30, 60, 120, 240]
+    assert "502: Bad Gateway" in str(e.value) and "<div" not in str(e.value)
+
+
+def test_an_hour_of_failures_ends_the_run(cloud, monkeypatch):
+    answers, calls, waits = cloud
+    monkeypatch.setitem(sync.outage, "seconds", sync.OUTAGE_LIMIT + 1.0)
+    answers += [answer(BAD_GATEWAY)] * 6
+    with pytest.raises(SystemExit, match="more than 60 minutes"):
+        sync.r2_put("b", "field.json", b"{}")
+    assert len(calls) == 1
+
+
+def test_a_failed_batch_goes_up_file_by_file(cloud):
+    answers, calls, waits = cloud
+    answers += [answer(BAD_GATEWAY), answer(code=0), answer(BAD_GATEWAY)]
+    sync.r2_put_many("b", ["2026aa_qm1/meta.json", "2026aa_qm1/frames.json"], lambda k: b"{}")
+    assert [c[1] for c in calls] == ["bulk", "object", "object", "object"]
+    assert calls[2][3] == calls[3][3] == "b/2026aa_qm1/frames.json"
+
+
+def test_a_batch_that_is_refused_stops_at_once(cloud):
+    answers, calls, waits = cloud
+    answers.append(answer(b"/x - 403: Forbidden;"))
+    with pytest.raises(SystemExit):
+        sync.r2_put_many("b", ["2026aa_qm1/meta.json", "2026aa_qm1/frames.json"], lambda k: b"{}")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("wrong", [None, "2026aa_qm1/meta.json", "downloads/2026bb.zip"])
+def test_the_index_goes_up_only_after_the_others_are_the_same_on_the_site(site, monkeypatch, wrong):
+    data, bucket, order = site
+    asked = []
+
+    def live(url):
+        key = url.split("/data/", 1)[1].split("?")[0]
+        asked.append((key, "index.json" in bucket))
+        return (b"old" if key == wrong else bucket[key]), "test"
+    monkeypatch.setattr(sync, "site_origin", lambda: "https://site.test")
+    monkeypatch.setattr(sync, "fetch_live", live)
+    assert sync.main(["--verify", "--changed-only"]) == (3 if wrong else 0)
+    assert ("index.json" in bucket) == (wrong is None)
+    others = [k for k in uploads(order) if k != "index.json"]
+    assert [k for k, up in asked if not up] == sorted(others)
+    assert [k for k, up in asked if up] == ([] if wrong else ["index.json"])
+
+
+def test_one_lost_connection_is_not_a_difference(monkeypatch):
+    tries = []
+
+    def live(url):
+        tries.append(url)
+        if len(tries) < 3:
+            raise sync.urllib.error.URLError("lost")
+        return b"x", "test"
+    monkeypatch.setattr(sync, "fetch_live", live)
+    monkeypatch.setattr(sync.time, "sleep", lambda s: None)
+    assert sync.fetch_again("u") == (b"x", "test") and len(tries) == 3
+
+
 def test_a_file_the_site_does_not_serve_stops_it(site):
     data, bucket, order = site
     (data / "frc-2026" / "season").mkdir(parents=True)

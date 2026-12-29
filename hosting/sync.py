@@ -19,7 +19,9 @@ What it does, in order:
      and the fixed README, and not one byte more; every event must have one and downloads/index.json must name it.
   3. Compares with the bucket's manifest (_sync/manifest.json, written by this script) and uploads what is new or
      changed: photos first (in batches), then match and library files, then the ZIPs, their list
-     downloads/index.json, and index.json last, so the site never lists a file that is not there yet. The index being replaced is kept as _history/index.<time>.json.
+     downloads/index.json, and index.json last, so the site never lists a file that is not there yet (with --verify only
+     after the others were fetched through the site and are the same). A file that meets an error of Cloudflare's own servers (500, 502, 503,
+     504) is tried six times, a failed batch file by file; any other error stops the run. The index being replaced is kept as _history/index.<time>.json.
   4. Deletes nothing unless --prune is given.
 
 Files are read one at a time (4.7 GB in all), never all together.
@@ -40,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -73,6 +76,8 @@ ZIP_LIST = DOWNLOADS + "index.json"
 ZIP_RE = re.compile(r"^downloads/\d{4}[a-z0-9]{2,12}\.zip$")  # as in src/worker.js
 FREE_GB, WARN_GB = 10, 8                # what R2 stores for free, and when to say that it is getting full
 BATCH = 250              # photos, or match files, per `wrangler r2 bulk put`
+RETRY_WAITS = (10, 30, 60, 120, 240)  # seconds between the six tries of one file when Cloudflare itself fails
+OUTAGE_LIMIT = 3600     # seconds spent on failed tries in one run; after that it stops
 BATCH_SECONDS = 75  # at least this long per full batch: about 200 uploads a minute, under Cloudflare's API limit
 HAND_METHODS = {"bumper_read", "hand_read", "override"}  # a team entered by hand rather than read by software
 
@@ -422,11 +427,50 @@ def wrangler(*args: str, capture: bool = False) -> subprocess.CompletedProcess:
         cmd, cwd=HERE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
+CLIENT_ERROR_RE = re.compile(r"(?:- |\| |Error code |status(?: code)?:? )4\d\d\b")
+SERVER_ERROR_RE = re.compile(r"(?:- |\| )50[0234]: |Error code 50[0234]\b|internal ?error|\b50[0234]:? (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)", re.I)
+outage = {"seconds": 0.0}  # time lost to Cloudflare's own errors in this run
+
+
+def said(r: subprocess.CompletedProcess) -> str:
+    return b"\n".join(x for x in (r.stdout, r.stderr) if x).decode(errors="replace")
+
+
+def cloudflares_fault(text: str) -> bool:
+    """Is it an error of Cloudflare's own servers (500, 502, 503, 504, "internal error")? The answer can be a whole web page, so
+    all of the text counts, not its end. A 4xx anywhere in it is never one: that is ours to look at."""
+    return bool(SERVER_ERROR_RE.search(text)) and not CLIENT_ERROR_RE.search(text)
+
+
+def reason(text: str) -> str:
+    """what went wrong in a line or a few, without the web page a 502 comes with"""
+    m = re.search(r"[^\n]*(?:Failed to fetch|APIError)[^\n]*", text) or SERVER_ERROR_RE.search(text)
+    return m.group(0).strip()[:400] if m and cloudflares_fault(text) else text.strip()[-1200:]
+
+
+def patiently(what: str, call) -> subprocess.CompletedProcess:
+    """call() until it works or has failed six times; only errors of Cloudflare's own are tried again"""
+    for n in range(len(RETRY_WAITS) + 1):
+        began = time.monotonic()
+        r = call()
+        if r.returncode == 0 or not cloudflares_fault(said(r)):
+            return r
+        if n == len(RETRY_WAITS):
+            print(f"  {what}: failed {n + 1} times")
+            break
+        print(f"  {what}: Cloudflare server error, try {n + 1} of {len(RETRY_WAITS) + 1}; again in {RETRY_WAITS[n]} s ({reason(said(r))[:160]})", flush=True)
+        time.sleep(RETRY_WAITS[n])
+        outage["seconds"] += time.monotonic() - began
+        if outage["seconds"] > OUTAGE_LIMIT:
+            sys.exit(f"error: Cloudflare server errors for more than {OUTAGE_LIMIT // 60} minutes in this run; stopped at {what}")
+    return r
+
+
 def r2_get(bucket: str, key: str) -> bytes | None:
     """the object, or None if the bucket does not have it"""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "object"
-        r = wrangler("r2", "object", "get", f"{bucket}/{key}", "--file", str(out), "--remote", capture=True)
+        r = patiently(f"read {key}", lambda: wrangler("r2", "object", "get", f"{bucket}/{key}", "--file", str(out), "--remote", capture=True))
         if r.returncode == 0 and out.is_file():
             return out.read_bytes()
         msg = (r.stderr + r.stdout).decode(errors="replace")
@@ -450,14 +494,15 @@ def r2_put(bucket: str, key: str, data: bytes) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "object"
         src.write_bytes(data)
-        r = wrangler("r2", "object", "put", f"{bucket}/{key}", "--file", str(src),
-                     "--content-type", content_type(key), "--remote")
+        r = patiently(key, lambda: wrangler("r2", "object", "put", f"{bucket}/{key}", "--file", str(src),
+                                            "--content-type", content_type(key), "--remote", capture=True))
     if r.returncode != 0:
-        sys.exit(f"error: upload of {key} failed:\n{r.stderr.decode(errors='replace').strip()[-600:]}")
+        sys.exit(f"error: upload of {key} failed:\n{reason(said(r))}")
 
 
 def r2_put_many(bucket: str, keys: list[str], read) -> None:
-    """a batch of files of one type in a single wrangler call (one call each, thousands of small files take hours)"""
+    """a batch of files of one type in a single wrangler call (one call each, thousands of small files take hours).
+    If Cloudflare's servers fail during it, its files go up one by one, each with its own tries."""
     for key in keys:
         ours_only(key)
     kind, = {content_type(key) for key in keys}
@@ -471,6 +516,12 @@ def r2_put_many(bucket: str, keys: list[str], read) -> None:
         listing.write_text(json.dumps(pairs), encoding="utf-8")
         r = wrangler("r2", "bulk", "put", bucket, "--filename", str(listing), "--content-type", kind,
                      "--concurrency", "8", "--remote", capture=True)
+    if r.returncode != 0 and cloudflares_fault(said(r)):
+        print(f"  a batch of {len(keys)} files: Cloudflare server error; sending them one by one ({reason(said(r))[:160]})", flush=True)
+        time.sleep(RETRY_WAITS[0])
+        for key in keys:
+            r2_put(bucket, key, read(key))
+        return
     if r.returncode != 0:
         out = [ln for ln in r.stdout.decode(errors="replace").splitlines() if ln.strip() and not ln.startswith("Uploaded ")]
         msg = "\n".join(out[-8:] + [r.stderr.decode(errors="replace").strip()[-1200:]])
@@ -489,6 +540,20 @@ def fetch_live(url: str) -> tuple[bytes, str]:
     req = urllib.request.Request(url, headers={"User-Agent": "frc-sync-verify"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read(), r.headers.get("X-Data-Source", "?")
+
+
+def fetch_again(url: str) -> tuple[bytes, str]:
+    """fetch_live, up to four times: one lost connection says nothing about the file"""
+    for wait in (2, 5, 15):
+        try:
+            return fetch_live(url)
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise
+        except OSError:
+            pass
+        time.sleep(wait)
+    return fetch_live(url)
 
 
 def same_but_time(a: bytes, b: bytes) -> bool:
@@ -529,8 +594,14 @@ def verify(origin: str, files: Files) -> bool:
             print("  STALE index.json: the site still serves an older index after 90 s")
             return False
         time.sleep(10)
+    good = compare(origin, files)
+    print("verify: the site serves the files in data/dashboard" if good else "verify FAILED: see above")
+    return good
 
-    index = json.loads(local_index)
+
+def compare(origin: str, files: Files, keys=None) -> bool:
+    """every file but index.json (or only these keys), asked for as the pages will with the index that is here"""
+    index = json.loads(files["index.json"])
     version = {m["id"]: m.get("exported_at") for m in index.get("matches", [])}
     # the photo library: event files ?v=<version in library/index.json>, photos ?v=<start of the file's SHA-1>
     lib_version = {k: hashlib.sha1(files[k]).hexdigest()[:10] for k in files if k.endswith(".jpg")}
@@ -542,7 +613,7 @@ def verify(origin: str, files: Files) -> bool:
         for e in (json.loads(files[lib_file]).get("events") or {}).values():
             lib_version[LIBRARY + e["file"]] = e.get("version")
     good = True
-    for key in sorted(k for k in files if k != "index.json"):
+    for key in sorted(k for k in (files if keys is None else keys) if k != "index.json"):
         head = key.split("/", 1)[0]
         v = version.get(head) if "/" in key else None
         if v is None:
@@ -554,7 +625,7 @@ def verify(origin: str, files: Files) -> bool:
             v = hashed.get("version")               # the pages ask for season.json?v=<content hash>
         full = f"{origin}/data/{key}" + (f"?v={urllib.parse.quote(v, safe='')}" if v else "")
         try:
-            body, src = fetch_live(full)
+            body, src = fetch_again(full)
         except Exception as e:  # noqa: BLE001
             print(f"  FAIL  {key}: fetch failed ({e})")
             good = False
@@ -570,7 +641,6 @@ def verify(origin: str, files: Files) -> bool:
             good = False
         else:
             print(f"  older {key}: asked for without ?v=, so an older copy can be served for up to 5 minutes")
-    print("verify: the site serves the files in data/dashboard" if good else "verify FAILED: see above")
     return good
 
 
@@ -699,7 +769,7 @@ def main(argv=None) -> int:
 
     match_files = [k for k in todo if MATCH_FILE_RE.match(k)]
     batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("match files", match_files)) for n in range(0, len(ks), BATCH)]
-    up = 0
+    up, compared = 0, False
     for n, (kind, batch) in enumerate(batches, 1):
         began = time.monotonic()
         r2_put_many(bucket, batch, read)
@@ -713,6 +783,14 @@ def main(argv=None) -> int:
 
     for i, k in enumerate(todo[up:], up + 1):
         data = read(k)
+        if k == "index.json" and a.verify and site_origin():
+            save_manifest()
+            others = [x for x in todo if x != "index.json"]
+            print(f"comparing the {len(others)} other files with the site before index.json goes up")
+            if not compare(site_origin(), files, others):
+                print("index.json was NOT uploaded: the files above differ, so the site keeps the index it has")
+                return 3
+            compared = True
         if k == "index.json" and "index.json" in known:
             previous = r2_get(bucket, "index.json")
             if previous and previous != data:
@@ -743,8 +821,8 @@ def main(argv=None) -> int:
     print("done" if todo else "bucket already up to date")
     if a.verify:
         origin = site_origin()
-        subset = files if changed is None else files.only(changed | {"index.json"})
-        if changed is not None:
+        subset = files if changed is None else files.only({"index.json"} if compared else changed | {"index.json"})
+        if changed is not None and not compared:
             print(f"--changed-only: verifying index.json and the {len(changed - {'index.json'})} other changed files")
         if origin and not verify(origin, subset):
             return 3
