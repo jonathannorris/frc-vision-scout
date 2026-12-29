@@ -11,6 +11,7 @@ FOLDER holds one folder per match below, named by its Blue Alliance key, with wh
 Writes <out>/sim_<match>_data.zip (upload these to the bucket the videos are in, see experiments/synthetic/VIDEOS.md),
 dashboard/img/landing/sim.json, which the page reads, and with --stills dashboard/img/landing/sim_<match>.jpg (ffmpeg).
 A new match: add a row to MATCHES, run this, upload its ZIP. A name on the bucket is never used for other content.
+A match that is in sim.json already and has no folder keeps its line, still and ZIP, so FOLDER needs only the new ones.
 
 --past writes dashboard/img/landing/sim_past.json, the finals of earlier seasons (PAST), and with --stills their stills. Their ZIPs are made by
 experiments/synthetic/past_seasons/public_data.py and are on the bucket already: this reads the teams out of them.
@@ -24,6 +25,7 @@ import io
 import json
 import math
 import subprocess
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -35,6 +37,11 @@ FT = 0.3048
 WHEN = (2026, 1, 1, 0, 0, 0)
 # (match, its video, top edge of the field picture on the video's screen), in the page's order: newest look first
 MATCHES = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", y) for m, v, y in (
+    ("2026oncmp_f1m2", "dec28", 0), ("2026oncmp1_sf4m1", "dec28", 0), ("2026oncmp2_qm14", "dec28", 0),
+    ("2026cur_qm43", "dec28", 160), ("2026gal_qm2", "dec28", 160), ("2026hop_qm21", "dec28", 160), ("2026new_qm59", "dec28", 160),
+    ("2026onham_qm2", "dec28", 0), ("2026onnob_qm36", "dec28b", 0), ("2026ontor_f1m1", "dec28", 251), ("2026ontor_qm10", "dec28", 250),
+    ("2026onosh_qm6", "dec28", 0), ("2026onwat_qm17", "dec28", 0), ("2026onwat_qm9", "dec28", 0), ("2026onwin_qm11", "dec28", 0),
+    ("2026onbar_qm60", "dec28b", 0), ("2026onbar_qm30", "dec28", 0), ("2026onwel_qm52", "dec28", 0),
     ("2026onwel_sf11m1", "dec22", 0), ("2026onham_qm59", "dec22", 0), ("2026oncmp1_sf1m1", "dec22", 0),
     ("2026oncmp_f1m1", "dec22", 0), ("2026oncmp1_qm60", "dec22", 0), ("2026oncmp2_qm75", "r8", 0),
     ("2026cmptx_sf5m1", "dec22", 160), ("2026dal_qm45", "dec22", 160),
@@ -170,8 +177,11 @@ def main():
     if not (a.src and a.out):
         ap.error("--from and --out are needed")
     a.out.mkdir(parents=True, exist_ok=True)
-    rows = []
+    rows, listed = [], {r["match"]: r for r in json.loads((SITE / "sim.json").read_text())}
     for match, video, top in MATCHES:
+        if not (a.src / match).exists() and listed.get(match, {}).get("video") == BUCKET + video:
+            rows.append(listed[match])
+            continue
         files, row = pack(match, video, top, a.src)
         name = f"sim_{match}_data.zip"
         with zipfile.ZipFile(a.out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -181,7 +191,14 @@ def main():
                 z.writestr(info, text, compresslevel=9)
         with fetch(video, "HEAD") as r:
             size = int(r.headers["Content-Length"])
-        rows.append({**row, "video_bytes": size, "data": BUCKET + name, "data_bytes": (a.out / name).stat().st_size})
+        try:                                        # on the bucket already: that is the file people get
+            with fetch(name, "HEAD") as r:
+                data = int(r.headers["Content-Length"])
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            data = (a.out / name).stat().st_size
+        rows.append({**row, "video_bytes": size, "data": BUCKET + name, "data_bytes": data})
         if a.stills:
             clip = a.src / match / "frames.mp4"
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "40", "-i", str(clip), "-frames:v", "1", "-vf", "crop=ih*16/9:ih,scale=320:180", "-q:v", "4", str(SITE / f"sim_{match}.jpg")], check=True)

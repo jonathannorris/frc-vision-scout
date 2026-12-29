@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SIM_PLAYLIST, simItem, slug, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
+import { SIM_PLAYLIST, simItem, slug, positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, simGroups, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
 import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
 
 const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
@@ -71,6 +71,13 @@ test("the simulated matches: each has its still, video, data and score, and one 
   }
   const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
   assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
+});
+test("the simulated matches fold in three groups that hold each match once", () => {
+  const rows = JSON.parse(readFileSync(new URL("../../dashboard/img/landing/sim.json", import.meta.url), "utf8")), groups = simGroups(rows);
+  assert.deepEqual(groups.map(([name]) => name), ["Ontario provincials", "Championship in Houston", "Ontario district events"]);
+  assert.deepEqual(groups.flatMap(([, of]) => of.map((r) => r.match)).sort(), rows.map((r) => r.match).sort());
+  assert.ok(groups[0][1].every((r) => r.match.startsWith("2026oncmp")) && groups[1][1].every((r) => !r.match.startsWith("2026on")));
+  assert.deepEqual(simGroups([]), []);
 });
 test("every title of the page is a link to itself, and the homepage's link leads to one of them", () => {
   const read = (f) => readFileSync(new URL(`../../dashboard/${f}`, import.meta.url), "utf8"), src = read("js/datapage.js");
