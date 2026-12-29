@@ -58,7 +58,7 @@ def match(tmp_path, monkeypatch):
     return im, reads
 
 
-@pytest.mark.parametrize("s,limit", [(30, 30), (45, 45), (70, 70), (210, 70)])
+@pytest.mark.parametrize("s,limit", [(30, 20), (45, 20), (60, 45), (70, 70), (210, 70)])
 def test_floor_fuel_and_pale_crowd(match, s, limit):
     im, reads = match
     im[:] = picture(s)
@@ -76,7 +76,7 @@ def test_touching_fuel_and_lower_quartile(match):
     for x in range(850, 1070, 13):
         cv2.circle(im, (x, 270), 7, yellow(47 if x < 935 else 90), -1)
     got = SD.s_min_info(M)
-    assert got["s_min"] == got["percentiles"]["p25"] == 47
+    assert got["percentiles"]["p25"] == 47 and got["s_min"] == 20
     assert got["percentiles"]["p50"] == 90
 
 
@@ -125,7 +125,7 @@ def test_measure_once_then_invalidate(match, monkeypatch):
     cache = cfg.work_dir(M, "shots") / "s_min.json"
     assert json.loads(cache.read_text())["measurement"] == first
     im[:] = picture(80)
-    assert SD.s_min(M) == 45 and len(reads) == 12
+    assert SD.s_min(M) == 20 and len(reads) == 12
     cfg.video_path(M).write_bytes(b"new video")
     assert SD.s_min(M) == 70 and len(reads) == 24
     p = field.calibration_path(M)
@@ -133,7 +133,7 @@ def test_measure_once_then_invalidate(match, monkeypatch):
     cal["camera"]["cx"] += 1
     p.write_text(json.dumps(cal))
     im[:] = picture(55)
-    assert SD.s_min(M) == 55 and len(reads) == 36
+    assert SD.s_min(M) == 32 and len(reads) == 36
     monkeypatch.setitem(colour.RULE, "min_pixels", 100_000)
     assert SD.s_min(M) == 70 and len(reads) == 48
     assert SD.s_min(M) == 70 and len(reads) == 48
@@ -170,8 +170,8 @@ def test_signatures_match_old_files_only_at_70(match):
     assert list(SD.load_kept(M, 10, 11)) == [(10, [])]
     im[:] = picture(45)
     (cfg.work_dir(M, "shots") / "s_min.json").unlink()
-    assert SD._signature(M) == dict(shared, hsv=[19, 34, 45, 90])
-    assert SD._kept_signature(M) == dict(kept, hsv=[19, 34, 45, 90])
+    assert SD._signature(M) == dict(shared, hsv=[19, 34, 20, 90])
+    assert SD._kept_signature(M) == dict(kept, hsv=[19, 34, 20, 90])
     assert SD.load_kept(M, 10, 11) is None
 
 
@@ -234,7 +234,7 @@ def test_report_only_changes_for_pale_fuel(match, monkeypatch):
         return rep
 
     pale = report()
-    assert pale["parameters"]["detect.S_MIN"] == pale["detection_stats"].pop("s_min") == 45
+    assert pale["parameters"]["detect.S_MIN"] == pale["detection_stats"].pop("s_min") == 20
     assert pale["detection_stats"].pop("s_min_pixels") == SD.s_min_info(M)["pixels"]
     im[:] = picture(190)
     cfg.video_path(M).write_bytes(b"strong fuel")

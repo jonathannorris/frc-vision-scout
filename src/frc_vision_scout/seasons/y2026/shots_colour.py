@@ -15,7 +15,7 @@ from .shots_fit import BALL_R
 RULE = dict(seconds=[0, 5, 14, 26, 60, 110], gap_s=0.5, low=[17, 30, 150], high=[36, 255, 255],
             inset_px=8, open_px=3, min_area=0.2, max_aspect=2.5, min_radius=0.4, max_radius=2.5,
             min_fill=0.3, heap_area=2, heap_max_fill=0.92,
-            min_pixels=1000, percentiles=[5, 10, 25, 50, 75, 90], use="p25", minimum=30)
+            min_pixels=1000, percentiles=[5, 10, 25, 50, 75, 90], use="p25", fade=2.5, minimum=20)
 
 
 def _floor(cal: field.Calibration, top: int, ignore: list) -> np.ndarray:
@@ -64,7 +64,8 @@ def _summary(samples: list[np.ndarray], default: int) -> dict:
         pct = {f"p{q}": float(v) for q, v in zip(RULE["percentiles"], values)}
     limit = default
     if pixels >= RULE["min_pixels"]:
-        limit = min(default, max(RULE["minimum"], int(pct[RULE["use"]])))
+        # fuel in the air is smeared and loses more colour than fuel at rest: 25 points of the limit for 10 the resting fuel lacks (2026inmis: resting 46, best at 20)
+        limit = min(default, max(RULE["minimum"], int(default - RULE["fade"] * (default - pct[RULE["use"]]))))
     return {"s_min": limit, "pixels": pixels, "percentiles": pct}
 
 

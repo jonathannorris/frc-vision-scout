@@ -1058,7 +1058,8 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   `own_hub`. A launch is attributed only when one robot explains it clearly better than the others; otherwise
   `candidates` lists the robots that fit about equally well.
   The launch finder measures the colour of fuel resting on the field floor in each match.
-  It uses the 25th percentile of saturation as its lower limit, between 30 and 70.
+  Where a quarter of its pixels have a saturation under 70, the lower limit falls by 2.5 for every point below 70,
+  down to 20: fuel in the air is smeared by the picture and loses more colour than fuel at rest.
   With too few samples it keeps 70.
 - **Own-zone rule** (`shots.own_zone_rule`, since 15 Dec 2026, experiment 51): a launch that starts with its
   launcher on its own side of the neutral zone is a shot at its own hub (it may miss), never a pass. Own side means
