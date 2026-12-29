@@ -1179,7 +1179,10 @@ const RUNS = [
     chips: [["on the site", "6,456 matches, 2,112 teams"], ["names confirmed", "73%, 91% and 86%"], ["left out", "59 of 271 matches"]] },
   { when: "28 Dec 2026", tag: "batch", title: "76 events: URI, SunDome and Minnesota Bluff Country",
     text: "Three more events computed on rented machines are on the site: the NE District URI Event with 69 of 79 matches, the PNW District SunDome Event, the first from the Pacific Northwest, with 42 of 69 and the Minnesota Bluff Country Regional with all 91. SunDome's playoffs are still missing, and scoring attempts are not counted there. Only scripts checked these three events, apart from a look at two missing robots at Minnesota Bluff Country. In four matches of Silicon Valley and Greater Boston the fuel of one robot is now left out, because much of its autonomous fuel could not be counted for it.",
-    chips: [["on the site", "6,658 matches, 2,166 teams"], ["names confirmed", "88%, 85% and 87%"], ["not on the site yet or left out", "37 of 239 matches"]] }
+    chips: [["on the site", "6,658 matches, 2,166 teams"], ["names confirmed", "88%, 85% and 87%"], ["not on the site yet or left out", "37 of 239 matches"]] },
+  { when: "28 Dec 2026", tag: "fuel", title: "Two limits in the fuel split: starting fuel and human players",
+    text: "A robot can hold 8 fuel at the start. Now it cannot get more than that until it could first have picked up more, over the whole match and not only in autonomous. This changes 657 of 8,814 robot results in finished matches; most of the fuel goes to partners. The second change is about human players: scoring attempts that start well inside the field, usually from a robot whose track was lost, no longer count as throws, and one seen throw explains at most two fuel. On 1,749 matches the human players' share falls from 8.67% to 8.31%; 150 fuel go to robots and 2,144 to nobody. On simulated matches with exact counts the average error does not really change: the limits remove results that cannot be right. Events already on the site keep the old split until they are processed again.",
+    chips: [["robot results changed", "657 of 8,814"], ["human players' share", "8.67% to 8.31%"], ["average error, simulated", "no real change"]] }
 ];
 
 /* Detection time per match. seconds = bar length; range = [low, high] if a range was measured;

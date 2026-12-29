@@ -1059,11 +1059,27 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   flight plus the hub's own counting delay). Balls with no evidence in their window are `unattributed`. Balls are
   handed out as integers so every frame and period sums exactly. Balls the counter already shows at match start
   count as an increase at that frame (since 2026-12-05).
-- **Start limit** (`fuel.start_limits`, since 28 Dec 2026, from Iowa on): a robot may hold 8 fuel at the start (`START_FUEL`). One that
-  is seen for at least 80% of autonomous, moves less than 1.5 m (`STILL_M`) and stays more than 1.2 m (`SUPPLY_M`) away
-  from the neutral zone, its depot and its outpost, and near which no partner's pass lands, cannot have scored more
-  than that in autonomous. Fuel above 8 is shared among its partners by the evidence for them, or stays `unattributed`
-  without any. A position that is only held is not a sighting, so a robot whose track has gaps is not limited.
+- **Start limit** (`fuel.start_limits`, since 28 Dec 2026): a robot may hold 8 fuel at the start (`START_FUEL`) and
+  cannot score more than that until it could first have got more. That moment is the first of these: it comes within 1.2
+  m (`SUPPLY_M`) of the neutral zone, its depot or its outpost; it reaches the place where a partner's pass has landed;
+  it is unseen for long enough to have driven to a supply and back (at 5.5 m/s with 16 m/s² of acceleration, around the
+  hub); its track jumps or ends; the recording has a gap. Fuel above 8 before that moment is shared among its partners
+  by the evidence for them, or stays `unattributed`. Robots whose name is in doubt are not limited.
+  The first version of the same day looked at autonomous only: a robot seen for at least 80% of it that moves less than
+  1.5 m (`STILL_M`) away from any supply. That limit is kept, unless a partner's pass could have reached it.
+  Measured on 1,469 finished matches against the first version, 657 of 8,814 robot results change, in 293 matches: 1,226
+  fuel moved to partners and 308 to nobody. On 21 simulated matches with exact counts the average error did not really
+  change (whole match 5.01 to 4.97 fuel a robot on the 12 used to choose the rule, 3.65 to 3.67 on the 9 kept back, both
+  measured with an earlier form of the longer rule). The rule removes results that cannot be right; it does not make the
+  average robot more accurate, and a supply that was not seen can make it wrong.
+- **Human player's limit** (`fuel._human_streams`, `_split_human`, `_limit_throws`, since 28 Dec 2026): when a robot's
+  track is lost, its attempts can look like throws. At least three such attempts close together (1.2 m, 1.5 s) that
+  start 0.8 m or more inside the wall are not the human player's. They go to the one robot of the alliance that fits the
+  place, or to nobody when none or several fit. And one seen throw explains at most two fuel, so a single throw no
+  longer takes a whole jump of the score bar.
+  On 1,749 matches of 21 events the human players' fuel falls from 8.67% to 8.31%: of 2,294 fuel, 150 go to robots and
+  2,144 to nobody. No robot loses any. On the 21 simulated matches no robot's number changes; the human players' average
+  error goes from 1.79 to 1.75 on the first 12 and from 4.72 to 4.61 on the other 9.
 - **Range** (`fuel_low`, `fuel_high`; method `odds_unseen_v1` since 14 Dec 2026, named in `range_method` of
   `robot_fuel.csv`, `fuel_range_method` of `scouting_summary.csv` and `range` of `fuel_report.json`): how far the
   split could move given what was seen. The software does not see every launch, and it sees some robots' launches
