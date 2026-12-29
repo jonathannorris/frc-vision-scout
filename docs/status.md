@@ -741,7 +741,7 @@ What the re-match changed, in numbers, and what each part measured in its own te
   players get 13.8% of the fuel. In three matches one robot did not play: 6914 (qualification 3 and 8) and 9572 (54). In eight matches one robot may not have
   played, so its numbers are left out: 1528 (qualification 66, 71 and 78), 6101 (63 and 67), 5263 (1), 5498 (2) and 10606 (73). Codex looked at pictures of some
   of its matches, not a person.
-- **FIM District Lakeview Event** (Michigan): 92 of 92 matches.  Scoring attempts are not counted. The score bar stops at the buzzer: in 30 of 184 alliances our
+- **FIM District Lakeview Event** (Michigan): 92 of 92 matches. Scoring attempts are not counted. The score bar stops at the buzzer: in 30 of 184 alliances our
   total is 6 to 16 below the official one. 89% of the names are confirmed. Fuel per robot follows the official ratings (correlation 0.98 over 38 teams), but is
   lower than them in sum (1,130 against 1,361), and human players get 13.2% of the fuel. In seven matches one robot may not have played, so its numbers are left
   out: 7911 (qualification 12, 19 and 23), 11407 (2), 9239 (8), 4453 (24) and 5248 (40). Codex looked at pictures of some of its matches, not a person.
