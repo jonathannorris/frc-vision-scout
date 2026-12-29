@@ -1412,7 +1412,13 @@ Known limits:
 - What the two rules change elsewhere: in 44 matches of Sacramento, San Francisco, Pinnacles, Half Moon Bay, Daly, North Bay and Humber no robot's fuel, range or grade; at the
   field camera's events 1 to 2% of the fuel goes from nobody to the human players, in Ontario nothing. At Tallahassee's first ten matches nobody's share falls from 13.9 to 6.8%.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
-- `cmp2026_red_left`, the same screen with red on the left, is set up for counting since 28 Dec 2026, but no event has been made with it yet: it is first to be compared with the score bar on ten matches. St. Louis was made before that and has no counted attempts.
+- `cmp2026_red_left`, the same screen with red on the left, is counted in the field camera too. Compared with the score bar on the first ten matches of `2026tuak2` (29 Dec 2026):
+  1.32 attempts a fuel, and by alliance and period attempts and fuel go together at 0.97 (140 pairs). Of 56 periods with 10 fuel or more one has fewer than 0.8 attempts a fuel
+  (`2026tuak2_qm3`, blue, autonomous: 2 for 11). Against the same matches without the count the fuel graded C or D falls from 67 to 13% and the fuel with nobody from 8.7 to 1.4%;
+  17 of 60 robots change by 15 fuel or more. No person has looked at those robots.
+- Four live events have this screen but were made before the count, so they have no counted attempts: St. Louis (`2026mosl`), Haliç (`2026tuhc`), Ankara (`2026tuak`) and
+  Avrasya (`2026tuis5`). Do not run only their fuel step again with this code. At St. Louis it would now count, so the event would be made with two versions; the three in Turkey
+  are stored as `cmp2026_red_left_full` in `match.json`, which is not counted, so nothing would change there. They need a whole new run with the layout read again.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 
