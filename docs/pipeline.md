@@ -464,6 +464,12 @@ ranges of the fuel that was seen. Nothing is made up for the missing time, so su
 byte for byte the same. `check_event.py` reports a gap in the middle of a match as a fault when it is over 10 s: decide whether the match can stay. At the buzzer it is
 only a look, because the last seconds are missing at whole events. It reads the clock itself, so it also finds the gaps of matches made before this rule.
 
+### Checks on a finished event (since 28 Dec 2026)
+
+Before an event goes on the site, a script compares the score bar's clock with the time of the video in every match, which finds recordings that run
+at double speed, unmarked cuts and recordings that end before the match does. When more than 8% of an event's fuel is given to nobody, the cause has
+to be found first (for example fuel that leaves the picture, or pale fuel), and where it is the picture, the match's page says so.
+
 ### The results screen (`FRC_RESULTS_SCREEN`, on by default since Dec 2026)
 
 The score bar stops at 0:00, but fuel on its way still counts: about 9 an alliance on average, up to 47 at Houston. From 12 to 25 s after the buzzer the
