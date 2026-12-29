@@ -196,7 +196,7 @@ def _one_throw_and_a_stream(people, robot=()):
 
 def test_one_throw_never_takes_a_robots_stream():
     assert _one_throw_and_a_stream(people=True) == {"unattributed": 15, "HP": 2}                 # one seen, at 77 % found: two at most
-    assert _one_throw_and_a_stream(people=False) == {"HP": 17}                                   # the field camera's sightings: as before
+    assert _one_throw_and_a_stream(people=False) == {"unattributed": 15, "HP": 2}                # one field observation and one possible miss
     got = _one_throw_and_a_stream(people=True, robot=range(95, 111))
     assert got["B3"] >= 15 and got.get("HP", 0) <= 2 and "unattributed" not in got               # the robot's launches are known: they explain the rest
 
