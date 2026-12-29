@@ -3260,3 +3260,19 @@ passes on all 22. What the stills showed, and what was changed:
 - **Truth check:** `truth_check.py` follows a field camera that turns, and allows a flat ID colour to be one level off.
 - **Still different from the broadcast:** Einstein's alliance views are yellower and its red score too low (see above); no FTA
   staff or field antenna in front at Houston.
+
+**The whole matches (28 December).** All 22 drawn on four rented RTX 4090 machines, about $16.50 with traffic and waiting, and all public
+(`VIDEOS.md`, `DATA.md`). Every one passed the truth check, the scan of every frame for black flashes and repeats, the reading of its
+score bar, and a look beside the real broadcast at four moments, all by Claude. What was learned:
+
+- **Flags.** The halls' flags were rough shapes. `flags.py` now draws the Canadian, Ontario and United States flags to their real
+  proportions. Georgian qualification 60 and North Bay qualification 36 had only their end cameras drawn again, with robots and fuel checked
+  to be the same; the first versions stay on the bucket.
+- **Flagged frames that were right.** The scan marks sudden changes of brightness. In Galileo, Newton and Archimedes it was a robot passing close
+  to an end camera; in Hopper somebody turns the end camera by hand with about 1:38 left, and in Milstein one gets a small bump. The real recordings show the same at the same frames.
+- **The real recordings' clocks** drift by up to two seconds against the frames (Windsor Essex most). Ours follows the score bar.
+- **Pictures stay packed.** `vast/keep_packed.py` stores the lossless records (5 to 10 GB a match) and compares them; `vast/feed_packed.py` and
+  `finish.py --stream` finish a match from them with about 2 GB of disk. One frame of Georgian qualification 30 finished on two
+  computers, the old way and this way, differed clearly in 756 of its 2 million pixels.
+- **Frame rate.** Milstein was recorded at 29.97 pictures a second and Einstein's final 3 at 29.91. `finish.py` rounded that to 30; it now
+  keeps the recording's own rate. The other 20 are at exactly 30.

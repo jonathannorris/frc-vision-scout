@@ -5,10 +5,10 @@ from it: the robots follow real matches, but what they score is made up. Each ZI
 
 ## Exact data, one small ZIP a match
 
-**2026:** 37 matches, listed with their videos on [frcscout.app/data](https://frcscout.app/data): every robot in every frame, every piece of fuel and what became of it, as
+**2026:** 41 matches, listed with their videos on [frcscout.app/data](https://frcscout.app/data): every robot in every frame, every piece of fuel and what became of it, as
 CSV in feet. Made by `dashboard/sim_matches.py`.
 
-**2026, 18 more matches (28 December):** the same files.
+**The 22 matches of 28 December**, with links:
 
 | Match | Video | Data | MB |
 |---|---|---|---:|
@@ -26,10 +26,14 @@ CSV in feet. Made by `dashboard/sim_matches.py`.
 | Ontario provincials, Science, semifinal 4 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf4m1_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf4m1_data.zip) | 0.6 |
 | Ontario provincials, Technology, qualification 14 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm14_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm14_data.zip) | 0.6 |
 | Ontario provincials, final 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m2_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m2_data.zip) | 0.6 |
+| Championship, Archimedes, qualification 47 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026arc_qm47_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026arc_qm47_data.zip) | 0.6 |
 | Championship, Curie, qualification 43 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cur_qm43_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cur_qm43_data.zip) | 0.6 |
 | Championship, Galileo, qualification 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026gal_qm2_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026gal_qm2_data.zip) | 0.6 |
 | Championship, Hopper, qualification 21 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026hop_qm21_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026hop_qm21_data.zip) | 0.6 |
+| Championship, Johnson, qualification 29 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026joh_qm29_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026joh_qm29_data.zip) | 0.5 |
+| Championship, Milstein, qualification 40 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026mil_qm40_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026mil_qm40_data.zip) | 0.5 |
 | Championship, Newton, qualification 59 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026new_qm59_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026new_qm59_data.zip) | 0.6 |
+| Championship, Einstein, final 3 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_f1m3_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_f1m3_data.zip) | 0.6 |
 
 **2025 and 2024:** every robot in every frame, with its lift, arm and what it holds, and where every coral, algae or note is. There is no list of scoring attempts,
 and the scoreboard in these videos repeats the real match's. Made by `past_seasons/public_data.py`.
@@ -79,10 +83,14 @@ masks, cameras, and the full record of robots and fuel. No real match video or p
 | Ontario provincials, Science, semifinal 4 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf4m1_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf4m1_training_dec28.zip) | 227 |
 | Ontario provincials, Technology, qualification 14 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm14_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm14_training_dec28.zip) | 220 |
 | Ontario provincials, final 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m2_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m2_training_dec28.zip) | 224 |
+| Championship, Archimedes, qualification 47 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026arc_qm47_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026arc_qm47_training_dec28.zip) | 230 |
 | Championship, Curie, qualification 43 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cur_qm43_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cur_qm43_training_dec28.zip) | 215 |
 | Championship, Galileo, qualification 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026gal_qm2_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026gal_qm2_training_dec28.zip) | 210 |
 | Championship, Hopper, qualification 21 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026hop_qm21_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026hop_qm21_training_dec28.zip) | 233 |
+| Championship, Johnson, qualification 29 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026joh_qm29_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026joh_qm29_training_dec28.zip) | 214 |
+| Championship, Milstein, qualification 40 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026mil_qm40_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026mil_qm40_training_dec28.zip) | 226 |
 | Championship, Newton, qualification 59 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026new_qm59_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026new_qm59_training_dec28.zip) | 233 |
+| Championship, Einstein, final 3 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_f1m3_dec28_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_f1m3_training_dec28.zip) | 218 |
 
 Keep each match whole on one side of a split. Three of them follow real matches that we keep back for testing our own tracker (McMaster 59, Science
 semifinal 1, Niagara semifinal 11).

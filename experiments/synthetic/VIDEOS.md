@@ -21,7 +21,7 @@ video).
 **All downloads** (exact data of 2024 to 2026, training packages, bumper pictures, people, one match ready to draw) are listed in [DATA.md](DATA.md), with what made them. The 2024 and 2025 data comes from `past_seasons/public_data.py`.
 
 **The exact data of a simulated match** goes up beside its video as `sim_<match>_data.zip`, made by `dashboard/sim_matches.py`. The website's Data page (`/data`) lists every
-match in that script (37 on 28 December). A new simulated match gets a row in its `MATCHES`; then run it and upload the ZIP. The website is released separately.
+match in that script (41 on 28 December). A new simulated match gets a row in its `MATCHES`; then run it and upload the ZIP. The website is released separately.
 
 Until 15 December only purely simulated video went here, and anything showing the real broadcast picture stayed on
 the NAS. That day the owner asked for the overlay videos to go up as well, so videos with the real broadcast picture are now on the
@@ -30,9 +30,9 @@ bucket too. The same list, with links, is on the explainer page, and the overlay
 Overlay videos are 1080p only from 15 December (the owner's choice). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
 
-## Eighteen new matches (28 December)
+## Twenty-two new matches (28 December)
 
-Fourteen Ontario matches and four from Houston (Curie, Galileo, Hopper and Newton). Each is a whole match in the screen layout,
+Fourteen Ontario matches and eight from Houston (one for each division except Daly, which has an earlier one, and Einstein's final 3). Each is a whole match in the screen layout,
 cameras, light and hall of its own broadcast, with six robots modelled on the teams that played. Robots follow the real match; what they score is made up. The exact data
 (`sim_<match>_data.zip`) and the training packages are listed in [DATA.md](DATA.md). Checked by Claude, not by a person: every frame scanned for black flashes and repeats, the
 score bar read back, robots and fuel compared with the exact record, stills beside the real broadcast.
@@ -53,13 +53,17 @@ score bar read back, robots and fuel compared with the exact record, stills besi
 | 28 Dec | Ontario provincials, Science, semifinal 4 | 1920 x 1080 | [sim_2026oncmp1_sf4m1_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_sf4m1_dec28_broadcast_1080p.mp4) | 68.9 |
 | 28 Dec | Ontario provincials, Technology, qualification 14 | 1920 x 1080 | [sim_2026oncmp2_qm14_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm14_dec28_broadcast_1080p.mp4) | 63.2 |
 | 28 Dec | Ontario provincials, final 2 | 1920 x 1080 | [sim_2026oncmp_f1m2_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m2_dec28_broadcast_1080p.mp4) | 71.3 |
+| 28 Dec | Championship, Archimedes, qualification 47 | 1920 x 1080 | [sim_2026arc_qm47_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026arc_qm47_dec28_broadcast_1080p.mp4) | 92.0 |
 | 28 Dec | Championship, Curie, qualification 43 | 1920 x 1080 | [sim_2026cur_qm43_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cur_qm43_dec28_broadcast_1080p.mp4) | 89.8 |
 | 28 Dec | Championship, Galileo, qualification 2 | 1920 x 1080 | [sim_2026gal_qm2_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026gal_qm2_dec28_broadcast_1080p.mp4) | 87.5 |
 | 28 Dec | Championship, Hopper, qualification 21 | 1920 x 1080 | [sim_2026hop_qm21_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026hop_qm21_dec28_broadcast_1080p.mp4) | 92.3 |
+| 28 Dec | Championship, Johnson, qualification 29 | 1920 x 1080 | [sim_2026joh_qm29_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026joh_qm29_dec28_broadcast_1080p.mp4) | 85.1 |
+| 28 Dec | Championship, Milstein, qualification 40 | 1920 x 1080 | [sim_2026mil_qm40_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026mil_qm40_dec28_broadcast_1080p.mp4) | 91.7 |
 | 28 Dec | Championship, Newton, qualification 59 | 1920 x 1080 | [sim_2026new_qm59_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026new_qm59_dec28_broadcast_1080p.mp4) | 92.4 |
+| 28 Dec | Championship, Einstein, final 3 | 1920 x 1080 | [sim_2026cmptx_f1m3_dec28_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_f1m3_dec28_broadcast_1080p.mp4) | 113.0 |
 
 Known limits: Windsor Essex qualification 11 ends about 12 seconds before the end of the match, as the real recording does. Humber's broadcast has one camera, so its two matches have no alliance
-views. Robots cannot tip over. The Hopper field picture is brighter than the real one.
+views. In Einstein's final 3 red scores far less than in the real match. Robots cannot tip over. The Hopper field picture is brighter than the real one.
 
 Two were drawn again the same day with proper flags in the hall: `sim_2026onbar_qm60_dec28_broadcast_1080p.mp4` and `sim_2026onnob_qm36_dec28_broadcast_1080p.mp4` (and their
 training packages) stay up, replaced by the `dec28b` files above. Robots and fuel are the same in both.
