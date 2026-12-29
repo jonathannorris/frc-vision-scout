@@ -101,6 +101,7 @@ import pandas as pd
 
 from .config import out_dir, work_dir
 from . import config as cfg
+from . import names_again
 from . import native
 from . import timing as TM
 from .detect import load_detections
@@ -914,7 +915,8 @@ def _bumper_reads(match_id: str, auto_identity: bool, fm) -> list[dict]:
     from .identity import load_auto
 
     auto = _kept_auto(load_auto(match_id), fm) if auto_identity else None
-    return fm.reads_to_match(list(fm.reads_kept(load_reads(match_id))) + (auto["reads"] if auto else []))
+    return fm.reads_to_match([*fm.reads_kept(load_reads(match_id)), *fm.reads_kept(names_again.labels(match_id)),
+                              *(auto["reads"] if auto else [])])
 
 
 def _piece_reads(match_id: str, tracks, d: pd.DataFrame, auto_identity: bool, fm) -> dict:
@@ -1020,9 +1022,25 @@ def run(match_id: str, *args, **kw) -> dict:
     global _SAME
     _SAME = {}
     try:
-        return run_passes(match_id, *args, **kw)
+        rep = run_passes(match_id, *args, **kw)
+        return _settled(match_id, rep, lambda: run_passes(match_id, *args, **kw), **dict(zip(RUN_ARGS, args)) | kw)
     finally:
         _SAME = None
+
+
+RUN_ARGS = ("use_appearance", "sheet", "split", "auto_identity", "position_offset", "identity_source")
+
+
+def _settled(match_id: str, rep: dict, again: Callable[[], dict], auto_identity: bool | None = None,
+             identity_source: str | None = None, **_) -> dict:
+    """The match once more when a robot carries a partner's name for some seconds (names_again), with combined naming only."""
+    from .identity import enabled
+    from .identity_combine import enabled as combined
+
+    if (not names_again.enabled() or not (enabled() if auto_identity is None else auto_identity)
+            or not (combined() if identity_source is None else identity_source == "combined")):
+        return rep
+    return names_again.settle(match_id, rep, again)
 
 
 @dataclass
@@ -1281,7 +1299,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     commodities = [(al, int(t)) for al in ALLIANCES for t in teams[al]]
     reads = fm.reads_kept(load_reads(match_id))   # video frames, none in a cut (identities, report)
     reads_m = fm.reads_to_match(reads)              # match frames (the tracker)
-    read_team, read_log = reads_to_tracklets(reads_m, tracks, d, teams)
+    # second go: names proven by the photos (names_again), held like entered reads
+    firm = fm.reads_to_match(fm.reads_kept(names_again.labels(match_id)))
+    read_team, read_log = reads_to_tracklets([*reads_m, *firm], tracks, d, teams)
+    firm_only = set(read_team) - set(reads_to_tracklets(reads_m, tracks, d, teams)[0]) if firm else set()
     from .config import PROJECT_ROOT
 
     read_log["file"] = (_rel_project(reads_path(match_id), PROJECT_ROOT) if reads_path(match_id).exists()
@@ -1302,7 +1323,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                                                         d, teams)
         alog["file"] = _rel_project(Path(auto["file"]), PROJECT_ROOT)
         alog["settings"] = auto["settings"]
-        bumper_team = dict(read_team)
+        bumper_team = {t: tm for t, tm in read_team.items() if t not in firm_only}
         conflicts = {int(t): v for t, v in {**read_log.get("tracklets_with_conflicting_reads", {}),
                                             **alog.get("tracklets_with_conflicting_reads", {})}.items()}
         try:
@@ -1773,7 +1794,9 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                                       absent=absent_slots or None, doubt=doubt or None)
         else:
             ident = assign_identities(match_id, tr_kept, slot_team, slot_paths, read_team, reads, tracks_v,
-                                      auto={**auto, "read_source": read_source, "no_show": noshow},
+                                      auto={**auto, "no_show": noshow, "read_source": {
+                                          **(read_source or {}),
+                                          **dict.fromkeys(firm_only & set(read_source or {}), "matcher")}},
                                       absent=absent_slots or None, doubt=doubt or None)
         tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
         tr = tr[COLUMNS + (["pos_state"] if "pos_state" in tr else [])].sort_values(
@@ -1910,7 +1933,7 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
         if source == "combined":   # experiment 71: the matcher's decision and crops as well
             from .identity_match import matcher_path
 
-            files += [src / "identity_combine.py", matcher_path(match_id, "decide.csv.gz"),
+            files += [src / "identity_combine.py", src / "names_again.py", matcher_path(match_id, "decide.csv.gz"),
                       matcher_path(match_id, "crops.csv.gz")]
     h = hashlib.sha256()
     for f in files:

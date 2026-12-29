@@ -306,7 +306,7 @@ def step_failure_marker(match_id: str, failed: dict[str, str] | None) -> str | N
     return code
 
 
-def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
+def load_matcher_reads(match_id: str, tau: float = TAU, label=piece_labels) -> dict:
     """The matcher reads of a match at `tau` from the matcher steps' files. Raises NoMatcherReads (a
     FileNotFoundError) when fallback_reason() gives one."""
     from .identity_match import matcher_path
@@ -323,7 +323,7 @@ def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
     D = usable_answers(D, C, decision, teams, numbers=num)
     miss = sorted({*teams_without_reference(decision), *(t for t, (a, b) in num.items() if b > a)})
     det = pd.read_csv(cfg.out_dir(match_id) / "detections.csv")
-    labels = piece_labels(D, tau)
+    labels = label(D, tau)
     reads = matcher_reads(C, labels, det, D)
     return {"reads": reads, "tau": tau, "pieces_labelled": len(labels),
             "pieces": int(D[D.stretch >= 0].groupby(["slot", "stretch"]).ngroups), "file": str(p),

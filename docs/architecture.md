@@ -160,6 +160,7 @@ more than a point and 79 lost more than one, and the 85 matches of the NE Distri
   the small reader above; `FRC_IDENTITY_SMALL=<file>` names another one
   ([identity.md](identity.md#the-look-and-read-network-27-dec-2026)).
 - **One lone contrary read** no longer makes a whole stretch of a robot's track unknown (`FRC_IDENTITY_LONE_READ`, on by default).
+- **A stretch under a partner's name** is tracked again with the photos' answers as labels (`FRC_NAMES_AGAIN`, on by default, 29 Dec 2026).
 - **The robot detector as a compiled program** for AMD cards: the same weights, 27 instead of 32 s a match. It needs a program made
   beforehand for the card, so it runs only where `FRC_DETECT_COMPILED=<folder>` names them; the season queue does.
 
