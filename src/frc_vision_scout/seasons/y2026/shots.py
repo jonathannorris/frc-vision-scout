@@ -996,6 +996,10 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     if above:   # FRC_SHOTS_ABOVE_WINDOW (experiment 68): blobs also read in the rows above the field window
         stats["above_window_rows"] = int(above)
     from . import shots_detect as _sd
+    colour = _sd.s_min_info(match_id)
+    if colour["s_min"] != _sd.S_MIN:
+        stats["s_min"] = colour["s_min"]
+        stats["s_min_pixels"] = colour["pixels"]
     amax = area_max(match_id)
     if amax != _sd.AREA_MAX:   # FRC_SHOTS_AREA_MAX (experiment 68): another largest blob area
         stats["blob_area_max"] = int(amax)
@@ -1146,6 +1150,8 @@ def write_outputs(match_id: str, L: pd.DataFrame, stats: dict, tracks: pd.DataFr
     from . import shots_detect, shots_fit
     rep["parameters"].update({f"detect.{k}": v for k, v in vars(shots_detect).items()
                               if k.isupper() and isinstance(v, (int, float, tuple, list))})
+    if "s_min" in stats:  # also when relabelling a stored launch table without its video
+        rep["parameters"]["detect.S_MIN"] = stats["s_min"]
     rep["parameters"].update({f"fit.{k}": v for k, v in vars(shots_fit).items()
                               if k.isupper() and isinstance(v, (int, float))})
     rep["parameters"].update({"FPS": cfg.FPS, "fit.FPS": cfg.FPS})   # per match (config.use_match)
