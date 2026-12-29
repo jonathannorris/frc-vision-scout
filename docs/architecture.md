@@ -503,6 +503,7 @@ As of 28 Dec 2026:
   camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high there, often by 2 to 3 each; the site says so on those matches.
 - **Two new limits in the fuel split** (28 Dec 2026, [pipeline.md](pipeline.md)): no robot gets more than its 8 starting fuel until it could first have picked up more (657 of 8,814 robot
   results change), and the human player gets only what their throws explain (8.67% to 8.31% of the fuel on 1,749 matches). On simulated matches the average error does not really change.
+  Since 29 Dec 2026 the first of them also holds for robots that stand still beside the hub all the time, which it let through before (274 of 4,484 matches change).
   The 31 events added on 29 Dec 2026 have both limits; those that were on the site before keep the old split until they are processed again.
 - **Side cameras in Houston and at three California events:** they were read with a picture centre that had been measured at another event. Places seen by a side camera
   alone (2 to 3% of robot time in Houston, under 2% in California) are typically 0.3 to 2 ft further off than they need be. Houston is to be made again.

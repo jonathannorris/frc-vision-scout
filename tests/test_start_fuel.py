@@ -30,8 +30,10 @@ def test_supply_and_visibility(side, monkeypatch):
 
     t = track(3., 4.)
     passes.loc[0, ["land_x", "land_y"]] = t.x_m[0], t.y_m[0]
-    assert until(t) == 665
-    assert until(t.drop(index=range(653, 659))) == 665  # Pass arrives during a short gap
+    assert until(t) >= 910  # It never moved to the pass that came down beside it
+    leaves = track(3., 4. + np.clip((t.frame - 700) / 30, 0., 1.))
+    assert until(leaves) == 716  # Half a metre away from where the pass came down
+    assert until(leaves.drop(index=range(653, 659))) == 716  # Pass arrives during a short gap
     moving = track(3., np.clip(4. + (t.frame - 300) / 30, 4., 6.))
     assert until(moving) >= 910  # Earlier visit to the landing point
     assert until(moving.iloc[::-1]) >= 910
@@ -39,13 +41,21 @@ def test_supply_and_visibility(side, monkeypatch):
     assert until(t) >= 910
     assert until(track(0.5, field.OUTPOST_BLUE_Y)) is None
     assert until(track(1., field.DEPOT_BLUE_Y)) is None
-    assert until(track(5., 4.)) is None
+    assert until(track(5., 4.)) >= 910  # At the edge of the neutral zone, as at the starting line, without moving
+    assert until(track(np.clip(4.4 + (t.frame - 300) / 30, 4.4, 8.), 4.)) == 316
     assert until(track(1., 3.5)) >= 910
-    assert until(track(np.clip(3. + (t.frame - 700) / 30, 3., 5.), 4.)) == 731
+    assert until(track(np.clip(3. + (t.frame - 700) / 30, 3., 5.), 4.)) == 747
     assert until(t, gaps=[dict(frame=710)]) == 710
     assert until(t.iloc[100:]) is None
     assert until(t.iloc[:-100]) == 810
-    assert until(t.drop(index=range(700, 750))) == 710
+    assert until(t.drop(index=range(200, 250))) >= 910  # Hidden where it stood
+    glimpse = t.drop(index=[*range(200, 300), *range(301, 400)])
+    assert until(glimpse) >= 910
+    rolls = track(3. + np.clip(np.minimum(t.frame - 180, 440 - t.frame) / 30, 0., 4.), 4.)
+    assert until(rolls.drop(index=range(200, 390))) == 210  # Moving when last seen, and again when it comes back
+    away = track(np.where(t.frame < 740, 3., 3.8), 4.)
+    assert until(away.drop(index=range(700, 750))) == 710
+    assert until(away.drop(index=range(720, 740))) >= 910  # Too short to load
     assert until(t.drop(index=range(700, 702))) >= 910
     assert until(t, identities={s: dict(doubtful=True)}) is None
     assert until(t.assign(team=2)) is None
@@ -67,13 +77,14 @@ def test_opening_and_autonomous_floor(monkeypatch):
     # Enough time for one leg at speed, too little to leave from rest and return.
     assert until(t.iloc[22:]) >= 900
     assert until(t.iloc[60:]) is None
-    gap = t.drop(index=range(120, 180))
+    gap = t.assign(x_m=np.where(t.frame < 150, 3., 3.7)).drop(index=range(120, 180))
     assert until(gap) == 120
+    assert until(t.drop(index=range(120, 180))) >= 900
     summary.loc[0, "distance_auto_m"] = .5
     assert until(t.iloc[60:]) == 680
     assert until(gap) == 680
-    assert until(gap, passes) == 335
-    assert until(t, passes) == 335
+    assert until(gap, passes) == 680
+    assert until(t, passes) >= 900
     assert until(t) >= 900
     assert until(t.iloc[60:], identities={"B1": dict(doubtful=True)}) is None
     assert until(t.iloc[60:], gaps=[dict(frame=410)]) is None

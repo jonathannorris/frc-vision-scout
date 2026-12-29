@@ -1095,6 +1095,15 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   it is unseen for long enough to have driven to a supply and back (at 5.5 m/s with 16 m/s² of acceleration, around the
   hub); its track jumps or ends; the recording has a gap. Fuel above 8 before that moment is shared among its partners
   by the evidence for them, or stays `unattributed`. Robots whose name is in doubt are not limited.
+  **A robot that stands where it was gets nothing new** (since 29 Dec 2026). The limit used to end for robots that never moved: one that begins the
+  match at the starting line beside the hub is within 1.2 m of the neutral zone, a partner's attempt that comes down beside it was taken for a pass to it,
+  and partners at the hub hide it for longer than a trip takes. The neutral zone and landed passes now count once it has moved 0.5 m (`STAND_M`) from
+  there. A gap in its track counts as a trip unless it was at rest in the same place before and after it, for up to 15 s (`STAND_GAP_S`), and gaps under 1 s
+  (`LOAD_S`) hide no loading. The depot and the outpost still end the limit at once, because a robot is loaded there where it stands.
+  Measured on 4,484 finished matches: 274 change, 1,585 fuel go to partners and 300 to nobody, no alliance total changes. An AI reviewer looked at 24
+  of these robots in pictures without knowing the rule: 22 had not scored more than 8. Of those the rule limits 19, and nearly all their fuel goes to the
+  partner named in the pictures. The two that had really refuelled, on a short trip to the outpost, are left alone. On 12 simulated matches the summed error
+  over 72 robots fell from 358 to 340 fuel (autonomous 126 to 108); on the 9 kept back nothing changed.
   The first version of the same day looked at autonomous only: a robot seen for at least 80% of it that moves less than
   1.5 m (`STILL_M`) away from any supply. That limit is kept, unless a partner's pass could have reached it.
   Measured on 1,469 finished matches against the first version, 657 of 8,814 robot results change, in 293 matches: 1,226
