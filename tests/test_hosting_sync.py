@@ -564,6 +564,19 @@ def test_lists_and_packed_copies_go_up_in_order_and_only_when_they_change(site):
     assert sync.main([]) == 0 and order == []
 
 
+def test_match_ratings_go_into_the_event_list_and_nowhere_else(site):
+    data, bucket, order = site
+    assert sync.main([]) == 0
+    order.clear()
+    (data / "epa").mkdir(exist_ok=True)
+    rated = {"event": "2026aa", "teams": {}, "matches": {"2026aa_qm1": {"610": {"fuel": 41.5, "epa": 60.0}}}}
+    (data / "epa" / "2026aa.json").write_text(json.dumps(rated))
+    assert sync.main([]) == 0
+    assert {k for k in order if not k.startswith("_")} == {"lists/2026aa.json", "br/lists/2026aa.json", "lists/start.json", "br/lists/start.json"}
+    assert json.loads(bucket["lists/2026aa.json"])["fuel_epa"] == {"2026aa_qm1": {"610": 41.5}}
+    assert not any(k.startswith(("epa/", "br/epa/")) for k in bucket)
+
+
 def test_a_packed_copy_that_is_not_its_file_stops_it(site, monkeypatch):
     data, bucket, order = site
     monkeypatch.setattr(sync, "unpacked", lambda b: b"other")

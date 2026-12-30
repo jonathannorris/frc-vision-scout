@@ -223,7 +223,7 @@ def add_site_files(files: "Files") -> None:
     index = json.loads(files["index.json"])
     entry = index.get("season_matches")
     try:
-        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None)
+        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None, site_lists.load_ratings(DATA_DIR, index))
     except (ValueError, KeyError) as e:
         sys.exit(f"error: the lists cannot be made from index.json: {e!r}")
     for key, data in lists.items():
