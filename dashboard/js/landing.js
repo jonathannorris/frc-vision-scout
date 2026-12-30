@@ -6,7 +6,7 @@
 //   2. fills the counts from data/index.json and runs the two search fields, teams and events.
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
-import { dataUrl } from "./datahome.js";
+import { dataUrl, fetchJson } from "./datahome.js";
 import { eventLine, findEvents, groupLines, searchEvent } from "./eventnames.js";
 import { seasonPictures } from "./seasonnumbers.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
@@ -17,11 +17,7 @@ film(document);
 const $ = (id) => document.getElementById(id);
 const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
 
-async function getJson(url) {
-  const r = await fetch(url, { credentials: "same-origin" });
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return r.json();
-}
+const getJson = (url) => fetchJson(url, { credentials: "same-origin" });
 
 /* ------------------------------------------------------------------ 1. the clip */
 
@@ -187,7 +183,7 @@ async function startClip() {
     if (asked3d || calm || !$("sim")) return;
     asked3d = true;
     try {
-      const [{ openSim }, index] = await Promise.all([import("./homesim.js"), indexed]), m = (index.matches || []).find((q) => q.id === clip.match), t = index.team_types;
+      const [{ openSim }, index] = await Promise.all([import("./homesim.js"), indexed]), l = index.events[clip.match.split("_")[0]].list, m = (await getJson(dataUrl(l.file, l.version))).matches.find((q) => q.id === clip.match), t = index.team_types;
       const s = await openSim($("sim"), { match: clip.match, version: m && m.exported_at, teamTypes: t && t.file ? dataUrl(t.file, t.version) : null,
         first: clip.start_frame, last: clip.start_frame + N - 1, follow: FOLLOW });
       s.at(0, view);
@@ -287,10 +283,10 @@ const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
 function fillSite(index) {
   const perEvent = new Map();
-  for (const m of index.matches || []) perEvent.set(m.event_key, (perEvent.get(m.event_key) || 0) + 1);
-  teamRows = Object.entries(index.teams || {}).map(([num, list]) => ({ num, n: list.length })).sort((a, b) => a.num - b.num);
+  for (const [ek, e] of Object.entries(index.events)) if (e.n) perEvent.set(ek, e.n);
+  teamRows = Object.entries(index.teams || {}).map(([num, [n]]) => ({ num, n })).sort((a, b) => a.num - b.num);
   const put = (id, n) => { if (n > 0 && $(id)) $(id).textContent = n.toLocaleString("en-US"); };
-  put("nMatches", (index.matches || []).length); put("nTeams", teamRows.length);
+  put("nMatches", [...perEvent.values()].reduce((a, n) => a + n, 0)); put("nTeams", teamRows.length);
   const eks = [...perEvent.keys()].filter((k) => index.events && index.events[k]);
   eventGroups = groupLines(eks.map((k) => eventLine(k, index.events[k])), "district").map(([head, lines]) => [head, lines.map((l) => searchEvent(l.key, index.events[l.key], eks))]);
   for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${perEvent.size} events`;
@@ -400,9 +396,9 @@ function finder() {
 
 const fields = finder();
 startClip();
-// the index is large (about 140 kB on the wire): fetch it once the page has loaded, so the picture comes first
+// the lists are asked for once the page has loaded, so the picture comes first
 const afterLoad = new Promise((r) => { if (document.readyState === "complete") r(); else window.addEventListener("load", r, { once: true }); });
-const indexed = afterLoad.then(() => getJson(dataUrl("index.json")));
+const indexed = afterLoad.then(() => getJson(dataUrl("lists/start.json")));
 indexed.then((index) => { fillSite(index); fields.refresh(); }).catch(() => {}); // the page stays as written
 afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNames = names; fields.refresh(); }).catch(() => {}); // numbers only
 

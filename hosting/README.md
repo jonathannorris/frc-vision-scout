@@ -68,6 +68,17 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
 - A Configuration Rule, `data_scripts`, turns the zone's Browser Integrity Check off for this host only (owner's choice, 29 Dec 2026), so
   scripts with a default `User-Agent` such as `Python-urllib/...` can read it. The site itself keeps the check.
 
+### The site's own extras: lists/ and br/
+
+Only in the public bucket, made by `sync.py` at each upload from what it uploads; not in the ZIPs, not on the Data page.
+
+- `lists/start.json` and `lists/<event>.json` (`dashboard/site_lists.py`): the index in small parts, so a page need not load all of it.
+- `br/<key>`: every JSON file packed with Brotli 11 (`dashboard/pack.py`), about a third smaller than what Cloudflare packs by itself. Cloudflare
+  sends those bytes as they are to a browser, and unpacks them for a program that cannot. `queue.json`'s copy comes from `put_queue.py`. The packed files are kept by
+  checksum in `packed/` beside the data folder; `sync.py` checks that each one unpacks to its file before it goes up, and records it under the plain file's checksum.
+- `lists/start.json` and the packed copies of it, of `index.json` and of `queue.json` live as long as `index.json`; the others like their plain file. The Cache Rule `data_day` names these exceptions.
+- A new event is 4 files a match plus 17.
+
 ## What the Worker's /data/ does and does not do
 
 The data is served on the site's own hostname, with no `Access-Control-*` headers and

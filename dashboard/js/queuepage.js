@@ -1,6 +1,6 @@
 // The Queue page (/queue, /queue?q=177): how much of the season is processed, what is being worked on, and when an event's turn comes. Everything on it
 // is from /data/queue.json (queue.js), made anew every hour; index.json only says which events are on the site by now.
-import { esc } from "./data.js";
+import { esc, teamCount } from "./data.js";
 import { int, plural } from "./home.js";
 import { setAddress } from "./route.js";
 import { eventInfo } from "./pages.js";
@@ -93,7 +93,7 @@ export class QueueView {
 export function foundHtml(typed, all, index) {
   const found = findQueued(all, typed), team = teamIn(typed), lists = found.length ? `<ul class="qp-list">${found.map(foundRow).join("")}</ul>` : "";
   if (team) {
-    const n = ((index.teams || {})[team] || []).length, page = n ? `<p><a href="/team/${team}">Team ${team}'s page</a> has ${plural(n, "match", "matches")} already.</p>` : "";
+    const n = teamCount(index, team), page = n ? `<p><a href="/team/${team}">Team ${team}'s page</a> has ${plural(n, "match", "matches")} already.</p>` : "";
     if (found.length) return `<h2>Team ${team}: ${plural(found.length, "event")} to come</h2>${page}${lists}<p class="note">${NO_DATES}</p>`;
     return n ? `<h2>Team ${team}</h2>${page}<p>We know of no other event of team ${team} that is still to come.</p>` : `<h2>Team ${team}</h2><p>We know of no 2026 event of team ${team}, on the site or in the queue.</p>`;
   }

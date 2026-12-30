@@ -33,25 +33,30 @@ export async function loadSeason(index) {
 // season_matches.json: per match, the score-bar fuel per alliance and each slot's tracked numbers (fuel estimate,
 // passes, dead time, distance...); asked for with the version index.json names.
 // Resolves to null when index.json has no entry for it or the file is missing, so the pages show dashes instead of failing.
+// Of a partial index (data.js loadLists) the numbers of the events loaded so far, which came with their lists.
 let figCache = null;
 export async function loadFigures(index) {
   if (!index.season_matches) return null;
+  if (index.partial) return withGet(index.figures, index);
   if (!figCache) {
     figCache = loadJSON(dataUrl(index.season_matches.file), index.season_matches.version).then((d) => {
       ofIndex(d, index.season_matches);
-      const F = d.fields || [], S = d.slots || [];
-      const made = new Map(index.matches.map((m) => [m.id, m.exported_at]));
-      // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null. exported: of the meta.json they are shown with; null for another export's
-      d.get = (id, slot, exported) => {
-        if (exported && exported !== made.get(id)) return null;
-        const m = d.matches && d.matches[id], i = S.indexOf(slot);
-        if (!m || i < 0 || !m.s || !m.s[i]) return null;
-        return Object.fromEntries(F.map((k, j) => [k, m.s[i][j]]));
-      };
-      return d;
+      return withGet(d, index);
     }).catch((e) => { console.warn(`season_matches.json: ${e.message}`); return null; });
   }
   return figCache;
+}
+
+// one slot's numbers as an object: get(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null. exported: of the meta.json they are shown with; null for another export's
+function withGet(d, index) {
+  const made = new Map(index.matches.map((m) => [m.id, m.exported_at]));
+  d.get = (id, slot, exported) => {
+    if (exported && exported !== made.get(id)) return null;
+    const m = d.matches && d.matches[id], i = (d.slots || []).indexOf(slot);
+    if (!m || i < 0 || !m.s || !m.s[i]) return null;
+    return Object.fromEntries((d.fields || []).map((k, j) => [k, m.s[i][j]]));
+  };
+  return d;
 }
 
 // official (TBA) facts for a team: at one event, or summed over every event loaded

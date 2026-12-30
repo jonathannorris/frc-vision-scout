@@ -1,7 +1,7 @@
 // The Teams page (/teams): every team as a dot on one hill, the top teams by the same measure, a wall of the teams' icons, and all
 // numbers in a fold. Everything is this project's video tracking (season.json); the icons are the teams' FIRST avatars
 // (img/teams/, made by dashboard/team_avatars.py).
-import { esc, toFt } from "./data.js";
+import { esc, toFt, loadLists } from "./data.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { nickname } from "./tba.js";
 import { loadSeason, loadFigures, RankTable, fin, int } from "./home.js";
@@ -119,8 +119,11 @@ export class TeamListView {
 
   // every event together is in season.json; for some of them the matches' own numbers are fetched, once
   async compute(spots) {
-    if (this.place !== "all" && !this.numbers) this.numbers = matchNumbers(this.app.index, await loadFigures(this.app.index));
-    this.spot = spots.find((p) => p.id === this.place) || spots[0];
+    const place = this.place, spot = spots.find((p) => p.id === place) || spots[0];
+    if (spot.eks) await loadLists(this.app.index, spot.eks);
+    const numbers = spot.eks ? matchNumbers(this.app.index, await loadFigures(this.app.index)) : undefined;
+    if (place !== this.place) return; // another place was chosen meanwhile
+    this.spot = spot; this.numbers = numbers;
     this.rows = ranking(this.season, this.measure, this.spot.eks, this.numbers);
   }
 

@@ -35,10 +35,12 @@ def site(tmp_path, monkeypatch):
         (data / mid / "frames.json").write_text(json.dumps({"id": mid}))
         rows.append({"id": mid, "event_key": ek, "exported_at": when})
     (data / "field.json").write_text("{}")
-    (data / "index.json").write_text(json.dumps({"matches": rows}))
+    (data / "index.json").write_text(json.dumps({"matches": rows, "events": {"2026aa": {}, "2026bb": {}}}))
     assert ez.main(["--data", str(data)]) == 0
     (tmp_path / "key").write_text(SECRET)
     monkeypatch.setattr(sync, "DATA_DIR", data)
+    monkeypatch.setattr(sync.pack, "packed", lambda b, out: b"BR" + b)
+    monkeypatch.setattr(sync, "unpacked", lambda b: b[2:])
     monkeypatch.setattr(sync, "KEY_FILE", tmp_path / "key")
     bucket, order = {}, []
     monkeypatch.setattr(sync, "r2_get", lambda b, k: bucket.get(k))
@@ -49,7 +51,8 @@ def site(tmp_path, monkeypatch):
 
 
 def uploads(order):
-    return [k for k in order if not k.startswith("_")]
+    """without the records, and without the site's own extras (lists/ and br/, which have their own test)"""
+    return [k for k in order if not k.startswith(("_", "br/", "lists/"))]
 
 
 def test_zips_go_up_after_the_matches_and_before_their_list(site):
@@ -134,7 +137,7 @@ def test_the_season_files_go_up_right_before_the_index(site):
     data, bucket, order = site
     index = json.loads((data / "index.json").read_text())
     for name in ("season", "season_matches"):
-        (data / f"{name}.json").write_text('{"version": "a"}')
+        (data / f"{name}.json").write_text('{"version": "a", "fields": [], "slots": [], "matches": {}}')
         index[name] = {"file": f"{name}.json", "version": "a"}
     (data / "index.json").write_text(json.dumps(index))
     assert sync.main([]) == 0
@@ -296,10 +299,10 @@ def test_match_files_go_up_in_batches_that_are_recorded_one_by_one(site, monkeyp
     monkeypatch.setattr(sync, "r2_put_many", fails_second)
     with pytest.raises(SystemExit):
         sync.main([])
-    assert sizes == [4, 2] and len(uploads(order)) == 4 and "index.json" not in bucket
+    assert sizes == [4, 4] and len(uploads(order)) == 4 and "index.json" not in bucket
     order.clear()
     assert sync.main([]) == 0
-    assert sizes == [4, 2, 2] and len([k for k in uploads(order) if "_qm" in k]) == 2 and uploads(order)[-1] == "index.json"
+    assert sizes == [4, 4, 4, 4, 4] and len([k for k in uploads(order) if "_qm" in k]) == 2 and uploads(order)[-1] == "index.json"
 
 
 def test_a_batch_is_one_call_with_every_file(monkeypatch):
@@ -394,14 +397,16 @@ def test_the_index_goes_up_only_after_the_others_are_the_same_on_the_site(site, 
         assert url.startswith(sync.PUBLIC_ORIGIN + "/")
         key = url[len(sync.PUBLIC_ORIGIN) + 1:].split("?")[0]
         asked.append((key, "index.json" in bucket))
-        return (b"old" if key == wrong else bucket[key]), "test"
+        body = bucket[key][2:] if key.startswith("br/") else bucket[key]      # Cloudflare unpacks it for who does not ask for Brotli
+        return (b"old" if key == wrong else body), "test"
     monkeypatch.setattr(sync, "site_origin", lambda: "https://site.test")
     monkeypatch.setattr(sync, "fetch_live", live)
     assert sync.main(["--verify", "--changed-only"]) == (3 if wrong else 0)
     assert ("index.json" in bucket) == (wrong is None)
-    others = [k for k in uploads(order) if k != "index.json"]
+    heads = {"index.json", "br/index.json", "lists/start.json", "br/lists/start.json"}
+    others = [k for k in order if not k.startswith("_") and k not in heads]
     assert [k for k, up in asked if not up] == sorted(others)
-    assert [k for k, up in asked if up] == ([] if wrong else ["index.json"])
+    assert {k for k, up in asked if up} == (set() if wrong else heads)
 
 
 def test_one_lost_connection_is_not_a_difference(monkeypatch):
@@ -502,7 +507,7 @@ def test_old_copies_are_cleared_before_the_index_and_the_index_last(site, monkey
     cleared = []
     monkeypatch.setattr(sync, "purge", lambda keys: not cleared.append((list(keys), "index.json" in bucket)))
     assert sync.main([]) == 0
-    assert [up for _, up in cleared] == [False, True] and cleared[1][0] == ["index.json"]
+    assert [up for _, up in cleared] == [False, True] and cleared[1][0] == ["br/index.json", "br/lists/start.json", "index.json", "lists/start.json"]
     assert "2026aa_qm1/meta.json" in cleared[0][0] and "index.json" not in cleared[0][0]
     assert json.loads(bucket[sync.PUBLIC_MANIFEST_KEY])["unpurged"] == []
 
@@ -540,3 +545,37 @@ def test_a_purge_clears_every_websites_copy_and_never_prints_the_token(tmp_path,
     monkeypatch.setattr(sync.urllib.request, "urlopen", refused)
     assert not sync.purge(["index.json"])
     assert "SECRETTOKEN" not in capsys.readouterr().out
+
+
+# ---- the site's own extras: lists/ and br/
+def test_lists_and_packed_copies_go_up_in_order_and_only_when_they_change(site):
+    data, bucket, order = site
+    assert sync.main([]) == 0
+    public = {k for k in bucket if not k.startswith("_")}
+    assert {"lists/start.json", "lists/2026aa.json", "lists/2026bb.json"} <= public
+    assert {k[3:] for k in public if k.startswith("br/")} == {k for k in public if k.endswith(".json") and not k.startswith("br/")}
+    assert all(bucket[k] == b"BR" + bucket[k[3:]] for k in public if k.startswith("br/"))
+    up = [k for k in order if not k.startswith("_")]
+    assert up[-4:] == ["br/index.json", "index.json", "br/lists/start.json", "lists/start.json"]
+    assert max(up.index(k) for k in up if "_qm" in k or "lists/2026" in k) < up.index("downloads/2026aa.zip")
+    start = json.loads(bucket["lists/start.json"])
+    assert start["events"]["2026aa"]["list"]["version"] == json.loads(bucket["lists/2026aa.json"])["version"]
+    order.clear()
+    assert sync.main([]) == 0 and order == []
+
+
+def test_a_packed_copy_that_is_not_its_file_stops_it(site, monkeypatch):
+    data, bucket, order = site
+    monkeypatch.setattr(sync, "unpacked", lambda b: b"other")
+    with pytest.raises(SystemExit):
+        sync.main([])
+    assert not any(k.startswith("br/") for k in bucket) and "index.json" not in bucket
+
+
+def test_a_packed_copy_says_so_and_lives_as_long_as_its_file(tmp_path, monkeypatch):
+    b = sync.public_bucket()
+    monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "token")
+    assert sync.cache_args(b, "br/2026aa_qm1/meta.json") == [*sync.cache_args(b, "2026aa_qm1/meta.json"), "--content-encoding", "br"]
+    for key in ("index.json", "lists/start.json"):
+        assert sync.cache_control(b, key) == sync.cache_control(b, "br/" + key) == "public, max-age=60, s-maxage=60"
+    assert sync.bucket_of("br/library/2026aa.json") == sync.bucket_name()

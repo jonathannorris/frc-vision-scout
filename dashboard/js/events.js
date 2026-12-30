@@ -49,7 +49,7 @@ export class EventsView {
       body.innerHTML = `<p class="error">Season numbers not available (${esc(e.message)}). Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
       return;
     }
-    const tracked = new Set(index.matches.map((m) => m.id)), all = season.season;
+    const tracked = new Set(index.partial ? season.match_ids || [] : index.matches.map((m) => m.id)), all = season.season;
     this.lines = Object.keys(season.events).filter(Boolean).map((k) => ({
       ...eventLine(k, { ...season.events[k], ...(index.events[k] || {}), type: ((TBA.events[k] || {}).event || {}).type }), n: season.events[k].matches, official: officialCount(k), bars: bars((TBA.events[k] || {}).matches, tracked),
     }));
