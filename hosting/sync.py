@@ -1,7 +1,9 @@
 """Upload data/dashboard/ to the two R2 buckets behind the hosted dashboard.
 
 The PUBLIC bucket (https://data.frcscout.app/<key>, any website may read it) has everything but library/ and statbotics/.
-Those two, the records of what was uploaded and the old indexes go to the private DATA bucket, which only the Worker reads.
+The public bucket also gets the site's own two extras, made here from what is uploaded: lists/*.json (dashboard/site_lists.py) and br/<key>,
+a tightly packed copy of every JSON file (dashboard/pack.py), which Cloudflare unpacks for a program that cannot.
+library/, statbotics/, the records of what was uploaded and the old indexes go to the private DATA bucket, which only the Worker reads.
 
     python3 hosting/sync.py                 # check every file, then upload the new and changed ones; index.json last
     python3 hosting/sync.py --dry-run       # check and say what would be uploaded; change nothing
@@ -57,12 +59,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.append(str(ROOT / "dashboard"))
+import pack  # noqa: E402  dashboard/pack.py
+import site_lists  # noqa: E402  dashboard/site_lists.py
 DATA_DIR = ROOT / "data" / "dashboard"
 KEY_FILE = ROOT / ".tba_key"
+PACKED_DIR = pack.PACKED_DIR            # packed copies are kept here, by checksum
 CONFIG = HERE / "wrangler.jsonc"
 MANIFEST_KEY = "_sync/manifest.json"
 PUBLIC_MANIFEST_KEY = "_sync/manifest_public.json"  # what is in the public bucket; the record itself lies in the private one
-PRIVATE_RE = re.compile(r"^(?:library|statbotics|_[a-z]+|frc-\d{4})/")  # never written to the public bucket
+PRIVATE_RE = re.compile(r"^(?:br/)?(?:library|statbotics|_[a-z]+|frc-\d{4})/")  # never written to the public bucket
 PUBLIC_ORIGIN = "https://data.frcscout.app"
 ZONE = "657227bc47560aaa3d0682271321220b"  # frcscout.app
 PURGE_TOKEN_FILE = ROOT / ".cf_purge_token"  # an API token that may only purge this zone's cache; made and stored by the owner
@@ -79,6 +85,10 @@ KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches|queue)\.json|\d{4
 QUEUE_KEY = "queue.json"  # the processing queue: hosting/put_queue.py alone uploads it, every hour; nothing here writes, counts or deletes it
 MATCH_FILE_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json$")  # go up in batches, like the photos
 NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted
+BR = "br/"                              # br/<key>: the same JSON, packed with Brotli 11
+START = "lists/start.json"
+HEADS = ("index.json", START)           # what the pages start from: last, each with its packed copy
+EVENT_FILE_RE = re.compile(r"^(?:tba|lists)/\d{4}[a-z0-9]{2,12}\.json$")  # go up in batches with the match files
 LOCAL_RE = re.compile(r"^epa/(?:\d{4}[a-z0-9]{2,12}|season_\d{4})\.json$")  # our own EPA ratings: read on this Mac when season.json is built, never published
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
 DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
@@ -185,6 +195,43 @@ def unchecked(meta: dict) -> bool:
     return any((v or {}).get("needs_check") for v in (meta.get("identity_check") or {}).values())
 
 
+def plain(key: str) -> str:
+    return key.removeprefix(BR)
+
+
+class Packed:
+    """a br/ copy, made (or taken from PACKED_DIR) only when it is asked for"""
+
+    def __init__(self, source: Path | bytes):
+        self.source, self.bytes = source, 0
+
+    def read(self) -> bytes:
+        data = self.source if isinstance(self.source, bytes) else self.source.read_bytes()
+        body = pack.packed(data, PACKED_DIR)
+        if unpacked(body) != data:
+            sys.exit(f"error: a packed copy in {PACKED_DIR} does not unpack to its file: {pack.place(data, PACKED_DIR).name}")
+        self.bytes = len(body)
+        return body
+
+
+def unpacked(body: bytes) -> bytes:
+    return subprocess.run([pack.BROTLI, "-d", "-c"], input=body, capture_output=True, check=True).stdout
+
+
+def add_site_files(files: "Files") -> None:
+    """lists/ from the very index.json that goes up, and a packed copy of every JSON file of the public bucket"""
+    index = json.loads(files["index.json"])
+    entry = index.get("season_matches")
+    try:
+        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None)
+    except (ValueError, KeyError) as e:
+        sys.exit(f"error: the lists cannot be made from index.json: {e!r}")
+    for key, data in lists.items():
+        files[key] = data
+    for key in [k for k in files if k.endswith(".json") and not PRIVATE_RE.match(k)]:
+        files[BR + key] = Packed(files.source[key])
+
+
 class Files(MutableMapping):
     """key -> bytes, read from disk each time it is asked for: all files together do not fit in memory"""
 
@@ -193,9 +240,9 @@ class Files(MutableMapping):
 
     def __getitem__(self, key: str) -> bytes:
         v = self.source[key]
-        return v if isinstance(v, bytes) else v.read_bytes()
+        return v if isinstance(v, bytes) else v.read() if isinstance(v, Packed) else v.read_bytes()
 
-    def __setitem__(self, key: str, value: Path | bytes) -> None:
+    def __setitem__(self, key: str, value: "Path | bytes | Packed") -> None:
         self.source[key] = value
 
     def __delitem__(self, key: str) -> None:
@@ -212,7 +259,7 @@ class Files(MutableMapping):
 
     def size(self, key: str) -> int:
         v = self.source[key]
-        return len(v) if isinstance(v, bytes) else v.stat().st_size
+        return len(v) if isinstance(v, bytes) else v.bytes if isinstance(v, Packed) else v.stat().st_size  # Packed: 0 until it was read
 
     def only(self, keys) -> "Files":
         return Files({k: v for k, v in self.source.items() if k in keys})
@@ -441,8 +488,9 @@ def cache_control(bucket: str, key: str) -> str | None:
     year from the zone's rules. Without the purge token nothing can clear Cloudflare's copy, so it stays as short as the browser's."""
     if bucket != public_bucket():
         return None
-    browser = 60 if key == "index.json" else 86400 if key in ("field.json", "replay3d/team_types.json") else 300
-    cdn = 3600 if key in ("index.json", QUEUE_KEY) and PURGE_TOKEN_FILE.is_file() else min(browser, 300)
+    key = plain(key)
+    browser = 60 if key in HEADS else 86400 if key in ("field.json", "replay3d/team_types.json") else 300
+    cdn = 3600 if key in (*HEADS, QUEUE_KEY) and PURGE_TOKEN_FILE.is_file() else min(browser, 300)
     return f"public, max-age={browser}, s-maxage={cdn}"
 
 
@@ -453,7 +501,7 @@ def purge(keys: list[str]) -> bool:
         return True
     token = PURGE_TOKEN_FILE.read_text(encoding="utf-8").strip()
     host = PUBLIC_ORIGIN.split("//")[1]
-    prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(k) else k}" for k in keys})
+    prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(plain(k)) else k}" for k in keys})
     bodies = [{"prefixes": prefixes[n:n + PURGE_PREFIXES]} for n in range(0, len(prefixes), PURGE_PREFIXES)]
     if len(bodies) > PURGE_REQUESTS:
         bodies = [{"hosts": [host]}]
@@ -551,7 +599,7 @@ def content_type(key: str) -> str:
 
 def cache_args(bucket: str, key: str) -> list[str]:
     cc = cache_control(bucket, key)
-    return ["--cache-control", cc] if cc else []
+    return (["--cache-control", cc] if cc else []) + (["--content-encoding", "br"] if key.startswith(BR) else [])
 
 
 def ours_only(key: str, bucket: str = "") -> None:
@@ -691,12 +739,18 @@ def compare(origin: str, files: Files, keys=None) -> bool:
     if ZIP_LIST in files:                      # the ZIPs: ?v=<version in downloads/index.json>
         for e in json.loads(files[ZIP_LIST])["events"].values():
             lib_version[DOWNLOADS + e["file"]] = e["version"]
+    if START in files:                         # the lists: ?v=<version in lists/start.json>
+        for e in json.loads(files[START])["events"].values():
+            lib_version[e["list"]["file"]] = e["list"]["version"]
     lib_file = (index.get("library") or {}).get("file")
     if lib_file in files:
         for e in (json.loads(files[lib_file]).get("events") or {}).values():
             lib_version[LIBRARY + e["file"]] = e.get("version")
     good = True
-    for key in sorted(k for k in (files if keys is None else keys) if k != "index.json"):
+    for asked in sorted(k for k in (files if keys is None else keys) if k != "index.json"):
+        key = plain(asked)                     # a packed copy arrives unpacked here, so it is compared with the plain file
+        if key not in files:                   # its plain file is not in this selection
+            continue
         head = key.split("/", 1)[0]
         v = version.get(head) if "/" in key else None
         if v is None:
@@ -706,28 +760,38 @@ def compare(origin: str, files: Files, keys=None) -> bool:
         hashed = next((index[n] for n in HASHED if key == (index.get(n) or {}).get("file")), None)
         if v is None and hashed:
             v = hashed.get("version")               # the pages ask for season.json?v=<content hash>
-        full = address(origin, key) + (f"?v={urllib.parse.quote(v, safe='')}" if v else "")
+        full = address(origin, asked) + (f"?v={urllib.parse.quote(v, safe='')}" if v else "")
         try:
             body, src = fetch_again(full)
         except Exception as e:  # noqa: BLE001
-            print(f"  FAIL  {key}: fetch failed ({e})")
+            print(f"  FAIL  {asked}: fetch failed ({e})")
             good = False
             continue
         local = files[key]
         if body == local:
-            print(f"  ok    {key} (from {src})")
+            print(f"  ok    {asked} (from {src})")
         elif hashed and same_but_time(body, local):
             # a rebuild with nothing changed keeps the version, so the page keeps the copy it already has
-            print(f"  ok    {key} (from {src}; same content and version, written at another time)")
+            print(f"  ok    {asked} (from {src}; same content and version, written at another time)")
         elif v:
-            print(f"  FAIL  {key}?v={v}: the site serves a different file ({len(body)} bytes, local {len(local)})")
+            print(f"  FAIL  {asked}?v={v}: the site serves a different file ({len(body)} bytes, local {len(local)})")
             good = False
         else:
-            print(f"  older {key}: asked for without ?v=, so an older copy can be served for up to 5 minutes")
+            print(f"  older {asked}: asked for without ?v=, so an older copy can be served for up to 5 minutes")
     return good
 
 
 # ---------------------------------------------------------------------------------------------- main
+def rank(key: str) -> int:
+    """the order of the upload: photos, the files that go in batches, their packed copies, the rest, ZIPs, their list, season files, index and start list"""
+    k = plain(key)
+    if k.endswith(".jpg"):
+        return 0
+    if MATCH_FILE_RE.match(k) or EVENT_FILE_RE.match(k):
+        return 2 if key.startswith(BR) else 1
+    return 7 if k in HEADS else 6 if k in ("season.json", "season_matches.json") else 5 if k == ZIP_LIST else 4 if k.endswith(".zip") else 3
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Upload data/dashboard/ to the dashboard's R2 buckets")
     ap.add_argument("--dry-run", action="store_true", help="check and list; upload and delete nothing")
@@ -751,19 +815,22 @@ def main(argv=None) -> int:
         ap.error("--prune does not go with --hold-unchecked: what is held back (its matches, every photo, ZIP and season file) would count as gone and be deleted")
 
     files, held = collect(a.hold_unchecked)
+    add_site_files(files)
     total = sum(files.size(k) for k in files)
     print(f"{len(files)} files, {total / 1e6:.2f} MB to publish from {DATA_DIR}")
     if held:
         print(f"held back (teams not checked): {', '.join(held)}")
 
-    digest = {k: hashlib.sha256(files[k]).hexdigest() for k in files}
+    # a packed copy goes by the checksum of the file it was made from: the copy itself is read only to upload it
+    digest = {k: hashlib.sha256(files[k]).hexdigest() for k in files if not k.startswith(BR)}
+    digest |= {k: digest[plain(k)] for k in files if k.startswith(BR)}
 
     def read(key: str) -> bytes:
         """a file to upload, still the one that was checked"""
-        data = files[key]
+        data = files[plain(key)]
         if hashlib.sha256(data).hexdigest() != digest[key]:
             sys.exit(f"error: {key} changed while this was running; run it again")
-        return data
+        return files[key] if key.startswith(BR) else data
 
     changed = None  # --changed-only: the keys whose bytes differ from the manifest of the last upload
     if a.changed_only and not a.check_only:
@@ -777,7 +844,7 @@ def main(argv=None) -> int:
     extra_paths = [str(Path.home()), str(ROOT)]
     bad = 0
     for key in files:
-        if (changed is not None and key not in changed) or key.endswith(".zip"):  # the ZIPs: check_zips()
+        if (changed is not None and key not in changed) or key.endswith(".zip") or key.startswith(BR):  # ZIPs: check_zips(); br/ unpacks to a file checked here
             continue
         data = files[key]
         if key.endswith(".jpg"):
@@ -818,13 +885,12 @@ def main(argv=None) -> int:
     todo = [k for k in files if a.force or known.get(k, {}).get("sha256") != digest[k]]
     # photos first, then the matches' files, the rest, the ZIPs, the list of the ZIPs, and the season files with index.json last: until the
     # index is there, the pages do not take the new ones (home.js, ofIndex)
-    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 6 if k == "index.json" else 5 if k in ("season.json", "season_matches.json") else 4 if k == ZIP_LIST
-                             else 3 if k.endswith(".zip") else 1 if MATCH_FILE_RE.match(k) else 2, k))
+    todo.sort(key=lambda k: (rank(k), plain(k), k))
     stale = sorted(k for k in known if k not in files and k != QUEUE_KEY and not NOT_OURS_RE.match(k))
 
     print(f"buckets {public_bucket()} and {bucket}: {len(known)} files recorded; {len(todo)} to upload"
           + (f"; {len(stale)} no longer in data/dashboard" if stale else ""))
-    stored = (sum(files.size(k) for k in files) + sum(known[k].get("bytes", 0) for k in stale)) / 1e9
+    stored = (sum(known.get(k, {}).get("bytes", 0) if k.startswith(BR) else files.size(k) for k in files) + sum(known[k].get("bytes", 0) for k in stale)) / 1e9
     print(f"the site's own files will take {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies and the downloader's frc-<year>/ folders not counted"
           + (f"  <-- MORE THAN {WARN_GB} GB: tell the owner" if stored > WARN_GB else ""))
     if ZIP_LIST in known and ZIP_LIST not in files and not held:
@@ -868,9 +934,8 @@ def main(argv=None) -> int:
             sys.exit("error: Cloudflare's old copies were not cleared; run this again (the files themselves are uploaded)")
         unpurged.difference_update(keys)
 
-    match_files = [k for k in todo if MATCH_FILE_RE.match(k)]
-    batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("match files", match_files)) for n in range(0, len(ks), BATCH)]
-    up, compared = 0, False
+    batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("match and event files", [k for k in todo if rank(k) == 1]), ("packed copies", [k for k in todo if rank(k) == 2])) for n in range(0, len(ks), BATCH)]
+    up, compared, gate = 0, False, False
     for n, (kind, batch) in enumerate(batches, 1):
         began = time.monotonic()
         r2_put_many(bucket_of(batch[0]), batch, read)
@@ -885,11 +950,13 @@ def main(argv=None) -> int:
 
     for i, k in enumerate(todo[up:], up + 1):
         data = read(k)
-        if k == "index.json":
+        first_head = plain(k) in HEADS and not gate
+        if first_head:
+            gate = True
             clear(unpurged)
-        if k == "index.json" and a.verify and site_origin():
+        if first_head and a.verify and site_origin():
             save_manifest()
-            others = [x for x in todo if x != "index.json"]
+            others = [x for x in todo if plain(x) not in HEADS]
             print(f"comparing the {len(others)} other files with the site before index.json goes up")
             if not compare(site_origin(), files, others):
                 print("index.json was NOT uploaded: the files above differ, so the site keeps the index it has")
@@ -929,7 +996,7 @@ def main(argv=None) -> int:
     print("done" if todo else "bucket already up to date")
     if a.verify:
         origin = site_origin()
-        subset = files if changed is None else files.only({"index.json"} if compared else changed | {"index.json"})
+        subset = files if changed is None else files.only({f + h for h in HEADS for f in ("", BR)} if compared else changed | {plain(k) for k in changed} | {"index.json", START})
         if changed is not None and not compared:
             print(f"--changed-only: verifying index.json and the {len(changed - {'index.json'})} other changed files")
         if origin and not verify(origin, subset):

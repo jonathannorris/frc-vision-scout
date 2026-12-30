@@ -11,7 +11,7 @@ refused, 1 when Cloudflare or the login fails. Refused, with nothing uploaded:
   - `updated` earlier than in the copy online
   - fewer than MIN_EVENTS events in the queue, more before, and the missing ones are not on the site either: a broken run.
     An event that goes live moves from the queue to on_site.events, so the real queue can shrink to nothing.
-No other object is read or written, and nothing is ever deleted. sync.py leaves this object alone: it is not in the
+Its packed copy, br/queue.json, goes up with it. No other object is read or written, and nothing is ever deleted. sync.py leaves this object alone: it is not in the
 manifest, and a queue.json in data/dashboard (for the local server) is passed over. The page asks for it without ?v=, so
 browsers and Cloudflare keep it for 5 minutes at most (CC_OTHER in src/worker.js). Uses wrangler's own login.
 """
@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -110,7 +111,9 @@ def put(data: bytes, dry: bool = False) -> str:
     if dry:
         return f"{KEY}: would be uploaded ({said})"
     sync.r2_put(bucket, KEY, data)
-    return f"{KEY}: uploaded ({said})" + ("" if sync.purge([KEY]) else "; Cloudflare's old copy was not cleared and stays up to an hour")
+    with tempfile.TemporaryDirectory() as tmp:       # not kept: it is another file every hour
+        sync.r2_put(bucket, sync.BR + KEY, sync.pack.packed(data, Path(tmp)))
+    return f"{KEY}: uploaded ({said})" + ("" if sync.purge([KEY, sync.BR + KEY]) else "; Cloudflare's old copy was not cleared and stays up to an hour")
 
 
 def main(argv=None) -> int:

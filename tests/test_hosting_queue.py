@@ -33,6 +33,7 @@ def run(tmp_path, monkeypatch, capsys):
     """puts one queue file; (exit code, the line printed)"""
     (tmp_path / "key").write_text(SECRET)
     monkeypatch.setattr(pq.sync, "KEY_FILE", tmp_path / "key")
+    monkeypatch.setattr(pq.sync.pack, "packed", lambda b, out: b"BR" + b)
     bucket = {"index.json": b"other"}
     monkeypatch.setattr(pq.sync, "r2_get", lambda b, k: bucket.get(k))
     monkeypatch.setattr(pq.sync, "r2_put", lambda b, k, v: bucket.__setitem__(k, v))
@@ -44,7 +45,7 @@ def run(tmp_path, monkeypatch, capsys):
         code = pq.main([str(f), *args])
         out = capsys.readouterr().out
         assert out.count("\n") == 1 and SECRET not in out
-        assert set(bucket) <= {"index.json", "queue.json"} and bucket["index.json"] == b"other"
+        assert set(bucket) <= {"index.json", "queue.json", "br/queue.json"} and bucket["index.json"] == b"other"
         return code, out
     go.bucket = bucket
     return go
