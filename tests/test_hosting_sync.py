@@ -519,20 +519,21 @@ def test_a_failed_purge_stops_before_the_index_and_is_done_by_the_next_run(site,
     assert {"2026aa_qm1/meta.json", "downloads/2026aa.zip", "index.json"} <= set(cleared)
 
 
-def test_a_purge_names_the_pages_copy_too_and_never_prints_the_token(tmp_path, monkeypatch, capsys):
+def test_a_purge_clears_every_websites_copy_and_never_prints_the_token(tmp_path, monkeypatch, capsys):
     (tmp_path / "token").write_text("SECRETTOKEN\n")
     monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "token")
     monkeypatch.setattr(sync.time, "sleep", lambda s: None)
     sent = []
 
     def opened(req, timeout):
-        sent.append(json.loads(req.data)["files"])
+        sent.append(json.loads(req.data))
         return io.BytesIO(b'{"success": true}')
     monkeypatch.setattr(sync.urllib.request, "urlopen", opened)
-    assert sync.purge([f"2026aa_qm{n}/meta.json" for n in range(60)])
-    assert [len(x) for x in sent] == [100, 20]
-    assert sent[0][:2] == ["https://data.frcscout.app/2026aa_qm0/meta.json",
-                           {"url": "https://data.frcscout.app/2026aa_qm0/meta.json", "headers": {"Origin": "https://frcscout.app"}}]
+    assert sync.purge([f"2026aa_qm{n}/{f}.json" for n in range(150) for f in ("meta", "frames")] + ["downloads/2026aa.zip"])
+    assert [len(x["prefixes"]) for x in sent] == [100, 51]
+    assert {"data.frcscout.app/2026aa_qm0", "data.frcscout.app/downloads/2026aa.zip"} <= {p for x in sent for p in x["prefixes"]}
+    sent.clear()
+    assert sync.purge([f"2026aa_qm{n}/meta.json" for n in range(2001)]) and sent == [{"hosts": ["data.frcscout.app"]}]
 
     def refused(req, timeout):
         raise sync.urllib.error.HTTPError(req.full_url, 403, "no", {}, None)

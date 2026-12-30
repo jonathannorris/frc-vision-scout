@@ -64,10 +64,10 @@ MANIFEST_KEY = "_sync/manifest.json"
 PUBLIC_MANIFEST_KEY = "_sync/manifest_public.json"  # what is in the public bucket; the record itself lies in the private one
 PRIVATE_RE = re.compile(r"^(?:library|statbotics|_[a-z]+|frc-\d{4})/")  # never written to the public bucket
 PUBLIC_ORIGIN = "https://data.frcscout.app"
-SITE_PAGES = "https://frcscout.app"     # Cloudflare keeps a copy per asking website; the pages' own is cleared too
 ZONE = "657227bc47560aaa3d0682271321220b"  # frcscout.app
 PURGE_TOKEN_FILE = ROOT / ".cf_purge_token"  # an API token that may only purge this zone's cache; made and stored by the owner
-PURGE_FILES = 100                       # addresses in one purge request
+PURGE_PREFIXES = 100                    # in one purge request; 5 requests a minute, 25 at once (free plan)
+PURGE_REQUESTS = 20                     # more than this many: clear the whole host with one request
 # index.json keys naming a file by its content hash: {file, version}. All four are built from every match, so
 # --hold-unchecked leaves them out.
 HASHED = ("season", "season_matches", "library", "team_types")
@@ -447,19 +447,21 @@ def cache_control(bucket: str, key: str) -> str | None:
 
 
 def purge(keys: list[str]) -> bool:
-    """clears Cloudflare's copies of these files' plain addresses. True when done, or when there is no token (they expire in 5 minutes)"""
+    """Clears Cloudflare's copies of these files. True when done, or when there is no token (they expire in 5 minutes). By prefix,
+    not by address: Cloudflare keeps a copy per asking website (Origin), and only a prefix clears them all. A match is one prefix."""
     if not keys or not PURGE_TOKEN_FILE.is_file():
         return True
     token = PURGE_TOKEN_FILE.read_text(encoding="utf-8").strip()
-    files = []
-    for key in keys:
-        url = f"{PUBLIC_ORIGIN}/{key}"
-        files += [url, {"url": url, "headers": {"Origin": SITE_PAGES}}]
-    for n in range(0, len(files), PURGE_FILES):
+    host = PUBLIC_ORIGIN.split("//")[1]
+    prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(k) else k}" for k in keys})
+    bodies = [{"prefixes": prefixes[n:n + PURGE_PREFIXES]} for n in range(0, len(prefixes), PURGE_PREFIXES)]
+    if len(bodies) > PURGE_REQUESTS:
+        bodies = [{"hosts": [host]}]
+    for body in bodies:
         req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/zones/{ZONE}/purge_cache", method="POST",
-                                     data=json.dumps({"files": files[n:n + PURGE_FILES]}).encode(),
+                                     data=json.dumps(body).encode(),
                                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-        for wait in (5, 20, None):
+        for wait in (5, 30, 60, None):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     ok, why = bool(json.load(r).get("success")), "refused"
@@ -471,7 +473,6 @@ def purge(keys: list[str]) -> bool:
                 print(f"  purge FAILED ({why})")
                 return False
             time.sleep(wait)
-        time.sleep(0.2)                            # under 800 addresses a second
     return True
 
 

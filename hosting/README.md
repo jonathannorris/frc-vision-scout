@@ -62,9 +62,11 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
 - **Clearing Cloudflare's copies:** with an API token in `.cf_purge_token` (project folder, git-ignored; permission Zone, Cache Purge,
   this zone only) `sync.py` clears what it uploaded, then uploads `index.json` and clears that; `put_queue.py` clears the queue. Without the file nothing
   is cleared, which is why the lifetimes above are short. When it exists, a Cache Rule can keep the other plain addresses for a day.
-- Cloudflare keeps one copy per asking website (the `Origin` header is part of its key). A purge names the plain copy and the one of
-  `https://frcscout.app`; copies made for other websites run out by themselves. A Cache Rule's own lifetime is 2 hours at least on the free plan.
-- Scripts that send Python's default `User-Agent` (`Python-urllib/...`) get a 403 from the zone's Browser Integrity Check: send any other name.
+- Cloudflare keeps one copy per asking website (the `Origin` header is part of its key), so files are cleared by prefix (one per match),
+  which takes every copy; a purge by address would leave other websites' copies. More than 2,000 prefixes: the whole host at once.
+  A Cache Rule's own lifetime is 2 hours at least on the free plan.
+- A Configuration Rule, `data_scripts`, turns the zone's Browser Integrity Check off for this host only (owner's choice, 29 Dec 2026), so
+  scripts with a default `User-Agent` such as `Python-urllib/...` can read it. The site itself keeps the check.
 
 ## What the Worker's /data/ does and does not do
 
