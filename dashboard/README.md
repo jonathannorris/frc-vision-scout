@@ -324,14 +324,14 @@ folder is empty or when a script imports an outside address that `server.py`'s s
 Season robot types (a designed export, never by hand):
 
 ```sh
-python3 src/frc_vision_scout/robot_sizes.py                              # rescan all matches (2 min for 12,524)
+python3 src/frc_vision_scout/robot_sizes.py                              # rescan all matches (2 min for 13,173)
 uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
 `src/frc_vision_scout/dashboard_replay3d.py` checks `data/analysis/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
-`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (231 kB, 3,263 teams on 29 Dec 2026) with a temporary file and a
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (232 kB, 3,280 teams on 30 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
 unchanged source keeps its version and URL. Run both after every added event: a team without an entry is drawn tall.
 
