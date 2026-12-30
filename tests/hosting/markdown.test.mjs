@@ -139,6 +139,10 @@ for (const team of TEAMS) test(`team ${team}: averages and matches are the site'
   const s = await text(`/team/${team}`), evs = teamEvents(app, team, figs).filter((e) => e.games.length), v = season.teams[team].season, all = rowsOf(s, "All | ")[0];
   assert.ok(s.startsWith(`# Team ${team}, ${nickname(team)}`));
   assert.deepEqual(all.slice(0, 4), ["All", int(v.n), `${fx(v.fuel)} (${fx(v.fuel_lo)} to ${fx(v.fuel_hi)})`, fx(v.auto, 1)]);
+  for (const { ek } of evs) {
+    const row = rowsOf(s, `${SITE}/event/${ek})`)[0];
+    assert.deepEqual(row.slice(-2), [fx(season.teams[team].events[ek].sb?.fuel, 1), fx(TBA.events[ek].coprs?.[team]?.fuel_total, 1)]);
+  }
   const games = evs.flatMap((e) => e.games), n = (x) => fx(x), got = rowsOf(s, `${SITE}/match/`);
   assert.deepEqual(got, games.map((g) => [`[${g.label}](${SITE}/match/${g.id})`, g.res ? `${g.res} ${g.score}` : "–", g.fuel === null ? "–" : `${n(g.fuel)} (${g.lo} to ${g.hi})`, n(g.auto), g.attMin ? `at least ${Math.round(g.attMin)}` : n(g.att), n(g.def_s), n(g.defd_s), n(g.dist_m), n(g.dead_s)]));
   const blind = throwsWords(games, app.matchById);

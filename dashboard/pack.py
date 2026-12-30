@@ -79,8 +79,10 @@ def main(argv: list[str] | None = None) -> int:
             before, after = before + was, after + now
             if i % 1000 == 0 or i == len(todo):
                 print(f"{i} of {len(todo)} files, {before / 1e9:.2f} GB -> {after / 1e9:.2f} GB", flush=True)
+    index = json.loads((a.data / "index.json").read_bytes())
     figures = a.data / "season_matches.json"
-    for body in site_lists.build(json.loads((a.data / "index.json").read_bytes()), json.loads(figures.read_bytes()) if figures.is_file() else None).values():
+    numbers = json.loads(figures.read_bytes()) if figures.is_file() else None
+    for body in site_lists.build(index, numbers, site_lists.load_ratings(a.data, index)).values():
         packed(body, a.out)
         keep.add(place(body, a.out))
     if a.prune:

@@ -82,9 +82,12 @@ def site_list(name: str) -> bytes | None:
     index, figures = DATA_DIR / "index.json", DATA_DIR / "season_matches.json"
     with _lists_lock:
         try:
-            now = [p.stat().st_mtime_ns if p.is_file() else 0 for p in (index, figures)]
+            # rate replaces files by rename, which updates the epa directory even if the index stays the same.
+            now = [p.stat().st_mtime_ns if p.exists() else 0 for p in (index, figures, DATA_DIR / "epa")]
             if _lists["of"] != now:
-                _lists.update(files=site_lists.build(json.loads(index.read_bytes()), json.loads(figures.read_bytes()) if now[1] else None), of=now)
+                data = json.loads(index.read_bytes())
+                numbers = json.loads(figures.read_bytes()) if now[1] else None
+                _lists.update(files=site_lists.build(data, numbers, site_lists.load_ratings(DATA_DIR, data)), of=now)
         except (OSError, ValueError) as e:  # the pages then read index.json
             print(f"no lists: {e}", file=sys.stderr)
             return None

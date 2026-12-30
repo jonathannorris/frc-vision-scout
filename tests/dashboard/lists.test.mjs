@@ -43,6 +43,16 @@ test("a list that is missing or newer than the start file: the whole index inste
   assert.deepEqual(asked, ["lists/2026bb.json", "index.json"]);
 });
 
+test("falling back to the whole index drops match ratings from an earlier list version", async () => {
+  const file = "lists/2026aa.json", fuel_epa = { "2026aa_qm3": { 10: 4.4 } };
+  serve({ ...FILES, [file]: { ...FILES[file], event: "2026aa", fuel_epa } });
+  const index = openStart(start());
+  await loadLists(index, ["2026aa"]);
+  assert.deepEqual(index.events["2026aa"].fuel_epa, fuel_epa);
+  await loadLists(index, null);
+  assert.equal(index.events["2026aa"].fuel_epa, undefined);
+});
+
 test("only data files on the public address have a packed twin, and the plain file is read when that fails", async () => {
   assert.equal(packedUrl(`${PUBLIC_DATA}2026aa_qm1/frames.json?v=1`), `${PUBLIC_DATA}br/2026aa_qm1/frames.json?v=1`);
   for (const u of ["/data/index.json", `${PUBLIC_DATA}downloads/2026aa.zip`]) assert.equal(packedUrl(u), u);

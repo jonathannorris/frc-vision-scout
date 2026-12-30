@@ -177,8 +177,8 @@ def start_values(prev: list[float], mean: list[float], sd: float, reversion: flo
     return [m / 3 + m * sd / mean[0] * z for m in mean]
 
 
-def rate_season(year: int, events: list[dict], history: dict[int, dict[int, float]]) -> dict:
-    """{"teams": {team: ratings after its last match}, "events": {event: {team: ratings after its last match there}}, "n": ..., "event_n": ...}
+def rate_season(year: int, events: list[dict], history: dict[int, dict[int, float]], *, keep_matches: bool = True) -> dict:
+    """Final ratings by team and event, plus each match's six ratings in the order they were worked out.
     history: {year: {team: normed rating}} of the seasons before."""
     mean, sd = week_one(events, year)
     playing = {t for e in events for m in e["matches"] for a in ("red", "blue") for t in m[a]["teams"]}
@@ -191,6 +191,7 @@ def rate_season(year: int, events: list[dict], history: dict[int, dict[int, floa
     n: dict[int, int] = defaultdict(int)
     at: dict[str, dict[int, list[float]]] = defaultdict(dict)
     at_n: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+    matches: dict[str, dict] = defaultdict(dict)
     for e, m in sorted(((e["key"], m) for e in events for m in e["matches"]), key=lambda x: x[1]["time"]):
         sides = [m["red"], m["blue"]]
         got = [side_values(s, year) for s in sides]
@@ -213,7 +214,10 @@ def rate_season(year: int, events: list[dict], history: dict[int, dict[int, floa
                 n[t] += 1
                 at_n[e][t] += 1
                 at[e][t] = R[t]
-    return {"teams": R, "events": dict(at), "n": dict(n), "event_n": at_n}
+        if keep_matches:
+            # As for at[e], later updates replace R[t]. A skipped match keeps the previous rating.
+            matches[e][m["key"]] = {t: R[t] for s in sides for t in s["teams"]}
+    return {"teams": R, "events": dict(at), "n": dict(n), "event_n": at_n, "matches": dict(matches)}
 
 
 def normed(ratings: dict[int, float]) -> dict[int, float]:
@@ -251,7 +255,7 @@ def rate(year: int, results_dir: Path = RESULTS_DIR) -> tuple[dict, list[dict]]:
     for y in range(FIRST_YEAR, year):
         ev = load_results(y, results_dir)
         if ev:
-            history[y] = normed({t: v[0] for t, v in rate_season(y, ev, history)["teams"].items()})
+            history[y] = normed({t: v[0] for t, v in rate_season(y, ev, history, keep_matches=False)["teams"].items()})
     events = load_results(year, results_dir)
     if not events:
         raise SystemExit(f"no results of {year} in {results_dir}: run `fetch` first")
@@ -276,6 +280,11 @@ def row(v: list[float]) -> dict:
     return {"epa": round(v[0], 2), "auto": round(v[1], 2), "tele": round(v[2], 2), "fuel": round(v[1] + v[2], 2)}
 
 
+def match_row(v: list[float]) -> dict:
+    r = row(v)
+    return {"fuel": r["fuel"], "epa": r["epa"]}
+
+
 def views(year: int, S: dict, events: list[dict], keys: list[str]) -> tuple[dict[str, dict], dict]:
     """(one view per event of `keys`, the season's view of the teams in them)"""
     meta = {e["key"]: e for e in events}
@@ -287,7 +296,8 @@ def views(year: int, S: dict, events: list[dict], keys: list[str]) -> tuple[dict
         wanted |= set(order)
         out[ek] = {"source": "computed", "event": ek, "ok": bool(T), "status": f"{len(T)} teams" if T else "no official results held", "fetched_at": stamp,
                    "name": (meta.get(ek) or {}).get("name"),
-                   "teams": {str(t): {**row(T[t]), "n": S["event_n"][ek][t], "rank": order.index(t) + 1, "of": len(order)} for t in sorted(T)}}
+                   "teams": {str(t): {**row(T[t]), "n": S["event_n"][ek][t], "rank": order.index(t) + 1, "of": len(order)} for t in sorted(T)},
+                   "matches": {key: {str(t): match_row(v) for t, v in teams.items()} for key, teams in S["matches"].get(ek, {}).items()}}
     world = sorted(S["teams"], key=lambda t: (-S["teams"][t][0], t))
     home: dict[int, str] = {}
     for e in events:

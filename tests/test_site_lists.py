@@ -56,3 +56,42 @@ def test_a_match_of_an_unknown_event_is_refused():
     bad["matches"][0]["event_key"] = "2026zz"
     with pytest.raises(ValueError):
         site_lists.build(bad, FIGS)
+
+
+def test_only_fuel_goes_in_the_list_including_official_matches_without_video():
+    plain = site_lists.build(index(), FIGS)
+    assert plain == site_lists.build(index(), FIGS, {"2026aa": {"teams": {}}})
+    ratings = {"2026aa": {"event": "2026aa", "matches": {
+        "2026aa_qm1": {"10": {"fuel": 0, "epa": 17}, "20": {"fuel": 5.25, "epa": 8}},
+        "2026aa_qm3": {"10": {"fuel": 4.56, "epa": 20}},
+    }}, "2026bb": {"matches": {"2026bb_qm1": {"20": {"fuel": None, "epa": 2}}}}}
+    out = site_lists.build(index(), FIGS, ratings)
+    assert {k for k in plain if plain[k] != out[k]} == {site_lists.START, "lists/2026aa.json"}
+    aa = json.loads(out["lists/2026aa.json"])
+    assert aa["fuel_epa"] == {"2026aa_qm1": {"10": 0, "20": 5.25}, "2026aa_qm3": {"10": 4.56}}
+    assert aa["version"] == json.loads(out[site_lists.START])["events"]["2026aa"]["list"]["version"]
+    ratings["2026aa"]["matches"]["2026aa_qm3"]["10"]["epa"] += 10
+    assert out == site_lists.build(index(), FIGS, ratings)
+    ratings["2026aa"]["matches"]["2026aa_qm3"]["10"]["fuel"] += 10
+    assert out != site_lists.build(index(), FIGS, ratings)
+
+
+def test_local_lists_pick_up_ratings_when_rate_replaces_files(tmp_path, monkeypatch):
+    import server
+
+    monkeypatch.setattr(server, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(server, "_lists", {"of": None, "files": {}})
+    (tmp_path / "index.json").write_text(json.dumps(index()))
+    (tmp_path / "season_matches.json").write_text(json.dumps(FIGS))
+    key = "lists/2026aa.json"
+    assert server.site_list(key) == site_lists.build(index(), FIGS)[key]
+    folder = tmp_path / "epa"
+    folder.mkdir()
+    (folder / "2026bb.json").write_text("incomplete")
+    row = {"event": "2026aa", "matches": {"2026aa_qm7": {"10": {"epa": 30, "fuel": 17}}}}
+    (folder / "2026aa.json").write_text(json.dumps(row))
+    assert json.loads(server.site_list(key))["fuel_epa"] == {"2026aa_qm7": {"10": 17}}
+    assert "fuel_epa" not in json.loads(server.site_list("lists/2026bb.json"))
+    (folder / "new.tmp").write_text('{"event":"2026aa"}')
+    (folder / "new.tmp").replace(folder / "2026aa.json")
+    assert "fuel_epa" not in json.loads(server.site_list(key))

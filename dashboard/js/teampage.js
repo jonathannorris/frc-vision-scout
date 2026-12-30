@@ -1,5 +1,5 @@
 // The team page: /team/<team> (Scouting), /team/<team>/auto (Autos) and /team/<team>/matches (Matches). As on the event
-// page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
+// page, Scouting and Autos show our video tracking. Scouting also compares fuel with the ratings. Matches shows official results
 // with Statbotics' rating. Matches reads season.json and season_matches.json only; Scouting (its maps, js/heat.js) and Autos also
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
 import { soonLinks } from "./queue.js";
@@ -15,6 +15,7 @@ import { setAddress } from "./route.js";
 import { cueRows, cueEdges } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
 import { seasonWords, eventWords } from "./teamsummary.js";
+import { fuelHistory, fuelHistoryHtml, bindFuelHistory } from "./teamfuel.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 
 const $ = (id) => document.getElementById(id);
@@ -47,10 +48,10 @@ export function teamEvents(app, team, figs) {
   return [...eks].sort((a, b) => (eventInfo(a).start_date || "9999").localeCompare(eventInfo(b).start_date || "9999") || a.localeCompare(b)).map((ek) => {
     const all = eventRows(app, ek), rows = all.filter((r) => (r.t && slots.has(r.t.id)) || (r.o && sideOf(r.o))), byId = new Map(rows.filter((r) => r.t).map((r) => [r.t.id, r]));
     const games = (C.teamGames(rows, figs).get(String(team)) || []).map((g) => {
-      const o = byId.get(g.id).o, a = o && played(o) && !isReplayed(figs.matches[g.id]) ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
-      return { ...g, slot: slots.get(g.id), lo: f.fuel_lo, hi: f.fuel_hi, res: a ? (o.winner === a ? "won" : o.winner ? "lost" : "tied") : null, score: a ? `${o[a].score}–${o[a === "red" ? "blue" : "red"].score}` : "" };
+      const o = byId.get(g.id).o, replayed = isReplayed(figs.matches[g.id]), a = played(o) && !replayed ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
+      return { ...g, slot: slots.get(g.id), lo: f.fuel_lo, hi: f.fuel_hi, replayed, res: a ? (o.winner === a ? "won" : o.winner ? "lost" : "tied") : null, score: a ? `${o[a].score}–${o[a === "red" ? "blue" : "red"].score}` : "" };
     });
-    return { ek, name: eventLine(ek, eventInfo(ek)).name, rows, games, all };
+    return { ek, name: eventLine(ek, eventInfo(ek)).name, rows, games, all, fuelEpa: app.index.events?.[ek]?.fuel_epa };
   });
 }
 
@@ -255,7 +256,12 @@ export class TeamView {
     const el = $("view-team"), index = this.app.index;
     const season = await loadSeason(index).catch(() => null);
     // its own events are loaded (app.js route); its place among a district's teams needs the district's other events too
-    if (tab === "scouting" && season) await loadLists(index, groupsOf(season, team).flatMap((g) => g.eks || []));
+    if (tab === "scouting") {
+      // Include events at which none of this team's matches were tracked.
+      const officialEvents = Object.keys(TBA.events).filter((ek) => TBA.events[ek].teams?.[team]);
+      const groups = season ? groupsOf(season, team) : [];
+      await loadLists(index, [...officialEvents, ...groups.flatMap((g) => g.eks || [])]);
+    }
     const figs = await loadFigures(index);
     if (this.app.view !== "team" || this.app.team !== team) return;
     const evs = teamEvents(this.app, team, figs);
@@ -272,7 +278,13 @@ export class TeamView {
 
   scouting(el, team, evs, season, numbers) {
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
-    if (!games.length || !st) { el.innerHTML = `<p class="dim">No numbers from video for this team yet. Its results are under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>`; return; }
+    const history = fuelHistory(evs, team);
+    if (!games.length || !st) {
+      const why = games.length ? "The season summary is unavailable." : "No numbers from video for this team yet.";
+      el.innerHTML = `<p class="dim">${why} See the results under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>${fuelHistoryHtml(history)}`;
+      bindFuelHistory(el, history);
+      return;
+    }
     const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} where it may not have played, was out of sight, or its fuel could not be counted or told from a partner's` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout"><span>From our video tracking, ${int(games.length)} ${games.length === 1 ? "match" : "matches"}. ${ESTIMATES}</span></p>
@@ -282,6 +294,7 @@ export class TeamView {
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
       <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}</p>
+      ${fuelHistoryHtml(history)}
       <div class="ec-grid tp-two">
         ${groups.length ? `<section id="tpAgainst"><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
@@ -298,6 +311,7 @@ export class TeamView {
     };
     seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
+    bindFuelHistory(el, history);
     this.maps($("tpMaps"), team, evs);
     // the summary's links: to the numbers behind the words, with the measure they are about
     el.querySelector(".tp-sum").onclick = (e) => {

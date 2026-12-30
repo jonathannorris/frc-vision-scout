@@ -47,6 +47,34 @@ def test_a_playoff_match_counts_a_third_and_does_not_shorten_the_step():
     assert S["events"]["2026aaa"][1][0] == pytest.approx(one)   # the event keeps what the rating was at its end
 
 
+def test_rate_writes_every_post_match_rating_in_play_order(tmp_path):
+    first = match(1, side(A, 90, 10, 60), side(B, 30, 3, 17))
+    second = match(2, side(A, 200, 35, 120), side(B, 35, 5, 10), key="2026bbb")
+    skipped = match(3, side(A, 0, dq=3), side(B, 300, 30, 230), elim=True, key="2026bbb")
+    last = match(4, side([1, 2, 7], 70, 15, 40), side(B, 180, 20, 140), elim=True, key="2026bbb")
+    events = [event(matches=[first]), event("2026bbb", 2, matches=[last, skipped, second])]
+    keys = [e["key"] for e in events]
+    for e in events:
+        epa.write_json(tmp_path / "2026" / f"{e['key']}.json", e)
+    epa.write_json(tmp_path / "index.json", {"events": dict.fromkeys(keys)})
+    assert epa.main(["rate", "--dash", str(tmp_path), "--results", str(tmp_path)]) == 0
+
+    before = epa.rate_season(2026, events, {}, keep_matches=False)
+    views, season = epa.views(2026, before, events, keys)
+    assert json.loads((tmp_path / "epa/season_2026.json").read_bytes()) == season
+    files = {ek: json.loads((tmp_path / "epa" / f"{ek}.json").read_bytes()) for ek in keys}
+    for ek, rating in files.items():
+        assert {**rating, "matches": {}} == views[ek]
+        final = {team: pair for teams in rating["matches"].values() for team, pair in teams.items()}
+        assert final == {team: {"fuel": v["fuel"], "epa": v["epa"]} for team, v in rating["teams"].items()}
+    history = files["2026bbb"]["matches"]
+    assert list(history) == [second["key"], skipped["key"], last["key"]]
+    assert history[skipped["key"]] == history[second["key"]]
+    assert history[second["key"]]["1"] != history[last["key"]]["1"]
+    assert history[second["key"]]["1"]["fuel"] != history[second["key"]]["1"]["epa"]
+    assert set(history[last["key"]]) == {"1", "2", "7", "4", "5", "6"}
+
+
 def test_left_out_all_fouls_disqualified_and_placeholder_teams():
     q = match(1, side(A, 90), side(B, 30))
     base = epa.rate_season(2026, [event(matches=[q])], {})["teams"]

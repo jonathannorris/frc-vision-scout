@@ -1019,6 +1019,47 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .tp-plot p { display: flex; justify-content: space-between; gap: 6px; margin: 5px 0 0; font-size: 12.5px; line-height: 1.25; color: var(--text-2); } .tp-plot p b { color: var(--text); }
 .tp-plot.many .ev { min-width: 104px; } .tp-plot.many p, .tp-plot.many p b { display: block; }
 .tp-top { position: absolute; z-index: 1; top: -1px; left: 0; font-size: 11.5px; color: var(--text-2); }
+/* Fuel over the season. The plot uses percentages, with the same stroke weights at every width. */
+.tf { --opr: #65d7df; }
+.tf-chart { margin: 22px 6px 0 32px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tf-plot { height: clamp(190px, 24vw, 270px); user-select: none; }
+.tf-tick { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grid); }
+.tf-tick.zero { border-color: var(--text-3); }
+.tf-tick span { position: absolute; right: calc(100% + 7px); transform: translateY(-50%); }
+.tf-plot i { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--bar); opacity: 0.6; }
+.tf-plot svg { position: relative; width: 100%; height: 100%; overflow: visible; }
+.tf-plot line { stroke: var(--scout); stroke-opacity: 0.44; }
+.tf-plot circle { fill: var(--scout); fill-opacity: 0.82; stroke: var(--bg); stroke-width: 0.8px; }
+.tf-plot path { vector-effect: non-scaling-stroke; fill: none; stroke: currentColor; stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; }
+.tf .fuel, .tf .avg { color: var(--scout); }
+.tf .epa { color: var(--rate); stroke-dasharray: 7 5; }
+.tf .opr { color: var(--opr); stroke-dasharray: 0.1 5; }
+.tf-plot .ec-at { box-shadow: 0 0 0 1px var(--bg); }
+.tf-events { display: flex; margin-top: 9px; text-align: center; font: 500 13px/1.2 var(--narrow); font-stretch: condensed; }
+.tf-events span { min-width: 0; overflow: hidden; padding: 0 2px; text-overflow: ellipsis; line-height: 1.2; max-height: 2.4em; }
+.tf-read { margin-top: 14px; border-block: 1px solid var(--border); padding: 6px 0 12px; }
+.tf-match { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: center; }
+.tf-match strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.tf-match button { flex: none; width: 44px; height: 44px; margin: 0; padding: 0; font-size: 24px; line-height: 1; }
+.tf-match button:disabled { opacity: 0.35; cursor: default; }
+.tf-key { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.tf-key > span > span { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.tf-key > span > span::before { content: ""; width: 22px; border-top: 2px solid; }
+.tf-key .fuel span::before { width: 7px; height: 7px; border: 0; border-radius: 50%; background: currentColor; }
+.tf-key .epa span::before { border-top-style: dashed; }
+.tf-key .opr span::before { border-top: 3px dotted; }
+.tf-key b { display: block; margin-top: 2px; color: var(--text); font-weight: 600; }
+@media (min-width: 700px) {
+  .tf-key { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tf-match { justify-content: center; }
+  .tf-match strong { width: 28em; }
+  .tf-events { font: inherit; font-size: 13px; }
+}
+@media (min-width: 1000px) {
+  .tf-read { display: flex; align-items: center; gap: 4%; padding: 10px 0; }
+  .tf-match { width: 32%; }
+  .tf-key { flex: 1; margin-top: 0; }
+}
 .tp-stand .r { position: relative; grid-template-columns: 7.4rem minmax(0, 1fr) 4.4rem 7.9rem; min-height: 38px; }
 /* what a line is: over the line on pointing at it, or after a tap */
 .tp-stand .tl button { padding: 6px 0; border: 0; background: none; font: inherit; line-height: 1.25; color: inherit; text-align: left; cursor: help; text-decoration: underline dotted var(--text-3); text-underline-offset: 4px; }

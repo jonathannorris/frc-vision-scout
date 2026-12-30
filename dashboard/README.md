@@ -140,7 +140,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   middle with the bumps, opponents' zone; press a zone to order by it), *How much defence is
   played* (share of robots that played defence in qualifications and playoffs beside the average event, seconds of it per
   match and the event's place among all, the teams that did it most), *Does it match the ratings?* (our fuel
-  estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
+  estimate against EPA or OPR for fuel), the full table of tracked numbers, folded,
   and the event's totals as text.
 - **Time defended** (23 Dec 2026): the same seconds seen from the other robot, `defd_s` per slot (last of `fields`) and `defd_s`, `defd_n` per team, `defended` per event
   and season (robots with 10 s or more, of those counted). Made by the season build; no check against video of its own yet.
@@ -167,7 +167,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   `tba/<event>.json`; the home, teams, team and training pages, and the first use of the search box, request the rest
   (`loadTba(index, keys)` in `js/tba.js`, called from `route()` in `js/app.js`). A first visit to a match page makes 6
   data requests instead of 16, which matters because every data request runs the hosting Worker.
-- **Team page** (`js/teampage.js`, 22 Dec 2026): three tabs, one source of numbers each, as on the event page. It replaced
+- **Team page** (`js/teampage.js`, 22 Dec 2026) has three tabs. It replaced
   Matches, Compare matches and Auto routines; `/team/<n>/compare` opens Scouting.
   - **Scouting** (default, our video): the team in a few sentences (`js/teamsummary.js`, 23 Dec 2026), written by fixed rules from the
     numbers below, each linked to its place on the page: with fewer than 8 tracked matches, that first; two or more matches it did not play; the season, then the chosen event's usual auto start and favourite
@@ -175,11 +175,22 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     map, added up in the browser from the paths in `meta.json` (own wall left; out of sight for over 2 seconds is left out),
     beside all its autos as paths; *Match by match*, a bar per tracked match in groups by event with each event's average
     (fuel with its auto part and its range, auto fuel, passes, distance, stopped time; touch or point to read a match and
-    open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
+    open it). *Fuel per match over the season* compares the video with ratings from official scores (below).
+    *Against other robots* shows its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Time in each
     zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match, and *How often it is defended*, the same for `defd_s` (the seconds an opponent is within
     5 ft of it in its own zone; everything about it stays hidden while the data has no `defd_s`); every number per match, folded.
+  - **Fuel per match over the season** (`js/teamfuel.js`) covers all the team's events here, whatever event the maps show.
+    Each yellow dot is our video estimate with a thin line for its range. The solid line averages the estimates up to that
+    match, carrying the average through gaps. The dashed violet line is fuel EPA after each official match, even where
+    there is no video. The dotted cyan line is The Blue Alliance's fuel OPR (`coprs[team].fuel_total`), one value for each
+    whole event. Missing ratings leave gaps. Total EPA includes tower points, so the chart leaves it out.
+    Tap or point at a match, use the previous and next buttons or focus the chart and press the arrow keys, Home or End.
+    The readout gives the full event name, match and values, including the estimated range, and works with a screen reader.
+    Matches follow TBA's times of play within each event where available. EPA keeps its original schedule order, so a late
+    replay can put an earlier rating at the right of the chart. The page flags this difference. The markdown team table
+    gives fuel EPA at the end of each event and the event's fuel OPR using the files it already reads.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.
@@ -433,6 +444,12 @@ where) and loads `lists/<event>.json` for the events it shows (its matches and t
 `app.index`; until then `index.partial` is true and `index.matches` has only what was loaded, so count with `matchCount` and `teamCount`. If a list is missing or
 newer than the start file, the page loads `index.json` instead. On frcscout.app each JSON file is read from `br/<same name>`, packed with Brotli 11
 (`dashboard/pack.py`, kept in `packed/` beside the data folder), and from the plain address when that fails (`fetchJson` in `js/datahome.js`).
+
+For the team chart, pass `site_lists.load_ratings(DATA_DIR, index)` as the third argument to `site_lists.build(index, figures, ratings)`,
+where `DATA_DIR` is the dashboard data folder. The local server and packer do this. The event list gains
+`fuel_epa[match_key][team]` for official matches, including those missing from the video index. This is part of the list's
+version. Without match ratings the bytes stay the same. `addList` keeps these values on `index.events[ek]`. An older list
+or a page using the whole index can still show video estimates and OPR without another request.
 
 **Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
 real match it follows, in three groups that fold (`simGroups`): Ontario provincials (open), Houston, Ontario district events. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
@@ -766,9 +783,12 @@ uv run python -m frc_vision_scout.epa compare             # against the Statboti
 
 - **When to run it:** `hosting/add_event.py` does it for a new event. By hand: fetch, rate, then `write_index()`, which
   folds the files into `season.json` and gives it a new version. `rate` knows only the events already in `index.json`.
-- Written, for the season build only (not published): `data/dashboard/epa/<event>.json` (`ok`, `status`, `fetched_at`,
-  `teams{team: {epa, auto, tele, fuel, rank, of, n}}`) and `epa/season_<year>.json` (`teams{team: {epa, auto, tele, fuel,
+- The season and list builds read `data/dashboard/epa/<event>.json` (`ok`, `status`, `fetched_at`,
+  `teams{team: {epa, auto, tele, fuel, rank, of, n}}`, `matches{TBA match key: {team: {fuel, epa}}}`) and `epa/season_<year>.json` (`teams{team: {epa, auto, tele, fuel,
   rank_w, of_w, rank_d, of_d, district, n}}`).
+- Run `rate` again to add match ratings to older files before building the lists. EPA starts from earlier seasons and
+  changes slowly. Each match records all six teams after the update, including an unchanged rating when the method
+  skips an update. The last entry for each team in rating order agrees with its event rating. The lists take only fuel.
 - Fields: `epa` = all points without the opponents' fouls (includes tower points; no tower column on purpose); `auto` /
   `tele` / `fuel` = fuel points in auto, in the rest of the match (transition, shifts and the endgame period), and both;
   `rank` / `of` = place by `epa` among the event's teams; `rank_w` / `rank_d` = place in the world / the district; `n` =
@@ -942,6 +962,7 @@ dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
+dashboard/js/teamfuel.js              the team's fuel estimates, their average over the last 10 matches, fuel EPA and fuel OPR across the season
 dashboard/js/comparepage.js           the Compare page: up to three teams against three
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
 dashboard/js/scrollcue.js             the faded edge of rows that scroll sideways

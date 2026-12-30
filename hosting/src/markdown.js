@@ -203,7 +203,8 @@ async function team(x, number) {
       .sort((a, b) => (a.o && b.o ? order(a.o, b.o) : !a.o - !b.o));
     const lo = (g) => figs.get(g.id, slots.get(g.id));
     const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) && !isReplayed(figs.matches[g.id]) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
-    return { ek, name: eventLine(ek, info[ek] || {}).name, games, rank: ((files[i] && files[i].rankings && files[i].rankings.teams) || {})[number], of: files[i] && files[i].rankings && files[i].rankings.count };
+    const name = /^\d{4}oncmp$/.test(ek) ? "Provincials, Finals" : eventLine(ek, info[ek] || {}).name;
+    return { ek, name, games, opr: files[i]?.coprs?.[number]?.fuel_total, rank: files[i]?.rankings?.teams?.[number], of: files[i]?.rankings?.count };
   });
   const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
   const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} where it may not have played, was out of sight, or its fuel could not be counted or told from a partner's` : ""].filter(Boolean).join(" and ");
@@ -212,8 +213,9 @@ async function team(x, number) {
   return page(`# Team ${number}${who.nickname ? `, ${t(who.nickname)}` : ""}`, [who.city, who.state_prov, who.country].filter(Boolean).map(t).join(", "),
     list([`Page: ${x.site}/team/${number}`, `On The Blue Alliance: ${teamUrl(number, year)}`]), soon.length > 0 && `Not processed yet: ${soon.map((e) => `[${t(e.name)}](${x.site}/event/${e.key}) (${stageWords(e)})`).join(", ")}.`,
     "## Averages per match", ESTIMATE,
-    S ? table(["Event", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", "Defence, s", "Defended, s", "Stopped, s", "Rank", "Record"],
-      [...evs.filter((e) => num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–"]), ["All", ...avg(S), "", ""]]) : "No numbers from video for this team yet.",
+    S ? table(["Event", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", "Defence, s", "Defended, s", "Stopped, s", "Rank", "Record", "Fuel EPA at end", "Fuel OPR"],
+      [...evs.filter((e) => num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–", dash(num.events[e.ek].sb?.fuel, 1), dash(e.opr, 1)]), ["All", ...avg(S), "", "", dash(sb?.fuel, 1), ""]]) : "No numbers from video for this team yet.",
+    S && "Fuel EPA uses Statbotics’ method and official scores. It starts from earlier seasons and changes slowly. The Blue Alliance gives one fuel OPR per event.",
     S && list(["Scoring attempts: fuel sent at its own hub, in or not. \\* means counted in only some of its matches.", "Defence: seconds within 5 ft of an opponent, in the opponents' zone. Defended: seconds an opponent was that close to it in its own zone. Stopped: seconds it stood still for no visible reason.",
       "Rank and record: official, from the qualification matches.", left && `Left out: ${left}.`, blind && `In ${blind} of ${games.length} matches no camera shows its human player's throws, so its auto fuel there is probably 1 to 3 too high.`]),
     S && fin(S.z_own) && `Where it spends a match: ${pct(S.z_own)} in its own zone, ${pct((S.z_mid || 0) + (S.z_bump || 0))} in the middle, ${pct(S.z_opp || 0)} in the opponents' zone.`,

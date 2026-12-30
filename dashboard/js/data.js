@@ -68,6 +68,8 @@ export function addList(index, list) {
   index.matches.push(...list.matches);
   for (const m of list.matches) for (const [slot, team] of Object.entries(m.teams || {})) if (index.teams[team]) index.teams[team].push({ match: m.id, slot, alliance: slot[0] === "R" ? "red" : "blue" });
   if (list.figures) { const { fields, slots, matches } = list.figures; Object.assign(index.figures, { fields, slots }); Object.assign(index.figures.matches, matches); }
+  // Includes official matches with no tracked slots. A fallback to the whole index replaces these events.
+  if (list.fuel_epa) index.events[list.event].fuel_epa = list.fuel_epa;
   return listMatches(sortIndex(index));
 }
 // The matches of these events, or of the whole season (null: index.json, once). Each list is asked for once
