@@ -356,8 +356,8 @@ export class DataView {
       <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
 
-      ${title("Use it in your own app")}
-      <p>These are the data files behind this site, as JSON and ZIP. They are all at <code>${PUBLIC_DATA}</code>.</p>
+      ${title("Use the data")}
+      <p>You are welcome to use the data directly in your own app, API or anything else. These are the files behind this site, as JSON and ZIP, hosted by Cloudflare's CDN at <code>${PUBLIC_DATA}</code>.</p>
       <dl class="dt-files">${FILES.map(([path, what, open, browser, cdn]) => `<div><dt><a href="${PUBLIC_DATA}${open}" target="_blank" rel="noopener">${path}</a></dt><dd>${what}<small>Cached: ${browser} in the browser, ${cdn} at Cloudflare</small></dd></div>`).join("")}</dl>
       <ul class="dt-notes">${FILES_SAY.map((t) => `<li>${t}</li>`).join("")}</ul>
       <h3>Caching</h3>

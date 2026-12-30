@@ -429,7 +429,7 @@ links to `/data#how-long-a-match-takes`: change that title and the homepage's li
 **Where the data files are** (`js/datahome.js`; 29 Dec 2026): on frcscout.app the pages read them from `https://data.frcscout.app/`, a public bucket behind
 Cloudflare's cache; on any other server from its own `/data/`. Always make an address with `dataUrl(path, version)`. The robot photos and their lists
 (`library/`) are not in that bucket and stay at `/data/library/`. The policy in `server.py` names the address (`DATA_HOST`). Other apps may use the files:
-the Data page says how under *Use it in your own app* (`FILES`, `FILES_SAY`, `CACHE_SAY`; the times must be those the bucket has). A browser opens a JSON file of another address
+the Data page says how under *Use the data* (`FILES`, `FILES_SAY`, `CACHE_SAY`; the times must be those the bucket has). A browser opens a JSON file of another address
 instead of saving it, so the page fetches it and saves it itself.
 
 **Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the

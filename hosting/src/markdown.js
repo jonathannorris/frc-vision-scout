@@ -278,7 +278,7 @@ async function data(x) {
       `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`,
       `Which way a robot faces: ${int(MORE_TRAINING[2].pictures)} pictures, each with an angle. What each file holds: ${MORE_TRAINING[2].base}/README.md`]),
     "## Season files", list([`Averages of every team, by event and over the season: ${PUBLIC_DATA}season.json`, `Every robot in every match: ${PUBLIC_DATA}season_matches.json`, `The list of matches: ${PUBLIC_DATA}index.json`]),
-    "## Use it in your own app", `The data files behind this site, as JSON and ZIP, are all at ${PUBLIC_DATA}`,
+    "## Use the data", `You are welcome to use the data directly in your own app, API or anything else. These are the files behind this site, as JSON and ZIP, hosted by Cloudflare's CDN at ${PUBLIC_DATA}`,
     table(["File", "What it is", "Kept in the browser", "Kept at Cloudflare"], FILES.map(([path, what, open, ...kept]) => [`[${path}](${PUBLIC_DATA}${open})`, plain(what), ...kept])),
     list(FILES_SAY.map(plain)), "Caching:", list(CACHE_SAY.map(plain)), "```js\n" + example + "\n```",
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
