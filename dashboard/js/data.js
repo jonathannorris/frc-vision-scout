@@ -1,4 +1,5 @@
 // Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
+import { dataUrl } from "./datahome.js";
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 // the six slots in the order the page names their teams above the match (the official one, meta.tba): red three, then blue three.
 // A slot whose team is not in the official list, or a match without one, keeps the places that are left, in slot order
@@ -23,8 +24,8 @@ export function periodsOf(meta) {
 
 // `version` (an export time from index.json) names one export of a file: the URL gets ?v=<version>, so the hosted
 // site's cache and the browser may keep that file for good and a re-export is simply a new URL. Without a version
-// the browser re-checks the file on every load. dashboard/server.py ignores the query and always answers
-// "no-cache", so local preview behaves as before.
+// the browser re-checks the file on every load (a short answer when it has not changed). dashboard/server.py ignores
+// the query and always answers "no-cache".
 export async function loadJSON(url, version) {
   const r = version ? await fetch(`${url}?v=${encodeURIComponent(version)}`) : await fetch(url, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
@@ -53,18 +54,18 @@ export function sortIndex(index) {
 }
 
 export async function loadIndex(force = false) {
-  if (!indexCache || force) indexCache = sortIndex(await loadJSON("/data/index.json"));
+  if (!indexCache || force) indexCache = sortIndex(await loadJSON(dataUrl("index.json")));
   return indexCache;
 }
 export async function loadField() {
-  if (!fieldCache) fieldCache = await loadJSON("/data/field.json");
+  if (!fieldCache) fieldCache = await loadJSON(dataUrl("field.json"));
   return fieldCache;
 }
 const KEEP_METAS = 200;                       // a team page reads those of a whole event or season
 export async function loadMeta(id) {
   if (!metaCache.has(id)) {
     if (metaCache.size >= KEEP_METAS) metaCache.delete(metaCache.keys().next().value);
-    const p = loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id));
+    const p = loadJSON(dataUrl(`${encodeURIComponent(id)}/meta.json`), matchVersion(id));
     metaCache.set(id, p);
     p.catch(() => metaCache.delete(id)); // asked for again on the next visit
   }
@@ -122,8 +123,7 @@ function valueRuns(n, get) {
 let lastFrames = null;
 export function framesFor(id) {
   if (lastFrames && lastFrames.id === id) return lastFrames.fr;
-  const v = matchVersion(id);
-  return `/data/${encodeURIComponent(id)}/frames.json${v ? `?v=${encodeURIComponent(v)}` : ""}`;
+  return dataUrl(`${encodeURIComponent(id)}/frames.json`, matchVersion(id));
 }
 
 // do a match's two files come from one export? meta.json has the paths and the fuel totals that frames.json has in full (all 3,981 matches
@@ -143,7 +143,7 @@ export function sameExport(meta, fr) {
 // in a page opened before that, one of them can come from a cache and the other from the new export, with other names or other tracks. Then both are
 // asked for again as they are now
 export async function matchFiles(id) {
-  const url = (f) => `/data/${encodeURIComponent(id)}/${f}`;
+  const url = (f) => dataUrl(`${encodeURIComponent(id)}/${f}`);
   let [meta, fr] = await Promise.all([loadMeta(id), loadJSON(url("frames.json"), matchVersion(id))]);
   if (!sameExport(meta, fr)) {
     [meta, fr] = await Promise.all([loadJSON(url("meta.json")), loadJSON(url("frames.json"))]);

@@ -82,7 +82,7 @@ test("the simulated matches fold in three groups that hold each match once", () 
 test("every title of the page is a link to itself, and the homepage's link leads to one of them", () => {
   const read = (f) => readFileSync(new URL(`../../dashboard/${f}`, import.meta.url), "utf8"), src = read("js/datapage.js");
   const slugs = [...src.matchAll(/\$\{title\("([^"]+)"/g)].map((m) => slug(m[1]));
-  assert.equal(slugs.length, 9); assert.equal(new Set(slugs).size, 9);
+  assert.equal(slugs.length, 10); assert.equal(new Set(slugs).size, 10);
   assert.ok(!/<h2[ >]/.test(src));
   const links = [...read("index.html").matchAll(/href="\/data#([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(links, ["how-long-a-match-takes"]); assert.ok(links.every((l) => slugs.includes(l)));

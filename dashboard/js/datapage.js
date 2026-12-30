@@ -2,6 +2,7 @@
 // browser, from season.json and season_matches.json, so they are never older than the site), a whole event or one match in full
 // (the two JSON files behind each match's pages, and a match's positions as a spreadsheet), and a short script. The files are in metres; the
 // spreadsheets are in feet, like the pages. A whole event is one ZIP, made with every export (dashboard/event_zips.py). Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
+import { dataUrl, PUBLIC_DATA } from "./datahome.js";
 import { esc, loadJSON, matchFiles, toFt, SLOTS } from "./data.js";
 import { TBA, nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
@@ -199,16 +200,57 @@ export function positionRows(meta, fr) {
   return out;
 }
 
+// the files other apps may load, on the public address (datahome.js): [path, what it is, one that can be opened, kept by a browser, kept by the CDN].
+// The times are those of the bucket's files (hosting/README.md, "Caching"): change both together
+export const FILES = [
+  ["index.json", "Every match and event on the site, with the version of each match (<code>exported_at</code>). Start here.", "index.json", "60 seconds", "1 hour"],
+  ["season.json", "Averages of every team, by event and over the season.", "season.json", "5 minutes", "1 day"],
+  ["season_matches.json", "Every robot in every match: fuel, attempts, distance and more.", "season_matches.json", "5 minutes", "1 day"],
+  ["{match}/meta.json", "One match: teams, times, official result and totals.", "2026onnob_sf7m1/meta.json", "5 minutes", "1 day"],
+  ["{match}/frames.json", "One match: every robot's position in every video frame. About 2 MB.", "2026onnob_sf7m1/frames.json", "5 minutes", "1 day"],
+  ["tba/{event}.json", "One event: teams, schedule, scores and rankings from The Blue Alliance, as we last read them.", "tba/2026onnob.json", "5 minutes", "1 day"],
+  ["downloads/index.json", "The list of ZIPs, one per event, with their versions.", "downloads/index.json", "5 minutes", "1 day"],
+  ["downloads/{event}.zip", "Every match of one event. About 35 MB.", "downloads/2026onnob.zip", "5 minutes", "1 day"],
+  ["field.json", "The field's size, zones and structures.", "field.json", "1 day", "30 days"],
+  ["replay3d/team_types.json", "How tall each team's robot is, for the 3D view.", "replay3d/team_types.json", "1 day", "30 days"],
+  ["queue.json", "The events that are not processed yet, new every hour.", "queue.json", "5 minutes", "1 hour"],
+];
+export const FILES_SAY = [
+  "Any website, app or script can load them with a plain GET. You need no key.",
+  "The files may still get other names or fields, for the 2027 season at the latest.",
+  "For live official results, please use <a href=\"https://www.thebluealliance.com/apidocs\" target=\"_blank\" rel=\"noopener\">The Blue Alliance's own API</a>.",
+];
+// how events and matches are named in the addresses: [key, what it is]
+export const KEYS = [
+  ["2026onnob", "Event: the year, then the event's code (ONT District North Bay Event)"],
+  ["2026oncmp1", "Event: one division of a championship (Ontario provincials, Science Division)"],
+  ["2026onnob_qm12", "Match: qualification match 12"],
+  ["2026onnob_sf7m1", "Match: playoff match 7. The number after sf counts, and it ends in m1"],
+  ["2026onnob_f1m1", "Match: the first match of the final. The second is f1m2"],
+];
+export const CACHE_SAY = [
+  "We clear Cloudflare's copy when a file changes, so what counts for you is the browser time.",
+  "Add <code>?v=</code> and a version to an address and it is kept for a year, in both places. For a match the version is its <code>exported_at</code> in <code>index.json</code>, for a ZIP its <code>version</code> in <code>downloads/index.json</code>. A new version is a new address, so you never get an old file.",
+  "Every answer has an <code>ETag</code>. Send it back as <code>If-None-Match</code> and you get a short 304 when nothing has changed.",
+  "A file that does not exist is a 404, kept for 60 seconds.",
+];
+export const example = `const DATA = "${PUBLIC_DATA}";
+const get = (path) => fetch(DATA + path).then((r) => r.json());
+
+const { matches } = await get("index.json");
+const m = matches.find((x) => x.id === "2026onnob_sf7m1");
+const version = encodeURIComponent(m.exported_at);
+const match = await get(\`\${m.id}/meta.json?v=\${version}\`);`;
+
 // ------------------------------------------------------------------ the page
-// Cloudflare turns away Python's own name for itself, so the script gives another
-export const script = (ek, site = "https://frcscout.app") => `import io, json, urllib.request, zipfile
+// frcscout.app turns away Python's own name for itself; data.frcscout.app does not (its browser check is off)
+export const script = (ek, home = PUBLIC_DATA) => `import io, json, urllib.request, zipfile
 
 EVENTS = ["${ek}"]
 
 def get(path):
-    url = "${site}/data/downloads/" + path
-    ask = urllib.request.Request(url, headers={"User-Agent": "my-scouting-script"})
-    return urllib.request.urlopen(ask).read()
+    url = "${home}downloads/" + path
+    return urllib.request.urlopen(url).read()
 
 zips = json.loads(get("index.json"))["events"]
 for event in EVENTS:  # or "in zips" for every event
@@ -220,10 +262,10 @@ for event in EVENTS:  # or "in zips" for every event
 export function zipState(zip, matches) {
   if (!zip) return null;
   const newest = matches.reduce((a, m) => (m.exported_at > a ? m.exported_at : a), "");
-  return { url: `/data/downloads/${encodeURIComponent(zip.file)}?v=${encodeURIComponent(zip.version)}`, mb: Math.max(1, Math.round(zip.bytes / 1e6)), matches: zip.matches, old: zip.matches !== matches.length || zip.newest !== newest };
+  return { url: dataUrl(`downloads/${encodeURIComponent(zip.file)}`, zip.version), mb: Math.max(1, Math.round(zip.bytes / 1e6)), matches: zip.matches, old: zip.matches !== matches.length || zip.newest !== newest };
 }
-export function save(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
+export function save(name, text, type = "text/csv;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
@@ -254,7 +296,7 @@ export class DataView {
   constructor(app) { this.app = app; }
 
   async show() {
-    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims, simPast] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null), loadJSON("/img/landing/sim.json").catch(() => []), loadJSON("/img/landing/sim_past.json").catch(() => [])]);
+    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims, simPast] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON(dataUrl("downloads/index.json")).catch(() => null), loadJSON("/img/landing/sim.json").catch(() => []), loadJSON("/img/landing/sim_past.json").catch(() => [])]);
     if (!figs) throw new Error("season_matches.json did not load");
     Object.assign(this, { season, figs, zips: (zips && zips.events) || {} });
     const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
@@ -313,12 +355,25 @@ export class DataView {
         <div><dt>meta.json</dt><dd>The match on one page: teams (<code>robots</code>), when each part starts (<code>events</code>), the official result (<code>tba</code>) and the totals per robot and per period (<code>tables</code>).</dd></div>
         <div><dt>frames.json</dt><dd>What changes during the match. <code>tracks</code>: each robot's position on the field (<code>x</code>, <code>y</code>), its box in the video (<code>b0</code> to <code>b3</code>) and its speed (<code>sp</code>), one value per video frame from <code>tracks_f0</code> on. <code>overlay</code>: the score bar. <code>fuel</code>: each robot's fuel so far.</dd></div>
         <div><dt>Units</dt><dd>Metres and metres per second. The spreadsheets are in feet.</dd></div>
-        <div><dt>field.json</dt><dd>The field's size, zones and structures, in the same metres. <a href="/data/field.json" download>Download</a></dd></div>
+        <div><dt>field.json</dt><dd>The field's size, zones and structures, in the same metres. <a href="${dataUrl("field.json")}" download="field.json">Download</a></dd></div>
       </dl></details>
 
       <div id="dtPy">${title("With a script")}
       <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
+
+      ${title("Use the data")}
+      <p>You are welcome to use the data directly in your own app, API or anything else. These are the files behind this site, as JSON and ZIP, hosted by Cloudflare's CDN at <code>${PUBLIC_DATA}</code>.</p>
+      <dl class="dt-files">${FILES.map(([path, what, open, browser, cdn]) => `<div><dt><a href="${PUBLIC_DATA}${open}" target="_blank" rel="noopener">${path}</a></dt><dd>${what}<small>Cached: ${browser} in the browser, ${cdn} at Cloudflare</small></dd></div>`).join("")}</dl>
+      <ul class="dt-notes">${FILES_SAY.map((t) => `<li>${t}</li>`).join("")}</ul>
+      <h3>Event and match names</h3>
+      <p>They are The Blue Alliance's keys. <code>index.json</code> lists all the ones we have.</p>
+      <dl class="dt-files">${KEYS.map(([k, what]) => `<div><dt>${k}</dt><dd>${what}</dd></div>`).join("")}</dl>
+      <p>So the positions of that qualification match are at <code class="dt-long">${PUBLIC_DATA}2026onnob_qm12/frames.json</code>.</p>
+      <h3>Caching</h3>
+      <ul class="dt-notes">${CACHE_SAY.map((t) => `<li>${t}</li>`).join("")}</ul>
+      <h3>Example</h3>
+      <div class="dt-code dt-plain"><pre tabindex="0"><code>${esc(example)}</code></pre></div>
 
       ${title("Train your own model")}
       <p>These are the pictures our models learned from, free to use for your own training. Most are cut from match videos of 2026, the rest are drawn in Blender.</p>
@@ -356,6 +411,14 @@ export class DataView {
     $("dtEvent2").onchange = () => this.matches();
     $("dtMatch").onchange = () => this.files();
     $("dtCopy").onclick = async () => { let ok = true; try { await navigator.clipboard.writeText($("dtScript").textContent); } catch { ok = false; } $("dtCopy").textContent = ok ? "Copied" : "Select it by hand"; setTimeout(() => { if ($("dtCopy")) $("dtCopy").textContent = "Copy"; }, 2000); };
+    // a browser opens a JSON file of another address instead of saving it, whatever the link says: so the page fetches it and saves it
+    el.onclick = async (e) => {
+      const a = e.target.closest("a[download]");
+      if (!a || !/\.json$/.test(a.download) || new URL(a.href).origin === location.origin || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault(); $("dtErr").textContent = "";
+      try { const r = await fetch(a.href); if (!r.ok) throw new Error(String(r.status)); save(a.download, await r.blob(), "application/json"); }
+      catch (x) { console.error(x); if ($("dtErr")) $("dtErr").textContent = "The file did not load. Check your connection and try again."; }
+    };
     if (asked) $("dtEvent2").value = asked.event_key;
     this.sheets(); this.matches(asked && asked.id);
     const part = $(location.hash.slice(1) || (asked ? "raw-match-data" : ""));   // the browser looked for it before the page was built
@@ -386,7 +449,7 @@ export class DataView {
   }
 
   files() {
-    const id = $("dtMatch").value, m = this.app.matchById.get(id), url = (f) => `/data/${encodeURIComponent(id)}/${f}?v=${encodeURIComponent(m.exported_at)}`;
+    const id = $("dtMatch").value, m = this.app.matchById.get(id), url = (f) => dataUrl(`${encodeURIComponent(id)}/${f}`, m.exported_at);
     const json = (f) => `<a class="dt-get" href="${esc(url(f))}" download="${esc(id)}-${f}" aria-label="Download ${f}">${get("JSON")}</a>`;
     $("dtErr").textContent = "";
     $("dtFiles").innerHTML = item("Positions", "Where each robot was in every video frame, with its speed: about 30,000 rows.", `<button type="button" class="dt-get" id="dtPos" aria-label="Download positions, CSV">${get("CSV")}</button>`)

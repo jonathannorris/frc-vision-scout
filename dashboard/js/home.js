@@ -1,6 +1,7 @@
 // Season data and the pieces the list pages share: season.json and season_matches.json loading, and the sortable team rankings table (RankTable: Teams page = all events, event page = one event). Reads only index.json (already loaded), the TBA event files (already loaded),
 // season.json and season_matches.json (both written by frc_vision_scout.dashboard_season); never a match's meta.json or
 // frames.json.
+import { dataUrl } from "./datahome.js";
 import { loadJSON, esc, toFt, PASS_NOTE } from "./data.js";
 import { countedIn } from "./seasonnumbers.js";
 import { TBA, teamLink, nickSpan, fmtDates, offTag } from "./tba.js";
@@ -23,7 +24,7 @@ let seasonCache = null;
 export async function loadSeason(index) {
   if (!seasonCache) {
     if (!index.season) throw new Error("not in this version of the site's data");
-    seasonCache = loadJSON(`/data/${index.season.file}`, index.season.version).then((d) => ofIndex(d, index.season));
+    seasonCache = loadJSON(dataUrl(index.season.file), index.season.version).then((d) => ofIndex(d, index.season));
     seasonCache.catch(() => { seasonCache = null; });
   }
   return seasonCache;
@@ -36,7 +37,7 @@ let figCache = null;
 export async function loadFigures(index) {
   if (!index.season_matches) return null;
   if (!figCache) {
-    figCache = loadJSON(`/data/${index.season_matches.file}`, index.season_matches.version).then((d) => {
+    figCache = loadJSON(dataUrl(index.season_matches.file), index.season_matches.version).then((d) => {
       ofIndex(d, index.season_matches);
       const F = d.fields || [], S = d.slots || [];
       const made = new Map(index.matches.map((m) => [m.id, m.exported_at]));

@@ -1,6 +1,7 @@
 // The homepage's clip as the live 3D replay (js/replay3d/): the same ten seconds from the spot of the real camera, nothing to touch.
 // js/landing.js lets the video and this take turns. Loaded only once the clip plays; if anything is missing (no WebGL 2, no network,
 // an older replay) landing.js simply repeats the video.
+import { dataUrl } from "./datahome.js";
 
 // The broadcast's field camera at North Bay, solved from 5,464 places where the match's data has a robot both on the field (metres) and
 // in the picture (pixels): half of them fit to 0.4 px. Here as a plain lens looking at the middle of the clip (878, 320 in the
@@ -15,8 +16,8 @@ export function realLook(win) {
 // { at(frame, win) draws a frame of the clip as the real camera shows it in that window; ready: resolves when the balls of the last frame are there }
 export async function openSim(root, { match, version, teamTypes, first, last, follow }) {
   if (!document.createElement("canvas").getContext("webgl2")) throw new Error("no WebGL 2");
-  const v = version ? `?v=${encodeURIComponent(version)}` : "", get = (u) => fetch(u, { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
-  const dir = `/data/${encodeURIComponent(match)}`, [frames, meta, field, replay] = await Promise.all([get(`${dir}/frames.json${v}`), get(`${dir}/meta.json${v}`), get("/data/field.json"), import("./replay3d/replay.js")]);
+  const get = (u) => fetch(u, { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
+  const file = (f) => dataUrl(`${encodeURIComponent(match)}/${f}`, version), [frames, meta, field, replay] = await Promise.all([get(file("frames.json")), get(file("meta.json")), get(dataUrl("field.json")), import("./replay3d/replay.js")]);
   const start = meta.events.match_start, sec = (f) => (f - start + 1e-3) / meta.fps;
   const h = await replay.mount(root, { matchId: match, siteData: { frames, meta }, field, teamTypes, time: sec(first), autoplay: false, clock: "host", ui: "none", keyboard: "none", select: follow });
   // the browser's graphics failed: the page goes back to the video alone

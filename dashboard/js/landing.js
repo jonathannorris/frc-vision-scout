@@ -6,6 +6,7 @@
 //   2. fills the counts from data/index.json and runs the two search fields, teams and events.
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
+import { dataUrl } from "./datahome.js";
 import { eventLine, findEvents, groupLines, searchEvent } from "./eventnames.js";
 import { seasonPictures } from "./seasonnumbers.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
@@ -187,7 +188,7 @@ async function startClip() {
     asked3d = true;
     try {
       const [{ openSim }, index] = await Promise.all([import("./homesim.js"), indexed]), m = (index.matches || []).find((q) => q.id === clip.match), t = index.team_types;
-      const s = await openSim($("sim"), { match: clip.match, version: m && m.exported_at, teamTypes: t && t.file ? `/data/${t.file}${t.version ? `?v=${encodeURIComponent(t.version)}` : ""}` : null,
+      const s = await openSim($("sim"), { match: clip.match, version: m && m.exported_at, teamTypes: t && t.file ? dataUrl(t.file, t.version) : null,
         first: clip.start_frame, last: clip.start_frame + N - 1, follow: FOLLOW });
       s.at(0, view);
       await s.ready;
@@ -401,7 +402,7 @@ const fields = finder();
 startClip();
 // the index is large (about 140 kB on the wire): fetch it once the page has loaded, so the picture comes first
 const afterLoad = new Promise((r) => { if (document.readyState === "complete") r(); else window.addEventListener("load", r, { once: true }); });
-const indexed = afterLoad.then(() => getJson("data/index.json"));
+const indexed = afterLoad.then(() => getJson(dataUrl("index.json")));
 indexed.then((index) => { fillSite(index); fields.refresh(); }).catch(() => {}); // the page stays as written
 afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNames = names; fields.refresh(); }).catch(() => {}); // numbers only
 
@@ -410,7 +411,7 @@ afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNa
 // season.json is about 100 kB on the wire: asked for when the section is a screen or so away
 const seasonWrap = $("seasonWrap");
 function season() {
-  indexed.then((index) => { const f = index.season; return getJson(`data/${f.file}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
+  indexed.then((index) => { const f = index.season; return getJson(dataUrl(f.file, f.version)); })
     .then((d) => seasonPictures($("season"), d.season)).catch(() => { seasonWrap.hidden = true; });
 }
 if ("IntersectionObserver" in window) {

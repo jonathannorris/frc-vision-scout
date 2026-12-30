@@ -420,6 +420,12 @@ itself, because Cloudflare refuses Python's default name.
 Every title on the page is a link to itself (`title()` in `js/datapage.js`; its id is the title in lower case with hyphens), so `/data#spreadsheets` opens the page there. The homepage
 links to `/data#how-long-a-match-takes`: change that title and the homepage's link has to change too.
 
+**Where the data files are** (`js/datahome.js`; 29 Dec 2026): on frcscout.app the pages read them from `https://data.frcscout.app/`, a public bucket behind
+Cloudflare's cache; on any other server from its own `/data/`. Always make an address with `dataUrl(path, version)`. The robot photos and their lists
+(`library/`) are not in that bucket and stay at `/data/library/`. The policy in `server.py` names the address (`DATA_HOST`). Other apps may use the files:
+the Data page says how under *Use the data* (`FILES`, `FILES_SAY`, `CACHE_SAY`; the times must be those the bucket has). A browser opens a JSON file of another address
+instead of saving it, so the page fetches it and saves it itself.
+
 **Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
 real match it follows, in three groups that fold (`simGroups`): Ontario provincials (open), Houston, Ontario district events. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
 --from FOLDER --out FOLDER [--stills]` (FOLDER needs only the new matches: the others keep their line). The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
@@ -917,6 +923,7 @@ dashboard/js/home.js                  season.json / season_matches.json loading,
 dashboard/js/pages.js                 event page, match header
 dashboard/js/search.js                the search box in the top bar
 dashboard/js/missing.js               the page for an event, team, match or address that is not here
+dashboard/js/datahome.js              where the data files are: data.frcscout.app on the site, /data/ elsewhere
 dashboard/js/datapage.js              Data page: spreadsheets, an event's ZIP, one match's files, the script
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
