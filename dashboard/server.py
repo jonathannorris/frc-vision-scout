@@ -43,8 +43,10 @@ YT_FRAME = "https://www.youtube.com"
 # a module only when the 3D view is shown. The exact file, not the host (dashboard/copy_replay3d.py checks that the
 # copied modules import nothing else from outside).
 THREE_JS = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
+# the hosted site's data files, on their own address (js/datahome.js); library/ stays on this one
+DATA_HOST = "https://data.frcscout.app"
 CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
-       f"script-src 'self' {YT_SCRIPTS} {THREE_JS}; frame-src {YT_FRAME}; connect-src 'self'; font-src 'self'; "
+       f"script-src 'self' {YT_SCRIPTS} {THREE_JS}; frame-src {YT_FRAME}; connect-src 'self' {DATA_HOST}; font-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 # the first word of every address that is a page of the app (js/route.js has the same list, and so must hosting/)
 APP_PAGES = {"events", "event", "match", "teams", "team", "compare", "training"}

@@ -33,6 +33,7 @@
 // default (deps.defaultView). Its seekFrame keeps every frame inside the auto period, so the seeks the replay asks
 // for (its full-screen timeline spans the whole match) land in auto. It is destroyed when the visitor switches to
 // 2D, changes match or leaves the Auto page.
+import { dataUrl } from "./datahome.js";
 import { SLOTS, framesFor } from "./data.js";
 
 export const STORE_KEY = "frcdash.fieldView"; // same prefix and JSON form as js/player.js loadPref / savePref
@@ -57,7 +58,7 @@ export function matchClock(m) {
 
 export function teamTypesUrl(index) {
   const e = index && index.team_types;
-  return e && e.file ? `/data/${e.file}${e.version ? `?v=${encodeURIComponent(e.version)}` : ""}` : null;
+  return e && e.file ? dataUrl(e.file, e.version) : null;
 }
 
 export const TEXT = {

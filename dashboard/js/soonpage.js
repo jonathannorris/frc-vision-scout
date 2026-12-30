@@ -1,6 +1,7 @@
 // The page of an event that is not processed yet, at its usual address (/event/<event>): where it stands in the queue (queue.js), and its teams, matches and
 // scores from the official results file, data/tba/<event>.json, in the form the processed events' files have. The page does not wait for that file and
 // says so in a line when there is none. As soon as index.json has the event, app.js shows its real page instead.
+import { dataUrl } from "./datahome.js";
 import { esc, loadJSON } from "./data.js";
 import { eventRows, bonusRp, matchTable, played } from "./pages.js";
 import { eventUrl, fmtDates, teamLink } from "./tba.js";
@@ -53,7 +54,7 @@ export function statusHtml(e) {
 export function showSoon(app, el, e) {
   const turn = app.turn, own = infoOf(e);
   el.innerHTML = `<div class="sn-top">${soonHead(e, own)}</div>${statusHtml(e)}<div class="sn-body"></div>`;
-  return loadJSON(`/data/tba/${e.key}.json`).then((ev) => (ev && ev.event && Array.isArray(ev.matches) ? ev : null), () => null).then((ev) => {
+  return loadJSON(dataUrl(`tba/${e.key}.json`)).then((ev) => (ev && ev.event && Array.isArray(ev.matches) ? ev : null), () => null).then((ev) => {
     if (turn !== app.turn) return;
     const body = el.querySelector(".sn-body"), R = resultsHtml(app, e, ev);
     if (ev) el.querySelector(".sn-top").innerHTML = soonHead(e, { ...own, ...ev.event });

@@ -1,5 +1,6 @@
 // The Blue Alliance: outbound links and the TBA data the exporter wrote (data/tba/<event>.json, meta.tba).
 // The page never requests anything from TBA: links are plain <a target="_blank">, data comes from our own server.
+import { dataUrl } from "./datahome.js";
 import { loadJSON, esc } from "./data.js";
 
 const SITE = "https://www.thebluealliance.com";
@@ -16,7 +17,7 @@ export async function loadTba(index, keys = null) {
   TBA.index = index;
   const evs = Object.entries(index.events || {}).filter(([ek, e]) => e.file && (!keys || keys.includes(ek)));
   await Promise.all(evs.map(([ek, e]) => {
-    if (!tbaLoads.has(ek)) tbaLoads.set(ek, loadJSON(`/data/${e.file}`, index.generated_at)
+    if (!tbaLoads.has(ek)) tbaLoads.set(ek, loadJSON(dataUrl(e.file), index.generated_at)
       .then((d) => { TBA.events[ek] = d; }, (err) => { console.warn(`TBA data for ${ek}: ${err.message}`); }));
     return tbaLoads.get(ek);
   }));

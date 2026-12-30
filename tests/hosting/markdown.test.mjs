@@ -169,7 +169,7 @@ test("the homepage, the lists and the data page", { skip }, async () => {
   assert.match(e, /\[Ontario Provincial Championship\]\(https:\/\/frcscout\.app\/event\/2026oncmp\)/);
   const t = await text("/teams"); assert.equal(t.split("## All teams by number")[1].trim().split(", ").length, Object.keys(app.index.teams).length);
   const best = Object.entries(season.teams).filter(([, x]) => x.season.n >= 3).sort((x, y) => y[1].season.fuel - x[1].season.fuel)[0][0]; assert.equal(rowsOf(t, "/team/")[0][1], `[${best}](${SITE}/team/${best})`);
-  const d = await text("/data"); for (const [ek, z] of Object.entries(json("downloads/index.json").events)) assert.ok(d.includes(`/data/downloads/${z.file}?v=${z.version}`), ek);
+  const d = await text("/data"); for (const [ek, z] of Object.entries(json("downloads/index.json").events)) assert.ok(d.includes(`https://data.frcscout.app/downloads/${z.file}?v=${z.version}`), ek);
 });
 
 test("the site's words, no word of the review page, and no broken values", { skip }, async () => {
@@ -193,7 +193,7 @@ test("an event that is still in the queue has a markdown page; one that is on th
   const bb = await ask("/event/2026bb"); assert.match(bb, /# Bb Regional/); assert.match(bb, /first in line/); assert.match(bb, /1, 2/); assert.doesNotMatch(bb, /undefined|NaN/);
   const files = { ...small, "queue.json": JSON.parse(queue), "tba/2026bb.json": { event: { name: "Bb Regional" }, teams: { 1: { nickname: "One" } }, matches: [{ key: "2026bb_qm1", comp_level: "qm", set: 1, number: 1, label: "Qual 1", played: true, red: { teams: [1, 2, 3], score: 5 }, blue: { teams: [4, 5, 6], score: 4 }, winner: "red" }], rankings: null } };
   const r = await site((k) => files[k] && JSON.stringify(files[k])).ask("/event/2026bb"), md = await r.text(); assert.equal(r.status, 200); // through the Worker, which has to serve both files
-  for (const want of ["| Qual 1 | 1, 2, 3 | 4, 5, 6 | 5–4 | Red |", "/data/tba/2026bb.json", `${SITE}/queue`]) assert.ok(md.includes(want), want);
+  for (const want of ["| Qual 1 | 1, 2, 3 | 4, 5, 6 | 5–4 | Red |", "https://data.frcscout.app/tba/2026bb.json", `${SITE}/queue`]) assert.ok(md.includes(want), want);
   assert.match(await ask("/event/2026aa"), /# Aa Regional/); assert.equal(await ask("/event/2026zz"), null);
   assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); const all = await ask("/events"); assert.match(all, /1 more event/); assert.match(all, /\[Bb\]\([^)]*\/event\/2026bb\) \| [^|]+ \| Not processed yet \| – \|/);
 });

@@ -3,6 +3,7 @@
 // it is missing or not what it should be, loadQueue gives null and every page is as it was before there was one.
 // An event of index.json is on the site, whatever queue.json still says about it: index.json wins (waiting()). So an event that goes live needs
 // no change here.
+import { dataUrl } from "./datahome.js";
 import { esc, loadJSON } from "./data.js";
 import { eventLine, whenOf } from "./eventnames.js";
 
@@ -57,7 +58,7 @@ let asked = null, askedAt = 0;
 const FRESH = 5 * 60000; // as long as the site's own copy lives
 // the queue, or null. One request serves every page for a few minutes; a failed one is tried again by the next page
 export function loadQueue(now = Date.now()) {
-  if (!asked || now - askedAt > FRESH) { askedAt = now; asked = loadJSON("/data/queue.json").then(readQueue).catch(() => null).then((q) => { if (!q) asked = null; return q; }); }
+  if (!asked || now - askedAt > FRESH) { askedAt = now; asked = loadJSON(dataUrl("queue.json")).then(readQueue).catch(() => null).then((q) => { if (!q) asked = null; return q; }); }
   return asked;
 }
 

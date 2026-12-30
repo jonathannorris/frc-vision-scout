@@ -12,7 +12,8 @@ import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
-import { ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
+import { PUBLIC_DATA } from "../../dashboard/js/datahome.js";
+import { FILES, FILES_SAY, ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
 import { about, infoOf, isAside, isInLine, isWorking, lineOf, readQueue, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
 
@@ -148,7 +149,7 @@ async function event(x, ek) {
   const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
   return page(`# ${t(e.name || ek)}`,
     `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
-    list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${x.site}/data/downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
+    list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${PUBLIC_DATA}downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : "No tracked matches at this event.",
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
       rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1),
@@ -171,7 +172,7 @@ async function soonEvent(x, ek) {
   const list_ = (Object.keys(names).length ? Object.keys(names) : e.teams).sort((a, b) => (rank[a] || { rank: 999 }).rank - (rank[b] || { rank: 999 }).rank || a - b);
   return page(`# ${t(info.name || e.name)}`, `${[week ? `Week ${week}` : "", fmtDates(info), t(placeOf(info))].filter(Boolean).join(", ")}.`,
     `${isAside(e) ? STAGE[e.stage].word : "Not processed yet"}. ${stageSay(e)}${e.weak ? ` ${WEAK}` : ""} So there are no numbers from video here.`,
-    list([`Page: ${x.site}/event/${ek}`, `The whole queue: ${x.site}/queue`, ev && `Results file: ${x.site}/data/tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
+    list([`Page: ${x.site}/event/${ek}`, `The whole queue: ${x.site}/queue`, ev && `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     list_.length > 0 && "## Teams", list_.length > 0 && (Object.keys(names).length ? table(["Team", "Name", "Rank", "Record"], list_.map((n) => [n, t((names[n] || {}).nickname), rank[n] ? rank[n].rank : "–", rank[n] ? `${rank[n].wins}–${rank[n].losses}–${rank[n].ties}` : "–"])) : list_.join(", ")),
     official.length > 0 && "## Matches", official.length > 0 && table(["Match", "Red", "Blue", "Score, red–blue", "Winner"], official.map((o) => [t(o.label), side(o.red), side(o.blue), score(o), played(o) ? WINNER[o.winner] || "Tie" : "–"])),
     TBA_SOURCE);
@@ -252,11 +253,13 @@ async function match(x, id) {
     "## Robots", [ESTIMATE, t(skippedNote(meta)), t(throwsNote(meta, { matches: [m], notes: notesOf(x.index) }))].filter(Boolean).join(" "),
     table(["Team", "Name", "Alliance", "Fuel", "Auto fuel", "Scoring attempts", "Defence, s", "Defended, s", "Distance, ft", "Seen by a camera"], robots),
     out.length > 0 && list(out),
-    "## Data files", list([`Teams, times, official result and totals (JSON, about 0.2 MB): ${x.site}/data/${id}/meta.json?v=${v}`, `Where every robot was in every video frame (JSON, about 2 MB): ${x.site}/data/${id}/frames.json?v=${v}`]),
+    "## Data files", list([`Teams, times, official result and totals (JSON, about 0.2 MB): ${PUBLIC_DATA}${id}/meta.json?v=${v}`, `Where every robot was in every video frame (JSON, about 2 MB): ${PUBLIC_DATA}${id}/frames.json?v=${v}`]),
     TBA_SOURCE);
 }
 const notesOf = (s) => { const i = s.lastIndexOf('"notes":{'); return i < 0 ? {} : cut(s, i + 8); };
 
+// the page's own words without its tags
+const plain = (html) => html.replace(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "[$2]($1)").replace(/<\/?code>/g, "`").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 async function data(x) {
   const s = await seasonFile(x, "season"), all = s && seasonAll(s), info = indexEvents(x.index), zips = JSON.parse(await x.read("downloads/index.json") || "{}").events || {};
   const lines = groupLines(Object.keys(zips).filter((k) => info[k]).map((k) => eventLine(k, info[k])), "district").flatMap(([, l]) => l);
@@ -264,17 +267,19 @@ async function data(x) {
   return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
     list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
     "## Raw match data", "One ZIP per event, with two JSON files for each match. A script has to send a User-Agent of its own: Python's default one is refused.",
-    table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${x.site}/data/downloads/${z.file}?v=${z.version})`]; })),
-    list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${x.site}/data/2026onnob_sf7m1/meta.json`,
-      `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${x.site}/data/2026onnob_sf7m1/frames.json`,
-      `\`field.json\`: the field's size, zones and structures: ${x.site}/data/field.json`, `The list of these ZIPs: ${x.site}/data/downloads/index.json`, "Units in the files: metres and metres per second."]),
+    table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${PUBLIC_DATA}downloads/${z.file}?v=${z.version})`]; })),
+    list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/meta.json`,
+      `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/frames.json`,
+      `\`field.json\`: the field's size, zones and structures: ${PUBLIC_DATA}field.json`, `The list of these ZIPs: ${PUBLIC_DATA}downloads/index.json`, "Units in the files: metres and metres per second."]),
     "## How accurate is it?", ACCURACY_SAYS.how, list(ACCURACY_SAYS.found.map(([what, say]) => `${what}: ${say}`)), ACCURACY_SAYS.real.join(" "),
     table(["Simulated matches", "9 unseen", "All 21"], ACCURACY), list(ACCURACY_SAYS.notes),
     "## Training pictures", "The pictures our models learned from, free to use for training. Software made the labels of the real ones, so some are wrong. The rights to the broadcast footage stay with its owners.",
     list([`Bumper numbers: ${int(TRAINING.real)} real pictures and ${int(TRAINING.rendered)} drawn in Blender. What each file holds: ${TRAINING.base}/README.md`, `Robots with boxes: ${int(MORE_TRAINING[0].pictures)} pictures, some of them drawn in Blender. What each file holds: ${MORE_TRAINING[0].base}/README.md`,
       `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`,
       `Which way a robot faces: ${int(MORE_TRAINING[2].pictures)} pictures, each with an angle. What each file holds: ${MORE_TRAINING[2].base}/README.md`]),
-    "## Season files", list([`Averages of every team, by event and over the season: ${x.site}/data/season.json`, `Every robot in every match: ${x.site}/data/season_matches.json`, `The list of matches: ${x.site}/data/index.json`]),
+    "## Season files", list([`Averages of every team, by event and over the season: ${PUBLIC_DATA}season.json`, `Every robot in every match: ${PUBLIC_DATA}season_matches.json`, `The list of matches: ${PUBLIC_DATA}index.json`]),
+    "## Use it in your own app", `The files behind this site are at ${PUBLIC_DATA}, as JSON.`,
+    list(FILES.map(([path, what, open]) => `[${plain(path)}](${PUBLIC_DATA}${open}): ${plain(what)}`)), list(FILES_SAY.map(plain)),
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
     "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "In real matches some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
@@ -288,7 +293,7 @@ async function queue(x) {
   const index = { events: indexEvents(x.index) }, all = waiting(q, index), link = (e) => `[${t(e.name)}](${x.site}/event/${e.key})`, line = all.filter(isInLine), now = all.filter(isWorking), aside = all.filter(isAside);
   return page("# Processing queue", q.expected && `${pct(Math.min(1, q.processed / q.expected))} of the 2026 season is processed: ${int(q.processed)} of about ${about(q.expected)} matches.${q.perDay ? ` About ${about(q.perDay)} matches a day at the present pace.` : ""}`,
     q.updated && `Updated ${new Date(q.updated).toISOString().slice(0, 16).replace("T", " ")} UTC; a new version comes every hour. The order can change, and we promise no dates.`,
-    list([`Page: ${x.site}/queue`, `One team or event: ${x.site}/queue?q=177`, `The same as JSON, with the teams of each event: ${x.site}/data/queue.json`]),
+    list([`Page: ${x.site}/queue`, `One team or event: ${x.site}/queue?q=177`, `The same as JSON, with the teams of each event: ${PUBLIC_DATA}queue.json`]),
     now.length > 0 && "## Being worked on now", now.length > 0 && table(["Event", "Step", "Played", "Matches"], now.map((e) => [link(e), STAGE[e.stage].word, t(whereWhen(e)), int(e.matches)])),
     line.length > 0 && "## In line", line.length > 0 && table(["Place", "Event", "Played", "Matches"], line.map((e) => [e.at, `${link(e)}${e.weak ? " \\*" : ""}`, t(whereWhen(e)), int(e.matches)])), line.some((e) => e.weak) && `\\* ${WEAK}`,
     aside.length > 0 && "## Not in line", list(aside.map((e) => `${link(e)}: ${STAGE[e.stage].say}.`)));
