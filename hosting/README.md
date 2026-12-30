@@ -49,19 +49,19 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
 | Address | Cloudflare | Browser |
 | --- | --- | --- |
 | any file with `?v=...` | 1 year | 1 year, immutable |
-| `index.json` | 60 s (1 hour with the purge token) | 60 s |
-| `queue.json` | 5 min (1 hour with the purge token) | 5 min |
-| `field.json`, `replay3d/team_types.json` | 5 min | 1 day |
-| every other plain address | 5 min | 5 min |
+| `index.json` | 1 hour | 60 s |
+| `queue.json` | 1 hour | 5 min |
+| `field.json`, `replay3d/team_types.json` | 30 days | 1 day |
+| every other plain address | 1 day | 5 min |
 | not found | 60 s | 60 s |
 
-- The plain lifetimes are the files' own `Cache-Control` (`cache_control()` in `sync.py`). Everything else is rules on the
-  zone, for this host only. Cache Rules: `data_plain` (cache JSON too, as the file says) and `data_versioned` (`?v=`). Response header
+- Browser times, and Cloudflare's for `index.json` and `queue.json`, are the files' own `Cache-Control` (`cache_control()` in `sync.py`). Everything else is rules on the
+  zone, for this host only. Cache Rules: `data_plain` (cache JSON too, as the file says), `data_day`, `data_month` and `data_versioned` (`?v=`). Response header
   rules: `data_cors` (`Access-Control-Allow-Origin: *` on every answer, so a cached copy never lacks it), `data_versioned`, `data_missing`.
   Smart Tiered Cache is on.
 - **Clearing Cloudflare's copies:** with an API token in `.cf_purge_token` (project folder, git-ignored; permission Zone, Cache Purge,
-  this zone only) `sync.py` clears what it uploaded, then uploads `index.json` and clears that; `put_queue.py` clears the queue. Without the file nothing
-  is cleared, which is why the lifetimes above are short. When it exists, a Cache Rule can keep the other plain addresses for a day.
+  this zone only) `sync.py` clears what it uploaded, then uploads `index.json` and clears that; `put_queue.py` clears the queue. **If the token is ever removed, turn off the Cache Rules
+  `data_day` and `data_month` first:** nothing would be cleared, and old copies would stay for a day or a month.
 - Cloudflare keeps one copy per asking website (the `Origin` header is part of its key), so files are cleared by prefix (one per match),
   which takes every copy; a purge by address would leave other websites' copies. More than 2,000 prefixes: the whole host at once.
   A Cache Rule's own lifetime is 2 hours at least on the free plan.
