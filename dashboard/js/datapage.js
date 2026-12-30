@@ -230,7 +230,7 @@ export const KEYS = [
   ["2026onnob_f1m1", "Match: the first match of the final. The second is f1m2"],
 ];
 export const CACHE_SAY = [
-  "The two times add up. After a change you may get the old file for up to 10 minutes, and <code>index.json</code> for up to 2.",
+  "The two times add up. After a change you may get the old file for up to 10 minutes, <code>index.json</code> for up to 2, and the two that rarely change for a day.",
   "Add <code>?v=</code> and a version to an address and it is kept for a year, in both places. For a match the version is its <code>exported_at</code> in <code>index.json</code>, for a ZIP its <code>version</code> in <code>downloads/index.json</code>. A new version is a new address, so you never get an old file.",
   "Every answer has an <code>ETag</code>. Send it back as <code>If-None-Match</code> and you get a short 304 when nothing has changed.",
   "A file that does not exist is a 404, kept for 60 seconds.",
