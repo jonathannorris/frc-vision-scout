@@ -1,9 +1,9 @@
 // Where the data files are (js/datahome.js): the public address on the site, /data/ on any other server.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dataUrl, PUBLIC_DATA } from "../../dashboard/js/datahome.js";
-import { FILES, script } from "../../dashboard/js/datapage.js";
+import { FILES, KEYS, script } from "../../dashboard/js/datapage.js";
 
 test("the site reads from the public address, other servers from their own /data/", () => {
   assert.equal(dataUrl("a/meta.json", "2026-12-01T00:00:00+00:00", "frcscout.app"), "https://data.frcscout.app/a/meta.json?v=2026-12-01T00%3A00%3A00%2B00%3A00");
@@ -21,4 +21,11 @@ test("the site's policy lets the pages read from it, and no page asks for /data/
 test("the files named for other apps are files the site has", () => {
   const re = new RegExp(readFileSync(new URL("../../hosting/src/worker.js", import.meta.url), "utf8").match(/const KEY_RE = \/(.*)\/;/)[1]);
   for (const [, , open] of FILES) assert.ok(re.test(open) || /^downloads\/\w+\.zip$/.test(open), open);
+});
+test("the example names are real events and matches, in the form the files have", () => {
+  for (const [k] of KEYS) assert.match(k, /^2026[a-z]+\d?(?:_(?:qm\d+|sf\d+m1|f1m\d))?$/);
+  const index = new URL("../../data/dashboard/index.json", import.meta.url);
+  if (!existsSync(index)) return;
+  const { matches, events } = JSON.parse(readFileSync(index, "utf8")), ids = new Set(matches.map((m) => m.id));
+  for (const [k] of KEYS) assert.ok(k.includes("_") ? ids.has(k) : events[k], k);
 });

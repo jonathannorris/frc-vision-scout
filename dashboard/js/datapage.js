@@ -217,9 +217,16 @@ export const FILES = [
 ];
 export const FILES_SAY = [
   "Any website, app or script can load them with a plain GET. You need no key.",
-  "<code>{match}</code> and <code>{event}</code> are The Blue Alliance's keys, such as <code>2026onnob_sf7m1</code> and <code>2026onnob</code>. <code>index.json</code> lists the ones we have.",
   "The files may still get other names or fields, for the 2027 season at the latest.",
   "For live official results, please use <a href=\"https://www.thebluealliance.com/apidocs\" target=\"_blank\" rel=\"noopener\">The Blue Alliance's own API</a>.",
+];
+// how events and matches are named in the addresses: [key, what it is]
+export const KEYS = [
+  ["2026onnob", "Event: the year, then the event's code (ONT District North Bay Event)"],
+  ["2026oncmp1", "Event: one division of a championship (Ontario provincials, Science Division)"],
+  ["2026onnob_qm12", "Match: qualification match 12"],
+  ["2026onnob_sf7m1", "Match: playoff match 7. The number after sf counts, and it ends in m1"],
+  ["2026onnob_f1m1", "Match: the first match of the final. The second is f1m2"],
 ];
 export const CACHE_SAY = [
   "We clear Cloudflare's copy when a file changes, so what counts for you is the browser time.",
@@ -360,6 +367,10 @@ export class DataView {
       <p>You are welcome to use the data directly in your own app, API or anything else. These are the files behind this site, as JSON and ZIP, hosted by Cloudflare's CDN at <code>${PUBLIC_DATA}</code>.</p>
       <dl class="dt-files">${FILES.map(([path, what, open, browser, cdn]) => `<div><dt><a href="${PUBLIC_DATA}${open}" target="_blank" rel="noopener">${path}</a></dt><dd>${what}<small>Cached: ${browser} in the browser, ${cdn} at Cloudflare</small></dd></div>`).join("")}</dl>
       <ul class="dt-notes">${FILES_SAY.map((t) => `<li>${t}</li>`).join("")}</ul>
+      <h3>Event and match names</h3>
+      <p>They are The Blue Alliance's keys. <code>index.json</code> lists all the ones we have.</p>
+      <dl class="dt-files">${KEYS.map(([k, what]) => `<div><dt>${k}</dt><dd>${what}</dd></div>`).join("")}</dl>
+      <p>So the positions of that qualification match are at <code class="dt-long">${PUBLIC_DATA}2026onnob_qm12/frames.json</code>.</p>
       <h3>Caching</h3>
       <ul class="dt-notes">${CACHE_SAY.map((t) => `<li>${t}</li>`).join("")}</ul>
       <h3>Example</h3>
