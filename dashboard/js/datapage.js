@@ -217,7 +217,6 @@ export const FILES = [
 ];
 export const FILES_SAY = [
   "Any website, app or script can load them with a plain GET. You need no key.",
-  "Python's built-in <code>urllib</code> is turned away under its default name. Send a <code>User-Agent</code> of your own, as in the script above, or use <code>requests</code>.",
   "The files may still get other names or fields, for the 2027 season at the latest.",
   "For live official results, please use <a href=\"https://www.thebluealliance.com/apidocs\" target=\"_blank\" rel=\"noopener\">The Blue Alliance's own API</a>.",
 ];
@@ -244,15 +243,14 @@ const version = encodeURIComponent(m.exported_at);
 const match = await get(\`\${m.id}/meta.json?v=\${version}\`);`;
 
 // ------------------------------------------------------------------ the page
-// Cloudflare turns away Python's own name for itself, so the script gives another
+// frcscout.app turns away Python's own name for itself; data.frcscout.app does not (its browser check is off)
 export const script = (ek, home = PUBLIC_DATA) => `import io, json, urllib.request, zipfile
 
 EVENTS = ["${ek}"]
 
 def get(path):
     url = "${home}downloads/" + path
-    ask = urllib.request.Request(url, headers={"User-Agent": "my-scouting-script"})
-    return urllib.request.urlopen(ask).read()
+    return urllib.request.urlopen(url).read()
 
 zips = json.loads(get("index.json"))["events"]
 for event in EVENTS:  # or "in zips" for every event

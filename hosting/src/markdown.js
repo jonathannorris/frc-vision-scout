@@ -266,7 +266,7 @@ async function data(x) {
   const columns = (cols) => list(cols.map(([k, what]) => `\`${k}\`: ${t(what)}`));
   return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
     list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
-    "## Raw match data", "One ZIP per event, with two JSON files for each match. A script has to send a User-Agent of its own: Python's default one is refused.",
+    "## Raw match data", "One ZIP per event, with two JSON files for each match.",
     table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${PUBLIC_DATA}downloads/${z.file}?v=${z.version})`]; })),
     list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/meta.json`,
       `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/frames.json`,
@@ -280,7 +280,7 @@ async function data(x) {
     "## Season files", list([`Averages of every team, by event and over the season: ${PUBLIC_DATA}season.json`, `Every robot in every match: ${PUBLIC_DATA}season_matches.json`, `The list of matches: ${PUBLIC_DATA}index.json`]),
     "## Use the data", `You are welcome to use the data directly in your own app, API or anything else. These are the files behind this site, as JSON and ZIP, hosted by Cloudflare's CDN at ${PUBLIC_DATA}`,
     table(["File", "What it is", "Kept in the browser", "Kept at Cloudflare"], FILES.map(([path, what, open, ...kept]) => [`[${path}](${PUBLIC_DATA}${open})`, plain(what), ...kept])),
-    list(FILES_SAY.map((x) => plain(x).replace(", as in the script above,", ""))), "Event and match names are The Blue Alliance's keys. `index.json` lists all the ones we have.", table(["Name", "What it is"], KEYS.map(([k, what]) => [k, plain(what)])), "Caching:", list(CACHE_SAY.map(plain)), "```js\n" + example + "\n```",
+    list(FILES_SAY.map(plain)), "Event and match names are The Blue Alliance's keys. `index.json` lists all the ones we have.", table(["Name", "What it is"], KEYS.map(([k, what]) => [k, plain(what)])), "Caching:", list(CACHE_SAY.map(plain)), "```js\n" + example + "\n```",
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
     "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "In real matches some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
