@@ -68,7 +68,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | Page | Source | Who keeps it current |
 |---|---|---|
 | [Architecture](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW) | `docs/architecture/index.html` | the main session, after every run or decision |
-| [3D replay](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w) | `experiments/replay3d/docs/index.html` | whoever changes the replay; the main session publishes |
+| [3D replay](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w) | `docs/index.html` in [frc-match-3d-replay](https://github.com/jonathannorris/frc-match-3d-replay) | whoever changes the replay; the main session publishes |
 | [Tracker overlay videos](https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9) | `experiments/synthetic/overlay_page.html` (its table comes from `videos_html.py`) | the session that makes the videos |
 | [Simulated matches](https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM) | `experiments/synthetic/explainer.html` | the simulation session |
 

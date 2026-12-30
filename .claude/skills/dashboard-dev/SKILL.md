@@ -36,8 +36,9 @@ The match page is designed and checked at phone width before desktop.
 
 ## The 3D replay
 
-The replay is developed in `experiments/replay3d/`. The files in `dashboard/js/replay3d/` are byte-for-byte copies:
-never edit them; change `experiments/replay3d/js/` and copy:
+The replay has its own repository, [frc-match-3d-replay](https://github.com/jonathannorris/frc-match-3d-replay), cloned next to this
+project (`../frc-match-3d-replay`, or `FRC_REPLAY3D_DIR`). The files in `dashboard/js/replay3d/` are byte-for-byte copies:
+never edit them; change `js/` there, commit and push it, then copy (the commit is noted in `dashboard/replay3d_source.txt`):
 
 ```sh
 python3 dashboard/copy_replay3d.py --dry-run   # what would change
@@ -48,7 +49,7 @@ The copy refuses (copies nothing) if a source file is missing or a module import
 `server.py`'s `script-src` does not allow. Do not widen the policy to get past it: the only outside script is the
 pinned three.js 0.170.0 file on jsDelivr.
 
-To work on the replay alone, use the `replay3d` entry in `.claude/launch.json` (serves `experiments/replay3d/` on
+To work on the replay alone, use the `replay3d` entry in `.claude/launch.json` (serves `../frc-match-3d-replay` on
 port 8790). Its hostile host page, `/embed-test/`, has a self-test (`/embed-test/?run=selftest`, or its Self-test
 button); it should report 0 failed.
 

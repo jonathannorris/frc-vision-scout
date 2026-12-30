@@ -1,9 +1,11 @@
-"""Copy the 3D match replay's modules into the dashboard: experiments/replay3d/js/ -> dashboard/js/replay3d/.
+"""Copy the 3D match replay's modules into the dashboard: its own repository -> dashboard/js/replay3d/.
 
     python3 dashboard/copy_replay3d.py            # copy the thirteen files, print what changed
     python3 dashboard/copy_replay3d.py --dry-run  # print what would change, copy nothing
 
-The replay is developed in experiments/replay3d/ (another piece of work; this script never writes there). The match
+The replay is developed in github.com/jonathannorris/frc-match-3d-replay (this script never writes there). It is looked
+for next to this project's folder (../frc-match-3d-replay); FRC_REPLAY3D_DIR names another place. Its commit is noted in
+dashboard/replay3d_source.txt, with "+ changes" when its js/ folder held changes that were not committed. The match
 page imports dashboard/js/replay3d/replay.js only when the 3D field view is shown (js/field3d.js). The copies are
 byte-for-byte: never edit them by hand, re-run this script after the replay changes.
 
@@ -21,12 +23,15 @@ import argparse
 import hashlib
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent            # dashboard/
 ROOT = HERE.parent
-SRC = ROOT / "experiments" / "replay3d" / "js"
+REPO = Path(os.environ.get("FRC_REPLAY3D_DIR") or ROOT.parent / "frc-match-3d-replay")
+SRC = REPO / "js"
+NOTE = HERE / "replay3d_source.txt"
 DST = HERE / "js" / "replay3d"
 FILES = ["replay.js", "replay-css.js", "sitedata.js", "sim.js", "sim-worker.js", "physics.js", "field.js", "look.js",
          "robots.js", "teamlooks.js", "people.js", "controls.js", "three.js"]
@@ -62,6 +67,14 @@ def allowed(url: str, sources: list[str]) -> bool:
     return False
 
 
+def commit() -> str:
+    """The replay's commit, and whether its scripts differ from it."""
+    def git(*words: str) -> str:
+        return subprocess.run(["git", "-C", str(REPO), *words], capture_output=True, text=True).stdout.strip()
+
+    return (git("rev-parse", "HEAD") or "unknown") + (" + changes" if git("status", "--porcelain", "--", "js") else "")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="print what would change; copy nothing")
@@ -69,7 +82,8 @@ def main(argv=None) -> int:
 
     missing = [f for f in FILES if not (SRC / f).is_file()]
     if missing:
-        print(f"copy_replay3d: missing in {SRC}: {', '.join(missing)}. Nothing copied.", file=sys.stderr)
+        print(f"copy_replay3d: missing in {SRC}: {', '.join(missing)}. Nothing copied. "
+              "Clone github.com/jonathannorris/frc-match-3d-replay next to this project, or set FRC_REPLAY3D_DIR.", file=sys.stderr)
         return 1
     data = {f: (SRC / f).read_bytes() for f in FILES}
 
@@ -101,6 +115,10 @@ def main(argv=None) -> int:
             tmp = dst.with_name(f".{f}.tmp-{os.getpid()}")
             tmp.write_bytes(new)
             os.replace(tmp, dst)
+    now = commit()
+    if not a.dry_run:
+        NOTE.write_text(f"github.com/jonathannorris/frc-match-3d-replay {now}\n")
+    print(f"  replay version: {now}")
     extra = sorted(p.name for p in DST.iterdir() if p.is_file() and p.name not in FILES and not p.name.startswith(".")) \
         if DST.is_dir() else []
     if extra:

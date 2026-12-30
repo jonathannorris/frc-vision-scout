@@ -98,7 +98,7 @@ from other matches. The AprilTags and field lines place the camera, so a spot in
 air back to the robot that sent it, and the alliance's official count is then split between its three robots.
 
 - [Architecture](docs/architecture.md): every stage, its model or method, and how well it measures. There is an [illustrated version](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW) too.
-- [How the 3D replay is made](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w), [the tracking drawn on real match videos](https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9), and [the simulated matches](https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM).
+- [How the 3D replay is made](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w) ([its code](https://github.com/jonathannorris/frc-match-3d-replay) has its own repository), [the tracking drawn on real match videos](https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9), and [the simulated matches](https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM).
 - [Next season](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
 ## Run it yourself
