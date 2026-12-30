@@ -19,8 +19,8 @@ You need [uv](https://docs.astral.sh/uv/), Git, and Node for the website's tests
 
 | | Works without the models | How |
 |---|---|---|
-| The website on your computer | yes | the three commands below |
-| The website's tests | yes, a second | `node --test tests/dashboard/*.mjs tests/hosting/*.mjs` |
+| The website on your computer | yes | the commands below |
+| The website's tests | yes, a second | `git submodule update --init`, then `node --test tests/dashboard/*.mjs tests/hosting/*.mjs` |
 | The pipeline's tests | yes, about 12 minutes on a Mac mini (M4) | `uv sync`, then `uv run python -m pytest tests` |
 | Your own analysis of the data | yes | [frcscout.app/data](https://frcscout.app/data) |
 | Finding robots in a video, and every step after it | **no** | needs the trained models, a separate download: [docs/models.md](docs/models.md) |
@@ -29,6 +29,7 @@ You need [uv](https://docs.astral.sh/uv/), Git, and Node for the website's tests
 The website, with the real data of Einstein 2026 (16 matches, about 40 MB on disk):
 
 ```sh
+git submodule update --init         # the 3D replay, from its own repository
 python3 dashboard/get_data.py       # or another event: get_data.py 2026onham
 python3 dashboard/server.py
 ```

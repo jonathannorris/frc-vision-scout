@@ -85,3 +85,19 @@ def test_robots_and_sitemap_are_published():
     # the file is public: it must not give the unlisted page's address away
     for name in ("robots.txt", "sitemap.xml"):
         assert "/review" not in (ROOT / "dashboard" / name).read_text(encoding="utf-8")
+
+
+def test_the_replay_must_be_there_and_import_only_what_the_policy_allows(tmp_path):
+    with pytest.raises(SystemExit, match="git submodule update --init"):       # an empty submodule folder
+        build.replay_scripts(tmp_path, server.CSP)
+    (tmp_path / "replay.js").write_text('import "./three.js";')
+    (tmp_path / "three.js").write_text(f'export * from "{server.THREE_JS}";')
+    (tmp_path / "main.js").write_text("")
+    assert [f.name for f in build.replay_scripts(tmp_path, server.CSP)] == ["replay.js", "three.js"]
+    (tmp_path / "three.js").write_text('export * from "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.min.js";')
+    with pytest.raises(SystemExit, match="does not allow"):
+        build.replay_scripts(tmp_path, server.CSP)
+
+
+def test_the_replay_in_use_is_allowed():
+    assert len(build.replay_scripts(build.REPLAY, server.CSP)) >= 13

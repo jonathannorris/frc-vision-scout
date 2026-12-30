@@ -30,7 +30,7 @@ behind them.
 | [`src/frc_vision_scout/seasons/`](../src/frc_vision_scout/seasons/) | What belongs to one year's game: field, clock and layouts of 2024, 2025 and 2026, and 2026's scoring (`shots*` fuel flights, `view_*` scoring counter, `fuel*` fuel split, `results_screen`) ([docs/seasons.md](seasons.md)) |
 | [`dashboard/`](../dashboard/) | The static website (HTML, CSS, JavaScript, no build step) and a local server, `server.py` |
 | [`hosting/`](../hosting/) | Cloudflare Worker, site build, data sync with its privacy check, the script that brings an event in from the batch machine, and the one that counts the site for the docs |
-| [`experiments/replay3d/`](../experiments/replay3d/) | Only a pointer: the three.js 3D replay has [its own repository](https://github.com/jonathannorris/frc-match-3d-replay) and is copied into `dashboard/js/replay3d/` |
+| [`experiments/replay3d/`](../experiments/replay3d/) | Only a pointer: the three.js 3D replay has [its own repository](https://github.com/jonathannorris/frc-match-3d-replay), the git submodule `replay3d/` |
 | [`experiments/synthetic/`](../experiments/synthetic/) | Simulated matches with exact truth, and the overlay videos |
 | [`experiments/sim_truth_eval/`](../experiments/sim_truth_eval/) | Scores each stage against the simulated matches |
 | [`experiments/split_check/`](../experiments/split_check/) | Judges the fuel split between partners against official fuel counts, with the rating's noise taken out |

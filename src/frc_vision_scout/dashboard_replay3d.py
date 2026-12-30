@@ -4,8 +4,7 @@
     uv run python -m frc_vision_scout.dashboard_replay3d --check    # check and print; write nothing
     uv run python -m frc_vision_scout.dashboard_replay3d --no-index # write the file only (index.json keeps its old entry)
 
-The 3D replay (github.com/jonathannorris/frc-match-3d-replay, copied into dashboard/js/replay3d/ by
-dashboard/copy_replay3d.py) draws each robot as "tall" or "low" (fits under the trench). Which teams are low is inferred
+The 3D replay (github.com/jonathannorris/frc-match-3d-replay, the submodule replay3d/) draws each robot as "tall" or "low" (fits under the trench). Which teams are low is inferred
 over the whole season by robot_sizes.py, which reads data/dashboard read-only and writes data/analysis/team_types.json:
 
     python3 src/frc_vision_scout/robot_sizes.py               # rescan, 2 minutes for 4,375 matches

@@ -28,7 +28,7 @@ test("scripts: no shooting words in the texts they show", () => {
   assert.deepEqual(out, []);
 });
 test("3D replay: no shooting words and no balls in the texts it shows", () => {
-  const s = fs.readFileSync(new URL("js/replay3d/replay.js", dir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+  const s = fs.readFileSync(new URL("../../replay3d/js/replay.js", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
   // the text between tags, and every quoted or template text with a space or capitals in it, outside ${...}
   const said = [...s.matchAll(/>([^<>`]+)</g), ...s.replace(/\$\{[^{}]*\}/g, "#").matchAll(/"([^"\n]*)"|`([^`<\n]*)`/g)].map((m) => m[1] ?? m[2]);
   const shown = said.filter((t) => /[A-Za-z]\S* \S|^[A-Z ]{4,}$/.test(t) && !/[;=]|&&/.test(t) && !/^(replay3d:|\[perf\]|work )/.test(t));   // not what goes to the console

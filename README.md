@@ -106,6 +106,7 @@ air back to the robot that sent it, and the alliance's official count is then sp
 **The website, with real data.** No models, videos or keys needed:
 
 ```sh
+git submodule update --init         # the 3D replay, from its own repository
 python3 dashboard/get_data.py       # one event, about 40 MB
 python3 dashboard/server.py         # then open http://127.0.0.1:8765/app
 ```

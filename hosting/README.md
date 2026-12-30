@@ -82,7 +82,7 @@ wrangler deploy
 ```
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
-(`app.html`, `style.css`), `robots.txt` and `sitemap.xml`, every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
+(`app.html`, `style.css`), `robots.txt` and `sitemap.xml`, every script under `js/`, the 3D replay as `js/replay3d/` (from the git submodule `replay3d/`; `hosting/clean_copy.sh` makes a copy of a commit with it, which `git archive` does not) and the landing
 page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) and the Teams page's icons
 (`img/teams/avatars.png` and `avatars.json`, only those two and only together) into `public/`, and writes `public/_redirects`
 (the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`,

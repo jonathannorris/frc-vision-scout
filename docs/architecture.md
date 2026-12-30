@@ -357,8 +357,8 @@ flowchart TD
 ## The 3D replay
 
 The match page's 3D field ([explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w)) is developed in
-[its own repository](https://github.com/jonathannorris/frc-match-3d-replay) and copied unchanged into `dashboard/js/replay3d/` by
-`python3 dashboard/copy_replay3d.py`. It takes no new measurements: it is built in the browser from the same
+[its own repository](https://github.com/jonathannorris/frc-match-3d-replay) which is the git submodule `replay3d/` here;
+the site serves its scripts as `/js/replay3d/`. It takes no new measurements: it is built in the browser from the same
 `frames.json` and `meta.json` the page already loads (converted by `sitedata.js`), plus one season file of robot
 types (`team_types.json`, tall or low, inferred from trench passes; all 3,263 teams on 29 Dec 2026). 67 teams
 are drawn from a description of their robot. Since 22 Dec 2026 others get one of six generic robots, by a kind of scoring

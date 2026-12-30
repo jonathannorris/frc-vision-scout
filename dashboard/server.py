@@ -5,6 +5,7 @@
 
 Standard library only (any Python >= 3.9). Binds to 127.0.0.1 only.
   /                 dashboard/index.html (and the other files in dashboard/)
+  /js/replay3d/<f>  replay3d/js/<f>            (the 3D replay, a git submodule: git submodule update --init)
   /data/<path>      data/dashboard/<path>      (written by: uv run python -m frc_vision_scout.dashboard_export)
   /video/<file>     data/videos/<file>         (served in place, never copied; Range requests -> 206)
 Every response is "Cache-Control: no-cache", so a re-export shows up on reload. A Content-Security-Policy
@@ -26,6 +27,8 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "dashboard"
+REPLAY_DIR = ROOT / "replay3d" / "js"      # the submodule frc-match-3d-replay, served as /js/replay3d/ (hosting/build.py does the same)
+REPLAY_URL = "js/replay3d/"
 DATA_DIR = (ROOT / "data" / "dashboard")
 VIDEO_DIR = (ROOT / "data" / "videos")
 CHUNK = 256 * 1024
@@ -40,8 +43,8 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 YT_SCRIPTS = "https://www.youtube.com/iframe_api https://www.youtube.com/s/player/"
 YT_FRAME = "https://www.youtube.com"
 # The match page's 3D field view (js/field3d.js -> js/replay3d/three.js): this one pinned three.js file, imported as
-# a module only when the 3D view is shown. The exact file, not the host (dashboard/copy_replay3d.py checks that the
-# copied modules import nothing else from outside).
+# a module only when the 3D view is shown. The exact file, not the host (hosting/build.py checks that the
+# replay imports nothing else from outside).
 THREE_JS = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
 CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
        f"script-src 'self' {YT_SCRIPTS} {THREE_JS}; frame-src {YT_FRAME}; connect-src 'self'; font-src 'self'; "
@@ -92,6 +95,8 @@ class Handler(BaseHTTPRequestHandler):
         rel = path.lstrip("/")
         if rel.lower().endswith(".py") or any(part.startswith(".") for part in rel.split("/")):
             return None
+        if rel.startswith(REPLAY_URL):
+            return resolve(REPLAY_DIR, rel[len(REPLAY_URL):])
         return resolve(APP_DIR, rel)
 
     def do_HEAD(self):
@@ -188,6 +193,8 @@ def main(argv=None) -> int:
     if not (DATA_DIR / "index.json").exists():
         print(f"note: {DATA_DIR / 'index.json'} missing; run: uv run python -m frc_vision_scout.dashboard_export",
               flush=True)
+    if not (REPLAY_DIR / "replay.js").exists():
+        print("note: the 3D replay is missing, matches show the 2D map; run: git submodule update --init", flush=True)
     httpd = Server(("127.0.0.1", a.port), Handler)
     print(f"FRC match dashboard on http://127.0.0.1:{a.port}/  (Ctrl+C to stop)", flush=True)
     try:

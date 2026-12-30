@@ -2,8 +2,8 @@
 // switched by the "Field: 3D | 2D" buttons. The choice is kept in this browser (localStorage "frcdash.fieldView",
 // every access guarded; without storage the page starts in 3D each time).
 //
-// The 3D replay is the component in js/replay3d/ (copied unchanged from experiments/replay3d/js/ by
-// dashboard/copy_replay3d.py; never edit the copies). It is imported only when the 3D view is shown, so the 2D view
+// The 3D replay is the component served as js/replay3d/ (its own repository, the git submodule replay3d/ at the top of
+// this project). It is imported only when the 3D view is shown, so the 2D view
 // never loads it or its three.js file from cdn.jsdelivr.net. It is mounted with the match's frames.json and meta.json
 // already loaded by the page (js/data.js framesFor; the replay copies what it needs and changes nothing),
 // data/field.json and data/replay3d/team_types.json?v=<version from index.json "team_types">.
