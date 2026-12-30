@@ -2,7 +2,8 @@
 
 Only the files named here are published: the landing page (index.html, landing.css), the app (app.html, style.css),
 robots.txt and sitemap.xml (the list of public pages, written by landing_bake.py),
-the scripts, js/*.js and the folders under js/ (js/replay3d/*.js, the 3D field view), and the landing page's
+the scripts, js/*.js and the folders under js/, the 3D field view as js/replay3d/*.js (from the git submodule replay3d/,
+see replay_scripts()), and the landing page's
 files under img/landing/ (.json, .svg, .jpg, .mp4 only): its short broadcast clip, the clip's data and pictures, the
 team list. That clip is the only video published. Also the Teams page's two icon files, by name (TEAM_ICONS). Not
 server.py, landing_bake.py, landing_clip.py or any other Python file, not README.md, no match data (that lives in R2).
@@ -20,6 +21,7 @@ header: search engines may list the other pages (the owner's decision, 27 Dec 20
 """
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -27,6 +29,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "dashboard"
 OUT = HERE / "public"
+REPLAY = HERE.parent / "replay3d" / "js"    # the 3D replay: the submodule frc-match-3d-replay
+# import / export ... from "<url>" and import("<url>") with an outside address
+URL_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)["'](https?://[^"']+)["']""")
 TOP_FILES = ["index.html", "landing.css", "app.html", "style.css", "robots.txt", "sitemap.xml"]
 # the landing page's own files: its short broadcast clip (the only video published), the clip's data and pictures, the
 # team list and the mark
@@ -59,6 +64,20 @@ def team_icons(app: Path) -> list[Path]:
     found = [app / n for n in TEAM_ICONS if (app / n).is_file() and not (app / n).is_symlink()]
     if found and len(found) != len(TEAM_ICONS):
         raise SystemExit(f"build: only {found[0].name} of {', '.join(TEAM_ICONS)} is there; both or neither")
+    return found
+
+
+def replay_scripts(folder: Path, csp: str) -> list[Path]:
+    """The 3D replay's scripts, all but main.js (its stand-alone page's). Stops when they are not there (an empty submodule
+    folder would publish a site without its 3D view) or when one imports an outside file the policy does not allow."""
+    found = sorted(f for f in folder.glob("*.js") if f.is_file() and not f.is_symlink() and f.name != "main.js")
+    if "replay.js" not in {f.name for f in found}:
+        raise SystemExit(f"build: the 3D replay is not in {folder}; run: git submodule update --init")
+    allowed = next(part.split()[1:] for part in csp.split(";") if part.split()[:1] == ["script-src"])
+    for f in found:
+        for url in URL_IMPORT.findall(f.read_text(encoding="utf-8")):
+            if url not in allowed and not any(s.endswith("/") and url.startswith(s) for s in allowed):
+                raise SystemExit(f"build: {f.name} imports {url}, which script-src in dashboard/server.py does not allow")
     return found
 
 
@@ -99,7 +118,7 @@ def headers(csp: str) -> str:
 def main() -> int:
     sys.path.insert(0, str(APP))
     sys.dont_write_bytecode = True
-    from server import APP_PAGES, CSP, EXACT_PAGES  # dashboard/server.py: only defines things on import
+    from server import APP_PAGES, CSP, EXACT_PAGES, REPLAY_URL  # dashboard/server.py: only defines things on import
 
     # every script under js/, sub-folders included; nothing whose name or folder starts with "." or "_"
     scripts = sorted(f for f in (APP / "js").rglob("*.js")
@@ -124,6 +143,7 @@ def main() -> int:
             print(f"build: {REVIEW_SRC / 'index.html'} missing", file=sys.stderr)
             return 1
 
+    replay = replay_scripts(REPLAY, CSP)
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "js").mkdir(parents=True)
@@ -131,6 +151,9 @@ def main() -> int:
         dst = OUT / f.relative_to(APP)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, dst)
+    (OUT / REPLAY_URL).mkdir(parents=True)
+    for f in replay:
+        shutil.copyfile(f, OUT / REPLAY_URL / f.name)
     (OUT / "review").mkdir()
     for f in review:
         shutil.copyfile(f, OUT / "review" / f.name)
@@ -139,9 +162,9 @@ def main() -> int:
 
     (OUT / "_redirects").write_text(redirects(APP_PAGES, EXACT_PAGES), encoding="utf-8")
     (OUT / "_headers").write_text(headers(CSP) + vary(APP_PAGES, EXACT_PAGES), encoding="utf-8")
-    total = sum(f.stat().st_size for f in files + review)
+    total = sum(f.stat().st_size for f in files + replay + review)
     page = f"review page {len(review)} files" if review else "review placeholder"
-    print(f"build: {len(files)} files + {page}, {total / 1024:.0f} KB -> {OUT}")
+    print(f"build: {len(files) + len(replay)} files + {page}, {total / 1024:.0f} KB -> {OUT}")
     return 0
 
 

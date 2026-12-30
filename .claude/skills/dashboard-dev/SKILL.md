@@ -7,7 +7,7 @@ description: Work on the FRC scouting website in dashboard/ (pages, styles, the 
 
 Reference: `dashboard/README.md` (pages, routes, data files, the 3D/2D switch, keys, phone layout) and
 `docs/architecture.md` ("The website", "The 3D replay"). Commands were checked against `dashboard/server.py`,
-`dashboard/copy_replay3d.py` and `.claude/launch.json`.
+`hosting/build.py` and `.claude/launch.json`.
 
 ## Start the local server
 
@@ -36,19 +36,22 @@ The match page is designed and checked at phone width before desktop.
 
 ## The 3D replay
 
-The replay is developed in `experiments/replay3d/`. The files in `dashboard/js/replay3d/` are byte-for-byte copies:
-never edit them; change `experiments/replay3d/js/` and copy:
+The replay has its own repository, [frc-match-3d-replay](https://github.com/jonathannorris/frc-match-3d-replay), which is the git submodule `replay3d/`
+here. The site serves its `js/` folder as `/js/replay3d/` (`server.py` and `hosting/build.py`). To change it:
 
 ```sh
-python3 dashboard/copy_replay3d.py --dry-run   # what would change
-python3 dashboard/copy_replay3d.py             # copy the thirteen modules into dashboard/js/replay3d/
+git submodule update --init                     # once per clone and per worktree; again after a pull that moved it
+cd replay3d && git switch main && git pull      # an update leaves it on no branch
+# change js/, then: node --test tests/ ; commit and push HERE first
+cd .. && git add replay3d                       # this project now names the new version: commit and push it too
 ```
 
-The copy refuses (copies nothing) if a source file is missing or a module imports an outside address that
+Push the replay before this project, or others cannot fetch the version named (`git config push.recurseSubmodules check`
+makes git refuse). `hosting/build.py` stops when the submodule is empty, or when a script imports an outside address that
 `server.py`'s `script-src` does not allow. Do not widen the policy to get past it: the only outside script is the
-pinned three.js 0.170.0 file on jsDelivr.
+pinned three.js 0.170.0 file on jsDelivr. `git worktree remove` needs `--force` once the submodule is filled in.
 
-To work on the replay alone, use the `replay3d` entry in `.claude/launch.json` (serves `experiments/replay3d/` on
+To work on the replay alone, use the `replay3d` entry in `.claude/launch.json` (serves `replay3d/` on
 port 8790). Its hostile host page, `/embed-test/`, has a self-test (`/embed-test/?run=selftest`, or its Self-test
 button); it should report 0 failed.
 

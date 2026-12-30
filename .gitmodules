@@ -1,0 +1,4 @@
+[submodule "replay3d"]
+	path = replay3d
+	url = https://github.com/jonathannorris/frc-match-3d-replay.git
+	branch = main

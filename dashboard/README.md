@@ -255,9 +255,9 @@ goes through `context2d()` in `js/draw.js`, which keeps it in ordinary memory; n
 match, or stay away, the 2D map takes over with a note, and pressing 3D tries again. The homepage goes back to its video alone.
 
 
-- The replay is the component developed in `experiments/replay3d/` (not part of the dashboard; see its
-  `docs/index.html`). Its thirteen modules are copied unchanged into `dashboard/js/replay3d/` by
-  `python3 dashboard/copy_replay3d.py` (below). The page imports `js/replay3d/replay.js` with a dynamic `import()` only
+- The replay is a component with its own repository, [frc-match-3d-replay](https://github.com/jonathannorris/frc-match-3d-replay)
+  (see its `docs/index.html`). It is the git submodule `replay3d/`; its scripts
+  are served as `/js/replay3d/` (below). The page imports `js/replay3d/replay.js` with a dynamic `import()` only
   when the 3D field is shown, so the 2D view never loads it or three.js.
 - Data: the match's `frames.json` and `meta.json` the page has already loaded (passed as objects; the replay copies
   what it needs and changes nothing; `js/data.js` keeps only the last loaded `frames.json`, for any other match the
@@ -294,7 +294,7 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
   replay's own score bar (full screen) has the alliances in the video's order. At 26 of 45 events the video has red on the right.
   `redOnRight` in `sitedata.js` reads it from the tracks (x along the field against u in the picture), with too few points
   from `meta.broadcast.bar_swap`, else red on the left. Top-down, the tall Overview, the views behind the walls and the page's
-  2D map and score strip do not turn. Tests: `tests/dashboard/replay_side.test.mjs`, and `?run=side` on the replay's test page.
+  2D map and score strip do not turn. Tests: `tests/side.test.mjs` and `?run=side` on the test page, both in the replay's repository.
 - Kept from the replay: drag to turn (on a touch screen embedded in the page, sideways; a vertical one-finger swipe
   scrolls the page; one-finger orbit in full screen), pinch or ctrl + scroll to zoom, the camera menu, team chips (full screen only; select, follow),
   labels, its **About** panel (what is measured, inferred and simulated; the balls are simulated and the software does
@@ -316,27 +316,20 @@ match, or stay away, the 2D map takes over with a note, and pressing 3D tries ag
   again. The replay is destroyed when the visitor switches to 2D, opens another match or leaves Playback (another tab
   or page); a mount still loading is aborted.
 
-Copy step (re-run after the replay changes; never edit the copies by hand):
-
-```sh
-python3 dashboard/copy_replay3d.py --dry-run   # what would change
-python3 dashboard/copy_replay3d.py             # copy replay.js, replay-css.js, sitedata.js, sim.js, sim-worker.js, physics.js,
-                                               # field.js, look.js, people.js, robots.js, teamlooks.js, controls.js, three.js -> dashboard/js/replay3d/
-```
-
-It refuses (copies nothing) when a source file is missing or when a copied module imports an outside address that
-`server.py`'s script-src does not allow, prints new / changed / unchanged per file, writes each through a temporary
-file and leaves other files in the folder alone.
+The replay is the git submodule `replay3d/` at the top of this project. `git submodule update --init` fetches the version this
+project names (without it matches show the 2D map). `server.py` and `hosting/build.py` serve its `js/` folder as `/js/replay3d/`, all but
+`main.js`, which belongs to its stand-alone page. To use a newer version, move the submodule to it and commit that here. The build stops when the
+folder is empty or when a script imports an outside address that `server.py`'s script-src does not allow.
 
 Season robot types (a designed export, never by hand):
 
 ```sh
-python3 experiments/replay3d/build_data.py --team-types                  # rescan all matches (2 min for 12,524)
+python3 src/frc_vision_scout/robot_sizes.py                              # rescan all matches (2 min for 12,524)
 uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
-`src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
+`src/frc_vision_scout/dashboard_replay3d.py` checks `data/analysis/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
 `generated_at`, and writes `data/dashboard/replay3d/team_types.json` (231 kB, 3,263 teams on 29 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
@@ -346,7 +339,7 @@ Security policy: `server.py` allows exactly one more script, `https://cdn.jsdeli
 (the file, not the host); everything else is as before (style-src keeps `'unsafe-inline'`, which the replay's
 shadow-root stylesheet needs). Restart the server after changing it.
 
-Hosted copy: published. `hosting/build.py` copies `js/` with its sub-folders (including `js/replay3d/`) and takes the
+Hosted copy: published. `hosting/build.py` copies `js/` with its sub-folders and the replay (as `js/replay3d/`), and takes the
 policy from `server.py`; `replay3d/team_types.json` is uploaded by `hosting/sync.py` like any other `*.json`.
 
 ## Video: picked automatically
@@ -386,6 +379,7 @@ Links can point at a moment: `/match/qm31/play/2034` and `/match/qm31/auto/400` 
 
 ```sh
 uv run python -m frc_vision_scout.dashboard_export   # (re-)export every match in data/out -> data/dashboard
+git submodule update --init                      # once: the 3D replay
 python3 dashboard/server.py                      # then open http://127.0.0.1:8765/ (landing page) or /app.html (the app)
 ```
 
@@ -959,8 +953,8 @@ dashboard/js/queuepage.js             the Queue page (/queue)
 dashboard/js/soonpage.js              the page of an event that is not processed yet
 dashboard/js/training.js              Training data: robot photos (/training), review marks kept in the browser
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
-dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
-dashboard/copy_replay3d.py            copies the replay's thirteen modules into dashboard/js/replay3d/
+replay3d/                             the 3D replay (git submodule frc-match-3d-replay), served as /js/replay3d/
+src/frc_vision_scout/robot_sizes.py        which robots fit under the trench, over all matches -> data/analysis/team_types.json
 src/frc_vision_scout/dashboard_replay3d.py season robot types -> data/dashboard/replay3d/team_types.json (3D view)
 src/frc_vision_scout/dashboard_library.py  robot photo library -> data/dashboard/library/ (JSON + JPEG)
 src/frc_vision_scout/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,

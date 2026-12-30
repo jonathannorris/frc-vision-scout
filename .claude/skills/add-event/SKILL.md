@@ -99,7 +99,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    event, once its folders are in `data/dashboard`:
 
    ```sh
-   python3 experiments/replay3d/build_data.py --team-types         # all matches, 2 minutes for 4,375
+   python3 src/frc_vision_scout/robot_sizes.py                    # all matches, 2 minutes for 4,375
    .venv/bin/python -m frc_vision_scout.dashboard_replay3d         # writes replay3d/team_types.json, rebuilds the index
    ```
 

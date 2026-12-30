@@ -21,7 +21,7 @@
         "--bind",
         "127.0.0.1",
         "--directory",
-        "experiments/replay3d"
+        "replay3d"
       ],
       "port": 8790
     }

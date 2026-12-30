@@ -69,7 +69,8 @@ Line counts are those of 24 Dec 2026; the column "tied by" names the constants t
 | Site data | `dashboard_export`, `dashboard_season`, `dashboard_extras`, `render` | half | tracks, names and distances are generic; periods, fuel, lanes past the hub and `field.json` are not |
 | Blue Alliance, ratings | `tba`, `statbotics`, `epa` (`PARTS`, `slim_side`) | yes | `hubScore` in the score breakdown |
 | Queue, batch | `batch`, `batch_matcher`, `season_queue`, `season_page`, `one_pass`, `kept_crops` | yes | the list of stages after the tracker |
-| Website | `dashboard/`, `experiments/replay3d` | half | field drawing, 3D field, fuel charts, the words |
+| Robot sizes for the 3D replay | `robot_sizes` | no | low or tall is read from drives under 2026's trench |
+| Website | `dashboard/`, [frc-match-3d-replay](https://github.com/jonathannorris/frc-match-3d-replay) | half | field drawing, 3D field, fuel charts, the words |
 
 ## The order of the move
 
