@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload one file, the processing queue, as the object the Worker serves at /data/queue.json. Made to run every hour.
+"""Upload one file, the processing queue, to the public bucket: https://data.frcscout.app/queue.json, and /data/queue.json through the Worker. Made to run every hour.
 
     python3 hosting/put_queue.py path/to/queue.json      # or FVS_QUEUE_FILE=path python3 hosting/put_queue.py
     python3 hosting/put_queue.py path/to/queue.json --dry-run
@@ -93,7 +93,7 @@ def check(data: bytes) -> dict:
 def put(data: bytes, dry: bool = False) -> str:
     """the line to print; Refused when the file must not go up"""
     d = check(data)
-    bucket = sync.bucket_name()
+    bucket = sync.public_bucket()
     online = sync.r2_get(bucket, KEY)
     said = f"{len(d['queue'])} events in the queue, {len(data):,} bytes, updated {d['updated']}"
     if online == data:
@@ -110,7 +110,7 @@ def put(data: bytes, dry: bool = False) -> str:
     if dry:
         return f"{KEY}: would be uploaded ({said})"
     sync.r2_put(bucket, KEY, data)
-    return f"{KEY}: uploaded ({said})"
+    return f"{KEY}: uploaded ({said})" + ("" if sync.purge([KEY]) else "; Cloudflare's old copy was not cleared and stays up to an hour")
 
 
 def main(argv=None) -> int:

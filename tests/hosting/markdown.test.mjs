@@ -17,6 +17,7 @@ const HTML_HEADERS = { "Content-Type": "text/html; charset=utf-8", Vary: "Accept
 globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
 function site(read) {
   const asked = [], env = {
+    PUBLIC: { get: async () => null },
     DATA: { get: async (k) => { asked.push(k); const b = read(k); return b && { body: new Response(b).body, size: b.length, httpEtag: '"x"', uploaded: new Date(0), httpMetadata: { contentType: "application/json" } }; } },
     ASSETS: { fetch: async (r) => { const p = new URL(r.url).pathname; return p.startsWith("/img/") ? new Response(fs.readFileSync(new URL(`dashboard${p}`, root))) : new Response(r.method === "HEAD" ? null : `<html>${p}`, { headers: HTML_HEADERS }); } },
   };

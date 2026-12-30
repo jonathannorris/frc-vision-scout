@@ -258,19 +258,19 @@ def test_nothing_of_the_downloaders_is_ever_deleted(site, monkeypatch, capsys):
     """--prune deletes what the manifest knows and data/dashboard lacks: never under any season's frc-<year>/, even if it were in there"""
     data, bucket, order = site
     assert sync.main([]) == 0
-    manifest = json.loads(bucket[sync.MANIFEST_KEY])
+    manifest = json.loads(bucket[sync.PUBLIC_MANIFEST_KEY])
     theirs = [f"frc-{year}/{name}" for year in (2024, 2025, 2026, 2027) for name in ("season/jobs.json", f"{year}aa/x.mp4")]
     for key in (*theirs, "2026zz_qm1/meta.json"):
         manifest["files"][key] = {"sha256": "0", "bytes": 1 if key[0] == "2" else 50_000_000_000}
         bucket[key] = b"{}"
-    bucket[sync.MANIFEST_KEY] = json.dumps(manifest).encode()
+    bucket[sync.PUBLIC_MANIFEST_KEY] = bucket[sync.MANIFEST_KEY] = json.dumps(manifest).encode()
     calls = []
     monkeypatch.setattr(sync, "wrangler", lambda *a, **k: calls.append(a) or sync.subprocess.CompletedProcess(a, 0, b"", b""))
     capsys.readouterr()
     assert sync.main(["--prune", "--yes"]) == 0
     out = capsys.readouterr().out
     assert "will take 0.00 GB" in out and "1 no longer in data/dashboard" in out   # theirs are in neither figure
-    assert [a[3] for a in calls if a[2] == "delete"] == [f"{sync.bucket_name()}/2026zz_qm1/meta.json"]
+    assert [a[3] for a in calls if a[2] == "delete"] == [f"{sync.public_bucket()}/2026zz_qm1/meta.json"]
 
 
 @pytest.mark.parametrize("year", [2024, 2025, 2026, 2027])
@@ -391,7 +391,8 @@ def test_the_index_goes_up_only_after_the_others_are_the_same_on_the_site(site, 
     asked = []
 
     def live(url):
-        key = url.split("/data/", 1)[1].split("?")[0]
+        assert url.startswith(sync.PUBLIC_ORIGIN + "/")
+        key = url[len(sync.PUBLIC_ORIGIN) + 1:].split("?")[0]
         asked.append((key, "index.json" in bucket))
         return (b"old" if key == wrong else bucket[key]), "test"
     monkeypatch.setattr(sync, "site_origin", lambda: "https://site.test")
@@ -442,10 +443,10 @@ def test_the_queue_file_is_left_to_put_queue(site, capsys):
     (data / "queue.json").write_text('{"old": true}')
     bucket["queue.json"] = b"{}"
     assert sync.main([]) == 0
-    manifest = json.loads(bucket[sync.MANIFEST_KEY])
+    manifest = json.loads(bucket[sync.PUBLIC_MANIFEST_KEY])
     assert "queue.json" not in order and "queue.json" not in manifest["files"]
     manifest["files"]["queue.json"] = {"sha256": "0", "bytes": 1}   # even if it were recorded
-    bucket[sync.MANIFEST_KEY] = json.dumps(manifest).encode()
+    bucket[sync.PUBLIC_MANIFEST_KEY] = json.dumps(manifest).encode()
     capsys.readouterr()
     assert sync.main(["--prune", "--yes"]) == 0
     assert "no longer in data/dashboard" not in capsys.readouterr().out and bucket["queue.json"] == b"{}"
@@ -455,3 +456,86 @@ def test_the_worker_serves_the_same_names():
     js = (ROOT / "hosting" / "src" / "worker.js").read_text()
     line = next(ln for ln in js.splitlines() if ln.startswith("const KEY_RE = /"))
     assert line[len("const KEY_RE = /"):-2].replace("\\/", "/") == sync.KEY_RE.pattern
+
+
+# ---- two buckets, and Cloudflare's copies
+@pytest.mark.parametrize("key", ["library/index.json", "library/2026aa/1/x.jpg", "statbotics/2026aa.json", "_sync/manifest.json",
+                                 "_history/index.x.json", "frc-2026/2026aa/x.mp4"])
+def test_private_files_never_go_to_the_public_bucket(monkeypatch, key):
+    monkeypatch.setattr(sync, "wrangler", lambda *a, **k: pytest.fail("reached the bucket"))
+    assert sync.bucket_of(key) == sync.bucket_name() != sync.public_bucket()
+    for call in (lambda: sync.r2_put(sync.public_bucket(), key, b"{}"), lambda: sync.r2_put_many(sync.public_bucket(), [key], lambda k: b"{}")):
+        with pytest.raises(SystemExit):
+            call()
+
+
+def test_each_file_goes_to_its_bucket_and_the_old_record_keeps_its_lines(site, monkeypatch):
+    data, bucket, order = site
+    (data / "statbotics").mkdir()
+    (data / "statbotics" / "2026aa.json").write_text("{}")
+    bucket[sync.MANIFEST_KEY] = json.dumps({"files": {"2026zz_qm1/meta.json": {"sha256": "0", "bytes": 1}}}).encode()
+    where, put, many = {}, sync.r2_put, sync.r2_put_many
+    monkeypatch.setattr(sync, "r2_put", lambda b, k, v: (where.__setitem__(k, b), put(b, k, v)))
+    monkeypatch.setattr(sync, "r2_put_many", lambda b, ks, read: (where.update(dict.fromkeys(ks, b)), many(b, ks, read)))
+    assert sync.main([]) == 0
+    private = {k for k, b in where.items() if b == sync.bucket_name()}
+    assert private == {"statbotics/2026aa.json", sync.MANIFEST_KEY, sync.PUBLIC_MANIFEST_KEY}
+    assert set(json.loads(bucket[sync.MANIFEST_KEY])["files"]) == {"2026zz_qm1/meta.json", "statbotics/2026aa.json"}
+    assert "statbotics/2026aa.json" not in json.loads(bucket[sync.PUBLIC_MANIFEST_KEY])["files"]
+    order.clear()
+    assert sync.main([]) == 0 and order == []
+
+
+def test_lifetimes_are_short_until_the_cache_can_be_cleared(tmp_path, monkeypatch):
+    b = sync.public_bucket()
+    monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "token")
+    assert sync.cache_control(b, "index.json") == "public, max-age=60, s-maxage=60"
+    assert sync.cache_control(b, "queue.json") == sync.cache_control(b, "2026aa_qm1/meta.json") == "public, max-age=300, s-maxage=300"
+    assert sync.cache_control(b, "field.json") == "public, max-age=86400, s-maxage=300"
+    assert sync.cache_control(sync.bucket_name(), "library/index.json") is None
+    (tmp_path / "token").write_text("t")
+    assert sync.cache_control(b, "index.json") == "public, max-age=60, s-maxage=3600"
+
+
+def test_old_copies_are_cleared_before_the_index_and_the_index_last(site, monkeypatch):
+    data, bucket, order = site
+    cleared = []
+    monkeypatch.setattr(sync, "purge", lambda keys: not cleared.append((list(keys), "index.json" in bucket)))
+    assert sync.main([]) == 0
+    assert [up for _, up in cleared] == [False, True] and cleared[1][0] == ["index.json"]
+    assert "2026aa_qm1/meta.json" in cleared[0][0] and "index.json" not in cleared[0][0]
+    assert json.loads(bucket[sync.PUBLIC_MANIFEST_KEY])["unpurged"] == []
+
+
+def test_a_failed_purge_stops_before_the_index_and_is_done_by_the_next_run(site, monkeypatch):
+    data, bucket, order = site
+    monkeypatch.setattr(sync, "purge", lambda keys: False)
+    with pytest.raises(SystemExit):
+        sync.main([])
+    assert "index.json" not in bucket
+    cleared = []
+    monkeypatch.setattr(sync, "purge", lambda keys: not cleared.extend(keys))
+    assert sync.main([]) == 0
+    assert {"2026aa_qm1/meta.json", "downloads/2026aa.zip", "index.json"} <= set(cleared)
+
+
+def test_a_purge_names_the_pages_copy_too_and_never_prints_the_token(tmp_path, monkeypatch, capsys):
+    (tmp_path / "token").write_text("SECRETTOKEN\n")
+    monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "token")
+    monkeypatch.setattr(sync.time, "sleep", lambda s: None)
+    sent = []
+
+    def opened(req, timeout):
+        sent.append(json.loads(req.data)["files"])
+        return io.BytesIO(b'{"success": true}')
+    monkeypatch.setattr(sync.urllib.request, "urlopen", opened)
+    assert sync.purge([f"2026aa_qm{n}/meta.json" for n in range(60)])
+    assert [len(x) for x in sent] == [100, 20]
+    assert sent[0][:2] == ["https://data.frcscout.app/2026aa_qm0/meta.json",
+                           {"url": "https://data.frcscout.app/2026aa_qm0/meta.json", "headers": {"Origin": "https://frcscout.app"}}]
+
+    def refused(req, timeout):
+        raise sync.urllib.error.HTTPError(req.full_url, 403, "no", {}, None)
+    monkeypatch.setattr(sync.urllib.request, "urlopen", refused)
+    assert not sync.purge(["index.json"])
+    assert "SECRETTOKEN" not in capsys.readouterr().out

@@ -36,8 +36,14 @@
     "not_found_handling": "none"
   },
 
-  // The match data. The bucket is private: no r2.dev address, no custom domain; this binding is the only reader.
-  "r2_buckets": [{ "binding": "DATA", "bucket_name": "frc-match-tracker-data" }],
+  // DATA is private: no r2.dev address, no custom domain; this binding is the only reader. It holds the robot photos, and
+  // things that are not the site's. Never make it public.
+  // PUBLIC holds the match data, readable by anyone at https://data.frcscout.app/<key>; the Worker answers /data/* from it.
+  // Keep DATA first and "binding" before "bucket_name": sync.py reads both names here.
+  "r2_buckets": [
+    { "binding": "DATA", "bucket_name": "frc-match-tracker-data" },
+    { "binding": "PUBLIC", "bucket_name": "frc-public-data" }
+  ],
 
   // Comments and verdicts from the unlisted review page (/review/): src/review_api.js, schema in ./migrations.
   // The API's key is the Worker secret REVIEW_KEY (wrangler secret put); a copy is in ../.review_key (git-ignored).
