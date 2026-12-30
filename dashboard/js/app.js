@@ -13,7 +13,7 @@
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
-import { SLOTS, slotOrder, loadIndex, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { SLOTS, slotOrder, loadIndex, loadLists, matchCount, teamEventKeys, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
@@ -60,8 +60,8 @@ class App {
         "uv run python -m frc_vision_scout.dashboard_export");
     }
     setStyle(this.field);
-    if (!this.index.matches.length) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
-    this.matchById = new Map(this.index.matches.map((m) => [m.id, m]));
+    if (!matchCount(this.index)) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
+    this.matchById = this.index.byId; // of the events loaded so far (data.js loadLists)
     await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
 
     $("view-robots").addEventListener("click", (e) => {
@@ -108,8 +108,10 @@ class App {
     $("error").classList.add("hidden");
     try {
       // a match or event page needs one event's TBA file; every other page reads across events (missing files are tolerated)
-      const mEv = page === "match" ? (this.matchById.get(arg) || {}).event_key : null;
-      await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : []);
+      const mEv = page === "match" ? String(arg || "").split("_")[0] : null;
+      // and its matches: only the Data page needs all of them at once; Compare asks for its teams' events itself
+      const lists = page === "match" ? [mEv] : page === "event" ? [arg] : page === "team" ? teamEventKeys(this.index, arg) : page === "data" ? null : [];
+      await Promise.all([loadLists(this.index, lists), loadTba(this.index, page === "match" ? [mEv] : page === "event" ? [arg] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : [])]);
       if (turn !== this.turn) return;
       if (page === "events") await this.page("events", "", () => this.showEventsHome());
       else if ((page === "event" || page === "match") && !arg) this.showMissing("page", "");

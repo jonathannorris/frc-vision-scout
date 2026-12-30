@@ -1,7 +1,7 @@
 // The Compare page: /compare/610/1114, the red side / the blue side, up to three teams each split by commas; the second part may be
 // left out, and "-" is an empty red side. Every number is the team page's own (season.json, teampage.js, eventcharts.js, teamsummary.js):
 // nothing is worked out a second time here, only drawn side by side on one scale.
-import { esc, toFt } from "./data.js";
+import { esc, toFt, loadLists, teamEventKeys } from "./data.js";
 import { nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, plural } from "./home.js";
 import { niceMax } from "./eventcharts.js";
@@ -99,7 +99,9 @@ export class CompareView {
 
   async show(red, blue) {
     const app = this.app, turn = app.turn, el = $("view-compare");
-    const [season, figs, icons] = await Promise.all([loadSeason(app.index).catch(() => null), loadFigures(app.index), loadIcons()]);
+    const known = sidesOf(red, blue, (t) => Object.hasOwn(app.index.teams, t));
+    const [season, icons] = await Promise.all([loadSeason(app.index).catch(() => null), loadIcons(), loadLists(app.index, [...known.red, ...known.blue].flatMap((t) => teamEventKeys(app.index, t)))]);
+    const figs = await loadFigures(app.index);
     if (app.view !== "compare" || app.turn !== turn) return; // the visitor moved on while loading
     if (this.eye) this.eye.disconnect();
     const S = this.sides = sidesOf(red, blue, (t) => Object.hasOwn(app.index.teams, t)), teams = [...S.red, ...S.blue], sideOf = (t) => (!S.blue.length || !S.red.length ? "" : S.red.includes(t) ? "red" : "blue");

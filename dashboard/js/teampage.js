@@ -4,7 +4,7 @@
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
 import { soonLinks } from "./queue.js";
 import { hasCounts, countSeg, countKey, isReplayed } from "./fuelcount.js";
-import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
+import { esc, toFt, loadMeta, loadLists, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
@@ -253,7 +253,10 @@ export class TeamView {
 
   async show(team, tab) {
     const el = $("view-team"), index = this.app.index;
-    const [season, figs] = await Promise.all([loadSeason(index).catch(() => null), loadFigures(index)]);
+    const season = await loadSeason(index).catch(() => null);
+    // its own events are loaded (app.js route); its place among a district's teams needs the district's other events too
+    if (tab === "scouting" && season) await loadLists(index, groupsOf(season, team).flatMap((g) => g.eks || []));
+    const figs = await loadFigures(index);
     if (this.app.view !== "team" || this.app.team !== team) return;
     const evs = teamEvents(this.app, team, figs);
     this.draw = null;

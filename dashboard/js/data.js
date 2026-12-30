@@ -1,5 +1,5 @@
 // Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
-import { dataUrl } from "./datahome.js";
+import { dataUrl, fetchJson } from "./datahome.js";
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 // the six slots in the order the page names their teams above the match (the official one, meta.tba): red three, then blue three.
 // A slot whose team is not in the official list, or a match without one, keeps the places that are left, in slot order
@@ -27,15 +27,13 @@ export function periodsOf(meta) {
 // the browser re-checks the file on every load (a short answer when it has not changed). dashboard/server.py ignores
 // the query and always answers "no-cache".
 export async function loadJSON(url, version) {
-  const r = version ? await fetch(`${url}?v=${encodeURIComponent(version)}`) : await fetch(url, { cache: "no-cache" });
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  return r.json();
+  return version ? fetchJson(`${url}?v=${encodeURIComponent(version)}`) : fetchJson(url, { cache: "no-cache" });
 }
 
 let indexCache = null, fieldCache = null;
 const metaCache = new Map(), matchCache = new Map();
 // when this match was exported (index.json), or undefined before the index is loaded / for an unknown match
-const matchVersion = (id) => ((indexCache && indexCache.matches || []).find((m) => m.id === id) || {}).exported_at;
+const matchVersion = (id) => ((indexCache && indexCache.byId.get(id)) || {}).exported_at;
 
 // Natural order for the match list: events by start date, then quals before playoffs, by number. The exporter lists
 // match folders by name, which puts qm10 before qm2 and mixes nothing else in, so the page sorts once on load.
@@ -52,11 +50,51 @@ export function sortIndex(index) {
   for (const list of Object.values(index.teams || {})) list.sort((a, b) => cmpRank(rank.get(a.match) || [], rank.get(b.match) || []));
   return index;
 }
+const listMatches = (index) => { index.byId = index.byId || new Map(); index.byId.clear(); for (const m of index.matches) index.byId.set(m.id, m); return index; };
 
-export async function loadIndex(force = false) {
-  if (!indexCache || force) indexCache = sortIndex(await loadJSON(dataUrl("index.json")));
+// The index a page starts with is lists/start.json (dashboard/site_lists.py): the events, the versions of the other files and which teams
+// played where, without the matches. `partial`: index.matches and the lists in index.teams hold only the events loadLists() has added.
+// Has every team as a key from the start. Without the file (an older site) it is index.json, which has everything
+export function openStart(start) {
+  const eks = Object.keys(start.events), index = { ...start, partial: true, matches: [], teams: {}, played: {}, figures: { fields: [], slots: [], matches: {} }, lists: new Map() };
+  for (const [t, [n, ...at]] of Object.entries(start.teams)) { index.teams[t] = []; index.played[t] = { n, events: at.map((i) => eks[i]) }; }
+  return listMatches(index);
+}
+export async function loadIndex() {
+  if (!indexCache) indexCache = await loadJSON(dataUrl("lists/start.json")).then(openStart, async () => listMatches(sortIndex(await loadJSON(dataUrl("index.json")))));
   return indexCache;
 }
+export function addList(index, list) {
+  index.matches.push(...list.matches);
+  for (const m of list.matches) for (const [slot, team] of Object.entries(m.teams || {})) if (index.teams[team]) index.teams[team].push({ match: m.id, slot, alliance: slot[0] === "R" ? "red" : "blue" });
+  if (list.figures) { const { fields, slots, matches } = list.figures; Object.assign(index.figures, { fields, slots }); Object.assign(index.figures.matches, matches); }
+  return listMatches(sortIndex(index));
+}
+// The matches of these events, or of the whole season (null: index.json, once). Each list is asked for once
+export async function loadLists(index, eks = null) {
+  if (!index.partial) return index;
+  if (eks) {
+    const want = [...new Set(eks)].filter((ek) => index.events[ek]);
+    try {
+      await Promise.all(want.map((ek) => {
+        const { file, version } = index.events[ek].list;
+        if (!index.lists.has(ek)) index.lists.set(ek, loadJSON(dataUrl(file), version).then((list) => {
+          if (list.version !== version) throw new Error("the site's data has been updated"); // the bucket has only the newest
+          if (index.partial) addList(index, list);
+        }));
+        return index.lists.get(ek);
+      }));
+      return index;
+    } catch (e) { console.warn(`the list of an event: ${e.message}; the whole index instead`); }
+  }
+  if (!index.whole) index.whole = loadJSON(dataUrl("index.json")).then((all) => { Object.assign(index, all, { partial: false }); listMatches(sortIndex(index)); }, (e) => { index.whole = null; throw e; });
+  await index.whole;
+  return index;
+}
+// how many matches there are, and how many of one team, whatever has been loaded
+export const matchCount = (index) => (index.partial ? Object.values(index.events).reduce((a, e) => a + e.n, 0) : index.matches.length);
+export const teamCount = (index, team) => (index.partial ? (index.played[team] || {}).n || 0 : ((index.teams || {})[team] || []).length);
+export const teamEventKeys = (index, team) => (index.partial ? (index.played[team] || {}).events || [] : [...new Set(((index.teams || {})[team] || []).map((e) => e.match.split("_")[0]))]);
 export async function loadField() {
   if (!fieldCache) fieldCache = await loadJSON(dataUrl("field.json"));
   return fieldCache;

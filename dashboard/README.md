@@ -92,7 +92,7 @@ short name the site shows, the official name, the district or the key, a typed w
 In the results of both searches a championship starts with its region ("ONT Provincials, Science", "MI State, DTE Energy"; the owner's wish, 27 Dec 2026), with the official name and dates below; the other lists keep their names), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
 23 Dec 2026; the keyboard keys still work and are listed below.)
 
-| Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
+| Route | Page | Loads (besides `lists/start.json`, `field.json`, the TBA event files and the lists of the events shown) |
 | --- | --- | --- |
 | `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked. An event that is not processed yet says only "Not processed yet" (a list without them if `queue.json` cannot be read); above 40 events the groups fold on a phone: the first is open, and the ones a visitor opens are remembered in the browser. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json`, `queue.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
@@ -425,6 +425,14 @@ Cloudflare's cache; on any other server from its own `/data/`. Always make an ad
 (`library/`) are not in that bucket and stay at `/data/library/`. The policy in `server.py` names the address (`DATA_HOST`). Other apps may use the files:
 the Data page says how under *Use the data* (`FILES`, `FILES_SAY`, `CACHE_SAY`; the times must be those the bucket has). A browser opens a JSON file of another address
 instead of saving it, so the page fetches it and saves it itself.
+
+**Small lists and packed copies.** `index.json` and `season_matches.json` hold the whole season and are for other apps; only the
+Data page still loads them. Every other page starts with `lists/start.json` (the events, the versions of the other files, which teams played
+where) and loads `lists/<event>.json` for the events it shows (its matches and their numbers). `dashboard/site_lists.py` makes both from
+`index.json`: `hosting/sync.py` when it publishes, `server.py` when asked. In the pages, `loadLists(index, events)` (`js/data.js`) adds events to
+`app.index`; until then `index.partial` is true and `index.matches` has only what was loaded, so count with `matchCount` and `teamCount`. If a list is missing or
+newer than the start file, the page loads `index.json` instead. On frcscout.app each JSON file is read from `br/<same name>`, packed with Brotli 11
+(`dashboard/pack.py`, kept in `packed/` beside the data folder), and from the plain address when that fails (`fetchJson` in `js/datahome.js`).
 
 **Simulated matches** (above the spreadsheets): every whole match drawn in Blender, newest look first, with its video, its exact data and the
 real match it follows, in three groups that fold (`simGroups`): Ontario provincials (open), Houston, Ontario district events. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py

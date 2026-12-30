@@ -16,14 +16,19 @@ from __future__ import annotations
 
 import argparse
 import email.utils
+import json
 import mimetypes
 import os
 import re
 import sys
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import site_lists  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "dashboard"
@@ -67,6 +72,23 @@ def resolve(base: Path, rel: str) -> Path | None:
     except ValueError:
         return None
     return p if p.is_file() else None
+
+
+_lists: dict = {"of": None, "files": {}}
+_lists_lock = threading.Lock()
+
+
+def site_list(name: str) -> bytes | None:
+    index, figures = DATA_DIR / "index.json", DATA_DIR / "season_matches.json"
+    with _lists_lock:
+        try:
+            now = [p.stat().st_mtime_ns if p.is_file() else 0 for p in (index, figures)]
+            if _lists["of"] != now:
+                _lists.update(files=site_lists.build(json.loads(index.read_bytes()), json.loads(figures.read_bytes()) if now[1] else None), of=now)
+        except (OSError, ValueError) as e:  # the pages then read index.json
+            print(f"no lists: {e}", file=sys.stderr)
+            return None
+        return _lists["files"].get(name)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -117,7 +139,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", CSP)
 
+    def serve_list(self, name: str, head: bool):
+        """the site's small lists, made from index.json when it or the season's numbers have changed (site_lists.py)"""
+        body = site_list(name)
+        if body is None:
+            self.send_error(HTTPStatus.NOT_FOUND, "not found")
+            return
+        self.send_response(HTTPStatus.OK)
+        for k, v in (("Content-Type", TYPES[".json"]), ("Cache-Control", "no-cache"), ("X-Content-Type-Options", "nosniff"), ("Content-Length", str(len(body)))):
+            self.send_header(k, v)
+        self.end_headers()
+        if not head:
+            self.wfile.write(body)
+
     def serve(self, head: bool):
+        name = unquote(urlsplit(self.path).path)
+        if name.startswith("/data/lists/"):
+            self.serve_list(name[len("/data/"):], head)
+            return
         p = self.target()
         if p is None:
             self.send_error(HTTPStatus.NOT_FOUND, "not found")
