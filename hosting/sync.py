@@ -1,4 +1,7 @@
-"""Upload data/dashboard/ to the private R2 bucket behind the hosted dashboard.
+"""Upload data/dashboard/ to the two R2 buckets behind the hosted dashboard.
+
+The PUBLIC bucket (https://data.frcscout.app/<key>, any website may read it) has everything but library/ and statbotics/.
+Those two, the records of what was uploaded and the old indexes go to the private DATA bucket, which only the Worker reads.
 
     python3 hosting/sync.py                 # check every file, then upload the new and changed ones; index.json last
     python3 hosting/sync.py --dry-run       # check and say what would be uploaded; change nothing
@@ -58,6 +61,13 @@ DATA_DIR = ROOT / "data" / "dashboard"
 KEY_FILE = ROOT / ".tba_key"
 CONFIG = HERE / "wrangler.jsonc"
 MANIFEST_KEY = "_sync/manifest.json"
+PUBLIC_MANIFEST_KEY = "_sync/manifest_public.json"  # what is in the public bucket; the record itself lies in the private one
+PRIVATE_RE = re.compile(r"^(?:library|statbotics|_[a-z]+|frc-\d{4})/")  # never written to the public bucket
+PUBLIC_ORIGIN = "https://data.frcscout.app"
+ZONE = "657227bc47560aaa3d0682271321220b"  # frcscout.app
+PURGE_TOKEN_FILE = ROOT / ".cf_purge_token"  # an API token that may only purge this zone's cache; made and stored by the owner
+PURGE_PREFIXES = 100                    # in one purge request; 5 requests a minute, 25 at once (free plan)
+PURGE_REQUESTS = 20                     # more than this many: clear the whole host with one request
 # index.json keys naming a file by its content hash: {file, version}. All four are built from every match, so
 # --hold-unchecked leaves them out.
 HASHED = ("season", "season_matches", "library", "team_types")
@@ -415,6 +425,62 @@ def bucket_name() -> str:
     return m.group(1)
 
 
+def public_bucket() -> str:
+    m = re.search(r'"binding"\s*:\s*"PUBLIC"\s*,\s*"bucket_name"\s*:\s*"([^"]+)"', CONFIG.read_text(encoding="utf-8"))
+    if not m:
+        sys.exit(f"error: no PUBLIC bucket in {CONFIG}")
+    return m.group(1)
+
+
+def bucket_of(key: str) -> str:
+    return bucket_name() if PRIVATE_RE.match(key) else public_bucket()
+
+
+def cache_control(bucket: str, key: str) -> str | None:
+    """How long browsers (max-age) and Cloudflare (s-maxage) keep a plain address of the public bucket. ?v= addresses get a
+    year from the zone's rules. Without the purge token nothing can clear Cloudflare's copy, so it stays as short as the browser's."""
+    if bucket != public_bucket():
+        return None
+    browser = 60 if key == "index.json" else 86400 if key in ("field.json", "replay3d/team_types.json") else 300
+    cdn = 3600 if key in ("index.json", QUEUE_KEY) and PURGE_TOKEN_FILE.is_file() else min(browser, 300)
+    return f"public, max-age={browser}, s-maxage={cdn}"
+
+
+def purge(keys: list[str]) -> bool:
+    """Clears Cloudflare's copies of these files. True when done, or when there is no token (they expire in 5 minutes). By prefix,
+    not by address: Cloudflare keeps a copy per asking website (Origin), and only a prefix clears them all. A match is one prefix."""
+    if not keys or not PURGE_TOKEN_FILE.is_file():
+        return True
+    token = PURGE_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    host = PUBLIC_ORIGIN.split("//")[1]
+    prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(k) else k}" for k in keys})
+    bodies = [{"prefixes": prefixes[n:n + PURGE_PREFIXES]} for n in range(0, len(prefixes), PURGE_PREFIXES)]
+    if len(bodies) > PURGE_REQUESTS:
+        bodies = [{"hosts": [host]}]
+    for body in bodies:
+        req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/zones/{ZONE}/purge_cache", method="POST",
+                                     data=json.dumps(body).encode(),
+                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+        for wait in (5, 30, 60, None):
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    ok, why = bool(json.load(r).get("success")), "refused"
+            except (OSError, ValueError) as e:     # never the request itself: it holds the token
+                ok, why = False, f"{type(e).__name__} {getattr(e, 'code', '')}".strip()
+            if ok:
+                break
+            if wait is None:
+                print(f"  purge FAILED ({why})")
+                return False
+            time.sleep(wait)
+    return True
+
+
+def address(site: str, key: str) -> str:
+    """where a file is read: the public bucket's own address, or through the Worker"""
+    return f"{site}/data/{key}" if PRIVATE_RE.match(key) else f"{PUBLIC_ORIGIN}/{key}"
+
+
 def site_origin() -> str | None:
     m = re.search(r'"pattern"\s*:\s*"([^"/*]+)"', CONFIG.read_text(encoding="utf-8"))
     return f"https://{m.group(1)}" if m else None
@@ -483,19 +549,26 @@ def content_type(key: str) -> str:
     return "image/jpeg" if key.endswith(".jpg") else "application/zip" if key.endswith(".zip") else "application/json"
 
 
-def ours_only(key: str) -> None:
-    """stops before anything of somebody else's in the bucket is written or deleted"""
+def cache_args(bucket: str, key: str) -> list[str]:
+    cc = cache_control(bucket, key)
+    return ["--cache-control", cc] if cc else []
+
+
+def ours_only(key: str, bucket: str = "") -> None:
+    """stops before anything of somebody else's in the bucket is written or deleted, or a private file goes to the public one"""
+    if PRIVATE_RE.match(key) and bucket == public_bucket():
+        sys.exit(f"error: {key} must not go to the public bucket")
     if NOT_OURS_RE.match(key):
         sys.exit(f"error: {key} is not the site's own file; nothing here may change it")
 
 
 def r2_put(bucket: str, key: str, data: bytes) -> None:
-    ours_only(key)
+    ours_only(key, bucket)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "object"
         src.write_bytes(data)
         r = patiently(key, lambda: wrangler("r2", "object", "put", f"{bucket}/{key}", "--file", str(src),
-                                            "--content-type", content_type(key), "--remote", capture=True))
+                                            "--content-type", content_type(key), *cache_args(bucket, key), "--remote", capture=True))
     if r.returncode != 0:
         sys.exit(f"error: upload of {key} failed:\n{reason(said(r))}")
 
@@ -504,7 +577,7 @@ def r2_put_many(bucket: str, keys: list[str], read) -> None:
     """a batch of files of one type in a single wrangler call (one call each, thousands of small files take hours).
     If Cloudflare's servers fail during it, its files go up one by one, each with its own tries."""
     for key in keys:
-        ours_only(key)
+        ours_only(key, bucket)
     kind, = {content_type(key) for key in keys}
     with tempfile.TemporaryDirectory() as tmp:
         pairs = []
@@ -514,7 +587,7 @@ def r2_put_many(bucket: str, keys: list[str], read) -> None:
             pairs.append({"key": key, "file": str(src)})
         listing = Path(tmp) / "list.json"
         listing.write_text(json.dumps(pairs), encoding="utf-8")
-        r = wrangler("r2", "bulk", "put", bucket, "--filename", str(listing), "--content-type", kind,
+        r = wrangler("r2", "bulk", "put", bucket, "--filename", str(listing), "--content-type", kind, *cache_args(bucket, keys[0]),
                      "--concurrency", "8", "--remote", capture=True)
     if r.returncode != 0 and cloudflares_fault(said(r)):
         print(f"  a batch of {len(keys)} files: Cloudflare server error; sending them one by one ({reason(said(r))[:160]})", flush=True)
@@ -536,6 +609,16 @@ def r2_delete(bucket: str, key: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------- verify
+def records() -> tuple[dict, dict, dict]:
+    """the private bucket's record, the public bucket's, and what of data/dashboard is up, from each the part that is its own"""
+    raw, raw_public = r2_get(bucket_name(), MANIFEST_KEY), r2_get(bucket_name(), PUBLIC_MANIFEST_KEY)
+    private = json.loads(raw) if raw else {"files": {}}
+    public = json.loads(raw_public) if raw_public else {"files": {}}
+    known = {k: v for k, v in private.get("files", {}).items() if PRIVATE_RE.match(k)}
+    known |= {k: v for k, v in public.get("files", {}).items() if not PRIVATE_RE.match(k)}
+    return private, public, known
+
+
 def fetch_live(url: str) -> tuple[bytes, str]:
     req = urllib.request.Request(url, headers={"User-Agent": "frc-sync-verify"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -578,7 +661,7 @@ def verify(origin: str, files: Files) -> bool:
     an older copy for up to 5 minutes; that is reported, not counted as a failure.
     """
     local_index = files["index.json"]
-    url = f"{origin}/data/index.json"
+    url = address(origin, "index.json")
     print(f"verify through {origin} (waiting up to 90 s for the index, which is cached for 60 s)")
     deadline = time.monotonic() + 90
     while True:
@@ -623,7 +706,7 @@ def compare(origin: str, files: Files, keys=None) -> bool:
         hashed = next((index[n] for n in HASHED if key == (index.get(n) or {}).get("file")), None)
         if v is None and hashed:
             v = hashed.get("version")               # the pages ask for season.json?v=<content hash>
-        full = f"{origin}/data/{key}" + (f"?v={urllib.parse.quote(v, safe='')}" if v else "")
+        full = address(origin, key) + (f"?v={urllib.parse.quote(v, safe='')}" if v else "")
         try:
             body, src = fetch_again(full)
         except Exception as e:  # noqa: BLE001
@@ -646,7 +729,7 @@ def compare(origin: str, files: Files, keys=None) -> bool:
 
 # ---------------------------------------------------------------------------------------------- main
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Upload data/dashboard/ to the dashboard's private R2 bucket")
+    ap = argparse.ArgumentParser(description="Upload data/dashboard/ to the dashboard's R2 buckets")
     ap.add_argument("--dry-run", action="store_true", help="check and list; upload and delete nothing")
     ap.add_argument("--check-only", action="store_true", help="privacy check only; no contact with Cloudflare")
     ap.add_argument("--force", action="store_true", help="upload every file, changed or not")
@@ -684,8 +767,7 @@ def main(argv=None) -> int:
 
     changed = None  # --changed-only: the keys whose bytes differ from the manifest of the last upload
     if a.changed_only and not a.check_only:
-        raw = r2_get(bucket_name(), MANIFEST_KEY)
-        recorded = (json.loads(raw) if raw else {}).get("files", {})
+        recorded = records()[2]
         changed = {k for k in files if a.force or recorded.get(k, {}).get("sha256") != digest[k]}
         print(f"--changed-only: {len(changed)} of {len(files)} files differ from the last upload; "
               "only those are privacy-checked and verified")
@@ -731,9 +813,8 @@ def main(argv=None) -> int:
 
     # ---- compare with the bucket
     bucket = bucket_name()
-    raw = r2_get(bucket, MANIFEST_KEY)
-    manifest = json.loads(raw) if raw else {"files": {}}
-    known: dict[str, dict] = manifest.get("files", {})
+    manifest, public_manifest, known = records()
+    before = dict(known)
     todo = [k for k in files if a.force or known.get(k, {}).get("sha256") != digest[k]]
     # photos first, then the matches' files, the rest, the ZIPs, the list of the ZIPs, and the season files with index.json last: until the
     # index is there, the pages do not take the new ones (home.js, ofIndex)
@@ -741,7 +822,7 @@ def main(argv=None) -> int:
                              else 3 if k.endswith(".zip") else 1 if MATCH_FILE_RE.match(k) else 2, k))
     stale = sorted(k for k in known if k not in files and k != QUEUE_KEY and not NOT_OURS_RE.match(k))
 
-    print(f"bucket {bucket}: {len(known)} files recorded; {len(todo)} to upload"
+    print(f"buckets {public_bucket()} and {bucket}: {len(known)} files recorded; {len(todo)} to upload"
           + (f"; {len(stale)} no longer in data/dashboard" if stale else ""))
     stored = (sum(files.size(k) for k in files) + sum(known[k].get("bytes", 0) for k in stale)) / 1e9
     print(f"the site's own files will take {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies and the downloader's frc-<year>/ folders not counted"
@@ -763,16 +844,37 @@ def main(argv=None) -> int:
         return 0
 
     def save_manifest():
-        manifest["files"] = known
-        manifest["synced_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        r2_put(bucket, MANIFEST_KEY, json.dumps(manifest, indent=1, sort_keys=True).encode())
+        # the private record keeps its lines about the site's files that were in that bucket before the public one
+        # existed (they are still there); only library/ and statbotics/ are read from it and changed in it
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        private = {k: v for k, v in known.items() if PRIVATE_RE.match(k)}
+        if private != {k: v for k, v in before.items() if PRIVATE_RE.match(k)}:
+            manifest["files"] = {k: v for k, v in manifest.get("files", {}).items() if not PRIVATE_RE.match(k)} | private
+            manifest["synced_at"] = now
+            r2_put(bucket, MANIFEST_KEY, json.dumps(manifest, indent=1, sort_keys=True).encode())
+        public_manifest["files"] = {k: v for k, v in known.items() if not PRIVATE_RE.match(k)}
+        public_manifest["unpurged"] = sorted(unpurged)
+        public_manifest["synced_at"] = now
+        r2_put(bucket, PUBLIC_MANIFEST_KEY, json.dumps(public_manifest, indent=1, sort_keys=True).encode())
+        before.clear()
+        before.update(known)
+
+    unpurged = set(public_manifest.get("unpurged", []))  # uploaded, but Cloudflare may still hold the copy before it
+
+    def clear(keys) -> None:
+        keys = sorted(keys)
+        if not purge(keys):
+            save_manifest()
+            sys.exit("error: Cloudflare's old copies were not cleared; run this again (the files themselves are uploaded)")
+        unpurged.difference_update(keys)
 
     match_files = [k for k in todo if MATCH_FILE_RE.match(k)]
     batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("match files", match_files)) for n in range(0, len(ks), BATCH)]
     up, compared = 0, False
     for n, (kind, batch) in enumerate(batches, 1):
         began = time.monotonic()
-        r2_put_many(bucket, batch, read)
+        r2_put_many(bucket_of(batch[0]), batch, read)
+        unpurged.update(k for k in batch if not PRIVATE_RE.match(k))
         for k in batch:
             known[k] = {"sha256": digest[k], "bytes": files.size(k)}
         save_manifest()  # after every batch, so a run that stops later does not upload these again
@@ -783,6 +885,8 @@ def main(argv=None) -> int:
 
     for i, k in enumerate(todo[up:], up + 1):
         data = read(k)
+        if k == "index.json":
+            clear(unpurged)
         if k == "index.json" and a.verify and site_origin():
             save_manifest()
             others = [x for x in todo if x != "index.json"]
@@ -792,17 +896,21 @@ def main(argv=None) -> int:
                 return 3
             compared = True
         if k == "index.json" and "index.json" in known:
-            previous = r2_get(bucket, "index.json")
+            previous = r2_get(public_bucket(), "index.json")
             if previous and previous != data:
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 r2_put(bucket, f"{HISTORY_PREFIX}index.{stamp}.json", previous)
                 print(f"  kept the previous index as {HISTORY_PREFIX}index.{stamp}.json")
-        r2_put(bucket, k, data)
+        r2_put(bucket_of(k), k, data)
+        if not PRIVATE_RE.match(k):
+            unpurged.add(k)
         known[k] = {"sha256": digest[k], "bytes": len(data)}
         if k.endswith(".zip"):
             save_manifest()  # they are large: a run that stops later does not upload this one again
         print(f"  [{i}/{len(todo)}] uploaded {k}")
-    if todo:
+    waiting = bool(unpurged)
+    clear(unpurged)
+    if todo or waiting:
         save_manifest()
 
     if a.prune and stale:
@@ -812,7 +920,7 @@ def main(argv=None) -> int:
                 print("nothing deleted")
                 stale = []
         for k in stale:
-            r2_delete(bucket, k)
+            r2_delete(bucket_of(k), k)
             del known[k]
             print(f"  deleted {k}")
         if stale:

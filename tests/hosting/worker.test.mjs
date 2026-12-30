@@ -6,7 +6,7 @@ import worker from "../../hosting/src/worker.js";
 const SITE = "https://frcscout.app";
 let store, asked, cached;
 const object = (key, body) => body && { body: new Response(store[key]).body, size: store[key].length, httpEtag: `"${key}"`, uploaded: new Date(0), httpMetadata: { contentType: "application/json" } };
-const env = { DATA: { get: async (k) => { asked.push(["get", k]); return object(k, store[k]); }, head: async (k) => { asked.push(["head", k]); return object(k, store[k]); } } };
+const env = { DATA: { get: async (k) => { asked.push(["get", k]); return object(k, store[k]); }, head: async (k) => { asked.push(["head", k]); return object(k, store[k]); } }, PUBLIC: { get: async () => null, head: async () => null } };
 beforeEach(() => {
   store = { "downloads/2026aa.zip": "PK-zip", "downloads/index.json": "{}", "2026aa_qm1/meta.json": "{}" };
   asked = []; cached = [];
@@ -65,4 +65,15 @@ for (const year of [2024, 2025, 2026]) test(`nothing under frc-${year}/ is serve
   for (const n of names) for (const p of [`frc-${year}/`, `FRC-${year}/`, `/frc-${year}/`]) store[p + n] = "{}";
   for (const p of paths) for (const q of ["", "?v=1"]) for (const method of ["GET", "HEAD"]) assert.equal((await ask(`/data/${p}${q}`, { method })).status, 404, p);
   assert.deepEqual([asked, cached], [[], []]);
+});
+
+test("match data comes from the public bucket, the old one only fills gaps, photos are never looked for in public", async () => {
+  const seen = [];
+  const both = { DATA: env.DATA, PUBLIC: { get: async (k) => { seen.push(k); return k === "field.json" ? { ...object("field.json", "x"), body: new Response("new").body } : null; } } };
+  store["field.json"] = "old"; store["library/index.json"] = "{}";
+  const get = (path) => worker.fetch(new Request(SITE + path), both, { waitUntil() {} });
+  assert.equal(await (await get("/data/field.json")).text(), "new");
+  assert.equal(await (await get("/data/2026aa_qm1/meta.json")).text(), "{}");
+  assert.equal((await get("/data/library/index.json")).status, 200);
+  assert.deepEqual(seen, ["field.json", "2026aa_qm1/meta.json"]);
 });

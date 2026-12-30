@@ -1,9 +1,9 @@
-// Serves the dashboard's match data, /data/*, from a private R2 bucket on the site's own hostname: JSON files, and
+// Serves the dashboard's match data, /data/*, from two R2 buckets on the site's own hostname: JSON files, and
 // the robot photos of the "Training data" page (JPEGs, only under library/<event>/<team>/), and the Data page's ZIP of
 // each event (only downloads/<event>.zip).
 //
 // Everything else on the site is a static asset and never reaches this code (wrangler.jsonc: assets.run_worker_first
-// lists only /data/*, /review/api/* and /_md/*). The bucket has no public address; this binding is the only way in.
+// lists only /data/*, /review/api/* and /_md/*). The match data is also public at https://data.frcscout.app/; the photos are only here.
 // /review/api/* is the review page's comments API, in review_api.js; it never touches the bucket.
 // /_md/* is the markdown version of the pages, in markdown.js: only requests that ask for text/markdown get there.
 //
@@ -28,6 +28,14 @@ const PHOTO_RE = /^library\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_-]*
 const ZIP_RE = /^downloads\/\d{4}[a-z0-9]{2,12}\.zip$/;
 const VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9:.+_-]{0,63}$/; // an export time, e.g. 2026-12-04T21:08:51+00:00
 const PREFIX = "/data/";
+// Only in the private bucket (DATA). Everything else is in the public one, https://data.frcscout.app/<key>; DATA still has
+// what was there before 30 Dec 2026, and answers for a file the public bucket does not have.
+const PRIVATE_RE = /^(?:library|statbotics)\//;
+
+async function fromBucket(env, key, method = "get") {
+  const found = PRIVATE_RE.test(key) ? null : await env.PUBLIC[method](key);
+  return found || env.DATA[method](key);
+}
 
 const CC_INDEX = "public, max-age=60";
 const CC_VERSIONED = "public, max-age=31536000, immutable";
@@ -90,7 +98,7 @@ function finish(request, stored, source, lifetime) {
 // visitor downloads would hold up to 68 MB in this Worker's memory, which has 128 MB for all requests it is serving.
 async function sendZip(request, env, key, lifetime) {
   const head = request.method === "HEAD";
-  const object = head ? await env.DATA.head(key) : await env.DATA.get(key);
+  const object = await fromBucket(env, key, head ? "head" : "get");
   if (!object) return finish(request, plain(404, "Not found"), "r2", lifetime);
   const headers = new Headers({
     "Content-Type": "application/zip",
@@ -133,7 +141,7 @@ export default {
     const hit = await cache.match(cacheKey);
     if (hit) return finish(request, hit, "cache", lifetime);
 
-    const object = await env.DATA.get(key);
+    const object = await fromBucket(env, key);
     if (!object) {
       const missing = plain(404, "Not found", { "Cache-Control": CC_MISSING });
       ctx.waitUntil(cache.put(cacheKey, missing.clone()));

@@ -16,6 +16,7 @@ data
 *.pt
 .tba_key
 .gemini_key
+.cf_purge_token
 
 # Tool caches and local state
 .ruff_cache/

@@ -24,13 +24,14 @@ cached copies of the data files.
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
-| Match data (`/data/*`) | One R2 bucket (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
-| Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
-| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 51 files, 2.1 GB (28 Dec 2026). |
+| Match data | R2 bucket `frc-public-data` (binding `PUBLIC`), **public** at `https://data.frcscout.app/<key>` | Any website may read it. No `r2.dev` address. The Worker also answers `/data/<key>` from it, for older pages and scripts. Since 30 Dec 2026. |
+| The private bucket (binding `DATA`) | R2, no `r2.dev` address, no custom domain. **Never make it public** | Robot photos, `statbotics/`, the records of what was uploaded (`_sync/`), old indexes (`_history/`), and things that are not the site's. The match data that was there before 30 Dec 2026 is still there; the Worker falls back to it for a file the public bucket does not have. |
+| Robot photos (`/data/library/<event>/<team>/*.jpg`) | The private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
+| The Data page's ZIPs (`downloads/<event>.zip`) | The public bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 51 files, 2.1 GB (28 Dec 2026). |
 | Match video, and the site's own video on the homepage | YouTube's embedded player | Not part of the site's files. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
-Folders named `frc-<four digits>/` in the bucket are not the site's: the Worker serves only the
+Folders named `frc-<four digits>/` in the private bucket are not the site's: the Worker serves only the
 site's own kinds of files (`KEY_RE`, `PHOTO_RE`, `ZIP_RE` in `src/worker.js`, the same in `sync.py`), and `sync.py` never writes,
 deletes or counts anything under `frc-<four digits>/`. Never touch them by hand either.
 
@@ -41,14 +42,40 @@ name, which moved the custom domain to it. The old Worker was deleted the same d
 bucket kept its name. Version history (`wrangler versions list`, `wrangler rollback`)
 starts again from the rename; the versions from before it went with the old Worker.
 
-## What "private bucket" does and does not do
+## The data address, data.frcscout.app
+
+An R2 custom domain on the public bucket, so Cloudflare's cache answers without running the Worker. How long a file is kept:
+
+| Address | Cloudflare | Browser |
+| --- | --- | --- |
+| any file with `?v=...` | 1 year | 1 year, immutable |
+| `index.json` | 1 hour | 60 s |
+| `queue.json` | 1 hour | 5 min |
+| `field.json`, `replay3d/team_types.json` | 30 days | 1 day |
+| every other plain address | 1 day | 5 min |
+| not found | 60 s | 60 s |
+
+- Browser times, and Cloudflare's for `index.json` and `queue.json`, are the files' own `Cache-Control` (`cache_control()` in `sync.py`). Everything else is rules on the
+  zone, for this host only. Cache Rules: `data_plain` (cache JSON too, as the file says), `data_day`, `data_month` and `data_versioned` (`?v=`). Response header
+  rules: `data_cors` (`Access-Control-Allow-Origin: *` on every answer, so a cached copy never lacks it), `data_versioned`, `data_missing`.
+  Smart Tiered Cache is on.
+- **Clearing Cloudflare's copies:** with an API token in `.cf_purge_token` (project folder, git-ignored; permission Zone, Cache Purge,
+  this zone only) `sync.py` clears what it uploaded, then uploads `index.json` and clears that; `put_queue.py` clears the queue. **If the token is ever removed, turn off the Cache Rules
+  `data_day` and `data_month` first:** nothing would be cleared, and old copies would stay for a day or a month.
+- Cloudflare keeps one copy per asking website (the `Origin` header is part of its key), so files are cleared by prefix (one per match),
+  which takes every copy; a purge by address would leave other websites' copies. More than 2,000 prefixes: the whole host at once.
+  A Cache Rule's own lifetime is 2 hours at least on the free plan.
+- A Configuration Rule, `data_scripts`, turns the zone's Browser Integrity Check off for this host only (owner's choice, 29 Dec 2026), so
+  scripts with a default `User-Agent` such as `Python-urllib/...` can read it. The site itself keeps the check.
+
+## What the Worker's /data/ does and does not do
 
 The data is served on the site's own hostname, with no `Access-Control-*` headers and
 `Cross-Origin-Resource-Policy: same-origin`, and the Worker answers 403 when `Sec-Fetch-Site`, `Origin` or `Referer`
 says the request comes from another site.
 
-- Stops: another website's scripts reading the data, other sites embedding or hotlinking it, anyone listing or
-  reading the bucket directly.
+- Stops: another website's scripts reading `/data/`, which since 30 Dec 2026 matters only for the robot photos and their lists; and anyone
+  listing or reading the private bucket directly.
 - Does not stop: someone fetching `https://frcscout.app/data/...` directly (curl, or the address bar). The
   site is public, so its data is too. Only a login in front of the site (Cloudflare Access) would stop that.
 
@@ -211,7 +238,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   check when it went up. Use the full run after a change to the check itself, or when in doubt.
 - Every run says how much the site's own files will take, and warns above 8 GB. The warning is no reason to stop (see Cost below). `--dry-run` says it too.
 - Files are read one at a time, so a run needs little memory although the data is about 11 GB with the ZIPs.
-- The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
+- `_sync/manifest_public.json` and `_sync/manifest.json`, both in the private bucket, record what was uploaded to each bucket (hashes); the Worker never serves names starting
   with `_`.
 - The matches' files go up like the photos, 250 at a time through one `wrangler r2 bulk put`, with the same `wrangler login`
   and no token; the record is saved after every batch. At most about 200 files a minute, to stay under Cloudflare's API limit;
@@ -302,9 +329,9 @@ It uses The Blue Alliance's cached answers and asks only for what is missing. An
 
 - **Site code:** `cd hosting && wrangler rollback` (previous version), or `wrangler versions list` and
   `wrangler rollback <version-id>`.
-- **Match list:** each sync keeps the index it replaces as `_history/index.<time>.json` in the bucket. To put one
-  back: `wrangler r2 object get <bucket>/_history/index.<time>.json --file old.json --remote`, then
-  `wrangler r2 object put <bucket>/index.json --file old.json --content-type application/json --remote`.
+- **Match list:** each sync keeps the index it replaces as `_history/index.<time>.json` in the private bucket. To put one
+  back: `wrangler r2 object get <private bucket>/_history/index.<time>.json --file old.json --remote`, then
+  `wrangler r2 object put <public bucket>/index.json --file old.json --content-type application/json --cache-control "public, max-age=60, s-maxage=60" --remote`.
   The season files in the bucket are then newer than that index, so the pages show no season numbers until the next full publish.
 - **Match files** are replaced in place (the exporter does not write hash-named files yet), so the bucket holds no
   older copy. Roll back by re-exporting from `data/out` and running `sync.py`.
@@ -328,31 +355,6 @@ event's results file, so every new event adds one. A browser keeps the files it 
 - **Room for downloads** (Data page): an event's ZIP is one request, and the page's script makes one more for the list. One file at a time an event is up to about 300 requests, the season about 8,750. ZIPs are not cached (see Caching), so each one is also one R2 read; 10 million a month are free.
 - **Caching at the edge does not lower the count.** Cloudflare counts a request answered from a Worker's cache like one
   that runs the Worker. Fewer requests need fewer files (which is what the ZIPs do), or a way around the Worker.
-
-## Later: serve data straight from R2 behind the edge cache
-
-A plan the owner asked to keep for later (2026-12-12). **Not done.** It makes the bucket publicly readable, which is the owner's decision
-at that time.
-
-- **What:** connect a hostname to the bucket (an R2 custom domain) and have the page fetch data from it. Cloudflare's
-  cache then answers `/data` files with no Worker in the path, and R2 is read only when the cache does not have the
-  file.
-- **What it needs:**
-  - The bucket becomes readable by anyone who knows a file's address. There is still no file listing.
-  - A cache rule for that hostname, because Cloudflare does not cache JSON by default.
-  - Cross-origin setup: a CORS rule on the bucket for the site's origin, and the site's `Content-Security-Policy`
-    gains that hostname in `connect-src` and `img-src` (the policy lives in `dashboard/server.py`).
-  - Cache lifetimes, set on upload by `sync.py` or in the cache rule: a year for versioned files, short for
-    `index.json`. Today the Worker sets these (see Caching above).
-  - `_sync/` and `_history/` are in the same bucket and the Worker refuses to serve them; on a public hostname they
-    would need a rule that blocks them, or to move elsewhere.
-  - Optional: a firewall rule on `Referer` to keep the block on other sites embedding the data.
-- **Why not now:** the bucket stays private, and the Worker has kept up with the traffic so far.
-- **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
-  The site has about 28,500 data files for 12,524 matches (29 Dec 2026), so a second season would pass that. The bucket and `sync.py`
-  would also stay as they are.
-- **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
-  from R2 is compressed at the edge (the match files are large, so this matters).
 
 ## Review page and comments API
 
