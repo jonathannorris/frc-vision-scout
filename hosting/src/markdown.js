@@ -13,7 +13,7 @@ import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../..
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
 import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard/js/tba.js";
 import { PUBLIC_DATA } from "../../dashboard/js/datahome.js";
-import { FILES, FILES_SAY, ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
+import { CACHE_SAY, example, FILES, FILES_SAY, ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
 import { about, infoOf, isAside, isInLine, isWorking, lineOf, readQueue, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
 
@@ -259,7 +259,7 @@ async function match(x, id) {
 const notesOf = (s) => { const i = s.lastIndexOf('"notes":{'); return i < 0 ? {} : cut(s, i + 8); };
 
 // the page's own words without its tags
-const plain = (html) => html.replace(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "[$2]($1)").replace(/<\/?code>/g, "`").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const plain = (html) => html.replace(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "[$2]($1)").replace(/<\/?code>/g, "`");
 async function data(x) {
   const s = await seasonFile(x, "season"), all = s && seasonAll(s), info = indexEvents(x.index), zips = JSON.parse(await x.read("downloads/index.json") || "{}").events || {};
   const lines = groupLines(Object.keys(zips).filter((k) => info[k]).map((k) => eventLine(k, info[k])), "district").flatMap(([, l]) => l);
@@ -278,8 +278,9 @@ async function data(x) {
       `Robots by team: ${int(MORE_TRAINING[1].pictures)} pictures. What each file holds: ${MORE_TRAINING[1].base}/README.md`,
       `Which way a robot faces: ${int(MORE_TRAINING[2].pictures)} pictures, each with an angle. What each file holds: ${MORE_TRAINING[2].base}/README.md`]),
     "## Season files", list([`Averages of every team, by event and over the season: ${PUBLIC_DATA}season.json`, `Every robot in every match: ${PUBLIC_DATA}season_matches.json`, `The list of matches: ${PUBLIC_DATA}index.json`]),
-    "## Use it in your own app", `The files behind this site are at ${PUBLIC_DATA}, as JSON.`,
-    list(FILES.map(([path, what, open]) => `[${plain(path)}](${PUBLIC_DATA}${open}): ${plain(what)}`)), list(FILES_SAY.map(plain)),
+    "## Use it in your own app", `The data files behind this site, as JSON and ZIP, are all at ${PUBLIC_DATA}`,
+    table(["File", "What it is", "Kept in the browser", "Kept at Cloudflare"], FILES.map(([path, what, open, ...kept]) => [`[${path}](${PUBLIC_DATA}${open})`, plain(what), ...kept])),
+    list(FILES_SAY.map(plain)), "Caching:", list(CACHE_SAY.map(plain)), "```js\n" + example + "\n```",
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
     "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "In real matches some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));

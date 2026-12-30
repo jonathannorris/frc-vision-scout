@@ -20,5 +20,5 @@ test("the site's policy lets the pages read from it, and no page asks for /data/
 });
 test("the files named for other apps are files the site has", () => {
   const re = new RegExp(readFileSync(new URL("../../hosting/src/worker.js", import.meta.url), "utf8").match(/const KEY_RE = \/(.*)\/;/)[1]);
-  for (const [, , open] of FILES) assert.match(open, re);
+  for (const [, , open] of FILES) assert.ok(re.test(open) || /^downloads\/\w+\.zip$/.test(open), open);
 });
