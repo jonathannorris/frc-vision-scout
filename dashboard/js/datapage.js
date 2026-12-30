@@ -203,17 +203,17 @@ export function positionRows(meta, fr) {
 // the files other apps may load, on the public address (datahome.js): [path, what it is, one that can be opened, kept by a browser, kept by the CDN].
 // The times are those of the bucket's files (hosting/README.md, "Caching"): change both together
 export const FILES = [
-  ["index.json", "Every match and event on the site, with the version of each match (<code>exported_at</code>). Start here.", "index.json", "60 seconds", "60 seconds"],
-  ["season.json", "Averages of every team, by event and over the season.", "season.json", "5 minutes", "5 minutes"],
-  ["season_matches.json", "Every robot in every match: fuel, attempts, distance and more.", "season_matches.json", "5 minutes", "5 minutes"],
-  ["{match}/meta.json", "One match: teams, times, official result and totals.", "2026onnob_sf7m1/meta.json", "5 minutes", "5 minutes"],
-  ["{match}/frames.json", "One match: every robot's position in every video frame. About 2 MB.", "2026onnob_sf7m1/frames.json", "5 minutes", "5 minutes"],
-  ["tba/{event}.json", "One event: teams, schedule, scores and rankings from The Blue Alliance, as we last read them.", "tba/2026onnob.json", "5 minutes", "5 minutes"],
-  ["downloads/index.json", "The list of ZIPs, one per event, with their versions.", "downloads/index.json", "5 minutes", "5 minutes"],
-  ["downloads/{event}.zip", "Every match of one event. About 35 MB.", "downloads/2026onnob.zip", "5 minutes", "5 minutes"],
-  ["field.json", "The field's size, zones and structures.", "field.json", "1 day", "5 minutes"],
-  ["replay3d/team_types.json", "How tall each team's robot is, for the 3D view.", "replay3d/team_types.json", "1 day", "5 minutes"],
-  ["queue.json", "The events that are not processed yet, new every hour.", "queue.json", "5 minutes", "5 minutes"],
+  ["index.json", "Every match and event on the site, with the version of each match (<code>exported_at</code>). Start here.", "index.json", "60 seconds", "1 hour"],
+  ["season.json", "Averages of every team, by event and over the season.", "season.json", "5 minutes", "1 day"],
+  ["season_matches.json", "Every robot in every match: fuel, attempts, distance and more.", "season_matches.json", "5 minutes", "1 day"],
+  ["{match}/meta.json", "One match: teams, times, official result and totals.", "2026onnob_sf7m1/meta.json", "5 minutes", "1 day"],
+  ["{match}/frames.json", "One match: every robot's position in every video frame. About 2 MB.", "2026onnob_sf7m1/frames.json", "5 minutes", "1 day"],
+  ["tba/{event}.json", "One event: teams, schedule, scores and rankings from The Blue Alliance, as we last read them.", "tba/2026onnob.json", "5 minutes", "1 day"],
+  ["downloads/index.json", "The list of ZIPs, one per event, with their versions.", "downloads/index.json", "5 minutes", "1 day"],
+  ["downloads/{event}.zip", "Every match of one event. About 35 MB.", "downloads/2026onnob.zip", "5 minutes", "1 day"],
+  ["field.json", "The field's size, zones and structures.", "field.json", "1 day", "30 days"],
+  ["replay3d/team_types.json", "How tall each team's robot is, for the 3D view.", "replay3d/team_types.json", "1 day", "30 days"],
+  ["queue.json", "The events that are not processed yet, new every hour.", "queue.json", "5 minutes", "1 hour"],
 ];
 export const FILES_SAY = [
   "Any website, app or script can load them with a plain GET. You need no key.",
@@ -229,7 +229,7 @@ export const KEYS = [
   ["2026onnob_f1m1", "Match: the first match of the final. The second is f1m2"],
 ];
 export const CACHE_SAY = [
-  "The two times add up. After a change you may get the old file for up to 10 minutes, <code>index.json</code> for up to 2, and the two that rarely change for a day.",
+  "We clear Cloudflare's copy when a file changes, so what counts for you is the browser time.",
   "Add <code>?v=</code> and a version to an address and it is kept for a year, in both places. For a match the version is its <code>exported_at</code> in <code>index.json</code>, for a ZIP its <code>version</code> in <code>downloads/index.json</code>. A new version is a new address, so you never get an old file.",
   "Every answer has an <code>ETag</code>. Send it back as <code>If-None-Match</code> and you get a short 304 when nothing has changed.",
   "A file that does not exist is a 404, kept for 60 seconds.",
