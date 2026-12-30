@@ -16,6 +16,12 @@
     { "pattern": "frc.jonathannorris.ca", "custom_domain": true }
   ],
 
+  // Workers Logs: one entry for each request that runs the Worker, kept for up to 7 days. Set here so that a deploy
+  // does not undo the dashboard setting.
+  "observability": {
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true }
+  },
+
   // build.py copies the dashboard's page, styles and scripts (nothing else) into ./public before every deploy.
   "build": { "command": "python3 build.py" },
   "assets": {

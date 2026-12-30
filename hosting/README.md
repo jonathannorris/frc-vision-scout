@@ -405,7 +405,7 @@ existing one still works). Every save and delete is also appended to the `histor
 ## Files
 
 ```
-hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding
+hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding, logs
 hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes, ZIPs (tests/hosting/)
 hosting/src/markdown.js  the pages as markdown for requests that ask for it (/_md/*, tests/hosting/)
 hosting/src/review_api.js  the review page's comments API (/review/api/*): key check, record checks, D1
