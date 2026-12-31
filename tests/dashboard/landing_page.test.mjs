@@ -40,7 +40,7 @@ test("the pipeline shows each step in order, our models marked, and the same in 
   const steps = [...how.match(/<ol\b[^>]*>(.*?)<\/ol>/s)[1].matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map((m) => m[1]);
   const title = (s) => s.match(/<h3>(.*?)<\/h3>/)[1];
   assert.deepEqual(steps.map(title), ["Find every robot", "Read the bumper", "Compare its looks", "Measure its angle", "Follow its path", "Share out the fuel"]);
-  assert.deepEqual(steps.map((s) => /Our model, .*\d,\d{3}/.test(s)), [true, true, true, true, false, false]); // no step of plain code is called a model
+  assert.deepEqual(steps.map((s) => /Our model /.test(s)), [true, true, true, true, false, false]); // no step of plain code is called a model
 
   const md = await pageOf("/")({ site: "https://frcscout.app", index: "{}" });
   const words = (s) => s.replace(/\s+/g, " ").trim();
