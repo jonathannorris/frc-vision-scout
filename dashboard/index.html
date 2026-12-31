@@ -252,11 +252,18 @@
   <!-- ============================================================ 5. today's pipeline, illustrated with the clip and maps above -->
   <section class="how wrap" id="how">
     <h2>How it works</h2>
-    <p>From the broadcast to the data in six steps. Four use vision models we trained ourselves.</p>
+    <p>From the broadcast to the data in seven steps. Four use vision models we trained ourselves.</p>
     <ol class="pipeline" role="list">
+      <li>
+        <svg viewBox="22 0 880 440" aria-hidden="true" focusable="false">
+          <image id="matchStill" href="img/landing/clip-first.jpg" width="924" height="440"/>
+          <path fill="none" stroke="white" stroke-width="12" d="M150 94h60m-30-30v60M366 170h60m-30-30v60M635 289h60m-30-30v60"/>
+        </svg>
+        <div><h3>Fit the camera</h3><p>AprilTags map the video to the field</p></div>
+      </li>
       <li class="ours">
         <svg viewBox="635 205 277 139" aria-hidden="true" focusable="false">
-          <image id="matchStill" href="img/landing/clip-first.jpg" width="924" height="440"/>
+          <use href="#matchStill"/>
           <rect x="700" y="230" width="147" height="93" fill="none" stroke="white" stroke-width="5"/>
           <path d="M700 256v-26h26m95 93h26v-26" fill="none" stroke="var(--red-mark)" stroke-width="8"/>
         </svg>
