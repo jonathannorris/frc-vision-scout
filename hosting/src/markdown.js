@@ -120,8 +120,25 @@ async function home(x) {
     "## Pages", list([`[Events](${x.site}/events): every event`, `[Teams](${x.site}/teams): every team`, `[Data](${x.site}/data): all of it to download, free to use`, `[Processing queue](${x.site}/queue): which events come next`,
       `One event: ${x.site}/event/2026oncmp1 (the event's key on The Blue Alliance)`, `One team: ${x.site}/team/610`, `One match: ${x.site}/match/2026onnob_sf7m1`]),
     "These pages are also sent as markdown to a request with `Accept: text/markdown`.",
+    "## How it works",
+    "From the broadcast to the data in seven steps. Four use vision models we trained ourselves.",
+    [
+      "1. **Fit the camera** AprilTags map the video to the field",
+      "2. **Find every robot** Our model spots it in the video",
+      "3. **Read the bumper** Our model reads the team number",
+      "4. **Compare its looks** Our model checks it against photos",
+      "5. **Measure its angle** Our model sees how it is turned",
+      "6. **Follow its path** Code joins up where it was seen",
+      "7. **Count the fuel** Computer vision tracks fuel and score",
+    ].join("\n"),
+    `**It is quicker than the match.** Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match. [How long each step takes](${x.site}/data#how-long-a-match-takes) [Our models](https://github.com/jonathannorris/frc-vision-scout/blob/main/docs/models.md)`,
+    "## How far to trust it", list([
+      "**Measured** Where each robot is, typically within about a foot. Each alliance's fuel and score.",
+      "**Estimated** Fuel per robot, always with a low and a high. Where a hidden robot is. How fuel flies in the 3D replay.",
+      "**Not perfect** Some scoring is missed, some team numbers are wrong.",
+      `**Open** All of it is free to use. [Download the data](${x.site}/data)`,
+    ]),
     all && "## The season in numbers", all && list([fin(fuel) && `${int(fuel)} fuel scored`, fin(sum.distance_m) && `${int(sum.distance_m / 1609.344)} miles driven, all robots together`, all.levels && `${int(all.levels.qm)} qualification and ${int(all.levels.playoff)} playoff matches`]),
-    "## How far to trust it", list(["Measured: where each robot is, typically within about a foot. Each alliance's fuel and score.", "Estimated: fuel per robot, always with a low and a high. Position while a robot is hidden.", "Not perfect: some scoring is missed, some team numbers are wrong."]),
     `Match data: [The Blue Alliance](https://www.thebluealliance.com/). Ratings: [Statbotics](https://www.statbotics.io/). FRC Vision Scout is a community project, not affiliated with or endorsed by FIRST.`);
 }
 

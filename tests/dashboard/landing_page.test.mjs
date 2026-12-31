@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { pageOf } from "../../hosting/src/markdown.js";
 
 const at = (p) => new URL(`../../dashboard/${p}`, import.meta.url);
 const html = readFileSync(at("index.html"), "utf8"), js = readFileSync(at("js/landing.js"), "utf8");
@@ -32,6 +33,21 @@ test("the latest events, each once, and a way to all of them", () => {
   assert.equal(keys.length, 10);
   assert.equal(new Set(keys).size, keys.length);
   assert.match(html, /<a href="\/events" data-all>/);
+});
+
+test("the pipeline shows each step in order, our models marked, and the same in markdown", async () => {
+  const how = html.match(/<section [^>]*id="how"[^>]*>(.*?)<\/section>/s)[1];
+  const steps = [...how.match(/<ol\b[^>]*>(.*?)<\/ol>/s)[1].matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map((m) => m[1]);
+  const title = (s) => s.match(/<h3>(.*?)<\/h3>/)[1];
+  assert.deepEqual(steps.map(title), ["Fit the camera", "Find every robot", "Read the bumper", "Compare its looks", "Measure its angle", "Follow its path", "Count the fuel"]);
+  assert.deepEqual(steps.map((s) => /Our model /.test(s)), [false, true, true, true, true, false, false]); // no step of plain code is called a model
+
+  const md = await pageOf("/")({ site: "https://frcscout.app", index: "{}" });
+  const words = (s) => s.replace(/\s+/g, " ").trim();
+  const twin = md.match(/## How it works(.*?)\n\nMatch data:/s)[1]
+    .replace("## How far to trust it", "").replace(/^ *(?:\d+\.|-) |\*\*/gm, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  const prose = how.replace(/<\/?b>/g, "").replace(/<!--.*?-->|<text\b.*?<\/text>|<[^>]+>/gs, " ");
+  assert.equal(words(twin), words(prose.replace("How it works", "")));
 });
 
 test("the clip's match files are asked for by the export time that index.json gives", () => {
