@@ -26,6 +26,19 @@ export function loadFailed(e, host = globalThis.location ? location.hostname : "
     ? "The match data did not load. Check your connection and reload the page.\nIf it keeps happening, your network may be blocking data.frcscout.app. Try another network, such as mobile data."
     : `The match data did not load (${e.message}). Reload the page in a minute.`;
 }
+// Under that message when the connection is the trouble: Cloudflare's own test pages to open, and where to send what they show.
+export const CONTACT = "frcvisionscout@gmail.com";
+const TESTS = [["Test 1: our data", "https://data.frcscout.app/cdn-cgi/trace"], ["Test 2: Cloudflare", "https://cloudflare-ech.com/cdn-cgi/trace"]];
+export const loadHelpHtml = () => `<div class="load-help"><h2>Help us find the cause</h2>
+<ol><li>Open both test pages and note which ones load:<br>${TESTS.map(([name, url]) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`).join(" ")}</li>
+<li>Tell us the result, and whether you are on a school, team or home network. Email <a data-mail href="${mailTo("")}">${CONTACT}</a> or send a direct message to <a href="https://www.chiefdelphi.com/u/Jonathan_Norris" target="_blank" rel="noopener">Jonathan_Norris on Chief Delphi</a>.</li></ol></div>`;
+// the email, begun for the visitor, who sees it before sending. trace: the text of /cdn-cgi/trace; its IP address and browser lines are left out
+export function mailTo(trace, page = "") {
+  const lines = trace.split("\n").filter((l) => /^(colo|http|loc|tls|sni|warp|gateway)=/.test(l));
+  const body = ["Test 1 loads (yes/no): ", "Test 2 loads (yes/no): ", "Network (school, team, home, mobile): ", "Works on mobile data (yes/no): ", "",
+    ...(page ? [`Page: ${page}`] : []), ...(lines.length ? [`Connection: ${lines.join(", ")}`] : [])].join("\r\n");
+  return `mailto:${CONTACT}?subject=${encodeURIComponent("FRC Vision Scout: data did not load")}&body=${encodeURIComponent(body)}`;
+}
 async function fetchOnce(url, options) {
   const small = packedUrl(url);
   if (small !== url) {

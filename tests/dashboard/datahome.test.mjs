@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dataUrl, fetchJson, loadFailed, PUBLIC_DATA } from "../../dashboard/js/datahome.js";
+import { dataUrl, fetchJson, loadFailed, loadHelpHtml, mailTo, PUBLIC_DATA } from "../../dashboard/js/datahome.js";
 import { FILES, KEYS, script } from "../../dashboard/js/datapage.js";
 
 test("the site reads from the public address, other servers from their own /data/", () => {
@@ -41,4 +41,10 @@ test("a broken connection is tried again; a missing file is not", async () => {
     assert.match(loadFailed(e, "localhost"), /dashboard_export/);
     assert.doesNotMatch(loadFailed(new TypeError("x is undefined"), "frcscout.app"), /blocking|dashboard_export/);
   } finally { globalThis.fetch = real; }
+});
+test("the email begun for a visitor has the connection, never the IP address or browser", () => {
+  const mail = decodeURIComponent(mailTo("fl=1\nh=frcscout.app\nip=203.0.113.9\nuag=Mozilla\ncolo=YYZ\nhttp=h3\ntls=TLSv1.3\nsni=encrypted\n", "https://frcscout.app/events"));
+  assert.match(mail, /^mailto:frcvisionscout@gmail\.com\?/); assert.match(mail, /colo=YYZ, http=h3, tls=TLSv1\.3, sni=encrypted/); assert.match(mail, /Page: https:\/\/frcscout\.app\/events/);
+  assert.doesNotMatch(mail, /203\.0|Mozilla/);
+  assert.match(loadHelpHtml(), /data\.frcscout\.app\/cdn-cgi\/trace/);
 });

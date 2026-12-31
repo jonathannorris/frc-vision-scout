@@ -14,7 +14,7 @@
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
 import { SLOTS, slotOrder, loadIndex, loadLists, matchCount, teamEventKeys, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
-import { loadFailed } from "./datahome.js";
+import { loadFailed, loadHelpHtml, mailTo } from "./datahome.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
@@ -57,7 +57,7 @@ class App {
     try {
       [this.index, this.field] = await Promise.all([loadIndex(), loadField()]);
     } catch (e) {
-      return this.fail(loadFailed(e));
+      return this.failLoad(e);
     }
     setStyle(this.field);
     if (!matchCount(this.index)) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
@@ -90,6 +90,15 @@ class App {
     await this.route();
   }
 
+  // the data did not load; when the connection broke, also how to help us find out why
+  failLoad(e) {
+    this.fail(loadFailed(e));
+    if (!e.offline || location.hostname !== "frcscout.app") return;
+    const el = $("error"), mail = (trace) => { const a = el.querySelector("[data-mail]"); if (a) a.href = mailTo(trace, location.href); };
+    el.insertAdjacentHTML("beforeend", loadHelpHtml());
+    mail("");
+    fetch("/cdn-cgi/trace").then((r) => (r.ok ? r.text() : "")).then(mail).catch(() => {});
+  }
   fail(msg) { $("loading").classList.add("hidden"); const el = $("error"); el.textContent = msg; el.classList.remove("hidden"); }
 
   // used by the views: go("play" | "robots" | "auto", matchId), go("teams", team), go("home", event or "")
@@ -136,7 +145,7 @@ class App {
     } catch (e) {
       if (turn !== this.turn) return;
       console.error(e);
-      this.fail(loadFailed(e));
+      this.failLoad(e);
     }
     if (turn === this.turn) $("loading").classList.add("hidden");
   }
