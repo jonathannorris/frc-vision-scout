@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dataUrl, PUBLIC_DATA } from "../../dashboard/js/datahome.js";
+import { dataUrl, fetchJson, loadFailed, PUBLIC_DATA } from "../../dashboard/js/datahome.js";
 import { FILES, KEYS, script } from "../../dashboard/js/datapage.js";
 
 test("the site reads from the public address, other servers from their own /data/", () => {
@@ -28,4 +28,17 @@ test("the example names are real events and matches, in the form the files have"
   if (!existsSync(index)) return;
   const { matches, events } = JSON.parse(readFileSync(index, "utf8")), ids = new Set(matches.map((m) => m.id));
   for (const [k] of KEYS) assert.ok(k.includes("_") ? ids.has(k) : events[k], k);
+});
+test("a broken connection is tried again; a missing file is not", async () => {
+  const real = globalThis.fetch; let n = 0;
+  const run = (answer) => { n = 0; globalThis.fetch = async () => answer(++n); return fetchJson("/data/index.json", {}, [0, 0]); };
+  const down = () => { throw new TypeError("Failed to fetch"); };
+  try {
+    assert.deepEqual(await run((i) => (i < 3 ? down() : { ok: true, json: async () => ({ a: 1 }) })), { a: 1 }); assert.equal(n, 3);
+    await assert.rejects(run(() => ({ ok: false, status: 404 })), /HTTP 404/); assert.equal(n, 1);
+    const e = await run(down).catch((x) => x); assert.equal(n, 3);
+    assert.match(loadFailed(e, "frcscout.app"), /network may be blocking data\.frcscout\.app/);
+    assert.match(loadFailed(e, "localhost"), /dashboard_export/);
+    assert.doesNotMatch(loadFailed(new TypeError("x is undefined"), "frcscout.app"), /blocking|dashboard_export/);
+  } finally { globalThis.fetch = real; }
 });

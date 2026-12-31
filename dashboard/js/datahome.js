@@ -8,7 +8,25 @@ export const dataUrl = (path, version = null, host) => `${dataHome(host)}${path}
 // The pages read each JSON file from br/, where the same file lies packed as small as it gets (hosting/sync.py): about a third less to load.
 // The plain file is for other apps, and for a page when the packed one is missing or cannot be read
 export const packedUrl = (url) => (url.startsWith(PUBLIC_DATA) && /\.json(?:\?|$)/.test(url) ? `${PUBLIC_DATA}br/${url.slice(PUBLIC_DATA.length)}` : url);
-export async function fetchJson(url, options = {}) {
+// a connection that breaks (fetch throws a TypeError; an answer such as 404 does not) is tried again after these waits, in ms
+export const WAITS = [500, 2000];
+export async function fetchJson(url, options = {}, waits = WAITS) {
+  for (let i = 0; ; i++) {
+    try { return await fetchOnce(url, options); } catch (e) {
+      if (!(e instanceof TypeError)) throw e;
+      if (i >= waits.length) throw Object.assign(e, { offline: true }); // loadFailed: the connection, not a fault in our code
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
+// what a visitor reads when the data did not load; on our own machine, what to run
+export function loadFailed(e, host = globalThis.location ? location.hostname : "") {
+  if (dataHome(host) !== PUBLIC_DATA) return `Could not load the data (${e.message}). If there is none yet, run: uv run python -m frc_vision_scout.dashboard_export`;
+  return e.offline
+    ? "The match data did not load. Check your connection and reload the page.\nIf it keeps happening, your network may be blocking data.frcscout.app. Try another network, such as mobile data."
+    : `The match data did not load (${e.message}). Reload the page in a minute.`;
+}
+async function fetchOnce(url, options) {
   const small = packedUrl(url);
   if (small !== url) {
     try { const r = await fetch(small, options); if (r.ok) return await r.json(); } catch { /* the plain file, then */ }
