@@ -228,6 +228,37 @@ def test_a_flight_a_view_saw_well_counts_where_the_field_camera_could_not_show_i
     assert found(r, r | {"f0": 116.5, "n": 25, "det": np.arange(25)}) == [116.5]                # two readings of one ball: the longer
 
 
+def test_distant_flight_needs_a_clear_source_and_support_when_the_track_is_lost(monkeypatch):
+    monkeypatch.setattr(VL.cfg, "FPS", 30.0)
+    fits = {0: (1.0, 100, None, None)}
+    monkeypatch.setattr(PS, "partners", lambda *args: fits)
+    src = _at((5.0, 4.0))
+    src.f0, src.carried = 0, np.zeros((200, 6), bool)
+    pic = type("Pic", (), dict(view=0))()
+    views = PS.Weighed([pic], src)
+    r = dict(k=0, f0=100.0, A=np.array([5.0, 4.0, 0.6]), V=np.array(HOME), n=20, expected=40,
+             rms=1.6, cover=0.5, late=6, lead=PS.SURE_LEAD, r=5.0, det=np.arange(20))
+    views.clear = [(pic, r)]
+
+    def added(*rows, visible=False):
+        passes = _flights(*rows).assign(seen_by="field camera")
+        return PS.approaching(views, Open(visible), passes).iloc[len(passes):].f.tolist()
+
+    assert added() == [100] and added(visible=True) == []
+    fits[1] = (2.0, 100, None, None)
+    assert added() == []
+    del fits[1]
+    r["lead"] -= 1
+    assert added() == []
+    r["lead"] += 1
+    assert added((101, 0, 0.9, 0, (5, 4), HOME)) == []
+    src.carried[100:, 0] = True
+    assert added() == [] and added((80, 1, 0.9, 0, (5, 4), HOME)) == []
+    assert added((80, 0, 0.9, 0, (5, 4), HOME)) == [100]
+    views.clear.append((pic, r | {"f0": 150.0, "det": np.arange(20, 40)}))
+    assert added((80, 0, 0.9, 0, (5, 4), HOME)) == [100]  # a recovered pass cannot support the next one
+
+
 def test_such_a_flight_is_joined_like_the_others():
     field = _flights((100, 0, 0.9, 0, (8, 4), HOME))
     views = pd.concat([_flights((130, 0, 0.6, 0, (8, 4), HOME)).assign(well=False),

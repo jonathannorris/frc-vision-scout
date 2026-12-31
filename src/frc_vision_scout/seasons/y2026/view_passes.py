@@ -33,6 +33,8 @@ and at some events most of a flight with it; the alliance views see those, often
  11. A ball can leave the field picture above the banner and come back on the way down (version 3.7, part 12). Judge the visible stretch from its
      first sighting. The descent alone may fit two partners. Count it only when two sure passes in the same stream support one name and no such
      pass supports a rival (returned()). These additions cannot vouch for one another.
+ 12. A long pass can be clearest in the camera it approaches (version 3.8). Revisit those flights after joining the cameras.
+     If the tracker lost the passer, require a similar counted pass nearby (approaching()).
 Switch: FRC_VIEW_PASSES=1; off (the default) the counter runs without this and the passes of the export stay empty.
 Afterwards, without the video: `python -m frc_vision_scout.view_passes --match <id>` adds the passes to a match counted
 before, from the kept sightings (FRC_KEEP_SIGHTINGS); the shots stay as they are. Then export the match again.
@@ -87,7 +89,7 @@ SURE_LEAD, PAUSE = 12.0, 2.0         # chi2 the next partner fits worse (as view
 COLUMNS = ["f", "i", "al", "p", "n", "view", "ax", "ay", "az", "vx", "vy", "vz"]
 
 
-METHOD = "view_passes_v7 (version 3.7: experiment 94, part 12)"
+METHOD = "view_passes_v8 (version 3.8: experiment 94, part 13)"
 
 
 def enabled() -> bool:
@@ -383,12 +385,14 @@ def patchy(c: "Weighed", joined: pd.DataFrame) -> pd.DataFrame:
     return d.loc[out]
 
 
-def well_seen(c: "Weighed", field: VL.Picture) -> pd.DataFrame:
+def well_seen(c: "Weighed", field: VL.Picture, *, distant: bool = False) -> pd.DataFrame:
     """Flights an alliance view saw often and well (SEEN_N, SEEN_RMS), though not from their start or not for a long stretch: another robot, a hub or
-    other balls were before them. On balls of their own, begun at a robot within view_launches.REACH of that view's wall, and where the field camera
-    could hardly show them. Their evidence stays low: it counts the unseen part against them. join() takes them as the views' other passes."""
+    other balls were before them. Require fresh sightings where the field camera could hardly show the flight. Normally the robot
+    must be within REACH. Beyond it, consider only clear source fits in the robot's own alliance view for approaching()."""
     src, rows, seen = c.src, [], set()
     for p, r in sorted(c.clear, key=lambda x: (-x[1]["n"], x[1]["rms"])):
+        if distant and (p.view != r["k"] // 3 or r["lead"] < SURE_LEAD):
+            continue
         key = p.view, r["k"], tuple(r["det"])
         if key in seen or src.scoring(r["k"], r["f0"], r["A"], r["V"]):
             continue
@@ -398,7 +402,7 @@ def well_seen(c: "Weighed", field: VL.Picture) -> pd.DataFrame:
                        p.view, *r["A"], *r["V"]) for p, r in rows], columns=COLUMNS).assign(well=True)
     if not len(d):
         return d.assign(fits=pd.Series(dtype=object))
-    d = d[can_be(d.assign(p=1.0)) & (off_robot(d, src) <= AT_ROBOT) & ~far(d, src)]
+    d = d[can_be(d.assign(p=1.0)) & (off_robot(d, src) <= AT_ROBOT) & (far(d, src) == distant)]
     d = d[shown(field, d) <= SHOWN]
     taken, out, fits = {(x["view"], int(b)) for x in c.rows if x["flight"] is not None for b in x["flight"]["det"]}, [], []
     for n in d.index:
@@ -526,6 +530,21 @@ def returned(c: Weighed, joined: pd.DataFrame, passes: pd.DataFrame) -> pd.DataF
     return pd.concat([passes, d.loc[keep, COLUMNS].assign(seen_by="field camera")], ignore_index=True) if keep else passes
 
 
+def approaching(views: Weighed, field: VL.Picture, passes: pd.DataFrame) -> pd.DataFrame:
+    """Long flights towards the robot's own camera. Keep the original pairings and use only earlier decisions as witnesses."""
+    d = well_seen(views, field, distant=True)
+    if not len(d):
+        return passes
+    src = views.src
+    frames = np.clip(d.f.round().to_numpy(int) - src.f0, 0, len(src.carried) - 1)
+    carried = src.carried[frames, d.i.to_numpy(int)]
+    d = d[sure_names(d) & (top(d) >= LOW_TOP) & (~carried | (twins(d, passes, PAUSE, ALIKE) > 0))]
+    d = d[~counted_there(passes, d, field.cam)]
+    clear = [(abs(passes.f[passes.i == i] - f) >= CLEAR_OF).all() for i, f in zip(d.i, d.f)]
+    more = d.loc[clear, COLUMNS].assign(seen_by="one alliance view")
+    return pd.concat([passes, more], ignore_index=True) if len(more) else passes
+
+
 def open_share(pic: VL.Picture, passes: pd.DataFrame) -> np.ndarray:
     """Per robot: how much of an expected pass the field camera can show from where this robot passed (1 = all of it); NaN
     for a robot without a pass."""
@@ -578,6 +597,7 @@ def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], 
     if len(again):                                                # (the names and the hops are settled once more with them)
         out = decide(joined, pd.concat([x for x in (more, again) if len(x)], ignore_index=True))
     out = returned(c, joined, out)
+    out = approaching(views, pic, out)
     out = out.sort_values(["f", "i"], ignore_index=True)
     return out[(out.f.round() >= start) & (out.f.round() < end)].reset_index(drop=True), pic
 
