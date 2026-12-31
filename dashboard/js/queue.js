@@ -23,6 +23,8 @@ export const STAGE = {
   novideo: { word: "No video", say: "We know of no match videos of it, or only a few, so it can't be processed" },
 };
 export const WEAK = "Hard to follow on video: it may come late or be incomplete.";
+// the reason of this event (`why` in the file), or what its stage says in general; no full stop
+export const reasonOf = (e) => e.why || STAGE[e.stage].say;
 export const isWorking = (e) => STEPS.includes(e.stage), isInLine = (e) => LINE.includes(e.stage), isAside = (e) => ASIDE.includes(e.stage);
 
 // ------------------------------------------------------------------ the file
@@ -37,7 +39,7 @@ export function readQueue(raw) {
     hours: list(raw.by_hour).filter((h) => Array.isArray(h) && Date.parse(h[0]) && Number.isFinite(h[1])).map(([at, n]) => ({ at: Date.parse(at), n })),
     events: list(raw.queue).filter((e) => e && KEY.test(e.event)).map((e) => ({
       key: e.event, name: text(e.name) || e.event, start: /^\d{4}-\d\d-\d\d$/.test(e.start) ? e.start : "", place: text(e.place), stage: STAGE[e.stage] ? e.stage : "waiting", matches: num(e.matches), expected: num(e.expected),
-      weak: e.view === "weak", teams: list(e.teams).map(String), found: num(e.found), named: num(e.named), total: num(e.total),
+      weak: e.view === "weak", teams: list(e.teams).map(String), found: num(e.found), named: num(e.named), total: num(e.total), why: text(e.why).slice(0, 200),
     })),
     added: list(raw.added).filter((e) => e && KEY.test(e.event)).map((e) => ({ key: e.event, name: text(e.name) || e.event, matches: num(e.matches), at: Date.parse(e.processed) || null })),
   };
@@ -78,7 +80,8 @@ export const about = (n) => (n >= 1000 ? Math.round(n / 100) * 100 : n >= 100 ? 
 // the same as a sentence or two
 export function stageSay(e) {
   const now = e.ahead - e.at + 1, place = !e.at ? "" : e.ahead ? `It is ${nth(e.at)} in line${now > 0 ? `, after the ${now} being worked on` : ""}. About ${about(e.matchesAhead)} matches come before it.` : "It is first in line.";
-  return [STAGE[e.stage].say && `${STAGE[e.stage].say}.`, place].filter(Boolean).join(" ");
+  const say = reasonOf(e);
+  return [say && `${say}.`, place].filter(Boolean).join(" ");
 }
 const playedOf = (e) => whenOf(lineOf(e)).replace(/^Week/, "Played week");
 export const whereWhen = (e) => [playedOf(e), e.place.replace(/, (USA|Canada)$/, "")].filter(Boolean).join(", ");

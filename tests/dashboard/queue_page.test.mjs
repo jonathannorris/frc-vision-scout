@@ -103,3 +103,8 @@ test("the pages ask index.json before the queue, and do not wait for the queue",
   assert.ok(show.indexOf("const known") < show.indexOf("this.waiting()")); assert.doesNotMatch(app.slice(app.indexOf("async init()"), app.indexOf("fail(msg)")), /Queue\(\)|waiting\(/);
   for (const f of ["events.js", "teampage.js", "search.js", "teamlist.js"]) assert.doesNotMatch(src(f), /await [^;]*(?:waiting|loadQueue)\(/, f);
 });
+
+test("an event outside the line says its own reason, or what its stage means", () => {
+  const read = (why) => readQueue({ queue: [{ event: "2026mose", name: "City of Fountains Regional", stage: "hold", ...(why ? { why } : {}) }] }).events[0];
+  assert.equal(stageSay(read("The near edge is cut off")), "The near edge is cut off."); assert.match(stageSay(read()), /^It is on hold/); assert.equal(read(7).why, "");
+});

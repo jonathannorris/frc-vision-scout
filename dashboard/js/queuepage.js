@@ -5,7 +5,7 @@ import { int, plural } from "./home.js";
 import { setAddress } from "./route.js";
 import { eventInfo } from "./pages.js";
 import { searchEvent, findEvents } from "./eventnames.js";
-import { about, findQueued, isAside, isInLine, isWorking, loadQueue, STAGE, STEPS, stageSay, stepsDone, teamIn, waiting, WEAK, whereWhen } from "./queue.js";
+import { about, findQueued, isAside, isInLine, isWorking, loadQueue, reasonOf, STAGE, STEPS, stageSay, stepsDone, teamIn, waiting, WEAK, whereWhen } from "./queue.js";
 
 const $ = (id) => document.getElementById(id);
 const NO_DATES = "The order can change, and we promise no dates.";
@@ -47,7 +47,7 @@ function workRow(e) {
     <span class="steps" role="img" aria-label="Step ${at + 1} of ${STEPS.length}">${stepsDone(e).map((v) => `<i${v === null ? ` class="on"` : ""}><i style="width:${v === null ? 100 : Math.round(v * 100)}%"></i></i>`).join("")}</span>${weak(e)}</a></li>`;
 }
 const lineRow = (e) => `<li><a href="${href(e.key)}"><span class="n">${e.at}</span><span class="what"><b>${esc(e.name)}</b><span class="sub">${esc(sub(e))}</span>${weak(e)}</span></a></li>`;
-const asideRow = (e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b><span class="sub">${esc(STAGE[e.stage].say)}.</span></a></li>`;
+const asideRow = (e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b><span class="sub">${esc(STAGE[e.stage].word)}</span><span class="say">${esc(reasonOf(e))}.</span></a></li>`;
 const foundRow = (e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b><span class="sub">${esc(sub(e))}</span><span class="say">${esc(stageSay(e))}</span>${weak(e)}</a></li>`;
 
 export class QueueView {
@@ -63,7 +63,7 @@ export class QueueView {
     el.innerHTML = `<div class="qp">${head}
       ${share ? `<p class="qp-lead"><b>${Math.round(share * 100)}%</b> of the 2026 season is processed: ${int(q.processed)} of about ${about(q.expected)} matches.</p>
       <div class="qp-bar" aria-hidden="true"><i style="width:${(share * 100).toFixed(1)}%"></i></div>` : ""}
-      <p class="qp-pace">${q.perDay ? `About ${about(q.perDay)} matches a day at the present pace. ` : ""}${updatedSay(q.updated)}</p>
+      <p class="qp-pace">${q.perDay && now.length + line.length ? `About ${about(q.perDay)} matches a day at the present pace. ` : ""}${updatedSay(q.updated)}</p>
       ${hoursHtml(q.hours)}
       <form class="qp-find" role="search"><label for="queueQ">When does an event come?</label><input type="search" id="queueQ" placeholder="Team number or event" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></form>
       <div id="queueFound" aria-live="polite"></div>
@@ -71,7 +71,7 @@ export class QueueView {
         ${now.length ? `<h2>Being worked on now</h2><ul class="qp-list qp-work">${now.map(workRow).join("")}</ul>` : ""}
         ${line.length ? `<h2>In line <span>${plural(line.length, "event")}</span></h2><p class="note">${NO_DATES}</p><ol class="qp-list qp-line">${line.slice(0, FIRST).map(lineRow).join("")}</ol>
         ${line.length > FIRST ? `<button type="button" class="ec-more" id="queueMore">Show all ${int(line.length)}</button>` : ""}` : ""}
-        ${aside.length ? `<h2>Not in line</h2><ul class="qp-list">${aside.map(asideRow).join("")}</ul>` : ""}
+        ${aside.length ? `<h2>Not processed</h2><ul class="qp-list">${aside.map(asideRow).join("")}</ul>` : ""}
         ${added.length ? `<h2>Added lately</h2><ul class="qp-list">${added.map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b><span class="sub">${plural(e.matches, "match", "matches")}${e.at ? `, ${ago(e.at)}` : ""}</span></a></li>`).join("")}</ul><p><a href="/events">All events on the site</a></p>` : ""}
       </div></div>`;
     const more = $("queueMore"), box = $("queueQ");
