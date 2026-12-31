@@ -128,7 +128,7 @@ async function home(x) {
       "3. **Compare its looks** Our model checks it against photos",
       "4. **Measure its angle** Our model sees how it is turned",
       "5. **Follow its path** Code joins up where it was seen",
-      "6. **Share out the fuel** Code matches attempts to the score",
+      "6. **Count the fuel** Computer vision tracks fuel and score",
     ].join("\n"),
     `**It is quicker than the match.** Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match. [How long each step takes](${x.site}/data#how-long-a-match-takes) [Our models](https://github.com/jonathannorris/frc-vision-scout/blob/main/docs/models.md)`,
     "## How far to trust it", list([
