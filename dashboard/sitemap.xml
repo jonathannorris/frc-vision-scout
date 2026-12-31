@@ -164,6 +164,7 @@
 <url><loc>https://frcscout.app/event/2026txfar</loc></url>
 <url><loc>https://frcscout.app/event/2026txhou</loc></url>
 <url><loc>https://frcscout.app/event/2026txman</loc></url>
+<url><loc>https://frcscout.app/event/2026txmca</loc></url>
 <url><loc>https://frcscout.app/event/2026txwac</loc></url>
 <url><loc>https://frcscout.app/event/2026utwv</loc></url>
 <url><loc>https://frcscout.app/event/2026vaale</loc></url>
@@ -1465,6 +1466,7 @@
 <url><loc>https://frcscout.app/team/4328</loc></url>
 <url><loc>https://frcscout.app/team/4329</loc></url>
 <url><loc>https://frcscout.app/team/4330</loc></url>
+<url><loc>https://frcscout.app/team/4332</loc></url>
 <url><loc>https://frcscout.app/team/4336</loc></url>
 <url><loc>https://frcscout.app/team/4342</loc></url>
 <url><loc>https://frcscout.app/team/4360</loc></url>
@@ -1547,6 +1549,7 @@
 <url><loc>https://frcscout.app/team/4587</loc></url>
 <url><loc>https://frcscout.app/team/4590</loc></url>
 <url><loc>https://frcscout.app/team/4593</loc></url>
+<url><loc>https://frcscout.app/team/4597</loc></url>
 <url><loc>https://frcscout.app/team/4598</loc></url>
 <url><loc>https://frcscout.app/team/4601</loc></url>
 <url><loc>https://frcscout.app/team/4603</loc></url>
@@ -1952,6 +1955,7 @@
 <url><loc>https://frcscout.app/team/5887</loc></url>
 <url><loc>https://frcscout.app/team/5889</loc></url>
 <url><loc>https://frcscout.app/team/5892</loc></url>
+<url><loc>https://frcscout.app/team/5894</loc></url>
 <url><loc>https://frcscout.app/team/5895</loc></url>
 <url><loc>https://frcscout.app/team/5900</loc></url>
 <url><loc>https://frcscout.app/team/5901</loc></url>
@@ -2421,6 +2425,7 @@
 <url><loc>https://frcscout.app/team/7515</loc></url>
 <url><loc>https://frcscout.app/team/7516</loc></url>
 <url><loc>https://frcscout.app/team/7520</loc></url>
+<url><loc>https://frcscout.app/team/7521</loc></url>
 <url><loc>https://frcscout.app/team/7525</loc></url>
 <url><loc>https://frcscout.app/team/7528</loc></url>
 <url><loc>https://frcscout.app/team/7530</loc></url>
@@ -2667,6 +2672,7 @@
 <url><loc>https://frcscout.app/team/8585</loc></url>
 <url><loc>https://frcscout.app/team/8588</loc></url>
 <url><loc>https://frcscout.app/team/8590</loc></url>
+<url><loc>https://frcscout.app/team/8591</loc></url>
 <url><loc>https://frcscout.app/team/8592</loc></url>
 <url><loc>https://frcscout.app/team/8595</loc></url>
 <url><loc>https://frcscout.app/team/8608</loc></url>
@@ -16415,6 +16421,26 @@
 <url><loc>https://frcscout.app/match/2026txman_sf11m1</loc></url>
 <url><loc>https://frcscout.app/match/2026txman_sf12m1</loc></url>
 <url><loc>https://frcscout.app/match/2026txman_sf13m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_f1m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_f1m2</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm2</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm3</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm4</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm5</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm6</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm7</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm8</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm9</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm10</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm11</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_qm12</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_sf2m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_sf7m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_sf8m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_sf10m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_sf11m1</loc></url>
+<url><loc>https://frcscout.app/match/2026txmca_sf13m1</loc></url>
 <url><loc>https://frcscout.app/match/2026txwac_f1m1</loc></url>
 <url><loc>https://frcscout.app/match/2026txwac_f1m2</loc></url>
 <url><loc>https://frcscout.app/match/2026txwac_qm6</loc></url>
