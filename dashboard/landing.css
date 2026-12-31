@@ -248,6 +248,7 @@ section.say { margin-top: 0; }
 .pipeline svg { display: block; width: 100%; height: auto; aspect-ratio: 2; overflow: hidden; --extra: 0; }
 .pipeline text { fill: white; font: 700 20px var(--narrow); font-stretch: condensed; text-anchor: middle; }
 .pipeline .digits { font-size: 34px; letter-spacing: 3px; }
+.pipeline .wire { fill: none; stroke: white; stroke-width: 1.4px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .pipeline h3 { margin: 0; color: var(--text); font: 600 18px/1.2 var(--narrow); font-stretch: condensed; }
 .pipeline p { color: var(--text-2); font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .pipeline .ours p::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--fuel); }
