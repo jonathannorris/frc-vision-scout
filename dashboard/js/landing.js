@@ -402,7 +402,22 @@ const indexed = afterLoad.then(() => getJson(dataUrl("lists/start.json")));
 indexed.then((index) => { fillSite(index); fields.refresh(); }).catch(() => {}); // the page stays as written
 afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNames = names; fields.refresh(); }).catch(() => {}); // numbers only
 
-/* ------------------------------------------------------------------ 3. the season in numbers */
+/* ------------------------------------------------------------------ 3. how it works */
+
+// The model notes are part of the page. On a phone, fold just those notes so the sequence stays in view.
+// On wider screens CSS shows the notes beside each step and hides the buttons.
+for (const notes of document.querySelectorAll("#how .training")) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Details";
+  button.setAttribute("aria-label", `Training and tests for the ${notes.parentElement.querySelector("h3").textContent.toLowerCase()}`);
+  button.setAttribute("aria-controls", notes.id);
+  button.setAttribute("aria-expanded", "false");
+  button.addEventListener("click", () => button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true")));
+  notes.before(button);
+}
+
+/* ------------------------------------------------------------------ 4. the season in numbers */
 
 // season.json is about 100 kB on the wire: asked for when the section is a screen or so away
 const seasonWrap = $("seasonWrap");

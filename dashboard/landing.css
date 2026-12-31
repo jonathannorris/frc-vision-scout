@@ -241,14 +241,41 @@ section.say { margin-top: 0; }
 .zkey .z { flex: none; width: 9px; height: 9px; }
 .zkey b { color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* ---------------------------------------------------------------- 5. how, and how far to trust it */
-.how-say p { margin-top: 8px; font-size: 15px; line-height: 1.48; color: var(--text-2); max-width: 38em; }
-.how-say b { color: var(--text); }
+/* ---------------------------------------------------------------- 5. the same broadcast, from picture to field data */
+.how > p { margin-top: 8px; color: var(--text-2); text-wrap: pretty; }
+.pipeline { --sample: clamp(72px, 24vw, 126px); list-style: none; padding: 0; margin: 18px 0 0; }
+.pipeline li { position: relative; display: grid; grid-template-columns: var(--sample) minmax(0, 1fr); column-gap: 14px;
+  border-top: 1px solid var(--rule); padding: 14px 0; color: var(--text-2); font-size: 15px; line-height: 1.4; }
+.pipeline li > svg { grid-area: 1 / 1; align-self: start; display: block; width: 100%; height: auto; aspect-ratio: 2; overflow: hidden; --extra: 0; }
+.pipeline text { fill: white; font: 700 20px var(--narrow); font-stretch: condensed; text-anchor: middle; }
+.pipeline .digits { font-size: 34px; letter-spacing: 3px; }
+/* The connector runs from the bottom of one picture to just above the next. */
+.pipeline li:not(:last-child)::before, .pipeline li:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--sample) / 2); }
+.pipeline li:not(:last-child)::before { top: calc(20px + var(--sample) / 2); bottom: -6px; border-left: 1px solid var(--line); }
+.pipeline li:not(:last-child)::after { bottom: -6px; width: 6px; height: 6px; margin-left: -3px;
+  border: solid var(--text-2); border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.pipeline h3 { margin: 0 0 3px; color: var(--text); font: 600 20px/1.2 var(--narrow); font-stretch: condensed; }
+.pipeline .ours { color: var(--text); font-weight: 600; margin-bottom: 3px; }
+.pipeline .ours::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; background: var(--fuel); }
+.pipeline b, .how-say b { color: var(--text); }
+.pipeline li > div, .pipeline li > p { grid-column: 2; }
+.pipeline li > p { margin-top: 4px; }
+.pipeline button { grid-area: 1 / 1; align-self: start; z-index: 1; margin-top: calc(var(--sample) / 2); min-height: 44px;
+  display: flex; gap: 5px; align-items: center; justify-content: center; padding: 0; border: 0; background: var(--bg);
+  cursor: pointer; color: var(--text); font-size: 14px; font-weight: 500; }
+.pipeline button::before { content: ""; flex: none; width: 7px; height: 7px; margin-right: 3px; transform: rotate(-45deg);
+  border: solid var(--fuel); border-width: 0 2px 2px 0; }
+.pipeline button[aria-expanded=true]::before { transform: translateY(-2px) rotate(45deg); }
+.pipeline button[aria-expanded=false] + .training { display: none; }
+.pipeline .training { margin-top: 10px; font-variant-numeric: tabular-nums; }
+.pipeline .training p + p { margin-top: 6px; }
+.how-say p { margin-top: 12px; font-size: 15px; line-height: 1.48; color: var(--text-2); max-width: 38em; }
 .trust { margin-top: 14px; }
 .trust > div { padding: 6px 0 7px; border-top: 1px solid var(--rule); font-size: 15px; line-height: 1.42; }
 .trust dt, .trust dd { display: inline; }
 .trust dt { font-size: 17px; margin-right: 6px; }
 .trust dd { color: var(--text-2); }
+.trust .go { color: var(--text); margin: -10px 0; }
 
 /* ---------------------------------------------------------------- 6. the season in numbers (js/seasonnumbers.js), filled when it
    comes near; the space is kept so that nothing below it jumps */
@@ -334,8 +361,15 @@ section.say { margin-top: 0; }
   .from { stroke-width: 6px; }
   .facts { margin-top: 24px; align-self: start; }
   .how { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 48px; align-items: start; }
-  .how-say p { font-size: 16px; margin-top: 12px; }
-  .trust { margin-top: 4px; }
+  .how > h2, .how > p, .pipeline { grid-column: 1 / -1; }
+  .pipeline { --sample: 144px; margin: 22px 0; }
+  .pipeline li { grid-template-columns: var(--sample) minmax(0, 4fr) minmax(0, 7fr); column-gap: 32px; }
+  .pipeline li > :last-child { grid-column: 3; margin-top: 0; }
+  .pipeline button { display: none; }
+  .pipeline button[aria-expanded=false] + .training { display: block; }
+  .pipeline h3 { font-size: 22px; }
+  .how-say p { font-size: 16px; }
+  .trust { margin-top: 0; }
   .trust > div { padding: 12px 0 18px; }
   .trust dt { font-size: 20px; }
   .trust dd { font-size: 15.5px; }

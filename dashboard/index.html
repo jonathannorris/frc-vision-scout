@@ -14,7 +14,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<!-- The field, drawn once and used twice (beside the video and as the whole-match map). Centimetres; red end on the
+<!-- The field, drawn once for the video, whole-match maps and pipeline. Centimetres; red end on the
      left and the far side on top, as this broadcast camera sees it. Everything between bake marks on this page is
      written by landing_bake.py. -->
 <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
@@ -210,7 +210,7 @@
     <div class="maps">
       <figure class="drove">
         <h3>Where it drove</h3>
-        <svg viewBox="-20 -20 1694 847" role="img" aria-label="The field seen from above with the path robot 610 drove in Playoff 7: most of the match in the red zone on the left, two trips to the middle in autonomous, and later trips across to the blue zone on the right.">
+        <svg id="driveMap" viewBox="-20 -20 1694 847" role="img" aria-label="The field seen from above with the path robot 610 drove in Playoff 7: most of the match in the red zone on the left, two trips to the middle in autonomous, and later trips across to the blue zone on the right.">
           <use href="#field" x="-40" y="-40" width="1734" height="887"/>
 <!--bake:path-->
         <path class="p est" d="M659,646 667,681 674,706M644,736 611,734 571,732M754,743 705,747 664,745 636,735M175,611 169,606 164,602 160,600 158,598 156,597 156,596 155,596 155,596 155,595 154,595 153,594 151,593 149,592M137,588 133,586 129,584 126,582 122,580 118,577 114,575M102,566 100,565 98,564 97,563 95,562 94,561 92,560 90,556 87,550 81,539 73,525 65,507 57,487 51,466 47,446 46,427 45,408 45,390 45,372 44,354 44,336 44,319 44,302 43,287 43,274 43,264 44,257 44,252 45,249 45,247 46,247 47,247 48,248 50,250 51,251 52,253 53,254 53,254 54,252 55,246 58,237 62,223 68,205 75,185 81,165 86,146 90,130 92,117 94,109 95,105 95,107 97,113 99,126 105,145 113,172 126,205 140,246 156,294 171,347M210,626 208,625 204,623 198,620 190,616 182,612 172,607M420,720 478,729 544,736 618,741 697,742M941,732 1020,725 1096,716 1167,702 1229,685 1280,663 1319,638M1520,693 1508,710 1493,725 1474,735 1451,743 1422,747 1387,750 1348,751 1305,751 1262,750 1222,748 1188,745 1163,743 1149,742M1504,488 1490,497 1479,507 1470,516 1465,523M1465,514 1466,500 1463,483 1456,464M1424,449 1435,478 1448,514 1463,556M1490,642 1500,680 1506,712 1507,736 1503,754 1494,765 1479,770 1458,771 1432,769 1399,764 1361,758 1316,752 1264,746 1206,741 1141,739 1070,739 995,742M679,756 602,754 528,748 461,737 402,724M202,624 191,616 183,610 177,606 174,603 172,602 170,602 169,601 167,600 165,598 163,595 160,593 156,590 152,588 146,585 138,582 129,578 119,572M108,565 96,555 85,543 74,529 66,515 60,502 57,491 55,483 54,477 54,476 54,478 54,485 57,495 63,509 71,524 82,540 95,554M468,712 519,703 562,684 593,658M185,618 176,612 168,607 162,602 159,599 158,598 162,599M170,605 185,616 206,631M502,750 557,751 621,749 690,742M1035,702 1091,694 1140,682 1183,664 1219,642 1249,615 1276,587 1301,559 1326,533 1350,511M1501,679 1484,695 1467,706 1450,712 1435,711M1407,676 1402,652 1397,623 1390,593 1380,566 1371,545M1452,710 1450,717 1446,718 1442,714 1438,702 1436,683M1355,721 1301,725 1242,726 1182,724 1122,720 1065,713M142,544 131,545 122,547 116,549 110,550 104,552 99,552 96,554 95,556 96,559 100,562 106,566M113,571 122,576 132,581 142,586 150,590 156,592 161,595M485,754 541,761 599,762M413,727 451,734 490,736"/>
@@ -223,7 +223,7 @@
       </figure>
       <figure>
         <h3>Scoring</h3>
-        <svg viewBox="-20 -20 1694 847" role="img" aria-label="Where robot 610 scored from: almost all from one arc in the red zone, near the wall on the near side, each with a line to the red hub.">
+        <svg id="scoreMap" viewBox="-20 -20 1694 847" role="img" aria-label="Where robot 610 scored from: almost all from one arc in the red zone, near the wall on the near side, each with a line to the red hub.">
           <use href="#field" x="-40" y="-40" width="1734" height="887"/>
 <!--bake:shotmap-->
         <path class="fly" d="M349 715L463 404M349 715L463 404M349 717L463 404M351 717L463 404M353 719L463 404M353 719L463 404M354 719L463 404M354 720L463 404M354 720L463 404M354 720L463 404M354 720L463 404M355 720L463 404M355 721L463 404M355 721L463 404M354 721L463 404M352 722L463 404M352 722L463 404M351 722L463 404M351 722L463 404M351 721L463 404M352 721L463 404M355 720L463 404M355 720L463 404M360 722L463 404M360 722L463 404M360 722L463 404M358 724L463 404M360 725L463 404M361 725L463 404M362 725L463 404M362 725L463 404M362 725L463 404M362 725L463 404M363 725L463 404M277 614L463 404M246 625L463 404M236 628L463 404M216 633L463 404M211 635L463 404M206 634L463 404M190 623L463 404M186 620L463 404M166 604L463 404M165 603L463 404M148 591L463 404M142 589L463 404M132 587L463 404M129 586L463 404M126 582L463 404M120 578L463 404M117 576L463 404M110 572L463 404M105 569L463 404M102 567L463 404M100 565L463 404M92 561L463 404M92 561L463 404M93 562L463 404M92 555L463 404M83 544L463 404M45 358L463 404M43 277L463 404M43 261L463 404M43 258L463 404M44 250L463 404M45 246L463 404M45 245L463 404M50 250L463 404M54 253L463 404M52 258L463 404M51 256L463 404M52 249L463 404M78 181L463 404M96 97L463 404M96 97L463 404M103 156L463 404M148 593L463 404M145 592L463 404M145 592L463 404M119 575L463 404M117 564L463 404M248 659L463 404M246 658L463 404M241 653L463 404M229 644L463 404M229 644L463 404M216 635L463 404M56 507L463 404M55 479L463 404M52 468L463 404M52 469L463 404M51 477L463 404M51 483L463 404M54 498L463 404M86 555L463 404M111 571L463 404M130 582L463 404M146 586L463 404M170 576L463 404M187 558L463 404M211 459L463 404M209 465L463 404M315 607L463 404M315 607L463 404M301 611L463 404M297 611L463 404M297 611L463 404M288 613L463 404M288 613L463 404M284 616L463 404M280 618L463 404M278 620L463 404M276 621L463 404M275 622L463 404M276 622L463 404M276 622L463 404M276 622L463 404M276 622L463 404M274 625L463 404M273 626L463 404M264 643L463 404M261 646L463 404M246 648L463 404M246 648L463 404M212 637L463 404M234 557L463 404M233 557L463 404M233 558L463 404M233 558L463 404M233 558L463 404M233 558L463 404M233 557L463 404M235 555L463 404M231 554L463 404M229 554L463 404M146 540L463 404M121 541L463 404M118 552L463 404M110 554L463 404M100 553L463 404M91 550L463 404M103 566L463 404M104 567L463 404M117 574L463 404M129 581L463 404M137 585L463 404M151 592L463 404M161 595L463 404M196 626L463 404M233 653L463 404M233 653L463 404M254 667L463 404M295 693L463 404M295 693L463 404M300 696L463 404M300 696L463 404M352 540L463 404M352 540L463 404M339 541L463 404M333 540L463 404M326 538L463 404M326 538L463 404M313 534L463 404M311 533L463 404M306 530L463 404M293 524L463 404M284 520L463 404M282 518L463 404M272 513L463 404M264 508L463 404M264 508L463 404M256 503L463 404M253 500L463 404M250 492L463 404M250 491L463 404M235 414L463 404M235 414L463 404M234 410L463 404M233 405L463 404M230 398L463 404M225 392L463 404M218 388L463 404M205 405L463 404M204 407L463 404M203 425L463 404M202 460L463 404M216 514L463 404M217 568L463 404M217 568L463 404M215 587L463 404M215 591L463 404M234 633L463 404M259 660L463 404M294 688L463 404M207 617L463 404M196 618L463 404M192 620L463 404M192 620L463 404M192 620L463 404M193 620L463 404M194 619L463 404M194 619L463 404M194 619L463 404M194 619L463 404M193 619L463 404M193 619L463 404M193 619L463 404M193 618L463 404M193 618L463 404M193 618L463 404M194 618L463 404M194 618L463 404M195 617L463 404M195 617L463 404M195 617L463 404M195 616L463 404M195 616L463 404"/><path class="from" d="M349 715h.01M349 715h.01M349 717h.01M351 717h.01M353 719h.01M353 719h.01M354 719h.01M354 720h.01M354 720h.01M354 720h.01M354 720h.01M355 720h.01M355 721h.01M355 721h.01M354 721h.01M352 722h.01M352 722h.01M351 722h.01M351 722h.01M351 721h.01M352 721h.01M355 720h.01M355 720h.01M360 722h.01M360 722h.01M360 722h.01M358 724h.01M360 725h.01M361 725h.01M362 725h.01M362 725h.01M362 725h.01M362 725h.01M363 725h.01M277 614h.01M246 625h.01M236 628h.01M216 633h.01M211 635h.01M206 634h.01M190 623h.01M186 620h.01M166 604h.01M165 603h.01M148 591h.01M142 589h.01M132 587h.01M129 586h.01M126 582h.01M120 578h.01M117 576h.01M110 572h.01M105 569h.01M102 567h.01M100 565h.01M92 561h.01M92 561h.01M93 562h.01M92 555h.01M83 544h.01M45 358h.01M43 277h.01M43 261h.01M43 258h.01M44 250h.01M45 246h.01M45 245h.01M50 250h.01M54 253h.01M52 258h.01M51 256h.01M52 249h.01M78 181h.01M96 97h.01M96 97h.01M103 156h.01M148 593h.01M145 592h.01M145 592h.01M119 575h.01M117 564h.01M248 659h.01M246 658h.01M241 653h.01M229 644h.01M229 644h.01M216 635h.01M56 507h.01M55 479h.01M52 468h.01M52 469h.01M51 477h.01M51 483h.01M54 498h.01M86 555h.01M111 571h.01M130 582h.01M146 586h.01M170 576h.01M187 558h.01M211 459h.01M209 465h.01M315 607h.01M315 607h.01M301 611h.01M297 611h.01M297 611h.01M288 613h.01M288 613h.01M284 616h.01M280 618h.01M278 620h.01M276 621h.01M275 622h.01M276 622h.01M276 622h.01M276 622h.01M276 622h.01M274 625h.01M273 626h.01M264 643h.01M261 646h.01M246 648h.01M246 648h.01M212 637h.01M234 557h.01M233 557h.01M233 558h.01M233 558h.01M233 558h.01M233 558h.01M233 557h.01M235 555h.01M231 554h.01M229 554h.01M146 540h.01M121 541h.01M118 552h.01M110 554h.01M100 553h.01M91 550h.01M103 566h.01M104 567h.01M117 574h.01M129 581h.01M137 585h.01M151 592h.01M161 595h.01M196 626h.01M233 653h.01M233 653h.01M254 667h.01M295 693h.01M295 693h.01M300 696h.01M300 696h.01M352 540h.01M352 540h.01M339 541h.01M333 540h.01M326 538h.01M326 538h.01M313 534h.01M311 533h.01M306 530h.01M293 524h.01M284 520h.01M282 518h.01M272 513h.01M264 508h.01M264 508h.01M256 503h.01M253 500h.01M250 492h.01M250 491h.01M235 414h.01M235 414h.01M234 410h.01M233 405h.01M230 398h.01M225 392h.01M218 388h.01M205 405h.01M204 407h.01M203 425h.01M202 460h.01M216 514h.01M217 568h.01M217 568h.01M215 587h.01M215 591h.01M234 633h.01M259 660h.01M294 688h.01M207 617h.01M196 618h.01M192 620h.01M192 620h.01M192 620h.01M193 620h.01M194 619h.01M194 619h.01M194 619h.01M194 619h.01M193 619h.01M193 619h.01M193 619h.01M193 618h.01M193 618h.01M193 618h.01M194 618h.01M194 618h.01M195 617h.01M195 617h.01M195 617h.01M195 616h.01M195 616h.01"/>
@@ -249,24 +249,138 @@
     </div>
   </section>
 
-  <!-- ============================================================ 5. how, and how far to trust it -->
+  <!-- ============================================================ 5. today's pipeline, illustrated with the clip and maps above -->
   <section class="how wrap" id="how">
+    <h2>How it works</h2>
+    <p>We trained four vision models. Three find robots and match them to teams. The fourth measures their angle for the replay.</p>
+    <ol class="pipeline" role="list">
+      <li>
+        <svg viewBox="0 0 924 440" aria-hidden="true" focusable="false">
+          <image id="matchStill" href="img/landing/clip-first.jpg" width="924" height="440"/>
+          <path fill="none" stroke="white" stroke-width="9" d="M150 94h60m-30-30v60M366 170h60m-30-30v60M635 289h60m-30-30v60"/>
+        </svg>
+        <div>
+          <h3>Read the broadcast</h3>
+          <p>Code reads the clock, scores and fuel counts by matching digits on the score bar.</p>
+        </div>
+        <p>Geometry maps each camera view to the field using AprilTags and field lines. We use the closer alliance views when available.</p>
+      </li>
+      <li>
+        <svg viewBox="635 205 277 139" aria-hidden="true" focusable="false">
+          <use href="#matchStill"/>
+          <rect x="700" y="230" width="147" height="93" fill="none" stroke="white" stroke-width="5"/>
+          <path d="M700 256v-26h26m95 93h26v-26" fill="none" stroke="var(--red-mark)" stroke-width="8"/>
+        </svg>
+        <div>
+          <h3>Robot finder</h3>
+          <p class="ours">Our model, trained on 12,917 pictures.</p>
+          <p>It draws a box around each robot it sees and marks its alliance and bumper centre.</p>
+        </div>
+        <div class="training" id="finderTraining">
+          <p>Both versions started with a model from Ultralytics. The main one learned from <b>12,917</b> pictures cut from real and simulated matches. In 372 mostly difficult broadcast frames, it found <b>83.3%</b> of partly hidden robots.</p>
+          <p>Houston's broadcast looks different, so it has its own version with <b>3,120</b> pictures from there. It found <b>93%</b> of the robots in 22 Houston matches kept out of training.</p>
+        </div>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
+          <path d="M8 30h104M60 2v56" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <path d="M98 30a38 38 0 0 0-5-19" fill="none" stroke="var(--fuel)" stroke-width="2"/>
+          <g transform="rotate(-30 60 30)">
+            <rect x="42" y="12" width="36" height="36" fill="var(--carpet)" stroke="var(--red-mark)" stroke-width="4"/>
+            <path d="M22 30h76m-8-6 8 6-8 6m-60 0-8-6 8-6" fill="none" stroke="white" stroke-width="2.5"/>
+          </g>
+        </svg>
+        <div>
+          <h3>Heading model</h3>
+          <p class="ours">Our model, trained on 232,982 pictures.</p>
+          <p>It estimates the chassis angle in each view. The front can still be unclear.</p>
+        </div>
+        <div class="training" id="headingTraining">
+          <p>We trained it from scratch on <b>186,569</b> real robot cutouts and <b>46,413</b> simulated ones.</p>
+          <p>We tested it on 12 Ontario matches kept out of training. When both readings were confident, the field and alliance views agreed within 15° <b>94.2%</b> of the time.</p>
+        </div>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
+          <path d="M13 12h77v47H13zM9 7h77v47H9z" fill="var(--carpet)" stroke="var(--line)"/>
+          <svg x="4" y="2" width="78" height="48" viewBox="698 222 154 95">
+            <use href="#matchStill"/>
+          </svg>
+          <path fill="var(--red)" d="M71 29h46v26H71z"/>
+          <text x="94" y="49">610</text>
+        </svg>
+        <div>
+          <h3>Photo matcher</h3>
+          <p class="ours">Our model, trained on 83,031 pictures.</p>
+          <p>It compares pictures of each robot with photos from other matches to find its team.</p>
+        </div>
+        <div class="training" id="matcherTraining">
+          <p>We adapted a vision model from Meta using <b>83,031</b> robot cutouts from 497 teams.</p>
+          <p>We hid the bumper numbers in an Ontario test on teams left out of training. It matched <b>97.9%</b> of short stretches of track to the right team.</p>
+        </div>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
+          <path fill="var(--red)" d="M1 11h118v38H1z"/>
+          <text class="digits" x="60" y="42">610</text>
+          <path fill="none" stroke="var(--text)" stroke-width="2" d="M40 5H12v9m68-9h28v9M40 55H12v-9m68 9h28v-9"/>
+        </svg>
+        <div>
+          <h3>Bumper reader</h3>
+          <p class="ours">Our model, trained from a pool of 484,689 pictures.</p>
+          <p>It reads the bumper digit by digit and checks the number against the match schedule.</p>
+        </div>
+        <div class="training" id="readerTraining">
+          <p>We trained it from scratch using a pool of <b>454,744</b> real bumper strips and <b>29,945</b> simulated strips. We skipped pictures that contradicted their labels.</p>
+          <p>On numbers it had never seen, it read <b>82%</b> of three-digit, <b>67%</b> of four-digit and <b>83%</b> of five-digit ones correctly. In a match it only has to choose between the scheduled teams.</p>
+        </div>
+      </li>
+      <li>
+        <svg viewBox="0 0 1694 847" aria-hidden="true" focusable="false">
+          <use href="#driveMap" width="1694" height="847"/>
+        </svg>
+        <div>
+          <h3>Trace each path</h3>
+          <p>Code uses both team clues, motion and bumper colour to join positions into a path for each robot.</p>
+        </div>
+        <p>The path shows where it drove and how fast. We mark estimates where the robot was hidden.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
+          <path d="M5 50Q46 -25 84 29" fill="none" stroke="var(--line)" stroke-width="2"/>
+          <path d="M5 50h.1M16 32h.1M29 18h.1M43 11h.1M58 9h.1M72 16h.1M84 29h.1" stroke="var(--fuel)" stroke-width="6" stroke-linecap="round"/>
+          <path d="M67 31h34l-6 10v16H73V41z" fill="var(--carpet)"/>
+          <path d="M67 31h34l-6 10H73z" fill="var(--red)"/>
+          <text x="105" y="23">+1</text>
+        </svg>
+        <div>
+          <h3>Estimate fuel scored</h3>
+          <p>Code traces arcs of flying fuel back to robot positions to spot scoring attempts, including misses.</p>
+        </div>
+        <p>We match attempts to rises in the alliance fuel count to estimate each robot's share. The results screen gives the final total when available. Some fuel goes to human players or stays unassigned.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 1694 847" aria-hidden="true" focusable="false">
+          <use href="#scoreMap" width="1694" height="847"/>
+        </svg>
+        <div>
+          <h3>Share the match</h3>
+          <p>We publish paths, team numbers and fuel estimates as open data. Each team number comes with a confidence grade.</p>
+        </div>
+        <p>The 3D replay uses the paths and angles. We can't track hundreds of pieces of fuel, so we simulate how they fly and roll to fit the score.</p>
+      </li>
+    </ol>
     <div class="how-say">
-      <h2>How it works</h2>
-      <p><b>Three vision models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
-        on its bumper, the other compares how it looks with photos of that team's robot.</p>
-      <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored the fuel, and reads
-        clock, score and fuel off the score bar.</p>
-      <p><b>A simulation adds the fuel.</b> Each match is rebuilt in 3D from the data. Nobody can track hundreds of pieces of fuel, so how each one flies and rolls is worked out to fit the score.</p>
       <!-- 27 Dec 2026, home PC: the 85 matches of 2026vtbur in 43.4 minutes, field camera only (the Data page's "How long a match takes" has the steps).
            54 s: the 78 matches of 2026onwat in 70 minutes, with both alliance cameras. -->
-      <p><b>It is quicker than the match.</b> Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match. <a href="/data#how-long-a-match-takes">How long each step takes</a></p>
+      <p><b>It is quicker than the match.</b> Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match.</p>
+      <a class="go" href="/data#how-long-a-match-takes">How long each step takes</a>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>
       <div><dt>Estimated</dt><dd>Fuel per robot, always with a low and a high. Position while a robot is hidden.</dd></div>
       <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong.</dd></div>
-      <div><dt>Open</dt><dd>All of it is free to use. <a href="/data">Download the data</a></dd></div>
+      <div><dt>Open</dt><dd>All of it is free to use. <a class="go" href="/data">Download the data</a></dd></div>
     </dl>
   </section>
 
