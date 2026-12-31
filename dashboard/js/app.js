@@ -14,6 +14,7 @@
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
 import { SLOTS, slotOrder, loadIndex, loadLists, matchCount, teamEventKeys, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { loadFailed } from "./datahome.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
@@ -56,8 +57,7 @@ class App {
     try {
       [this.index, this.field] = await Promise.all([loadIndex(), loadField()]);
     } catch (e) {
-      return this.fail(`Could not load data/index.json or data/field.json (${e.message}). Run the exporter first:\n` +
-        "uv run python -m frc_vision_scout.dashboard_export");
+      return this.fail(loadFailed(e));
     }
     setStyle(this.field);
     if (!matchCount(this.index)) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
@@ -136,7 +136,7 @@ class App {
     } catch (e) {
       if (turn !== this.turn) return;
       console.error(e);
-      this.fail(`Could not load the data: ${e.message}. If the exporter is running, wait for it to finish and reload.`);
+      this.fail(loadFailed(e));
     }
     if (turn === this.turn) $("loading").classList.add("hidden");
   }
