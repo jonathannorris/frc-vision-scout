@@ -12,6 +12,7 @@
 <url><loc>https://frcscout.app/event/2026azfg</loc></url>
 <url><loc>https://frcscout.app/event/2026bcvi</loc></url>
 <url><loc>https://frcscout.app/event/2026brba</loc></url>
+<url><loc>https://frcscout.app/event/2026brsp</loc></url>
 <url><loc>https://frcscout.app/event/2026caasv</loc></url>
 <url><loc>https://frcscout.app/event/2026cacac</loc></url>
 <url><loc>https://frcscout.app/event/2026caclv</loc></url>
@@ -716,6 +717,7 @@
 <url><loc>https://frcscout.app/team/1768</loc></url>
 <url><loc>https://frcscout.app/team/1769</loc></url>
 <url><loc>https://frcscout.app/team/1771</loc></url>
+<url><loc>https://frcscout.app/team/1772</loc></url>
 <url><loc>https://frcscout.app/team/1775</loc></url>
 <url><loc>https://frcscout.app/team/1778</loc></url>
 <url><loc>https://frcscout.app/team/1781</loc></url>
@@ -1961,6 +1963,7 @@
 <url><loc>https://frcscout.app/team/5788</loc></url>
 <url><loc>https://frcscout.app/team/5789</loc></url>
 <url><loc>https://frcscout.app/team/5790</loc></url>
+<url><loc>https://frcscout.app/team/5800</loc></url>
 <url><loc>https://frcscout.app/team/5801</loc></url>
 <url><loc>https://frcscout.app/team/5804</loc></url>
 <url><loc>https://frcscout.app/team/5805</loc></url>
@@ -2314,6 +2317,7 @@
 <url><loc>https://frcscout.app/team/6895</loc></url>
 <url><loc>https://frcscout.app/team/6897</loc></url>
 <url><loc>https://frcscout.app/team/6901</loc></url>
+<url><loc>https://frcscout.app/team/6902</loc></url>
 <url><loc>https://frcscout.app/team/6904</loc></url>
 <url><loc>https://frcscout.app/team/6905</loc></url>
 <url><loc>https://frcscout.app/team/6907</loc></url>
@@ -2686,6 +2690,7 @@
 <url><loc>https://frcscout.app/team/8263</loc></url>
 <url><loc>https://frcscout.app/team/8264</loc></url>
 <url><loc>https://frcscout.app/team/8267</loc></url>
+<url><loc>https://frcscout.app/team/8276</loc></url>
 <url><loc>https://frcscout.app/team/8280</loc></url>
 <url><loc>https://frcscout.app/team/8285</loc></url>
 <url><loc>https://frcscout.app/team/8286</loc></url>
@@ -2969,6 +2974,7 @@
 <url><loc>https://frcscout.app/team/9163</loc></url>
 <url><loc>https://frcscout.app/team/9164</loc></url>
 <url><loc>https://frcscout.app/team/9166</loc></url>
+<url><loc>https://frcscout.app/team/9168</loc></url>
 <url><loc>https://frcscout.app/team/9169</loc></url>
 <url><loc>https://frcscout.app/team/9175</loc></url>
 <url><loc>https://frcscout.app/team/9176</loc></url>
@@ -2993,6 +2999,7 @@
 <url><loc>https://frcscout.app/team/9213</loc></url>
 <url><loc>https://frcscout.app/team/9214</loc></url>
 <url><loc>https://frcscout.app/team/9215</loc></url>
+<url><loc>https://frcscout.app/team/9218</loc></url>
 <url><loc>https://frcscout.app/team/9219</loc></url>
 <url><loc>https://frcscout.app/team/9226</loc></url>
 <url><loc>https://frcscout.app/team/9231</loc></url>
@@ -3092,6 +3099,7 @@
 <url><loc>https://frcscout.app/team/9484</loc></url>
 <url><loc>https://frcscout.app/team/9485</loc></url>
 <url><loc>https://frcscout.app/team/9486</loc></url>
+<url><loc>https://frcscout.app/team/9487</loc></url>
 <url><loc>https://frcscout.app/team/9491</loc></url>
 <url><loc>https://frcscout.app/team/9492</loc></url>
 <url><loc>https://frcscout.app/team/9493</loc></url>
@@ -3149,11 +3157,15 @@
 <url><loc>https://frcscout.app/team/9589</loc></url>
 <url><loc>https://frcscout.app/team/9591</loc></url>
 <url><loc>https://frcscout.app/team/9592</loc></url>
+<url><loc>https://frcscout.app/team/9593</loc></url>
 <url><loc>https://frcscout.app/team/9594</loc></url>
 <url><loc>https://frcscout.app/team/9595</loc></url>
 <url><loc>https://frcscout.app/team/9597</loc></url>
 <url><loc>https://frcscout.app/team/9600</loc></url>
 <url><loc>https://frcscout.app/team/9601</loc></url>
+<url><loc>https://frcscout.app/team/9602</loc></url>
+<url><loc>https://frcscout.app/team/9603</loc></url>
+<url><loc>https://frcscout.app/team/9604</loc></url>
 <url><loc>https://frcscout.app/team/9605</loc></url>
 <url><loc>https://frcscout.app/team/9607</loc></url>
 <url><loc>https://frcscout.app/team/9609</loc></url>
@@ -3259,6 +3271,7 @@
 <url><loc>https://frcscout.app/team/10015</loc></url>
 <url><loc>https://frcscout.app/team/10016</loc></url>
 <url><loc>https://frcscout.app/team/10017</loc></url>
+<url><loc>https://frcscout.app/team/10019</loc></url>
 <url><loc>https://frcscout.app/team/10021</loc></url>
 <url><loc>https://frcscout.app/team/10029</loc></url>
 <url><loc>https://frcscout.app/team/10032</loc></url>
@@ -3305,6 +3318,7 @@
 <url><loc>https://frcscout.app/team/10183</loc></url>
 <url><loc>https://frcscout.app/team/10185</loc></url>
 <url><loc>https://frcscout.app/team/10186</loc></url>
+<url><loc>https://frcscout.app/team/10190</loc></url>
 <url><loc>https://frcscout.app/team/10202</loc></url>
 <url><loc>https://frcscout.app/team/10203</loc></url>
 <url><loc>https://frcscout.app/team/10205</loc></url>
@@ -3350,6 +3364,7 @@
 <url><loc>https://frcscout.app/team/10291</loc></url>
 <url><loc>https://frcscout.app/team/10295</loc></url>
 <url><loc>https://frcscout.app/team/10297</loc></url>
+<url><loc>https://frcscout.app/team/10298</loc></url>
 <url><loc>https://frcscout.app/team/10300</loc></url>
 <url><loc>https://frcscout.app/team/10302</loc></url>
 <url><loc>https://frcscout.app/team/10304</loc></url>
@@ -3364,6 +3379,7 @@
 <url><loc>https://frcscout.app/team/10338</loc></url>
 <url><loc>https://frcscout.app/team/10339</loc></url>
 <url><loc>https://frcscout.app/team/10340</loc></url>
+<url><loc>https://frcscout.app/team/10343</loc></url>
 <url><loc>https://frcscout.app/team/10345</loc></url>
 <url><loc>https://frcscout.app/team/10349</loc></url>
 <url><loc>https://frcscout.app/team/10353</loc></url>
@@ -3409,6 +3425,7 @@
 <url><loc>https://frcscout.app/team/10453</loc></url>
 <url><loc>https://frcscout.app/team/10454</loc></url>
 <url><loc>https://frcscout.app/team/10455</loc></url>
+<url><loc>https://frcscout.app/team/10466</loc></url>
 <url><loc>https://frcscout.app/team/10470</loc></url>
 <url><loc>https://frcscout.app/team/10471</loc></url>
 <url><loc>https://frcscout.app/team/10472</loc></url>
@@ -3599,8 +3616,10 @@
 <url><loc>https://frcscout.app/team/11177</loc></url>
 <url><loc>https://frcscout.app/team/11178</loc></url>
 <url><loc>https://frcscout.app/team/11179</loc></url>
+<url><loc>https://frcscout.app/team/11188</loc></url>
 <url><loc>https://frcscout.app/team/11195</loc></url>
 <url><loc>https://frcscout.app/team/11200</loc></url>
+<url><loc>https://frcscout.app/team/11201</loc></url>
 <url><loc>https://frcscout.app/team/11210</loc></url>
 <url><loc>https://frcscout.app/team/11211</loc></url>
 <url><loc>https://frcscout.app/team/11214</loc></url>
@@ -4246,6 +4265,19 @@
 <url><loc>https://frcscout.app/match/2026brba_sf7m1</loc></url>
 <url><loc>https://frcscout.app/match/2026brba_sf8m1</loc></url>
 <url><loc>https://frcscout.app/match/2026brba_sf9m1</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm4</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm5</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm6</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm7</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm8</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm9</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm11</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm12</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm15</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm17</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm20</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm22</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm25</loc></url>
 <url><loc>https://frcscout.app/match/2026caasv_f1m1</loc></url>
 <url><loc>https://frcscout.app/match/2026caasv_f1m2</loc></url>
 <url><loc>https://frcscout.app/match/2026caasv_qm4</loc></url>
