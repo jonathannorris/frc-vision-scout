@@ -134,7 +134,7 @@ async function home(x) {
     `**It is quicker than the match.** Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match. [How long each step takes](${x.site}/data#how-long-a-match-takes) [Our models](https://github.com/jonathannorris/frc-vision-scout/blob/main/docs/models.md)`,
     "## How far to trust it", list([
       "**Measured** Where each robot is, typically within about a foot. Each alliance's fuel and score.",
-      "**Estimated** Fuel per robot, always with a low and a high. Where a hidden robot is. How fuel flies in the 3D replay.",
+      "**Estimated** Fuel per robot. Where a hidden robot is. How fuel flies in the 3D replay.",
       "**Not perfect** Some scoring is missed, some team numbers are wrong.",
       `**Open** All of it is free to use. [Download the data](${x.site}/data)`,
     ]),
