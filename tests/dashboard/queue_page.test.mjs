@@ -32,7 +32,7 @@ test("every stage has its words, and none promises a day", () => {
   for (const [k, s] of Object.entries(STAGE)) { assert.ok(s.word, k); assert.ok(!/\bsoon\b|tomorrow|today|\bAI\b|machine|PC\b/i.test(`${s.word} ${s.say}`), k); }
   assert.equal(stageWords(at("2026mitry")), "In line, 2nd"); assert.equal(stageWords(at("2026isde1")), "No video");
   assert.equal(stageSay(at("2026mitry")), "It is 2nd in line, after the 2 being worked on. About 260 matches come before it.");
-  assert.match(stageSay(at("2026isde2")), /can't be processed\.$/); assert.match(stageSay(at("2026vtbur")), /on hold/);
+  assert.match(stageSay(at("2026isde2")), /trying other ways to follow the robots\.$/); assert.match(stageSay(at("2026vtbur")), /on hold/);
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 111, 122].map(nth), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "111th", "122nd"]);
 });
 

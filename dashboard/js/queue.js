@@ -19,7 +19,7 @@ export const STAGE = {
   next: { word: "Up next", say: "It is one of the next to start" },
   waiting: { word: "In line", say: "" },
   hold: { word: "On hold", say: "It is on hold and has no place in line for now" },
-  unusable: { word: "Video can't be used", say: "Its video does not show the field well enough to follow the robots, so it can't be processed" },
+  unusable: { word: "Trying another way", say: "Its video does not show the whole field well, so we are trying other ways to follow the robots" },
   novideo: { word: "No video", say: "We know of no match videos of it, or only a few, so it can't be processed" },
 };
 export const WEAK = "Hard to follow on video: it may come late or be incomplete.";
