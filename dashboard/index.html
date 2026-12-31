@@ -252,55 +252,25 @@
   <!-- ============================================================ 5. today's pipeline, illustrated with the clip and maps above -->
   <section class="how wrap" id="how">
     <h2>How it works</h2>
-    <p>We trained four vision models. Three find robots and match them to teams. The fourth measures their angle for the replay.</p>
+    <p>From the broadcast to the data in six steps. Four use vision models we trained ourselves.</p>
     <ol class="pipeline" role="list">
-      <li>
-        <svg viewBox="0 0 924 440" aria-hidden="true" focusable="false">
-          <image id="matchStill" href="img/landing/clip-first.jpg" width="924" height="440"/>
-          <path fill="none" stroke="white" stroke-width="9" d="M150 94h60m-30-30v60M366 170h60m-30-30v60M635 289h60m-30-30v60"/>
-        </svg>
-        <div>
-          <h3>Read the broadcast</h3>
-          <p>Code reads the clock, scores and fuel counts by matching digits on the score bar.</p>
-        </div>
-        <p>Geometry maps each camera view to the field using AprilTags and field lines. We use the closer alliance views when available.</p>
-      </li>
-      <li>
+      <li class="ours">
         <svg viewBox="635 205 277 139" aria-hidden="true" focusable="false">
-          <use href="#matchStill"/>
+          <image id="matchStill" href="img/landing/clip-first.jpg" width="924" height="440"/>
           <rect x="700" y="230" width="147" height="93" fill="none" stroke="white" stroke-width="5"/>
           <path d="M700 256v-26h26m95 93h26v-26" fill="none" stroke="var(--red-mark)" stroke-width="8"/>
         </svg>
-        <div>
-          <h3>Robot finder</h3>
-          <p class="ours">Our model, trained on 12,917 pictures.</p>
-          <p>It draws a box around each robot it sees and marks its alliance and bumper centre.</p>
-        </div>
-        <div class="training" id="finderTraining">
-          <p>Both versions started with a model from Ultralytics. The main one learned from <b>12,917</b> pictures cut from real and simulated matches. In 372 mostly difficult broadcast frames, it found <b>83.3%</b> of partly hidden robots.</p>
-          <p>Houston's broadcast looks different, so it has its own version with <b>3,120</b> pictures from there. It found <b>93%</b> of the robots in 22 Houston matches kept out of training.</p>
-        </div>
+        <div><h3>Find every robot</h3><p>Our model, <b>12,917</b> pictures</p></div>
       </li>
-      <li>
+      <li class="ours">
         <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
-          <path d="M8 30h104M60 2v56" stroke="var(--line)" stroke-dasharray="3 3"/>
-          <path d="M98 30a38 38 0 0 0-5-19" fill="none" stroke="var(--fuel)" stroke-width="2"/>
-          <g transform="rotate(-30 60 30)">
-            <rect x="42" y="12" width="36" height="36" fill="var(--carpet)" stroke="var(--red-mark)" stroke-width="4"/>
-            <path d="M22 30h76m-8-6 8 6-8 6m-60 0-8-6 8-6" fill="none" stroke="white" stroke-width="2.5"/>
-          </g>
+          <path fill="var(--red)" d="M1 11h118v38H1z"/>
+          <text class="digits" x="60" y="42">610</text>
+          <path fill="none" stroke="var(--text)" stroke-width="2" d="M40 5H12v9m68-9h28v9M40 55H12v-9m68 9h28v-9"/>
         </svg>
-        <div>
-          <h3>Heading model</h3>
-          <p class="ours">Our model, trained on 232,982 pictures.</p>
-          <p>It estimates the chassis angle in each view. The front can still be unclear.</p>
-        </div>
-        <div class="training" id="headingTraining">
-          <p>We trained it from scratch on <b>186,569</b> real robot cutouts and <b>46,413</b> simulated ones.</p>
-          <p>We tested it on 12 Ontario matches kept out of training. When both readings were confident, the field and alliance views agreed within 15° <b>94.2%</b> of the time.</p>
-        </div>
+        <div><h3>Read the bumper</h3><p>Our model, up to <b>484,689</b> pictures</p></div>
       </li>
-      <li>
+      <li class="ours">
         <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
           <path d="M13 12h77v47H13zM9 7h77v47H9z" fill="var(--carpet)" stroke="var(--line)"/>
           <svg x="4" y="2" width="78" height="48" viewBox="698 222 154 95">
@@ -309,41 +279,24 @@
           <path fill="var(--red)" d="M71 29h46v26H71z"/>
           <text x="94" y="49">610</text>
         </svg>
-        <div>
-          <h3>Photo matcher</h3>
-          <p class="ours">Our model, trained on 83,031 pictures.</p>
-          <p>It compares pictures of each robot with photos from other matches to find its team.</p>
-        </div>
-        <div class="training" id="matcherTraining">
-          <p>We adapted a vision model from Meta using <b>83,031</b> robot cutouts from 497 teams.</p>
-          <p>We hid the bumper numbers in an Ontario test on teams left out of training. It matched <b>97.9%</b> of short stretches of track to the right team.</p>
-        </div>
+        <div><h3>Compare its looks</h3><p>Our model, <b>83,031</b> pictures</p></div>
       </li>
-      <li>
+      <li class="ours">
         <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
-          <path fill="var(--red)" d="M1 11h118v38H1z"/>
-          <text class="digits" x="60" y="42">610</text>
-          <path fill="none" stroke="var(--text)" stroke-width="2" d="M40 5H12v9m68-9h28v9M40 55H12v-9m68 9h28v-9"/>
+          <path d="M8 30h104M60 2v56" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <path d="M98 30a38 38 0 0 0-5-19" fill="none" stroke="var(--fuel)" stroke-width="2"/>
+          <g transform="rotate(-30 60 30)">
+            <rect x="42" y="12" width="36" height="36" fill="var(--carpet)" stroke="var(--red-mark)" stroke-width="4"/>
+            <path d="M22 30h76m-8-6 8 6-8 6m-60 0-8-6 8-6" fill="none" stroke="white" stroke-width="2.5"/>
+          </g>
         </svg>
-        <div>
-          <h3>Bumper reader</h3>
-          <p class="ours">Our model, trained from a pool of 484,689 pictures.</p>
-          <p>It reads the bumper digit by digit and checks the number against the match schedule.</p>
-        </div>
-        <div class="training" id="readerTraining">
-          <p>We trained it from scratch using a pool of <b>454,744</b> real bumper strips and <b>29,945</b> simulated strips. We skipped pictures that contradicted their labels.</p>
-          <p>On numbers it had never seen, it read <b>82%</b> of three-digit, <b>67%</b> of four-digit and <b>83%</b> of five-digit ones correctly. In a match it only has to choose between the scheduled teams.</p>
-        </div>
+        <div><h3>Measure its angle</h3><p>Our model, <b>232,982</b> pictures</p></div>
       </li>
       <li>
         <svg viewBox="0 0 1694 847" aria-hidden="true" focusable="false">
           <use href="#driveMap" width="1694" height="847"/>
         </svg>
-        <div>
-          <h3>Trace each path</h3>
-          <p>Code uses both team clues, motion and bumper colour to join positions into a path for each robot.</p>
-        </div>
-        <p>The path shows where it drove and how fast. We mark estimates where the robot was hidden.</p>
+        <div><h3>Follow its path</h3><p>Code joins the positions</p></div>
       </li>
       <li>
         <svg viewBox="0 0 120 60" aria-hidden="true" focusable="false">
@@ -353,32 +306,18 @@
           <path d="M67 31h34l-6 10H73z" fill="var(--red)"/>
           <text x="105" y="23">+1</text>
         </svg>
-        <div>
-          <h3>Estimate fuel scored</h3>
-          <p>Code traces arcs of flying fuel back to robot positions to spot scoring attempts, including misses.</p>
-        </div>
-        <p>We match attempts to rises in the alliance fuel count to estimate each robot's share. The results screen gives the final total when available. Some fuel goes to human players or stays unassigned.</p>
-      </li>
-      <li>
-        <svg viewBox="0 0 1694 847" aria-hidden="true" focusable="false">
-          <use href="#scoreMap" width="1694" height="847"/>
-        </svg>
-        <div>
-          <h3>Share the match</h3>
-          <p>We publish paths, team numbers and fuel estimates as open data. Each team number comes with a confidence grade.</p>
-        </div>
-        <p>The 3D replay uses the paths and angles. We can't track hundreds of pieces of fuel, so we simulate how they fly and roll to fit the score.</p>
+        <div><h3>Share out the fuel</h3><p>Code matches attempts to the score</p></div>
       </li>
     </ol>
     <div class="how-say">
       <!-- 27 Dec 2026, home PC: the 85 matches of 2026vtbur in 43.4 minutes, field camera only (the Data page's "How long a match takes" has the steps).
            54 s: the 78 matches of 2026onwat in 70 minutes, with both alliance cameras. -->
       <p><b>It is quicker than the match.</b> Our PC, with one AMD Radeon RX 9070 XT graphics card, takes 31 to 54 seconds per match.</p>
-      <a class="go" href="/data#how-long-a-match-takes">How long each step takes</a>
+      <p><a href="/data#how-long-a-match-takes">How long each step takes</a> <a href="https://github.com/jonathannorris/frc-vision-scout/blob/main/docs/models.md">Our models</a></p>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>
-      <div><dt>Estimated</dt><dd>Fuel per robot, always with a low and a high. Position while a robot is hidden.</dd></div>
+      <div><dt>Estimated</dt><dd>Fuel per robot, always with a low and a high. Where a hidden robot is. How fuel flies in the 3D replay.</dd></div>
       <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong.</dd></div>
       <div><dt>Open</dt><dd>All of it is free to use. <a class="go" href="/data">Download the data</a></dd></div>
     </dl>

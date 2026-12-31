@@ -35,19 +35,12 @@ test("the latest events, each once, and a way to all of them", () => {
   assert.match(html, /<a href="\/events" data-all>/);
 });
 
-test("the pipeline shows each step in order and the same model notes in markdown", async () => {
+test("the pipeline shows each step in order, our models marked, and the same in markdown", async () => {
   const how = html.match(/<section [^>]*id="how"[^>]*>(.*?)<\/section>/s)[1];
-  const steps = [...how.match(/<ol\b[^>]*>(.*?)<\/ol>/s)[1].matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
+  const steps = [...how.match(/<ol\b[^>]*>(.*?)<\/ol>/s)[1].matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map((m) => m[1]);
   const title = (s) => s.match(/<h3>(.*?)<\/h3>/)[1];
-  assert.deepEqual(steps.map(title), ["Read the broadcast", "Robot finder", "Heading model", "Photo matcher", "Bumper reader", "Trace each path", "Estimate fuel scored", "Share the match"]);
-  const models = steps.filter((s) => s.includes('class="training"'));
-  assert.deepEqual(models.map(title), ["Robot finder", "Heading model", "Photo matcher", "Bumper reader"]);
-  for (const step of models) {
-    assert.match(step, /\d,\d{3}/, title(step));
-    assert.match(step, /\d%/, title(step));
-  }
-  for (const step of steps) assert.equal(step.includes("Our model, "), step.includes('class="training"'), title(step)); // no step of plain code is called a model
-  assert.match(models[0], /Houston/);
+  assert.deepEqual(steps.map(title), ["Find every robot", "Read the bumper", "Compare its looks", "Measure its angle", "Follow its path", "Share out the fuel"]);
+  assert.deepEqual(steps.map((s) => /Our model, .*\d,\d{3}/.test(s)), [true, true, true, true, false, false]); // no step of plain code is called a model
 
   const md = await pageOf("/")({ site: "https://frcscout.app", index: "{}" });
   const words = (s) => s.replace(/\s+/g, " ").trim();
