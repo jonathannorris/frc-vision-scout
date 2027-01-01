@@ -516,7 +516,7 @@ def gate_match(M, C, imgs, T):
 
 
 @TM.part("choosing the pictures")
-def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
+def one_match(M, m, tracks_path, det_path, events, od, rate=2.0, *, batch_size=256):
     """Crops of every detected slot box every 1/rate s on the given tracks, matcher embedding, gate, stretches.
     events = (match_start, match_end). Writes od/crops.csv.gz, emb.npz, stretch_frames.csv.gz, timing.json."""
     from .video import iter_frames_selected
@@ -548,7 +548,9 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
 
     looks = kept_crops.take_looks(m, m0, m1, rate, rows)      # left by the detector's pass (FRC_KEEP_CROPS); None: from the video
     T["plan"] = time.time() - t
-    BS = 256
+    BS = batch_size      # original crops. The network also sees their mirror images.
+    if BS < 1:
+        raise ValueError("batch_size must be positive")
     # 3-stage pipeline:
     #   1. reader thread: iter_frames_selected + cut + geometry (keeps video decode uninterrupted)
     #   2. prep thread:   jpeg + batch_u8 + u8_tensor (keeps ~2.4 s of CPU work off both decode and GPU)
