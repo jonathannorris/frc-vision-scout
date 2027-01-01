@@ -3901,6 +3901,7 @@
 <url><loc>https://frcscout.app/team/9650</loc></url>
 <url><loc>https://frcscout.app/team/9651</loc></url>
 <url><loc>https://frcscout.app/team/9653</loc></url>
+<url><loc>https://frcscout.app/team/9657</loc></url>
 <url><loc>https://frcscout.app/team/9658</loc></url>
 <url><loc>https://frcscout.app/team/9659</loc></url>
 <url><loc>https://frcscout.app/team/9660</loc></url>
@@ -4984,17 +4985,22 @@
 <url><loc>https://frcscout.app/match/2026brba_sf7m1</loc></url>
 <url><loc>https://frcscout.app/match/2026brba_sf8m1</loc></url>
 <url><loc>https://frcscout.app/match/2026brba_sf9m1</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm2</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm4</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm5</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm6</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm7</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm8</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm9</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm10</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm11</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm12</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm15</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm16</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm17</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm19</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm20</loc></url>
+<url><loc>https://frcscout.app/match/2026brsp_qm21</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm22</loc></url>
 <url><loc>https://frcscout.app/match/2026brsp_qm25</loc></url>
 <url><loc>https://frcscout.app/match/2026caasv_f1m1</loc></url>
@@ -6500,6 +6506,7 @@
 <url><loc>https://frcscout.app/match/2026cnsh_qm15</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm17</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm18</loc></url>
+<url><loc>https://frcscout.app/match/2026cnsh_qm20</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm21</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm22</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm23</loc></url>
@@ -6516,6 +6523,7 @@
 <url><loc>https://frcscout.app/match/2026cnsh_qm36</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm37</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm38</loc></url>
+<url><loc>https://frcscout.app/match/2026cnsh_qm39</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm41</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm42</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_qm43</loc></url>
@@ -6540,6 +6548,8 @@
 <url><loc>https://frcscout.app/match/2026cnsh_sf6m1</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_sf7m1</loc></url>
 <url><loc>https://frcscout.app/match/2026cnsh_sf8m1</loc></url>
+<url><loc>https://frcscout.app/match/2026cnsh_sf10m1</loc></url>
+<url><loc>https://frcscout.app/match/2026cnsh_sf12m1</loc></url>
 <url><loc>https://frcscout.app/match/2026code_f1m1</loc></url>
 <url><loc>https://frcscout.app/match/2026code_f1m2</loc></url>
 <url><loc>https://frcscout.app/match/2026code_qm1</loc></url>
@@ -12402,6 +12412,7 @@
 <url><loc>https://frcscout.app/match/2026mitr2_qm72</loc></url>
 <url><loc>https://frcscout.app/match/2026mitr2_qm73</loc></url>
 <url><loc>https://frcscout.app/match/2026mitr2_qm74</loc></url>
+<url><loc>https://frcscout.app/match/2026mitr2_qm75</loc></url>
 <url><loc>https://frcscout.app/match/2026mitr2_qm76</loc></url>
 <url><loc>https://frcscout.app/match/2026mitr2_qm77</loc></url>
 <url><loc>https://frcscout.app/match/2026mitr2_qm78</loc></url>
@@ -12806,10 +12817,12 @@
 <url><loc>https://frcscout.app/match/2026mndu_qm17</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm18</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm19</loc></url>
+<url><loc>https://frcscout.app/match/2026mndu_qm20</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm21</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm22</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm23</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm24</loc></url>
+<url><loc>https://frcscout.app/match/2026mndu_qm25</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm26</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm27</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm28</loc></url>
@@ -12839,6 +12852,7 @@
 <url><loc>https://frcscout.app/match/2026mndu_qm52</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm53</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm54</loc></url>
+<url><loc>https://frcscout.app/match/2026mndu_qm55</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm56</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm57</loc></url>
 <url><loc>https://frcscout.app/match/2026mndu_qm58</loc></url>
@@ -13756,6 +13770,7 @@
 <url><loc>https://frcscout.app/match/2026mxto_qm71</loc></url>
 <url><loc>https://frcscout.app/match/2026mxto_qm72</loc></url>
 <url><loc>https://frcscout.app/match/2026mxto_qm73</loc></url>
+<url><loc>https://frcscout.app/match/2026mxto_qm74</loc></url>
 <url><loc>https://frcscout.app/match/2026mxto_qm75</loc></url>
 <url><loc>https://frcscout.app/match/2026mxto_qm76</loc></url>
 <url><loc>https://frcscout.app/match/2026mxto_qm77</loc></url>
@@ -16904,6 +16919,7 @@
 <url><loc>https://frcscout.app/match/2026orore_qm17</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm18</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm19</loc></url>
+<url><loc>https://frcscout.app/match/2026orore_qm20</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm21</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm22</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm23</loc></url>
@@ -16941,6 +16957,7 @@
 <url><loc>https://frcscout.app/match/2026orore_qm57</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm58</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm59</loc></url>
+<url><loc>https://frcscout.app/match/2026orore_qm60</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm61</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm62</loc></url>
 <url><loc>https://frcscout.app/match/2026orore_qm63</loc></url>
@@ -18171,6 +18188,7 @@
 <url><loc>https://frcscout.app/match/2026tuis3_qm31</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis3_qm32</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis3_qm33</loc></url>
+<url><loc>https://frcscout.app/match/2026tuis3_qm34</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis3_qm36</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis3_qm37</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis3_qm38</loc></url>
@@ -18233,6 +18251,7 @@
 <url><loc>https://frcscout.app/match/2026tuis4_qm17</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis4_qm18</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis4_qm19</loc></url>
+<url><loc>https://frcscout.app/match/2026tuis4_qm20</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis4_qm21</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis4_qm22</loc></url>
 <url><loc>https://frcscout.app/match/2026tuis4_qm23</loc></url>
