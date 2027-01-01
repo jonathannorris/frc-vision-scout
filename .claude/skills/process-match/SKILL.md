@@ -155,6 +155,8 @@ The older identity settings ("version C") are explained in `docs/pipeline.md#aut
 7. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
    at a bad camera fit (wrong fits at Waterloo gave false top speeds near 29 ft/s).
 
+The skills for the looks that need judgement: `fit-camera` (2), `check-robot-names` (3 to 5), `check-event` (a whole event, 4 to 7), `partial-matches` (a hidden part of the field). All stages: `add-event`.
+
 ## Time budget
 
 Target: about one match length (roughly 160 s) per match. A whole event in the season queue is well under it: 124 matches an hour

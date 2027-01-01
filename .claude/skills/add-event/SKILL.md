@@ -1,13 +1,28 @@
 ---
 name: add-event
-description: Bring a new official FRC event into the project end to end, from Blue Alliance schedule and results through the batch run on the GPU PC to the site's event files. Use when asked to "add an event", "process a new event", "bring in <event key>", or "put an event on the site".
+description: The map for bringing an FRC event into the project end to end - which skill does each stage, from the videos through camera fit, batch run and checks to the release - with the commands in between. Use when asked to "add an event", "process a new event", "bring in <event key>", or "what is the next step for this event".
 ---
 
 # Add an event
 
+## The map
+
+| Stage | Skill | Done when |
+|---|---|---|
+| 1. Can the videos be used? | [`screen-event-videos`](../screen-event-videos/SKILL.md) | camera groups and left-out matches are written down |
+| 2. Is the screen known? | [`teach-screen-layout`](../teach-screen-layout/SKILL.md), only if not | the score bar agrees with the official count in every match looked at |
+| 3. Camera fits | [`fit-camera`](../fit-camera/SKILL.md) | each group's first fit is approved by somebody who did not make it |
+| 4. The run | this page, steps 1 to 5; [`process-match`](../process-match/SKILL.md) for single matches and switches | every match has a verdict |
+| 5. Absent robots, disputed names | [`check-robot-names`](../check-robot-names/SKILL.md) | two readers agree, or the name is withheld |
+| 6. Is it right? | [`check-event`](../check-event/SKILL.md); [`partial-matches`](../partial-matches/SKILL.md) when much of the field is hidden | GO or GO WITHOUT, and a row in the check log |
+| 7. Release | [`publish-site`](../publish-site/SKILL.md) (data), then [`deploy`](../deploy/SKILL.md) (homepage) | verified on the live site |
+| 8. Docs and run entry | [`report-results`](../report-results/SKILL.md), `docs/keeping-docs-current.md` | in the same work |
+
+Beside the line: [`approve-robot-photos`](../approve-robot-photos/SKILL.md) for a photo library, [`independent-review`](../independent-review/SKILL.md) for new code or a new model. Off-season events: [off-season.md](off-season.md).
+Nobody checks their own work alone: stages 3, 5 and 6 need a second pair of eyes, and an agent's check is recorded as an agent's.
+
 References: `docs/pipeline.md` ("Running a whole event", "Running a match or event at a new venue"),
-`docs/season-queue.md`, `hosting/README.md` ("Add a finished event from the batch PC"), and the `process-match` and `publish-site` skills.
-Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_scout/batch.py` and `hosting/add_event.py`.
+`docs/season-queue.md`, `hosting/README.md` ("Add a finished event from the batch PC"). Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_scout/batch.py` and `hosting/add_event.py`.
 
 **Which way.** A whole event goes through the season queue: do steps 1 to 4 here, then add it to the queue
 (`docs/season-queue.md`, "A new venue") in place of step 5. The plain batch in step 5 is for a small event or a trial.
@@ -48,14 +63,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    uv run python -m frc_vision_scout.batch status <event> --long
    ```
 
-   For each `needs_calibration_review`, look at `data/out/<match>/calibration_overlay.png` and approve with
-   `approve-calibration <match> --by "<who looked>"`. A first fit at a venue with no trusted fit can look right and
-   be wrong: compare it with other fits of the same event. `needs_calibration` means hand-picked landmarks
-   (`landmarks.json`, then `uv run python -m frc_vision_scout.field --match <id>`). `layout_unsupported` and `no_bar`
-   videos are set aside; count and report them.
-
-   An event outside Ontario may use another screen layout: Houston's (Half Moon Bay, Pinnacles) and a one-camera layout with a tall
-   score bar (Cabarrus) are known (`docs/pipeline.md`, "The broadcast frame"). A new layout needs work in `layout.py` first.
+   Everything that is not accepted by itself: `fit-camera` (`needs_calibration_review`, `needs_calibration`) or `teach-screen-layout` (`layout_unsupported`, `no_bar`). Matches that stay out are counted and reported.
    Houston's layout needs its own detector weights file.
 
 5. **Full run (PC, GPU).** With the site's identity settings (see the `process-match` skill):
@@ -73,9 +81,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    Early qualifiers of a new event often fall back with `no_reference`: some teams have no photos yet, and their names
    are the weakest of the event (Cabarrus: 43% of named time unknown in the first ten matches, 15% after qualification 30).
 
-   **Absent robots.** The no-show rule does not find them all (6 of 14 at Half Moon Bay, 13 of 22 at Cabarrus). Count how
-   often three robots of a colour are seen apart, look at the doubtful alliances on stills, and record the absent teams
-   (`docs/pipeline.md`, "Checking a possible no-show on stills"). Up to two of one alliance can be recorded.
+   **Absent robots.** The no-show rule does not find them all (6 of 14 at Half Moon Bay, 13 of 22 at Cabarrus): `check-robot-names`, part B, after the run. Up to two of one alliance can be recorded.
 
 6. **Bring it to the Mac.**
 
@@ -91,9 +97,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    Without `--from-dir` it copies only from the ssh host named by `FVS_PC`, read-only, and wakes the PC with the script `FVS_PC_WAKE` if needed.
    `--no-copy` rebuilds event files and index from folders already on the Mac; `--no-statbotics` skips ratings.
 
-   **Before the release, see how well the fuel is split between the robots.** The totals can be right while the split is not. Take two numbers over the
-   whole event: the scoring attempts found and given to a robot for each fuel scored, and the share of the robots' fuel with grade C or D. Below 0.6
-   attempts, or above 50%, look at pictures of two matches before the event goes on the site (29 Dec 2026; it held back an event whose totals were all right).
+   **Before the release:** `check-event`. The totals can be right while the split between the robots is not.
 
 7. **Robot sizes for the 3D replay.** A team without an entry is drawn tall, so work the sizes out again after every added
    event, once its folders are in `data/dashboard`:
@@ -116,7 +120,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    `uv run python -m frc_vision_scout.dashboard_extras build --force` is run, the event's teams show a dash there. Say
    so in the report rather than filling the gap.
 
-9. **Publish** with the `publish-site` skill (dry run first).
+9. **Publish** with the `publish-site` skill (dry run first), then `deploy` for the homepage.
 
 10. **Docs.** Change or add the event's row in `docs/site_versions.json`, run `python3 hosting/site_counts.py --write`, add a run
    entry (the `report-results` skill), and refresh the homepage (`docs/keeping-docs-current.md`, "An event"). In the queue, set the event to `"new"` under `site` in
@@ -124,6 +128,6 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
 
 ## Report
 
-Matches on TBA, videos found, verdict counts, matches set aside and why, how many camera fits were approved and by
+Where the event stands on the map. Matches on TBA, videos found, verdict counts, matches set aside and why, how many camera fits were approved and by
 whom (an agent's approval is recorded as an agent's), identity flags, per-match timings against the budget of about
 one match length per match, and anything not yet on the site.

@@ -1,101 +1,81 @@
 ---
 name: publish-site
-description: Export the dashboard data and publish it, and deploy the site code, to the Cloudflare-hosted FRC scouting site, then verify the live site at phone width. Use when asked to "publish", "deploy the site", "sync the data", "push to the live site", or "update frcscout.app".
+description: Release data to the public FRC scouting site - one or several new events, extra matches of an event, corrected matches, season and team figures, the ZIPs of the Data page - and verify it on the live site. Use when asked to "publish", "release the event", "sync the data", "push the data to the live site", "put event X online", "correct a live match", or "fix a match on the site".
 ---
 
-# Publish the site
+# Release data to the site
 
-Reference: `hosting/README.md` (deploy, sync, caching, rollback) and `dashboard/README.md` (export). Commands were
-checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` and
-`src/frc_vision_scout/dashboard_export.py`. Live site: https://frcscout.app (the first
-address of the site redirects there)
+**This skill:** everything under `data/dashboard/`. Page code, the Worker, the order of pages and data, and the release lock: the [`deploy`](../deploy/SKILL.md) skill; read its "Before you start" first.
+Correcting or withdrawing what is already live: [corrections.md](corrections.md), together with the steps below.
+Reference: `hosting/README.md` ("Publish data", "Add a finished event from the batch PC", "Caching") and `dashboard/README.md`. Live site: https://frcscout.app (the first address of the site redirects there).
 
-## Safety rules
+## Rules
 
-- Never prune or delete in the bucket: no `sync.py --prune`, no `wrangler r2 object delete`, no `wrangler delete`.
-  If something must come off the site, ask the owner first.
-- Files under `data/dashboard/` change only through the project's commands (`dashboard_export`,
-  `dashboard_library`, `dashboard_replay3d`, `dashboard_season`, `add_event.py`, `event_zips.py`). Never hand-edit them.
-- The security headers must stay as they are. The Content-Security-Policy comes from `dashboard/server.py` (`CSP`)
-  and allows only the site's own files, YouTube's player, and one pinned outside script:
-  `https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`. Add no new outside script hosts.
-- Never skip the privacy check (`sync.py` runs it first; any hit stops the run). Never print or copy the TBA key.
-- `--hold-unchecked` exists but is off by default; use it only if the owner asks.
+- **Only checked matches.** An event needs the `check-event` verdict GO or GO WITHOUT, and its row in the check log.
+- **One release at a time**, under the release lock (`deploy`).
+- Never prune or delete in the bucket: no `sync.py --prune`, no `wrangler r2 object delete`. If something must come off the site, ask the owner first.
+- Files under `data/dashboard/` change only through the project's commands (`dashboard_export`, `dashboard_library`, `dashboard_replay3d`, `dashboard_season`, `add_event.py`, `event_zips.py`, `seasons.py`).
+  Never hand-edit them.
+- Never skip the privacy check (`sync.py` runs it first; any hit stops the run). `sync.py` reads the TBA key from `.tba_key` by itself: never print or copy it.
+- `data/dashboard` is a link to an external disk. "index.json missing" means the disk is not there: never export again to mend that.
+- `--hold-unchecked` is off by default; use it only if the owner asks.
 
-## 1. Export (Mac)
+## 1. Bring the matches in (Mac)
 
 ```sh
-uv run python -m frc_vision_scout.statbotics fetch                 # optional: refresh ratings first (one-day cache)
-uv run python -m frc_vision_scout.dashboard_export                 # every match in data/out; or --match <id> (repeatable)
-uv run python -m frc_vision_scout.dashboard_season --check         # print the season summary, write nothing
+.venv/bin/python hosting/add_event.py <event> [<event> ...] --from-dir <staged folder> ... [--only <match_id> ...]     # several events in one call
 ```
 
-For an event that came from the GPU PC, `hosting/add_event.py` has already written the match folders, event files
-and index (see the `add-event` skill). `index.json`, `season.json` and `season_matches.json` must come from the same
-`write_index()` run; `sync.py` stops if their versions disagree.
+- It copies the match folders, writes `data/dashboard/tba/<event>.json` and the ratings, and rebuilds `index.json`, `season.json` and `season_matches.json` **in one `write_index()` run**. They belong together; `sync.py`
+  stops if their versions disagree.
+- `--replace` only for matches that are corrected on purpose ([corrections.md](corrections.md)). Keep a copy of the folders it replaces.
+- Then the robot sizes for the 3D replay: `add-event`, step 7.
+- The calendars, after the index: `python3 dashboard/seasons.py <folder of saved TBA answers>` (`docs/seasons.md`, "Event calendars on the website"). Without them `sync.py` and `landing_bake.py` stop.
+- For a match from `data/out` on this Mac: `uv run python -m frc_vision_scout.dashboard_export --match <id>`. `python -m frc_vision_scout.dashboard_season --check` prints the season summary and writes nothing.
 
-## 2. Publish data
+Compare before you go on: number of matches and teams in `index.json` = before + new. No other event changed: the season files hold no change you did not expect.
+
+## 2. Pack, look, upload
 
 ```sh
-python3 dashboard/event_zips.py                   # first: the Data page's ZIP of every event that changed (data/dashboard/downloads/)
-python3 hosting/sync.py --dry-run                 # privacy check, list what would go up, size of the bucket
-python3 hosting/sync.py --verify                  # upload new and changed files, index.json last, then compare every
-                                                  # file fetched through the site with data/dashboard
-python3 hosting/sync.py --changed-only --verify   # small correction: only files that differ from the last upload
+python3 dashboard/event_zips.py                   # first: the Data page's ZIP of every event that changed
+python3 hosting/sync.py --dry-run                 # privacy check, and the list of what would go up
+python3 hosting/sync.py --changed-only --verify   # the usual release: files that differ from the last upload, index.json last, then compared through the site
+python3 hosting/sync.py --verify                  # everything again: after a change of the check itself, or when in doubt
 ```
 
-Each event's ZIP goes up in the same batch as its matches: the ZIPs after the match files, then their list, then
-`index.json`. `sync.py` stops if a ZIP is missing, older than its matches, or holds anything but the match files,
-`field.json` and the fixed README. It also says how much the bucket will hold: tell the owner when that passes 8 GB
-(10 GB are free).
+- **Read the dry run.** Two files for each new or changed match with their packed copies (`br/`), one ZIP for each changed event, the lists and season files. Anything else: stop.
+- `sync.py` stops if a ZIP is missing, older than its matches or holds anything else. `node` and `brotli` must be on the `PATH`.
+- It warns above 8 GB; that is known and no reason to stop (`hosting/README.md`, "Cost").
+- About 130 match files a minute. Interrupted: start the same command again, it skips what is recorded; then compare the earlier batches with the site as well.
+- Purges: read that the publisher's purge succeeded. If not: `hosting/README.md`, "Releasing the corrected matches".
 
-Read the dry-run list before the real run: the number of match files should match what you exported, plus one ZIP per
-changed event. A full run
-reads all the data (about 1.9 GB per 1,000 matches; it took about 25 minutes at 1.5 GB). After a normal update
-`--changed-only --verify` is enough.
+**UPDATE HERE (the one place).** On 1 January 2027 two changes to these steps were being built: several events in one release as a group, and a rebuild that reads only the changed matches. Until they are on `main`, steps 1 and 2 above
+are right. When they land, change the commands of steps 1 and 2 and the last bullet of [corrections.md](corrections.md), "Put it live", and delete this paragraph. The order, the rules and the checks stay.
 
-## 3. Deploy site code (only after `dashboard/` changed)
+## 3. Check the live data
 
-```sh
-cd hosting
-wrangler deploy --dry-run        # shows what would go up
-wrangler deploy                  # runs build.py: copies the site's files and writes public/_headers
-```
+1. `curl -sI https://frcscout.app/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"`, and the counts in the live index are the new ones (`python3 hosting/site_counts.py` prints them from the local data).
+2. At 375 px first, then once at desktop width: the events page, the new or changed event, one match of it (names, fuel, path, 3D view), one team that played there, the rankings, the event's ZIP on the Data page.
+3. A match file fetched by hand needs its `?v=` from `index.json`; without it you can see the version before for up to 5 minutes.
 
-The site is two pages: `index.html` (the landing page, at `/`) and `app.html` (the app, at plain addresses such as
-`/events` and `/match/<id>/play`). `build.py` writes the rewrite rules for those into `public/_redirects`; they are
-static, so a page view adds no Worker requests (`hosting/README.md`, "Addresses of the app"). The
-build must publish both, with `style.css`, `landing.css`, `js/**.js` and `img/landing/`
-(see `hosting/build.py` for what it copies today). The homepage's short clip, `img/landing/clip.mp4`, is the only video that may be published.
-Never `landing_bake.py`, `landing_clip.py` or any other Python file.
+## 4. The homepage and the docs
 
-Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in the bucket's history folder (steps in
-`hosting/README.md`).
+1. `python3 dashboard/landing_bake.py` reads the local data, so it can run any time after step 1; its result goes online only **after** the data is live. Only `dashboard/index.html` (counts), `dashboard/img/landing/teams.json` and `dashboard/sitemap.xml` may change; anything else: stop.
+2. Commit, then `deploy` the pages.
+3. The event's row in `docs/site_versions.json`, `python3 hosting/site_counts.py --write`, and the rest of `docs/keeping-docs-current.md`, "An event".
 
-## 4. Verify on the live site
+## Undo
 
-1. Headers unchanged:
+Each sync keeps the index it replaced in the private bucket's history folder; `hosting/README.md`, "Roll back", has the two commands. Match files are replaced in place, so the way back for them is the copy you kept in step 1:
+put it back with `add_event.py --replace`, give it a **new** export time, and sync again. New files stay in the bucket; without the index nobody is led to them.
 
-   ```sh
-   python3 -c "import sys; sys.path.insert(0, 'dashboard'); from server import CSP; print(CSP)"
-   curl -sI https://frcscout.app/ | grep -i -E "content-security-policy|x-content-type-options|referrer-policy|x-robots-tag"
-   curl -sI https://frcscout.app/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
-   ```
+## Watch for
 
-   The live policy must equal `CSP`, character for character. `curl -sI https://<old address>/` (the second
-   `pattern` in `hosting/wrangler.jsonc`) must answer 308
-   with `location: https://frcscout.app/`.
-2. At phone width first (375 px wide; the Browser pane's mobile preset): open `/` (the landing page: its broadcast
-   clip plays, the counts match the export) and an old-style link such as `/#/events` (it must land on the app's events
-   page at `/events`); open one deep address directly and reload it (`/match/<id>/auto`: status 200, same address), and
-   check that `/eventsx` is a 404; then the events page, the new or changed
-   event, one match page (3D view loads, or falls back to the 2D map with a note), a team page and the rankings.
-   No sideways page scrolling; the video, score strip and field fit the first screen; units are ft and ft/s.
-3. Then once at desktop width.
-4. A match file fetched by hand needs its `?v=` from `index.json`; without it the cache can show the previous export
-   for up to 5 minutes.
+- **Two releases at once** (1 January 2027): both had to be undone.
+- **Season files from another run than the index:** the pages then show no season numbers.
+- **An event that is live, brought in again from an older copy,** loses its corrections. `add_event.py` stops at a match folder that differs; find out why before `--replace`.
 
 ## Report
 
-What was exported and published (match and file counts), what `--verify` reported, whether the site code was
-deployed, the header check result, and what was checked at phone and desktop width.
+Events and matches released, matches held back with the reason, totals before and after, what `--verify` said, what was looked at at phone and desktop width, whether pages were deployed too, and what is open. The check log gets the same line.
