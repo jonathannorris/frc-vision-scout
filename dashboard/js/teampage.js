@@ -93,6 +93,26 @@ export function matchNumbers(index, figs) {
   return out;
 }
 const median = (a) => { const s = [...a].sort((x, y) => x - y), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
+// Keep the low bits as Python 3.12's sum does. A small error adding times or distances can change a tie.
+function seasonMean(values) {
+  let sum = 0, correction = 0;
+  for (const v of values) {
+    const next = sum + v;
+    correction += Math.abs(sum) >= Math.abs(v) ? (sum - next) + v : (v - next) + sum;
+    sum = next;
+  }
+  return (sum + correction) / values.length;
+}
+
+// Python round: toFixed uses the binary value but rounds exact halves up. Test for a half with just
+// the power of two in 10^digits (the factor of five is odd), then pick the nearest even last digit.
+function seasonValue(k, v) {
+  const digits = k === "spd_p95" ? 2 : 1;
+  if (Math.abs(v * 2 ** digits) % 1 !== 0.5) return +v.toFixed(digits);
+  const scale = 10 ** digits / 2;
+  return Math.round(v * scale) / scale;
+}
+
 // a team's averages over some events; its season's own numbers when those are all it played. With its matches (rows, matchNumbers) they are made
 // as season.json's are (dashboard_season.py team_stats): the mean of the matches in which a number is known, the median for the speed, attempts from
 // min matches on. Without them, or for a number the file does not have, from the events' own averages, which is close
@@ -104,13 +124,13 @@ export function averageAt(t, eks, rows = null, min = 3) {
   for (const [k] of STAND) { // passes, stopped time and defence are weighed by the matches they were counted in
     if (there.length && k in there[0]) {
       const l = there.filter((r) => fin(r[k]) && !(k === "att" && r.att_few)).map((r) => +r[k]);
-      out[k] = !l.length || (k === "att" && l.length < min) ? null : k === "spd_p95" ? median(l) : mean(l);
+      out[k] = !l.length || (k === "att" && l.length < min) ? null : seasonValue(k, k === "spd_p95" ? median(l) : seasonMean(l));
       if (COUNTED[k]) out[COUNTED[k][0]] = l.length;
       continue;
     }
     let w = 0, v = 0;
     for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = countOf(e, k); w += n; v += n * e[k]; }
-    out[k] = w ? v / w : null;
+    out[k] = w ? seasonValue(k, v / w) : null;
     if (COUNTED[k]) out[COUNTED[k][0]] = w;
   }
   return out;
