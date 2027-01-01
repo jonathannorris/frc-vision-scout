@@ -122,7 +122,7 @@ export function eventInfo(ek) { return (TBA.events[ek] && TBA.events[ek].event) 
 // (official ranking, and ratings worked out from official scores). Until Dec 2026 there were Teams and Numbers tabs too.
 export const ESTIMATES = `Numbers for one robot are estimates. <a href="/data#before-you-use-it">How good are they?</a>`;
 // every team link on an event's page opens the team's matches at that event; a team that is no official one has no page to open
-export const inEvent = (html, ek) => html.replace(/ href="(\/team\/(\d+))"/g, (_, href, team) => (unofficialAt(team, ek) ? "" : ` href="${href}/matches?event=${encodeURIComponent(ek)}"`));
+export const inEvent = (html, ek) => html.replace(/ href="(\/team\/(\d+[A-Z]?))"/g, (_, href, team) => (unofficialAt(team, ek) ? "" : ` href="${href}/matches?event=${encodeURIComponent(ek)}"`));
 class EventTable extends RankTable {
   renderTable() { super.renderTable(); for (const a of this.el.querySelectorAll('a[href^="/team/"]')) a.href = `${a.pathname}/matches?event=${encodeURIComponent(this.ek)}`; }
 }
