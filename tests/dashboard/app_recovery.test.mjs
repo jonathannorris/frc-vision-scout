@@ -73,7 +73,7 @@ test("an unexpected startup failure replaces Loading with a working Reload butto
 
 test("coming online retries only missing files once and updates the open event", async (t) => {
   const { get, listeners } = browser(t, { "frcdash.hiddenSlots": "{}", "frcdash.fieldView": "true", "frcdash.autoFieldView": '"3d"',
-    eventsBy: "week", eventsOpen: '{"district":true,"week":["Week 2",1]}', "frc.training.review.v1": "[]" });
+    eventsGroup: "week", eventsGroupOpen: '{"district":true,"week":["Week 2",1]}', "frc.training.review.v1": "[]" });
   const asked = [];
   let results = false, figures = false, calendar = false, manifest = false;
   const calendars = [];
@@ -124,8 +124,8 @@ test("coming online retries only missing files once and updates the open event",
   await Promise.all([listeners.online(), listeners.online()]);
   assert.deepEqual(calendars.slice(2), ["/br/lists/seasons.json", "/br/lists/season-2026.json", "/lists/season-2026.json", "/br/lists/season-2026.json"]);
   assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["week", { week: ["Week 2"] }]);
-  localStorage.setItem("eventsBy", "broken"); // the default, by week
-  localStorage.setItem("eventsOpen", '{"district":[1,null],"week":true}');
+  localStorage.setItem("eventsGroup", "broken"); // the default, by week
+  localStorage.setItem("eventsGroupOpen", '{"district":[1,null],"week":true}');
   await app.route();
   assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["week", {}]);
   assert.equal(asked.length, 12);
