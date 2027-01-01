@@ -46,6 +46,7 @@ test("an alliance's total: what in it no robot above has, so that the rows add u
 test("the matches behind a number, from season files of both ages", () => {
   assert.equal(behind({ n: 12, pass_n: 9, dead_n: 12, extras_n: 0 }, "dead_s"), 12);
   assert.equal(behind({ n: 12, pass_n: 9, dead_n: 12, extras_n: 0 }, "pass_own"), 9);
+  assert.deepEqual(["dist_m", "spd_p95"].map((k) => behind({ n: 12, extras_n: 0, dist_n: 5 }, k)), [5, 12]); // a file without the count: not "0 of 12"
   assert.equal(behind({ n: 12, extras_n: 7 }, "dead_s"), 7);
   const t = { season: { n: 9 }, events: { a: { n: 4, dead_s: 2, dead_n: 4, extras_n: 0 }, b: { n: 4, dead_s: 8, dead_n: 1, extras_n: 0 }, c: { n: 1 } } };
   assert.equal(averageAt(t, ["a", "b"]).dead_s, (2 * 4 + 8) / 5);

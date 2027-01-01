@@ -103,7 +103,7 @@ function periodBars(meta, s) {
   const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true) || (by[p] && !fin(by[p].fuel_est)) || !(meta.tables.robot_fuel || []).some((r) => r.period === p); // no robot has a row: that shift was not told apart
   const top = niceMax(Math.max(5, ...list.map((p) => (by[p] && by[p].fuel_high) || 0))), h = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const off = (p) => hub[p] !== undefined && hub[p] <= 0;
-  if (list.every(lost)) return `<p class="dim">Not known${gone && !meta.not_shown ? ": the scoreboard in the video broke" : " for this match"}.</p>`;
+  if (list.every(lost)) return `<p class="dim">Not known${gone && meta.partial ? ": the fuel count could not be verified" : gone && !meta.not_shown ? ": the scoreboard in the video broke" : " for this match"}.</p>`;
   return `<div class="rb-per">${list.map((p) => { if (lost(p)) return `<div title="${PERIOD_NAME[p]}: not known"><b>–</b><span class="pl"></span><em>${PERIOD_SHORT[p]}</em></div>`;
     const r = by[p], e = est(p), lo = r ? r.fuel_low ?? e : 0, hi = r ? r.fuel_high ?? e : 0;
     return `<div class="${off(p) ? "off" : ""}" title="${esc(`${PERIOD_NAME[p]}: about ${e} fuel${r ? `, could be ${lo} to ${hi}` : ""}${off(p) ? "; its hub was not counting" : ""}`)}"><b>${e}</b><span class="pl"><i class="${p === "auto" ? "au" : ""}" style="height:${h(e)}"></i>${hi > lo ? `<u style="bottom:${h(lo)};height:${h(hi - lo)}"></u>` : ""}</span><em>${PERIOD_SHORT[p]}</em></div>`; }).join("")}</div>`;

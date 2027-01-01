@@ -99,7 +99,7 @@ const page = (...parts) => `${parts.flat().filter(Boolean).join("\n\n")}\n`;
 const list = (items) => items.filter(Boolean).map((x) => `- ${x}`).join("\n");
 const dash = (v, d = 0) => fx(v, d);                                  // "–" for a number that is not known
 const range = (v, lo, hi, d = 0) => (fin(v) ? `${fx(v, d)}${fin(lo) && fin(hi) ? ` (${fx(lo)} to ${fx(hi)})` : ""}` : "–");
-const some = (s, k) => (fin(s[k]) ? `${fx(s[k], 1)}${behind(s, k) < s.n ? "\\*" : ""}` : "–"); // *: from only some of the matches, as in the site's table
+const some = (s, k, show = (v) => fx(v, 1)) => (fin(s[k]) ? `${show(s[k])}${behind(s, k) < s.n ? "\\*" : ""}` : "–"); // *: from only some of the matches, as in the site's table
 const ESTIMATE = "Numbers for one robot come from vision models and code that watch the match video. Fuel per robot is an estimate, given with how low and how high it could be. A dash means not known or not counted.";
 const TBA_SOURCE = "Official results and team names are from [The Blue Alliance](https://www.thebluealliance.com/).";
 const LEVEL = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
@@ -202,7 +202,7 @@ async function event(x, ek) {
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${PUBLIC_DATA}downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     rows.length && "## Teams", rows.length && `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}`,
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
-      rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1),
+      rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), some(v, "dist_m", (d) => fx(toFt(d), 0)), some(v, "spd_p95", (d) => fx(toFt(d), 1)),
         ...(ranked ? (rank[team] ? [rank[team].rank, `${rank[team].wins}–${rank[team].losses}–${rank[team].ties}`] : ["–", "–"]) : []), ...(epa ? [dash((v.sb || {}).epa, 1)] : [])])),
     rows.some((r) => r.s.n < min) && `(few): fewer than ${min} matches tracked, so listed last.`,
     rows.some((r) => fin(r.s.att) && behind(r.s, "att") < r.s.n) && "\\* counted in only some of the team's matches.",
@@ -261,7 +261,7 @@ async function team(x, number) {
     const name = /^\d{4}oncmp$/.test(ek) ? "Provincials, Finals" : eventLine(ek, info[ek] || {}).name;
     return { ek, name, games, opr: files[i]?.coprs?.[number]?.fuel_total, rank: files[i]?.rankings?.teams?.[number], of: files[i]?.rankings?.count };
   });
-  const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
+  const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), some(v, "dist_m", (d) => fx(toFt(d), 0)), some(v, "spd_p95", (d) => fx(toFt(d), 1)), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
   const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} where it may not have played, was out of sight, or its fuel could not be counted or told from a partner's` : ""].filter(Boolean).join(" and ");
   const blind = games.filter((g) => (found.get(g.id).human_throws_not_shown || []).includes(slots.get(g.id)[0] === "R" ? "red" : "blue")).length, sb = S && S.sb;
   const year = +eks[0].slice(0, 4), soon = (await soonOf(x)).filter((e) => e.teams.includes(number));
