@@ -1,4 +1,4 @@
-// The search box in the top bar, on every page of the app (on a phone not on /teams, which has its own field): teams by number or name, events by the short name the
+// The search box in the top bar, on every page of the app: teams by number or name, events by the short name the
 // site shows, the official name or the key (eventnames.js searchEvent, findEvents). Enter opens the first result, arrow keys move through the list.
 import { esc } from "./data.js";
 import { nickname } from "./tba.js";

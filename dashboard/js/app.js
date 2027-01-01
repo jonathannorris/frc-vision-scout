@@ -56,8 +56,6 @@ export class App {
   }
 
   async init() {
-    if (/^\/teams(\/20\d\d)?\/?$/.test(location.pathname)) document.body.dataset.view = "teamlist"; // on a phone that page has no search in the top bar: not even while it loads
-
     $("view-robots").addEventListener("click", (e) => {
       const m = e.target.closest("[data-mode]"), r = e.target.closest(".rb-cmp [data-slot], .rb-maps [data-slot]");
       if (m) { this.mapMode = m.dataset.mode; this.drawRobots(); }

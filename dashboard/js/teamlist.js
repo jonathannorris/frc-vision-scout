@@ -106,7 +106,7 @@ export class TeamListView {
   layout(el, spots, { top, measures, note, table }) {
     const seg = (id, label, list, name) => `<div class="ec-seg" id="${id}" role="group" aria-label="${label}">${list.map((x) => `<button type="button" data-v="${esc(x.id)}">${esc(x[name])}</button>`).join("")}</div>`;
     el.innerHTML = `${top}
-      <label class="tl-q"><span class="sr">Find a team in this list</span><input type="search" id="teamFilter" placeholder="Find a team in this list" autocomplete="off" enterkeyhint="go" value="${esc(this.q)}"></label>
+      <label class="tl-q${this === this.app.teamList ? " wide" : ""}"><span class="sr">Find a team in this list</span><input type="search" id="teamFilter" placeholder="Find a team in this list" autocomplete="off" enterkeyhint="go" value="${esc(this.q)}"></label>
       <div class="tl-found" id="tlFound"></div>
       <div class="tl-seg">${measures.length > 1 ? seg("tlMeasure", "What to compare", measures, "label") : ""}${seg("tlPlace", "Where", spots, "name")}
         <label class="tl-where">Where <select id="tlWhere">${spots.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label></div>

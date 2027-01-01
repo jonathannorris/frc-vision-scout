@@ -97,9 +97,9 @@ test("a season to come: who has registered, and the new ones alone", async () =>
   assert.doesNotMatch(node("tlNew").innerHTML, /Coyotes/);
 });
 
-test("the top bar's search: an icon that is only drawn, and hidden on /teams at phone width alone", () => {
+test("the top bar's search: an icon that is only drawn; on a phone it is the only search on this year's Teams page", () => {
   const css = readFileSync(new URL("../../dashboard/style.css", import.meta.url), "utf8"), html = readFileSync(new URL("../../dashboard/app.html", import.meta.url), "utf8");
   assert.match(html, /role="search">\s*<svg [^>]*aria-hidden="true"[^>]*>.*<\/svg>\s*<input type="search" id="q" placeholder="Team or event"/);
-  const hides = css.split("\n").filter((l) => /data-view="teamlist"\] \.search/.test(l));
-  assert.equal(hides.length, 1); assert.match(hides[0], /^@media \(max-width: 700px\) \{ body/);
+  assert.doesNotMatch(css, /teamlist"\] \.search/);
+  assert.match(css, /@media \(max-width: 700px\) \{ \.tl-q\.wide \{ display: none; \} \}/);
 });

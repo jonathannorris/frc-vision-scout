@@ -429,7 +429,8 @@ two pictures: the hill, a dot per team stacked over its number (`stack`; tap a d
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
 fold is opened: 50 rows and a button for more, in a box of its own that keeps the column names and the team in view, with the Data page's file of team averages above it.
 The Teams and team pages rank regional averages rounded as in `season.json` (one decimal, two for median speed). Ties share a place.
-On phones the regions are a dropdown. Enter in the search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
+On phones the regions are a dropdown, and this year's page has no search box of its own: the one in the top bar finds a team. The lists of the other years keep theirs, as the top bar
+does not know their teams. Enter in the page's search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
 `team_avatars.py` makes one small PNG per team, `data/dashboard/icons/<team>.png`, and the list `icons/index.json` with each one's version.
 They are not in the repository: `hosting/sync.py` puts them in the public bucket, and the pages fetch `icons/<team>.png?v=<version>` from there, in the long
 lists only as they come near the screen (`ICON_BASE` in `js/teamicons.js` is the one place that says where). On 1 Jan 2027 3,077 teams had one, among them 2,826 of the 3,636 with tracked
