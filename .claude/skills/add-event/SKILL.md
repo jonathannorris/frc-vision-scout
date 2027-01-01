@@ -14,8 +14,10 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
 
 ## Rules
 
-- Official in-season events only. Check the event type in The Blue Alliance before starting; offseason events are
-  skipped by the batch, the export and the season totals (`config.event_excluded`). Do not override that.
+- Official in-season events, and the off-season events the owner has named (`config.OFFSEASON_EVENTS`). Check the event type in
+  The Blue Alliance before starting; every other off-season event is skipped by the batch, the export and the season totals. Do not
+  override that with `FRC_INCLUDE_OFFSEASON`; a further event goes into the list, on the owner's word. What is different at such an
+  event: `docs/pipeline.md`, "Off-season events". It needs the small bumper reader.
 - The TBA key lives only in the git-ignored `.tba_key` on the Mac and is read by `frc_vision_scout.tba.Client`. Never
   print it, copy it to the PC, or put it in a file, message or command line.
 - The GPU PC is shared: check its GPU is idle and ask before starting the batch (an event of 60 to 110 matches
@@ -30,7 +32,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    uv run python -m frc_vision_scout.tba fetch <event>     # fills data/tba/ (5 requests per event)
    ```
 
-   Confirm the event key, that it is an official in-season event, and how many matches TBA lists.
+   Confirm the event key, that it is an official in-season event or a named off-season one, and how many matches TBA lists.
 
 2. **Videos.** The repository has no downloader. The batch expects each match's "Full Field" video in the NAS
    archive as `<event_key> - <name>/<tba_match_key>.<ext>`, read through `FRC_NAS_DIR`. Check the files are there

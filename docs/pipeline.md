@@ -45,6 +45,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
+| `chezy_split` | Chezy Champs (an [off-season event](#off-season-events-since-1-jan-2027)) | its own (`seasons/y2026/chezy_bar.py`): over the field camera's picture, red on the left | the two alliance views below the field, without their upper 107 rows |
 | `large_top_stone` | the divisions of Michigan's state championship (Apollo's screen is close to it) | large, at the top | two low cameras below the field, not read |
 
 - **A field picture of fewer rows** than the window of 540 (`field_rows`) leaves the rest of the window black.
@@ -181,7 +182,7 @@ never overwritten). Keys:
 - `official`: results-screen fuel per alliance and period. Optional; without it the bar-against-official note in
   the fuel report is skipped.
 - `event_key`: the TBA event key. Read by the dashboard export (links, official result, per-period fuel) and by the
-  offseason filter.
+  off-season filter.
 - `youtube_id`, `youtube_offset_s`: optional, dashboard only. By default the dashboard plays the TBA video whose
   YouTube title contains "Full Field"; `youtube_id` overrides that choice, and `youtube_offset_s` (seconds, default
   0) is added when the YouTube upload is not the same cut as the local file.
@@ -345,6 +346,38 @@ All were blue robots in red boxes. What it cannot bring back are the moments in 
 
 `experiments/pc_rematch/colour_check.py <data/out> <event>` is the check that shows such teams: the share of the match each team is seen, in red against in blue, beside the usual difference of
 the event. It belongs to the checks of every event before it goes out.
+
+### Off-season events (since 1 Jan 2027)
+
+`config.OFFSEASON_EVENTS` names the off-season events that are used: Chezy Champs, the Indiana Robotics Invitational, STEMley Cup Championship, Overtime Sunday and the two days of
+Robots@Mary Ward. Every other off-season or preseason event stays out. The list alone decides: no environment variable is needed, and `FRC_INCLUDE_OFFSEASON=1`, which lets in any event, should not
+be used for them. An official match takes the same steps as before; `tests/test_offseason_events.py` holds that, and one finished match was run from the tracker to the export and the season
+files with the code before and after: the same bytes but for times and paths.
+
+At these events a bumper's colour is not always the alliance and its number is not always on the match's list. The rules are in `offseason.py`:
+
+| | At an official event | At an off-season event |
+|---|---|---|
+| A robot in the other alliance's colour | `box_colours.py`, started by hand after a look at the pieces | it runs by itself at the end of the reading, and the matcher's steps run again when it changed something after them. Three more rules: `worn` (a team's number read three times or more in the match on boxes of the other colour, and in 80 % of all its reads), `start` (it stands in the line-up of the other alliance; only when the six robots stand three and three and the colours are four and two), `same robot` (pieces nobody could read that go on where such a robot's piece ends) |
+| Side-view boxes of that colour | as the detector says | they follow the turned robot; while the field camera does not see it, boxes of that colour in the side views are not used |
+| A number that is not on the list | the best of the listed ones, if the small reader's floor allows it | no read, when the number the reader reads freely is 10 clearer than every listed one. The small bumper reader is required: the run stops without it |
+| A robot without a read | the last number of its alliance (`elimination`) | the last number only when the other five robots of the match are named by reads or photos; else no name, and the reason is `why_unnamed` in `identities.json` |
+| A vote of weak reads (`fill`) | the best of the numbers left | only when it is 5 votes ahead |
+| Demo numbers (9970 to 9999, "Off-Season Demo Team" in TBA) | as any team | another robot at every event: no photo of another event is used |
+
+**In the site's files:** `offseason: true` in `meta.json`, in the matches and events of `index.json` and in the events of `season.json`; `unofficial_teams` (the demo numbers) in the events of
+`index.json`; and per robot in `meta.json`, only where it holds: `bumper_colour` (the colour it wears, if not its alliance's), `bumper_number` (the number on it, if another one), `not_official`
+and `unnamed` (why it has no name). A wrong name on a robot's page is worse than none, so `bumper_number` takes a lot: 12 clear crops over 10 seconds, 70 % of all that say a number,
+and two digits away from every listed number. On eight real matches the reader's free answers were nearly always a listed number misread, the same way again and again (3045 as 3642).
+
+**In no number of the season:** an off-season match counts for its own event only. `season.json` has official events alone in `season`, and a team without an official match has `"season": null`.
+Robot sizes, the site's counts and the ratings (EPA takes official event types only) leave these matches out as well.
+
+**A team's second robot** (`frc1114B`) keeps its letter in the TBA lists. The pipeline knows robots by whole numbers, so `batch prepare` stops at a match with one; give it a
+number of its own in `match.json`.
+
+Tried on a real official match whose labels were changed as if one robot wore the other colour: each of five teams in turn was found and named. Four got 97 to 100 % of
+their boxes back, the fifth 72 %. Two of them with their number made unreadable stayed without a name. Not yet tried on a real robot in the wrong colour.
 
 ### Broadcast stalls (`FRC_STALL_CUT`, on by default since 21 Dec 2026)
 
@@ -1976,8 +2009,8 @@ uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by 
 to the NAS; the [season queue](season-queue.md), which runs these stages in the background, stores a compared archive of each
 finished event there.
 Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no
-TBA key. Offseason events (TBA event type) are skipped by `prepare`, `run`, the export and the season totals;
-`FRC_INCLUDE_OFFSEASON=1` includes them again.
+TBA key. Off-season events (TBA event type) are skipped by `prepare`, `run` and the export, but for the ones named in `config.OFFSEASON_EVENTS`
+([below](#off-season-events-since-1-jan-2027)).
 
 How one `batch run` is organised: CPU stages run in a pool of worker processes, and detection (plus identification
 when it is on) runs in one long-lived GPU process that keeps the models loaded. Three switches change this

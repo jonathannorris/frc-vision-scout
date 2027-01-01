@@ -15,8 +15,8 @@ does). Commands below were checked against `src/frc_vision_scout/cli.py` and `sr
 - The GPU PC is shared. Check the GPU is idle (no other job using it) and ask before long or heavy jobs.
 - Never delete outputs to force a re-run: use `--force` or `--from STAGE`. If something must go, move it into a
   dated backup folder (for example `data/work/archive_<what>_<yyyymmdd>/`) and ask first.
-- Official in-season events only. Offseason events are skipped automatically (`config.event_excluded`); do not set
-  `FRC_INCLUDE_OFFSEASON=1` unless the owner asks.
+- Official in-season events, and the off-season events named in `config.OFFSEASON_EVENTS`. All others are skipped automatically
+  (`config.event_excluded`); do not set `FRC_INCLUDE_OFFSEASON=1` unless the owner asks.
 
 ## One match
 
