@@ -33,10 +33,28 @@ export function teamHeader(app, team, tab) {
   $("teamHead").innerHTML = `${has ? `<a class="cmp-link" href="/compare/${encodeURIComponent(team)}">Compare</a>` : ""}
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
     <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}<p id="tSoon" class="dim" hidden></p></div>
-    ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages")}`;
+    ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages").replace("</nav>", `<a class="stick-name" href="#" tabindex="-1" aria-hidden="true"><span id="tIcon2"></span><b>${esc(team)}</b>${nick ? ` <span>${esc(nick)}</span>` : ""}</a></nav>`)}`;
+  $("teamHead").querySelector(".stick-name").onclick = (e) => { e.preventDefault(); e.stopPropagation(); window.scrollTo({ top: 0, behavior: C.glide() }); };
+  pinHead($("teamHead"));
   // its events that are still in the queue: added when the queue is here, the page does not wait for it
   app.waiting().then((all) => { const el = $("tSoon"), soon = all.filter((e) => e.teams.includes(String(team))); if (el && app.team === team && soon.length) { el.innerHTML = `Not processed yet: ${soonLinks(soon)}.`; el.hidden = false; } });
-  loadIcons().then((I) => { const el = $("tIcon"); if (el && app.team === team) el.outerHTML = iconHtml(I, team); });
+  loadIcons().then((I) => { if (app.team === team) for (const id of ["tIcon", "tIcon2"]) if ($(id)) $(id).outerHTML = iconHtml(I, team); });
+}
+// While scrolling the row of tabs stays at the top, with the team's name beside it: the header sticks with all but that row out of sight
+let pinned = false;
+function pinHead(head) {
+  const nav = () => head.querySelector(".subtabs"), bar = document.querySelector(".topbar");
+  const place = () => {
+    if (!nav() || !head.offsetHeight) return;
+    const top = bar && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0, at = top - (head.offsetHeight - nav().offsetHeight);
+    head.style.top = `${at}px`; document.documentElement.style.setProperty("--pinned", `${top + nav().offsetHeight}px`);
+    head.classList.toggle("stuck", window.scrollY > 0 && head.getBoundingClientRect().top <= at + 1);
+  };
+  place();
+  if (pinned) return;
+  pinned = true;
+  window.addEventListener("scroll", place, { passive: true });
+  new ResizeObserver(place).observe(head);
 }
 
 // ------------------------------------------------------------------ the numbers

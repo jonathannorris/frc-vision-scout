@@ -1028,7 +1028,13 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 }
 
 /* ================================================================ team page (js/teampage.js); shares the event page's pieces */
-#teamHead { max-width: 1240px; margin: 0 auto; }
+#teamHead { max-width: 1240px; margin: 0 auto 12px; position: sticky; z-index: 9; background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax); }
+#teamHead .subtabs { margin-bottom: 0; position: relative; }
+.stick-name { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-right: 2px; min-width: 0; color: var(--text); text-decoration: none; white-space: nowrap; visibility: hidden; opacity: 0; transition: opacity 0.15s; }
+.stuck .stick-name { visibility: visible; opacity: 1; } .stick-name b { font-size: 16px; } .stick-name > span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+#teamHead .stick-name .ico { --s: 26px; float: none; flex: none; margin: 0; }
+@media (max-width: 700px) { .stick-name > span { display: none; } .stick-name { position: absolute; right: 12px; top: 0; bottom: 0; } #teamHead.stuck .subtabs { padding-right: 104px; } }
+@media (prefers-reduced-motion: reduce) { .stick-name { transition: none; } }
 #teamHead .t-nick { font: inherit; color: var(--text-2); }
 .tp-box { position: relative; padding-top: 16px; }
 .tp-bkey { margin: 0 0 4px; } .tp-bkey span::before { background: var(--bar); } .tp-bkey .au::before { background: var(--scout); } .tp-bkey .po::before { background: var(--bar-po); }
@@ -1121,14 +1127,14 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .tp-zones .r { grid-template-columns: 9.5rem minmax(0, 1fr); min-height: 34px; } .tp-zones .nm { font-size: 13.5px; line-height: 1.2; } .tp-zones .bar { height: 22px; }
 .tp-zones .bar i { display: grid; place-items: center; overflow: hidden; font-style: normal; font-size: 12px; font-weight: 600; color: #121316; } .tp-zones .bar .z-mid { color: #fff; }
 .tp-zones .all { margin-top: 6px; } .tp-zones .all .nm { color: var(--text-2); } .tp-zones .all .bar { opacity: 0.7; } .tp-zones .all .z-opp { --z: #7e8ca3; }
-#view-team .t-event { margin-top: 26px; scroll-margin-top: 70px; } .t-event h2:focus { outline: 0; } @media (max-width: 700px) { #view-team .t-event { scroll-margin-top: 120px; } } #view-team .t-event h2 { margin: 0 0 2px; } .t-facts { line-height: 1.5; } #view-team .t-facts { font-size: 14px; } .tp-dots { margin-top: 14px; }
+#view-team .t-event { margin-top: 26px; scroll-margin-top: calc(var(--pinned, 92px) + 14px); } .t-event h2:focus { outline: 0; } #view-team .t-event h2 { margin: 0 0 2px; } .t-facts { line-height: 1.5; } #view-team .t-facts { font-size: 14px; } .tp-dots { margin-top: 14px; }
 .fld { position: relative; overflow: hidden; aspect-ratio: 11.1 / 8.27; background: #202329; } .fld canvas { position: absolute; left: 0; top: 0; width: 150.8%; height: 100%; }
 #tpEv { position: relative; margin-top: 12px; }
 /* the team in a few sentences; what is underlined goes to its numbers */
 .tp-sum { max-width: 74ch; margin: 14px 0 0; font-size: 17px; line-height: 1.6; color: var(--text-2); } .tp-sum p { margin: 0; } .tp-sum p + p:not(:empty) { margin-top: 8px; } .tp-sum b { color: var(--text); }
 #tpSumEv { min-height: 1.6em; }
 .jump { font-weight: 600; color: var(--text); text-decoration: underline; text-decoration-color: var(--scout); text-decoration-thickness: 2px; text-underline-offset: 4px; } .jump:hover { color: var(--scout); }
-#tpMaps, #tpMatch, #tpAgainst, #tpZones, #tpDefence, #tpDefended { scroll-margin-top: 80px; } @media (max-width: 700px) { .tp-sum { font-size: 16px; } #tpMaps, #tpMatch, #tpAgainst, #tpZones, #tpDefence, #tpDefended { scroll-margin-top: 124px; } }
+#tpMaps, #tpMatch, #tpAgainst, #tpZones, #tpDefence, #tpDefended { scroll-margin-top: calc(var(--pinned, 92px) + 14px); } @media (max-width: 700px) { .tp-sum { font-size: 16px; } }
 /* where it plays: teleop and auto, the whole field */
 .tp-maps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; } .tp-maps figure { margin: 0; } .tp-maps canvas { display: block; width: 100%; aspect-ratio: 16.741 / 8.269; background: #202329; }
 .tp-maps figcaption { margin-top: 7px; font-size: 14px; line-height: 1.45; color: var(--text-2); } .tp-maps figcaption b { margin-right: 8px; color: var(--text); } .tp-maps figcaption a { color: var(--focus); }
