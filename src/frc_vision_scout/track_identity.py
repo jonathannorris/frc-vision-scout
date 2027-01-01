@@ -174,9 +174,9 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                 o["read_labelled_tracklets_matcher"] = len(mt)
         out[s] = o
     if loose:
-        say = offseason.another_number((auto or {}).get("scores"), tr, load_summary(match_id)["teams"])
+        say = offseason.another_number((auto or {}).get("scores"), tr)
         for s in SLOTS:
-            if out[s]["method"] in ("auto_read", "matcher") and offseason.not_this_team(say.get(s), out[s]["team"]):
+            if out[s]["method"] in ("auto_read", "matcher") and offseason.not_this_team(say.get(s), out[s]["team"], load_summary(match_id)["teams"]):
                 out[s].update(team=None, method="unassigned", why_unnamed=offseason.WHY["number"])
     for s in SLOTS:  # a chain with no read and no elimination carries an arbitrary team label: hide it
         mates = [m for m in SLOTS if m[0] == s[0] and m != s]
@@ -229,6 +229,7 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             if auto is not None and s in summary["slots"]:
                 summary["slots"][s]["doubtful"] = True
     if loose:
+        offseason.hardly_seen(out, summary if auto is not None else None, tr)
         offseason.last_names(out, summary if auto is not None else None, tr, load_summary(match_id)["teams"], named, FLAG_CONFLICT_S, FLAG_MIN_READS, cfg.FPS)
     out["_reads_not_attributed"] = unused
     if auto is not None:

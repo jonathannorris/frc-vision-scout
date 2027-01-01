@@ -36,11 +36,15 @@ WORN_READS = 3             # reads of a team on boxes of the other colour, over 
 WORN_SHARE = 0.8           # ... and this share of all its reads
 WORN_AGAINST = 0.1         # reads of a number of the box's own colour on the same piece, for each read of the team: one in ten is a misread, more is a contradiction
 WORN_SHORT = 0.5           # with the piece turned, its alliance has three robots in sight or fewer, this share of the piece
+WEAK_CROPS, WEAK_SUM = 3, 20.0      # so many crops that lean to the number of a robot already found, by so much together, need no neighbour
 WORN_MANY, WORN_S = 8, 10.0      # so many reads over so many seconds need no other sign
 FOURTH = 0.1               # share of a piece in which three more robots of its colour are in sight
+ONCE_S, ONCE_M, APART_M = 0.2, 0.5, 1.5      # ... and is that one alone, when it begins so soon and so near, and no other piece ends within APART_M
 NEXT_S, NEXT_M, NEXT_MPS = 2.0, 1.0, 3.5      # a piece that begins this soon after another ends, within this reach (metres, and metres a second), may be the same robot
 START_S, START_MIN = 1.5, 10      # the line-up: pieces in sight this early, on so many sure boxes
+CLEAR_START, DROVE_M = 20, 1.0      # sure boxes of a piece that stands in the other line-up, and how far it got
 DIFFERS = 0.6              # share of a robot's boxes in the other alliance's colour: it wears that colour
+SHOWN, SHOWN_MIN = 0.3, 3      # ... and its pixels have the colour: this share of the best strip of the bumper, the middle one of so many crops at least
 SEEN_MIN = 300             # boxes (10 s) before anything is said about the colour
 # another number on the bumper is a sentence on a page, so it takes much: so many crops, sure of themselves (free_score), over so many seconds, this share of all crops
 # that say a number, and two digits or more away from every listed one. On eight real matches (1 Jan 2027) what the reader reads freely and is on nobody's list is
@@ -48,8 +52,10 @@ SEEN_MIN = 300             # boxes (10 s) before anything is said about the colo
 PAINT_READS, PAINT_SURE, PAINT_S, PAINT_SHARE, PAINT_DIGITS = 12, -2.0, 10.0, 0.7, 2
 SEEN_GAP_S, TOGETHER = 1.0, 0.5      # the last name: gaps this short do not count, and the other five are in sight this share of the time
 NEAR_M, NEAR_FRAMES = 1.0, 2      # a side-view box this near a turned robot, so many frames apart, is that robot
+FAINT_READS, FAINT_SHARE = 5, 0.35      # fewer reads than this and seen for less of the match than this (the share of track_noshow.MAX_SHARE): hardly_seen
 WHY = {"five": "no number read; the last number of the alliance is given only when the other five robots of the match are certain",
        "number": "its bumper is read as another number, which is not on the match's list, more often than as the team's",
+       "faint": "hardly seen in this match, so nothing says which robot it is",
        "vote": "no number read, and the weak reads along its path do not agree on one of the alliance's numbers"}
 
 
@@ -186,20 +192,24 @@ def worn(P: pd.DataFrame, teams: dict, fps: float = 30.0) -> pd.DataFrame:
 
 
 def at_start(P: pd.DataFrame) -> pd.DataFrame:
-    """The pieces that stand in the line-up of one alliance in the colour of the other. Only where the six robots stand three on either half with one such
-    piece at most on each: P.home is the alliance on whose half the piece stood when the match began, "" when it was not in sight then."""
+    """The pieces that stand in the line-up of one alliance in the colour of the other, one at most on each half: no robot starts on the other alliance's half. P.home
+    is the alliance on whose half the piece stood when the match began, "" when it was not in sight then. Not all six have to be in sight (a hub hides one
+    in most matches). The piece has to be clear: enough sure boxes, no number of its own colour, and either the other alliance's number on it or a way it drove,
+    which a referee or a post that the detector takes for a robot does not have."""
     S = P[P.home != ""]
     odd = S[S.home != S.alliance]
-    if len(S) != 6 or sorted(S.home.value_counts()) != [3, 3] or odd.home.duplicated().any():
+    if odd.home.duplicated().any():
         return P.iloc[:0]
-    return odd[odd.read_own == 0]
+    drove = np.array([float(np.hypot(*np.subtract(*e))) >= DROVE_M for e in odd.ends], bool) if "ends" in odd else True
+    odd = odd[(odd.read_own == 0) & (odd.sure >= CLEAR_START) & ((odd.read_other > 0) | drove)]
+    return odd[np.array([not (t and elsewhere_too(P, i, t)) for i, t in zip(odd.index, odd.number)], bool)]
 
 
 def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
     """The pieces nobody could read of a robot that wears the other colour: where worn or at_start has found one (turned: all pieces turned so far), a piece of
     that colour with nothing said for it is the same robot when it stood on the own half at the start, or goes on where a turned piece ends, with no other
     piece of the colour there and none beside it that was read as a robot of the colour (unless that robot is seen elsewhere meanwhile). Only while its alliance has room for it (settle). P.ends: ends()."""
-    from .box_colours import OWN_MAX
+    from .box_colours import AGREE, OWN_MAX
 
     al, new = P.alliance.copy(), []
     al[turned.index] = [_other(a) for a in turned.alliance]
@@ -208,9 +218,18 @@ def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
 
     def touch(p, q) -> bool:
         """p and q follow each other in time, close in time and place."""
+        gap, far = between(p, q)
+        return -0.1 <= gap <= NEXT_S and far < NEXT_M + NEXT_MPS * max(gap, 0)
+
+    def between(p, q) -> tuple[float, float]:
+        """Seconds and metres from the end of one to the beginning of the other."""
         a, b = (p, q) if p.f0 <= q.f0 else (q, p)
-        gap = (b.f0 - a.f1) / fps
-        return -0.1 <= gap <= NEXT_S and float(np.hypot(*(np.subtract(a.ends[1], b.ends[0])))) < NEXT_M + NEXT_MPS * max(gap, 0)
+        return (b.f0 - a.f1) / fps, float(np.hypot(*(np.subtract(a.ends[1], b.ends[0]))))
+
+    def nearest(r, side: list) -> list:
+        """Where a piece goes on at once at the same place, those further off have no say: the robot did not jump to them."""
+        at = {q.Index: between(r, q) for q in side}
+        return [q for q in side if at[q.Index][1] <= APART_M] if any(t <= ONCE_S and far <= ONCE_M for t, far in at.values()) else side
 
     def elsewhere(q, r) -> bool:
         """Is q's own number read on another piece of its colour while r is in sight? Then r is not that robot, however near it is where r ends."""
@@ -227,9 +246,12 @@ def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
                 continue
             mine = [q for j, q in rows.items() if j != i and q.sure and q.alliance == r.alliance and touch(r, q)
                     and not (q.read_own and elsewhere(q, r))]
+            mine = nearest(r, [q for q in mine if q.f0 < r.f0]) + nearest(r, [q for q in mine if q.f0 >= r.f0])
             before, after = ([al[q.Index] != q.alliance for q in mine if (q.f0 < r.f0) == w] for w in (True, False))
             follows = (before and all(before) or after and all(after)) and not any(q.read_own for q in mine)
-            if r.home == _other(r.alliance) or (follows and r.home == "" and r.top < OWN_MAX and r.sum <= OWN_MAX):
+            says = r.number != 0 and r.agree >= AGREE and r.sum < 0      # weakly, in crops too poor to count as reads, the number of a robot that is turned
+            if r.home == _other(r.alliance) or (r.home == "" and ((follows and (says or r.top < OWN_MAX and r.sum <= OWN_MAX))
+                                                                  or (says and r.crops >= WEAK_CROPS and r.sum <= -WEAK_SUM))):
                 got.append(i)
         got = settle(P, al, got)
         if not got:
@@ -317,12 +339,10 @@ def turn_views(o: pd.DataFrame, frame: np.ndarray, colour: np.ndarray, xy: np.nd
 
 
 # ============================================================================ names
-def another_number(sc: pd.DataFrame | None, tr: pd.DataFrame, teams: dict) -> dict:
-    """{slot: (another number, crops that say it, {team: crops that say it}, crops that say any number)}: what the crops on each robot say freely and surely, where the most frequent number
-    is on nobody's list. tr: the tracks' rows."""
+def another_number(sc: pd.DataFrame | None, tr: pd.DataFrame) -> dict:
+    """{slot: {number: crops that say it}}: what the crops on each robot say freely and surely. tr: the tracks' rows."""
     if sc is None or not len(sc) or "free" not in sc:
         return {}
-    six = [int(t) for t in teams["red"] + teams["blue"]]
     t = tr[(tr.status == "detected") & tr.x0.notna()]
     box = {(int(f), round(x), round(y)): s for f, x, y, s in zip(t.frame, t.x0, t.y0, t.slot)}
     near, said = [(a, b) for a in (0, 1, -1) for b in (0, 1, -1)], {}
@@ -330,18 +350,38 @@ def another_number(sc: pd.DataFrame | None, tr: pd.DataFrame, teams: dict) -> di
         s = next((box[q] for a, b in near if (q := (int(r.frame), round(r.x0) + a, round(r.y0) + b)) in box), None)
         if s is not None:
             said.setdefault(s, Counter())[int(r.free)] += 1
-    out = {}
-    for s, c in said.items():
-        odd = [(n, k) for k, n in c.items() if k not in six and not any(str(k) in str(x) for x in six)]      # 10 of 610: the listed number, half hidden
-        if odd:
-            n, k = max(odd)
-            out[s] = (k, n, {x: c[x] for x in six}, sum(c.values()))
-    return out
+    return said
 
 
-def not_this_team(say: tuple | None, team: int) -> bool:
-    """another_number's entry of a robot against the team its reads gave it."""
-    return say is not None and say[1] >= ANOTHER and say[1] > say[2].get(int(team), 0) and say[1] >= ANOTHER_SHARE * say[3]
+def not_this_team(say: Counter | None, team: int, teams: dict) -> bool:
+    """another_number's entry of a robot against the team its reads gave it: is one other number on it, again and again, that nobody here has? A number one digit away from the team's is the
+    team's, misread (9990 as 3990 twenty times in 2026onsca1_qm13), and a piece of it is the number half hidden."""
+    if not say:
+        return False
+    six = {int(t) for t in teams["red"] + teams["blue"]}
+    odd = [(n, k) for k, n in say.items() if k not in six and str(k) not in str(team) and edits(str(k), str(team)) >= PAINT_DIGITS]
+    n, _ = max(odd, default=(0, 0))
+    return n >= ANOTHER and n > say.get(int(team), 0) and n >= ANOTHER_SHARE * sum(say.values())
+
+
+def hardly_seen(out: dict, summary: dict | None, tr: pd.DataFrame) -> None:
+    """A track that is hardly ever on a box and was hardly ever read is no robot's: it is guesses, a referee, pieces of other robots, while the robot stands behind a hub or
+    is not there. It gets no name, and its numbers are left out (doubtful, as by the no-show rule, which asks for no read at all and for three robots hardly
+    ever seen together). A name somebody gave stays. Changes out and summary (identity.json) in place."""
+    if summary is None or not len(tr):
+        return
+    n = tr.frame.nunique()
+    for s, o in out.items():
+        if s.startswith("_") or o["method"] in ("absent", "override", "bumper_read"):
+            continue
+        r, share = summary["slots"][s], int(((tr.slot == s) & (tr.status == "detected")).sum()) / n
+        if r.get("confident_reads", 0) >= FAINT_READS or share >= FAINT_SHARE:
+            continue
+        why = f"hardly seen: on a box in {share:.0%} of the match, its number read {r.get('confident_reads', 0)} times; it may have been hidden, or not there"
+        o.update(team=None, method="unassigned", chain_team=None, why_unnamed=WHY["faint"], note=why + "; team left empty", doubtful=True,
+                 doubt_note=o.get("doubt_note") or "Hardly seen in this match: it may have been hidden, or not there. Its numbers are left out.",
+                 doubt_reason=o.get("doubt_reason") or why)
+        r.update(team=None, named_by="unassigned", why_unnamed=WHY["faint"], doubtful=True)
 
 
 def last_names(out: dict, summary: dict | None, tr: pd.DataFrame, teams: dict, named: tuple, conflict_s: float, min_reads: int, fps: float) -> None:
@@ -410,6 +450,14 @@ def edits(a: str, b: str) -> int:
     return row[-1]
 
 
+def shows(strip: dict, g: pd.DataFrame, wore: dict, colour: str) -> bool:
+    """Do the pixels of the bumper have that colour? strip: {(frame, x0, y0): identity.bumper_colour's share of pixels in the colour the detector named}, for the crops that
+    were read; g: the robot's boxes; wore: the detector's colour of every box."""
+    v = [strip[q] for f, x, y in zip(g.frame, g.x0, g.y0) if wore.get((int(f), round(x, 1), round(y, 1))) == colour
+         for a in (0, 1, -1) for b in (0, 1, -1) if (q := (int(f), round(x) + a, round(y) + b)) in strip]
+    return len(v) >= SHOWN_MIN and float(np.median(v)) >= SHOWN
+
+
 def painted(free: pd.DataFrame, slot_of: list, teams: dict, fps: float) -> dict[str, dict]:
     """{slot: {"number", "crops"}}: the number that is on a robot's bumper when it is none of the listed ones. free: the scored crops with unlisted, free_score
     and margin; slot_of: each crop's robot or None. A piece of a listed number (610 seen as 10) is the listed number, half hidden."""
@@ -456,15 +504,18 @@ def robot_notes(match_id: str, slots: dict, od: Path | None = None, fps: float |
     wore = dict(zip(key(raw), raw.alliance))
     now = correct(raw, od)
     turned = set(key(raw[now.alliance != raw.alliance]))
+    sp = od / "auto_read_scores.csv"
+    sc = pd.read_csv(sp) if sp.exists() else None
+    strip = {} if sc is None or "strip" not in sc else {(int(f), round(x), round(y)): v for f, x, y, v in zip(sc.frame, sc.x0, sc.y0, sc.strip) if v == v}
     for s, g in T.groupby("slot"):
         c = [wore.get(k) for k in key(g)]
         odd = [a is not None and a != al for a, al in zip(c, g.alliance)]
+        al = g.alliance.iloc[0]
         # the detector mistakes dark bumpers now and then: only a robot that had to be turned wears the wrong colour
-        if s in out and len(c) >= SEEN_MIN and np.mean(odd) >= DIFFERS and any(k in turned for k in key(g)):
-            out[s]["bumper_colour"] = _other(g.alliance.iloc[0])
-    sp = od / "auto_read_scores.csv"
-    if sp.exists():
-        sc = pd.read_csv(sp)
+        # and the pixels have to show it: black bumpers (67 in 2026iri_qm60) and two-coloured ones (9785 in 2026onham2) are taken for red as well
+        if s in out and len(c) >= SEEN_MIN and np.mean(odd) >= DIFFERS and any(k in turned for k in key(g)) and shows(strip, g, wore, _other(al)):
+            out[s]["bumper_colour"] = _other(al)
+    if sc is not None:
         if "unlisted" in sc:
             box = {(int(f), round(x), round(y)): k for f, x, y, k in zip(T.frame, T.x0, T.y0, T.slot)}
             of = [next((box[q] for a in (0, 1, -1) for b in (0, 1, -1) if (q := (int(f), round(x) + a, round(y) + b)) in box), None)

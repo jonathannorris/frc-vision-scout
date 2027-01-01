@@ -109,8 +109,8 @@ def test_a_team_that_wears_the_other_colour_all_match():
     a = piece("red", F, other=67, read_other=2, sure_of_it=1.0, home="blue")
     b = piece("red", F + 200, other=67, read_other=1, total=-12.0, top=6.0, sure_of_it=1.0)
     assert turned(a, b) == {0: "worn", 1: "worn"} and turned(a, b, loose=None) == {}
-    assert turned(a) == {}                                                                       # two reads in a match can be misread ones
-    assert turned(a, b, piece("blue", F + 400, own=67, read_own=3)) == {}                        # seen in its own colour as well
+    assert turned({**a, "home": ""}) == {}                                                                       # two reads in a match can be misread ones
+    assert turned({**a, "home": ""}, b, piece("blue", F + 400, own=67, read_own=3)) == {}                        # seen in its own colour as well
     assert turned(a, b, *[piece("blue", np.arange(400), own=t, read_own=1) for t in BLUE]) == {}      # its alliance has its three
 
 
@@ -145,7 +145,22 @@ def test_the_robot_in_the_line_up_of_the_other_colour():
     odd = piece("red", F, home="blue")
     assert turned(*reds, *blues, odd) == {5: "start"} and turned(*reds, *blues, odd, loose=None) == {}
     assert turned(*reds, *blues, {**odd, "read_own": 1, "own": 2}) == {}                          # its number is a red one
-    assert turned(*reds, *blues) == {} and turned(*reds, *blues, piece("blue", F, home="red")) == {}
+    assert turned(*reds, *blues) == {}
+    there = {**odd, "number": 51, "read_other": 1, "sum": -15.0}                                   # its number is on a blue robot at the same time
+    assert turned(*reds, *blues, there) == {5: "start"} and turned(*reds, *blues[1:], piece("blue", F, own=51, read_own=2, home="blue"), there) == {}
+    assert turned(*reds, *blues, odd, piece("red", F, home="blue")) == {}                         # two of them on one half: the fit or the clock is wrong
+
+
+def test_the_line_up_says_enough_with_robots_out_of_sight():
+    """2026iri_qm60: four of six in sight, black bumpers taken for red on the blue half. A referee there neither drives nor has a number."""
+    reds, blues = [piece("red", F, home="red") for _ in range(2)], [piece("blue", F, home="blue")]
+    def start(ends, **k):
+        rows = [dict(r, ends=((12, 4), (12, 4))) for r in (*reds, *blues)] + [dict(piece("red", F, home="blue", **k), ends=ends)]
+        return turned(*rows)
+    assert start(((4.8, 0.8), (8.0, 1.7))) == {3: "start"} and start(((3.5, 4.5), (3.4, 4.4))) == {}
+    assert start(((3.5, 4.5), (3.4, 4.4)), other=67, read_other=1) == {3: "start"}
+    assert start(((4.8, 0.8), (8.0, 1.7)), own=2, read_own=1) == {}
+    assert turned(*[dict(r, ends=((12, 4), (12, 4))) for r in (*reds, *blues)], dict(piece("red", F[:12], home="blue"), ends=((4, 1), (8, 1)))) == {}      # hardly seen there
 
 
 def _way(*rows):
@@ -172,6 +187,26 @@ def test_pieces_nobody_could_read_go_with_the_robot_they_belong_to():
     assert _same(pd.concat([beside, there], ignore_index=True), [0]) == [1]
     blues = [("blue", 110, 200, (9, y), (9, y), {}) for y in (1, 3, 5)]
     assert _same(_way(*[tuple(r) for r in (("red", 0, 100, (3, 3), (4, 3), read), ("red", 110, 200, (4, 4), (8, 4), {}))], *blues), [0]) == []      # nobody is missing
+
+
+def test_a_piece_with_a_weak_word_for_the_robot_or_right_where_it_was():
+    """2026onsca1_qm13: 9990 in red, playing blue; its crops lean to 9990 without being reads, and one of them leans the other way."""
+    read, poor = dict(other=67, read_other=3), dict(other=67, total=-23.3, top=8.4)
+    assert _same(_way(("red", 0, 100, (3, 3), (3.4, 4.4), read), ("red", 102, 600, (3.5, 4.3), (3, 1), poor)), [0]) == [1]      # it goes on there
+    alone = _way(("red", 0, 100, (3, 3), (3, 3), read), ("red", 400, 600, (9, 7), (3, 1), dict(poor, top=-2.0)))
+    assert _same(alone, [0]) == [1]                                                              # enough of it together, with no neighbour
+    assert _same(alone.assign(sum=[-45.0, -12.0]), [0]) == [] and _same(alone.assign(number=[67, 51]), [0]) == []
+    jump = (("red", 0, 100, (2, 3.7), (2, 3.7), read), ("red", 101, 300, (2.1, 3.8), (3, 3), {}))
+    other = ("red", 0, 80, (2, 2), (2, 2), dict(own=2, read_own=2))                                # 1.8 m away, seen last 0.7 s before
+    assert _same(_way(*jump, other), [0]) == [1]
+    assert _same(_way(*jump, (*other[:4], (2, 3), other[5])), [0]) == []                            # both near: nobody knows which
+
+
+def test_what_goes_on_after_a_piece_found_by_the_full_rule():
+    T = np.arange(600)
+    rows = [piece("red", T, own=t, read_own=3) for t in RED] + [piece("red", T[:200], other=67, read_other=4, home="blue"), piece("red", T[250:400], away=1.0), piece("red", T[405:410])]
+    got = turned(*[dict(r, ends=((3, 3), (3, 3)) if k > 2 else ((14, k), (14, k))) for k, r in enumerate(rows)])
+    assert set(got) == {3, 4, 5}
 
 
 def test_where_a_piece_stood_at_the_start():
@@ -251,6 +286,24 @@ def test_a_robot_that_says_another_number_does_not_get_the_listed_one(monkeypatc
     assert _named(monkeypatch, OFF_M, TI.SLOTS, crops(9967, 9967, 9967, 67, 67, 67))[0]["B1"] == (67, "auto_read")
     assert _named(monkeypatch, OFF_M, TI.SLOTS, crops(9967, 9968, 9969))[0]["B1"] == (67, "auto_read")      # misreads are many different numbers
     assert _named(monkeypatch, OFFICIAL, TI.SLOTS, crops(9967, 9967, 9967, 67))[0]["B1"] == (67, "auto_read")
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, crops(*[87] * 20))[0]["B1"] == (67, "auto_read")      # one digit away: the team's number misread
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, crops(*[51] * 4))[0]["B1"] == (67, "auto_read")      # another listed number: the reads' own conflict rules
+
+
+def test_a_track_hardly_on_a_robot_gets_no_name_and_no_numbers(monkeypatch):
+    """2026onham2_qm16: 5032 stood behind a hub all match; its track was a referee, guesses and a piece of another robot, named by three reads."""
+    faint = dict(hide=("R2",), n_reads=4)
+    got, out = _named(monkeypatch, OFF_M, TI.SLOTS, **faint)
+    assert got["R2"] == (None, "unassigned")
+    assert out["R2"]["doubtful"] and out["R2"]["doubt_note"] and out["R2"]["why_unnamed"] == OFF.WHY["faint"] and out["_automatic"]["slots"]["R2"]["doubtful"]
+    assert not out["R1"].get("doubtful") and got["R1"] == (1, "auto_read")                         # as few reads, but seen
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, hide=("R2",))[0]["R2"] == (2, "auto_read")          # hardly seen, but read often enough
+    assert _named(monkeypatch, OFF_M, [s for s in TI.SLOTS if s != "R2"], hide=("R2",))[1]["R2"]["doubtful"]      # no name was left over for it either
+    (cfg.out_dir(OFF_M) / "identities_override.json").write_text(json.dumps({"R2": 2}))
+    got, out = _named(monkeypatch, OFF_M, TI.SLOTS, **faint)
+    assert got["R2"] == (2, "override") and not out["R2"].get("doubtful")
+    got, out = _named(monkeypatch, OFFICIAL, TI.SLOTS, **faint)
+    assert got["R2"] == (2, "auto_read") and not out["R2"].get("doubtful")
 
 
 def test_the_grade_asks_for_five_confirmed_ones_in_sight():
@@ -450,7 +503,12 @@ def test_notes_about_the_robots(tmp_path, monkeypatch):
     assert OFF.robot_notes(OFF_M, slots, od, 30.0) == say                                        # nobody turned the boxes: the detector's word alone is not enough
     (od / BC.FILE).write_text(json.dumps({"detections_bytes": (od / "detections.csv").stat().st_size, "pieces": [],
                                           "rows": {"blue": [int(i) for i in raw.index[raw.x0 == 500.0]]}}))
-    assert OFF.robot_notes(OFF_M, slots, od, 30.0) == {**say, "B1": {"bumper_colour": "red", "bumper_number": 9999}}
+    sc = pd.read_csv(od / "auto_read_scores.csv")
+    for strip, note in ((0.41, True), (0.0, False), (0.23, False)):                                  # red, black (67 in 2026iri_qm60), half red half blue (9785)
+        sc.assign(strip=strip).to_csv(od / "auto_read_scores.csv", index=False)
+        assert OFF.robot_notes(OFF_M, slots, od, 30.0) == {**say, "B1": {**({"bumper_colour": "red"} if note else {}), "bumper_number": 9999}}
+    sc.assign(strip=[0.41, 0.41] + [np.nan] * (len(sc) - 2)).to_csv(od / "auto_read_scores.csv", index=False)
+    assert OFF.robot_notes(OFF_M, slots, od, 30.0) == say                                            # measured twice only
 
 
 def test_the_index_marks_the_event():
@@ -503,7 +561,7 @@ def test_a_second_robot_of_a_team_stays_apart():
 # ---------------------------------------------------------------------------- an official match
 def test_an_official_match_asks_for_nothing_of_this(tmp_path, monkeypatch):
     """Every rule of offseason.py fails here, and the files of an official match come out as before."""
-    for name in ("mark_unlisted", "add_free", "colours", "worn", "at_start", "homes", "evidence", "settle", "elsewhere_too", "settle_views", "another_number", "not_this_team", "last_names", "colours_now", "clear_vote", "robot_notes", "free_numbers"):
+    for name in ("mark_unlisted", "add_free", "colours", "worn", "at_start", "homes", "evidence", "settle", "elsewhere_too", "settle_views", "another_number", "not_this_team", "hardly_seen", "shows", "last_names", "colours_now", "clear_vote", "robot_notes", "free_numbers"):
         monkeypatch.setattr(OFF, name, lambda *a, _n=name, **k: pytest.fail(f"offseason.{_n} at an official match"))
     _named(monkeypatch, OFFICIAL, ["R1", "R2", "B1"])
     BC.decide(pd.DataFrame([dict(piece("red", F, other=67, read_other=2), piece=0)]))

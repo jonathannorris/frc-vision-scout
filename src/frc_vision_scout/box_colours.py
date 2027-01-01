@@ -131,7 +131,7 @@ def decide(P: pd.DataFrame, loose: dict | None = None) -> pd.DataFrame:
         A["three"] = [round(float((N[r.alliance][r.frames] >= 4).mean()), 2) for r in A.itertuples()]
         A["short"] = [float((N[other(r.alliance)][r.frames] <= 2).mean()) for r in A.itertuples()]
         num = num[np.array([not elsewhere_too(P, i, t) for i, t in zip(num.index, num.number)], bool)]
-        num = pd.concat([num, worn(A, loose, loose["fps"]).assign(why="worn"), at_start(A).assign(why="start")])
+        num = pd.concat([worn(A, loose, loose["fps"]).assign(why="worn"), at_start(A).assign(why="start"), num])      # worn and start say more: same_robot goes by them
         num = num[~num.index.duplicated()]
         num = num.loc[settle(P, P.alliance, num.index)]
         if "ends" in A:
@@ -150,7 +150,10 @@ def decide(P: pd.DataFrame, loose: dict | None = None) -> pd.DataFrame:
             continue
         if max((proven[r.alliance][r.frames] >= 3).mean(), r.away if r.number else 0) >= FULL_SHARE and (N[other(r.alliance)][r.frames] <= 2).mean() >= FULL_SHORT:
             keep.append(r.Index)
-    return pd.concat([num, Q.loc[keep].assign(why="full")]).sort_values("f0")
+    G = pd.concat([num, Q.loc[keep].assign(why="full")])
+    if loose is not None and keep and "ends" in P:      # what goes on where one of those ends
+        G = pd.concat([G, A.loc[same_robot(A, G, loose["fps"])].assign(why="same robot")])
+    return G.sort_values("f0")
 
 
 def refuse(G: pd.DataFrame, od: Path) -> pd.DataFrame:
