@@ -48,6 +48,10 @@ function soundIcon(muted) {
 
 // transport / source / layer controls of one view (ids prefixed "" for Playback, "a" for Auto)
 export function buildVideoControls(p, view, { layers = LAYERS } = {}) {
+  // Playback and Auto both read these settings before building their controls.
+  if (typeof view.crop !== "boolean") view.crop = true;
+  if (typeof view.overlayOn !== "boolean") view.overlayOn = false;
+  if (p === "a" && typeof view.loopOn !== "boolean") view.loopOn = false;
   const id = (s) => $(p ? p + s[0].toUpperCase() + s.slice(1) : s);
   id("srcSeg").innerHTML = `<span class="seg-lab">Video</span>` + ["youtube", "local"].map((k) => `<button type="button" data-src="${k}">${SRC_LABEL[k]}</button>`).join("");
   id("srcSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (b && !b.disabled && view.player.mode !== b.dataset.src) view.player.setMode(b.dataset.src); });
@@ -107,8 +111,10 @@ export class Playback {
     this.app = app;
     this.overlay = $("overlay"); this.mapC = $("map"); this.tlC = $("timeline");
     this.m = null; this.frame = 0;
-    this.layers = Object.assign({ boxes: true, trails: true, labels: true, shooting: true, flights: false }, loadPref("layers", {}));
-    this.hidden = new Set(loadPref("hiddenSlots", []));
+    this.layers = { boxes: true, trails: true, labels: true, shooting: true, flights: false };
+    const layers = loadPref("layers", {}), hidden = loadPref("hiddenSlots", []);
+    for (const k of Object.keys(this.layers)) if (typeof layers?.[k] === "boolean") this.layers[k] = layers[k];
+    this.hidden = new Set(Array.isArray(hidden) && hidden.every((s) => SLOTS.includes(s)) ? hidden : []);
     this.crop = loadPref("crop", true);
     this.overlayOn = loadPref("overlayOn", false); // the video overlay (local file only) starts off: both modes look alike
     this.lastDom = 0; this.tlStatic = null; this.mapStatic = null;
@@ -266,7 +272,7 @@ export class Playback {
       S.raf = requestAnimationFrame(() => { S.raf = 0; this.fitDesktop(); });
     });
   }
-  loadSplit() { const f = Number(loadPref("playSplit", null)); return f > 0.05 && f < 0.95 ? f : null; }
+  loadSplit() { const f = loadPref("playSplit", null); return Number.isFinite(f) && f > 0.05 && f < 0.95 ? f : null; }
   saveSplit() { const f = this.split.frac; savePref("playSplit", f === null ? null : Math.round(f * 1000) / 1000); }
   // the divider moved to video width w (px): kept between the minimum and the most the window's height allows
   setSplitWidth(w) {

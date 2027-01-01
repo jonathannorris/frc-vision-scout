@@ -8,12 +8,12 @@ It asks nothing, prints one line and exits 0 when the file is online (uploaded n
 refused, 1 when Cloudflare or the login fails. Refused, with nothing uploaded:
   - not valid: see problem()
   - anything that sync.py's privacy check finds
-  - `updated` earlier than in the copy online
+  - `updated` earlier than in either copy online
   - fewer than MIN_EVENTS events in the queue, more before, and the missing ones are not on the site either: a broken run.
     An event that goes live moves from the queue to on_site.events, so the real queue can shrink to nothing.
 Its packed copy, br/queue.json, goes up with it. No other object is read or written, and nothing is ever deleted. sync.py leaves this object alone: it is not in the
 manifest, and a queue.json in data/dashboard (for the local server) is passed over. The page asks for it without ?v=, so
-browsers and Cloudflare keep it for 5 minutes at most (CC_OTHER in src/worker.js). Uses wrangler's own login.
+browsers keep it for 5 minutes. Cloudflare can keep it for an hour, so every run clears both copies. Uses wrangler's own login.
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -82,12 +83,14 @@ def check(data: bytes) -> dict:
         d = json.loads(text)
     except ValueError as e:
         raise Refused(f"not valid JSON ({e})") from None
+    try:
+        secrets = sync.load_secrets()
+    except ValueError as e:
+        raise Refused(str(e)) from None
+    if hits := sync.privacy_hits(text, d, secrets, [str(Path.home()), str(sync.ROOT)]):
+        raise Refused("contains " + ", ".join(hits))   # the kind only: what matched is not printed
     if why := problem(d):
         raise Refused(why)
-    if not sync.KEY_FILE.is_file():
-        raise Refused(f"no {sync.KEY_FILE.name} in the project folder, so the privacy check cannot look for the key")
-    if hits := sync.privacy_hits(text, d, sync.load_secrets(), [str(Path.home()), str(sync.ROOT)]):
-        raise Refused("contains " + ", ".join(hits))   # the kind only: what matched is not printed
     return d
 
 
@@ -95,25 +98,38 @@ def put(data: bytes, dry: bool = False) -> str:
     """the line to print; Refused when the file must not go up"""
     d = check(data)
     bucket = sync.public_bucket()
-    online = sync.r2_get(bucket, KEY)
+    packed = sync.BR + KEY
+    online = {KEY: sync.r2_get(bucket, KEY), packed: sync.r2_get(bucket, packed)}
+    if online[packed] is not None:
+        try:
+            online[packed] = sync.unpacked(online[packed])
+        except subprocess.CalledProcessError:  # a damaged copy needs replacing
+            online[packed] = None
     said = f"{len(d['queue'])} events in the queue, {len(data):,} bytes, updated {d['updated']}"
-    if online == data:
-        return f"{KEY}: already online ({said})"
-    try:
-        old = json.loads(online) if online else None
-    except ValueError:
-        old = None
-    if old is not None and problem(old) is None:
-        if when(d) < when(old):
-            raise Refused(f"updated {d['updated']}, older than the copy online ({old['updated']})")
-        if broken_run(d, old):
+    changed = {key: data for key, body in online.items() if body != data}
+    for key in changed:   # check both before writing either, even if one already matches
+        if not online[key]:
+            continue
+        try:
+            old = json.loads(online[key])
+            updated = when(old)
+        except (ValueError, KeyError, TypeError):
+            continue
+        if when(d) < updated:
+            raise Refused(f"updated {d['updated']}, older than {key} online ({updated.isoformat()})")
+        if problem(old) is None and broken_run(d, old):
             raise Refused(f"only {len(d['queue'])} events in the queue, {len(old['queue'])} online, and the others are not on the site")
     if dry:
-        return f"{KEY}: would be uploaded ({said})"
-    sync.r2_put(bucket, KEY, data)
-    with tempfile.TemporaryDirectory() as tmp:       # not kept: it is another file every hour
-        sync.r2_put(bucket, sync.BR + KEY, sync.pack.packed(data, Path(tmp)))
-    return f"{KEY}: uploaded ({said})" + ("" if sync.purge([KEY, sync.BR + KEY]) else "; Cloudflare's old copy was not cleared and stays up to an hour")
+        return f"{KEY}: {'would be uploaded' if changed else 'already online'} ({said})"
+    if packed in changed:
+        with tempfile.TemporaryDirectory() as tmp:       # not kept: it is another file every hour
+            changed[packed] = sync.pack.packed(data, Path(tmp))
+    for key, body in changed.items():
+        sync.r2_put(bucket, key, body)
+    # A run can stop just after the last write. The files alone cannot tell us whether the purge ran.
+    if not sync.purge([KEY, packed]):
+        sys.exit("both copies uploaded but Cloudflare's old copies were not cleared; run again")
+    return f"{KEY}: {'uploaded' if changed else 'already online'} ({said})"
 
 
 def main(argv=None) -> int:
@@ -131,8 +147,12 @@ def main(argv=None) -> int:
     try:
         print(put(data, a.dry_run))
         return 0
-    except FileNotFoundError:                        # a scheduled job often has a short PATH
-        print(f"{KEY}: FAILED: neither wrangler nor npx is on the PATH")
+    except FileNotFoundError as e:                   # a scheduled job often has a short PATH
+        missing = "brotli is missing" if e.filename == sync.pack.BROTLI else "neither wrangler nor npx is on the PATH"
+        print(f"{KEY}: FAILED: {missing}")
+        return 1
+    except subprocess.CalledProcessError:
+        print(f"{KEY}: FAILED: could not pack the queue with brotli")
         return 1
     except Refused as e:
         print(f"{KEY}: REFUSED, nothing uploaded: {e}")

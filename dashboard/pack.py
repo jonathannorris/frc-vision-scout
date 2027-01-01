@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     index = json.loads((a.data / "index.json").read_bytes())
     figures = a.data / "season_matches.json"
     numbers = json.loads(figures.read_bytes()) if figures.is_file() else None
-    for body in site_lists.build(index, numbers, site_lists.load_ratings(a.data, index), root=a.data.parent).values():
+    for body in site_lists.build(index, numbers, site_lists.load_ratings(a.data, index), root=a.data.parent, read=lambda key: (a.data / key).read_bytes()).values():
         packed(body, a.out)
         keep.add(place(body, a.out))
     if a.prune:

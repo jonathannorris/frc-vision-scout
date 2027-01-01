@@ -3,8 +3,8 @@
 // (the two JSON files behind each match's pages, and a match's positions as a spreadsheet), and a short script. The files are in metres; the
 // spreadsheets are in feet, like the pages. A whole event is one ZIP, made with every export (dashboard/event_zips.py). Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
 import { dataUrl, PUBLIC_DATA } from "./datahome.js";
-import { esc, loadJSON, matchFiles, toFt, SLOTS } from "./data.js";
-import { TBA, nickname } from "./tba.js";
+import { esc, loadJSON, loadSummary, loadLists, matchFiles, toFt, SLOTS } from "./data.js";
+import { TBA, nickname, loadTeams, loadScores, loadTba } from "./tba.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
 import { eventLine, groupLines } from "./eventnames.js";
 import { eventInfo, eventRows } from "./pages.js";
@@ -157,8 +157,10 @@ export const sizeOf = (bytes) => (bytes >= 1e6 - 5e4 ? `${+(bytes / 1e6).toFixed
 // a name that begins like a formula is text, also for a spreadsheet program (names come from The Blue Alliance; numbers are not strings here)
 const plainText = (v) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? ""));
-export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map((v) => cell(plainText(v))).join(",")).join("\r\n")}\r\n`;
-const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
+const csvLine = (r) => r.map((v) => cell(plainText(v))).join(",") + "\r\n";
+export const toCsv = (names, rows) => csvLine(names) + rows.map(csvLine).join("");
+const csvLength = (names, rows) => rows.reduce((n, row) => n + csvLine(row).length, csvLine(names).length);
+export const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
 
 // a row per robot per match, in the order of the match list; robots that did not play or may not have (no numbers) are left out, as in the team averages. ek: one event, or "" for all
 export function robotRows(index, figs, ek = "", events = TBA.events) {
@@ -292,20 +294,67 @@ export const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").rep
 const title = (text, tag = "h2", cls = "") => `<${tag} class="dt-title${cls && ` ${cls}`}" id="${slug(text)}"><a href="/data#${slug(text)}">${text}</a></${tag}>`;
 const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
 
+export function sheetInfo(robots, teams) {
+  const [head, values] = table(ROBOT_COLUMNS, robots);
+  return { robots: robots.length, teams: teams.length, sample: values.slice(0, 6),
+    robotSize: csvLength(head, values), teamSize: csvLength(...table(TEAM_COLUMNS, teams)) };
+}
+
+export function downloadEvents(index, results, info) {
+  const events = {};
+  for (const ek of new Set(index.matches.map((m) => m.event_key).filter(Boolean))) {
+    const rows = eventRows({ index }, ek, results[ek]).filter((r) => r.t);
+    events[ek] = { event: info(ek), matches: rows.map(({ t, label }) => [t.id, t.exported_at, label, t.tba_label]) };
+  }
+  return events;
+}
+
+async function downloadList(app) {
+  const { index, turn } = app;
+  const list = await loadSummary(index, "data");
+  if (list) return list;
+  // Older exports have no download directory or samples.
+  const [, complete] = await Promise.all([loadLists(index), loadTba(index)]);
+  if (turn === app.turn) app.missingTba = !complete;
+  const [season, figs] = await Promise.all([loadSeason(index), loadFigures(index)]);
+  if (!figs) throw new Error("season_matches.json did not load");
+  return { events: downloadEvents(index, TBA.events, eventInfo), teams: Object.keys(season.teams).length,
+    preview: (ek) => sheetInfo(robotRows(index, figs, ek), teamRows(season, ek)) };
+}
+
+async function spreadsheet(index, ek, robots) {
+  if (!robots) {
+    const [season, complete] = await Promise.all([loadSeason(index), loadTeams(index)]);
+    if (!complete) throw new Error("Missing team names");
+    return teamsCsv(teamRows(season, ek));
+  }
+  await loadLists(index, ek ? [ek] : null);
+  const keys = ek ? [ek] : Object.keys(index.events);
+  const [results, figs] = await Promise.all([loadScores(index, keys), loadFigures(index)]);
+  if (!figs || !results.complete) throw new Error("Missing match data");
+  return toCsv(...table(ROBOT_COLUMNS, robotRows(index, figs, ek, results.events)));
+}
+
 export class DataView {
   constructor(app) { this.app = app; }
 
   async show() {
-    const el = $("view-data"), index = this.app.index, [season, figs, zips, sims, simPast] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON(dataUrl("downloads/index.json")).catch(() => null), loadJSON("/img/landing/sim.json").catch(() => []), loadJSON("/img/landing/sim_past.json").catch(() => [])]);
-    if (!figs) throw new Error("season_matches.json did not load");
-    Object.assign(this, { season, figs, zips: (zips && zips.events) || {} });
-    const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
-    const asked = index.matches.find((m) => m.id === new URLSearchParams(location.search).get("match"));
+    const el = $("view-data"), turn = this.app.turn;
+    const [list, zips, sims, simPast] = await Promise.all([downloadList(this.app), loadJSON(dataUrl("downloads/index.json")).catch(() => null), loadJSON("/img/landing/sim.json").catch(() => []), loadJSON("/img/landing/sim_past.json").catch(() => [])]);
+    if (turn !== this.app.turn) return;
+    this.list = list;
+    this.zips = zips?.events || {};
+    this.byId = new Map();
+    const has = Object.keys(list.events), groups = groupLines(has.map((ek) => eventLine(ek, list.events[ek].event)), "district");
+    for (const ek of has) for (const [id, exported_at, label, tba_label] of list.events[ek].matches) {
+      this.byId.set(id, { id, event_key: ek, exported_at, label, tba_label });
+    }
+    const asked = this.byId.get(new URLSearchParams(location.search).get("match"));
     const options = groups.map(([name, lines]) => `<optgroup label="${esc(name)}">${lines.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join("")}</optgroup>`).join("");
-    const simList = sims.filter((r) => this.app.matchById.has(r.match)), simCard = (r) => { const m = this.app.matchById.get(r.match); return simItem(r, eventLine(m.event_key, eventInfo(m.event_key)).name, m.tba_label || r.match); };
+    const simList = sims.filter((r) => this.byId.has(r.match)), simCard = (r) => { const m = this.byId.get(r.match); return simItem(r, eventLine(m.event_key, list.events[m.event_key].event).name, m.tba_label || r.match); };
     el.innerHTML = `<div class="dt">
       <h1>Data</h1>
-      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far. <a href="/queue">Which events come next?</a></p>
+      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(this.byId.size)} matches, ${plural(list.teams, "team")} and ${plural(has.length, "event")} so far. <a href="/queue">Which events come next?</a></p>
       <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><img src="/img/landing/github.svg" alt="" width="26" height="26"><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
       <ul class="dt-about">${PAGES_ABOUT.map(([url, name, what]) => `<li><a href="${url}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
 
@@ -426,30 +475,42 @@ export class DataView {
   }
 
   sheets() {
-    const ek = $("dtEvent").value, tag = ek || "2026-season", robots = robotRows(this.app.index, this.figs, ek), teams = teamRows(this.season, ek);
-    const csv = [toCsv(...table(ROBOT_COLUMNS, robots)), teamsCsv(teams)], [a, b] = csv.map((t) => sizeOf(t.length));
-    $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots.length)} rows, ${a}: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
-      + item("Team averages", `${plural(teams.length, "team")}, ${b}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
-    $("dtRobots").onclick = () => save(`frc-vision-scout-robots-${tag}.csv`, csv[0]);
-    $("dtTeams").onclick = () => save(teamsFile(ek), csv[1]);
-    const [head, rows] = table(ROBOT_COLUMNS, robots.slice(0, 6));
+    const ek = $("dtEvent").value, tag = ek || "2026-season";
+    const { robots, teams, robotSize, teamSize, sample: rows } = this.list.sheets?.[ek] || this.list.preview(ek);
+    const a = sizeOf(robotSize), b = sizeOf(teamSize);
+    $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots)} rows, ${a}: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
+      + item("Team averages", `${plural(teams, "team")}, ${b}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
+    const download = (button, name, robots) => {
+      button.onclick = async () => {
+        button.disabled = true; button.textContent = "Preparing…";
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          save(name, await spreadsheet(this.app.index, ek, robots));
+          button.innerHTML = get("CSV");
+        } catch (e) { console.error(e); button.textContent = "Try again"; }
+        finally { button.disabled = false; }
+      };
+    };
+    download($("dtRobots"), `frc-vision-scout-robots-${tag}.csv`, true);
+    download($("dtTeams"), teamsFile(ek), false);
+    const head = ROBOT_COLUMNS.map((c) => c[0]);
     $("dtPeek").innerHTML = `<table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === "number" ? ` class="n"` : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
 
   matches(id) {
-    const ek = $("dtEvent2").value, rows = eventRows(this.app, ek).filter((r) => r.t);
-    $("dtMatch").innerHTML = rows.map((r) => `<option value="${esc(r.t.id)}">${esc(r.label)}</option>`).join("");
+    const ek = $("dtEvent2").value, rows = this.list.events[ek].matches.map(([key]) => this.byId.get(key));
+    $("dtMatch").innerHTML = rows.map((r) => `<option value="${esc(r.id)}">${esc(r.label)}</option>`).join("");
     if (id) $("dtMatch").value = id;
     $("dtEvName").textContent = $("dtEvent2").selectedOptions[0].textContent;
     $("dtScript").textContent = script(ek);
-    const z = zipState(this.zips[ek], rows.map((x) => x.t));
+    const z = zipState(this.zips[ek], rows);
     $("dtZip").innerHTML = z ? item("The whole event", `${plural(z.matches, "match", "matches")}, two files each: ${z.mb} MB.${z.old ? " Some matches on the site are newer than this ZIP." : ""}`, `<a class="dt-get main" href="${esc(z.url)}" download="${esc(ek)}.zip" aria-label="Download the whole event, ZIP">${get("ZIP")}</a>`) : "";
     $("dtPy").hidden = !z;   // the script takes the same ZIP
     this.files();
   }
 
   files() {
-    const id = $("dtMatch").value, m = this.app.matchById.get(id), url = (f) => dataUrl(`${encodeURIComponent(id)}/${f}`, m.exported_at);
+    const id = $("dtMatch").value, m = this.byId.get(id), url = (f) => dataUrl(`${encodeURIComponent(id)}/${f}`, m.exported_at);
     const json = (f) => `<a class="dt-get" href="${esc(url(f))}" download="${esc(id)}-${f}" aria-label="Download ${f}">${get("JSON")}</a>`;
     $("dtErr").textContent = "";
     $("dtFiles").innerHTML = item("Positions", "Where each robot was in every video frame, with its speed: about 30,000 rows.", `<button type="button" class="dt-get" id="dtPos" aria-label="Download positions, CSV">${get("CSV")}</button>`)
@@ -459,7 +520,7 @@ export class DataView {
     const b = $("dtPos");
     b.onclick = async () => {
       b.disabled = true; b.textContent = "Loading…"; $("dtErr").textContent = "";
-      try { const [meta, fr] = await matchFiles(id); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
+      try { const [meta, fr] = await matchFiles(id, m.exported_at); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
       catch (e) { console.error(e); if ($("dtErr")) $("dtErr").textContent = "The match did not load. Check your connection and try again."; }
       b.disabled = false; b.innerHTML = get("CSV");
     };

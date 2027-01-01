@@ -1,10 +1,10 @@
 // /events[/<year>]. Only a season with tracking needs the match index and its official results.
 import { esc } from "./data.js";
-import { TBA, loadTba } from "./tba.js";
+import { loadScores } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
-import { loadSeason, officialCount, int, plural } from "./home.js";
+import { loadSeason, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { GAMES, calendarLines, calendarGroups, loadCalendar } from "./seasons.js";
+import { GAMES, calendarLines, calendarGroups } from "./seasons.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -26,7 +26,12 @@ function spark(list, scale) {
 export function openedFrom(text) {
   let v = null;
   try { v = JSON.parse(text); } catch { /* not ours */ }
-  return Object.fromEntries(["district", "week"].filter((k) => v && Array.isArray(v[k])).map((k) => [k, v[k].filter((h) => typeof h === "string")]));
+  const opened = {};
+  for (const k of ["district", "week"]) if (Array.isArray(v?.[k])) {
+    const heads = v[k].filter((h) => typeof h === "string" && h);
+    if (heads.length || !v[k].length) opened[k] = heads; // [] is a choice to close them all
+  }
+  return opened;
 }
 export const openGroups = (heads, kept) => new Set(kept ? heads.filter((h) => kept.includes(h)) : heads.slice(0, 1));
 
@@ -43,20 +48,21 @@ export class EventsView {
 
   async show(year, seasons) {
     const app = this.app, turn = app.turn, meta = seasons.years[year], tracked = meta.tracked;
-    const [calendar, index] = await Promise.all([meta.events ? loadCalendar(year) : {}, tracked ? app.ensureIndex() : null]);
+    const [calendar, index] = await Promise.all([meta.events ? app.calendar(year) : {}, tracked ? app.ensureIndex() : null]);
     if (turn !== app.turn) return;
-    let season, keys = [];
+    let season, results, keys = [];
     if (tracked) {
       const played = index.partial ? null : new Set(index.matches.map((m) => m.event_key));
       keys = Object.keys(index.events).filter((k) => k.startsWith(year) && (played ? played.has(k) : index.events[k].n));
-      [season] = await Promise.all([GAMES[year].scoring ? loadSeason(index).catch(() => null) : null, loadTba(index, keys)]);
+      [season, results] = await Promise.all([GAMES[year].scoring ? loadSeason(index).catch(() => null) : null, loadScores(index, keys)]);
       if (turn !== app.turn) return;
+      app.missingTba = !results.complete;
     }
     const ids = new Set((index?.partial ? season?.match_ids || [] : index?.matches.map((m) => m.id) || []).filter((id) => id.startsWith(year)));
     this.lines = keys.map((k) => ({
-      ...eventLine(k, { ...calendar[k], ...season?.events[k], ...index.events[k], type: TBA.events[k]?.event?.type }),
+      ...eventLine(k, { ...calendar[k], ...season?.events[k], ...index.events[k], type: results.events[k]?.event?.type }),
       n: index.events[k].n ?? index.matches.filter((m) => m.event_key === k).length,
-      official: officialCount(k), bars: bars(TBA.events[k]?.matches, ids),
+      official: results.events[k]?.matches?.length || 0, bars: bars(results.events[k]?.matches, ids),
     }));
     const here = new Set(keys);
     this.other = calendarLines(calendar).filter((l) => !here.has(l.key));

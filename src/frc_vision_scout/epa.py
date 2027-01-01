@@ -287,18 +287,21 @@ def match_row(v: list[float]) -> dict:
 
 def views(year: int, S: dict, events: list[dict], keys: list[str]) -> tuple[dict[str, dict], dict]:
     """(one view per event of `keys`, the season's view of the teams in them)"""
+    def ranked(ratings):
+        return sorted((t for t in ratings if t not in PLACEHOLDERS), key=lambda t: (-ratings[t][0], t))
+
     meta = {e["key"]: e for e in events}
     stamp = max(e["fetched_at"] for e in events)
     out, wanted = {}, set()
     for ek in keys:
         T = S["events"].get(ek, {})
-        order = sorted(T, key=lambda t: (-T[t][0], t))
+        order = ranked(T)
         wanted |= set(order)
-        out[ek] = {"source": "computed", "event": ek, "ok": bool(T), "status": f"{len(T)} teams" if T else "no official results held", "fetched_at": stamp,
+        out[ek] = {"source": "computed", "event": ek, "ok": bool(order), "status": f"{len(order)} teams" if T else "no official results held", "fetched_at": stamp,
                    "name": (meta.get(ek) or {}).get("name"),
-                   "teams": {str(t): {**row(T[t]), "n": S["event_n"][ek][t], "rank": order.index(t) + 1, "of": len(order)} for t in sorted(T)},
+                   "teams": {str(t): {**row(T[t]), "n": S["event_n"][ek][t], "rank": order.index(t) + 1, "of": len(order)} for t in sorted(order)},
                    "matches": {key: {str(t): match_row(v) for t, v in teams.items()} for key, teams in S["matches"].get(ek, {}).items()}}
-    world = sorted(S["teams"], key=lambda t: (-S["teams"][t][0], t))
+    world = ranked(S["teams"])
     home: dict[int, str] = {}
     for e in events:
         if e["district"]:

@@ -1,18 +1,22 @@
 """The site's own small lists, made from index.json and season_matches.json (both hold the whole season and grow with it).
 
 lists/start.json     what every page needs first: the events, the versions of the season files, which teams played where
+lists/scores.json    scores and match order for the event charts
+lists/teams.json     event details, team names, places and qualification records
+lists/data.json      download sizes, examples and match choices
 lists/<event>.json   one event's matches, their numbers and, when available, fuel EPA after each official match
 lists/season-<year>.json, seasons.json and event-search.json   official calendars staged by seasons.py
 
 The pages load the start file and the lists of the events they show (js/data.js loadIndex, loadLists). index.json stays the file for
 other apps, and what a page falls back to. hosting/sync.py makes the lists from the very
-index.json it uploads, dashboard/server.py makes them when they are asked for. The same input always gives the same bytes. Standard library only.
+index.json it uploads, dashboard/server.py makes them when they are asked for. The same input always gives the same bytes. The download preview uses Node and the same column definitions as the page.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 import seasons
@@ -39,8 +43,43 @@ def load_ratings(dash: Path, index: dict) -> dict:
     return ratings
 
 
-def build(index: dict, figures: dict | None = None, ratings: dict | None = None, *, root: Path | None = None) -> dict[str, bytes]:
-    """{file name: content}. figures is season_matches.json. ratings maps event keys to epa.py event views."""
+def summaries(index: dict, read) -> tuple[dict, dict]:
+    """Keep the order of the index. Read one official file at a time."""
+    teams, scores = {}, {}
+    for ek, e in (index.get("events") or {}).items():
+        if not e.get("file"):
+            continue
+        if not ek.isalnum() or e["file"] != f"tba/{ek}.json":
+            raise ValueError(f"unexpected event file for {ek}")
+        data = json.loads(read(e["file"]))
+        event = data.get("event") or {}
+        ranks = data.get("rankings") or {}
+        teams[ek] = {
+            "event": {k: v for k, v in event.items() if k != "url"} or None,
+            "teams": {t: {k: v for k, v in info.items() if k in ("nickname", "city", "state_prov", "country")}
+                      for t, info in (data.get("teams") or {}).items()},
+            "rankings": {"count": ranks.get("count"), "teams": {
+                t: {k: r[k] for k in ("rank", "wins", "losses", "ties")}
+                for t, r in (ranks.get("teams") or {}).items()}},
+        }
+        scores[ek] = {"type": event.get("type"), "matches": [
+            [m["key"], m["comp_level"], m["set"], m["number"], m["played"], m["red"]["score"],
+             m["blue"]["score"], m.get("winner"), m["label"]] for m in data.get("matches") or []]}
+    return teams, scores
+
+
+def download_list(index: dict, figures: dict, season: dict, teams: dict, scores: dict) -> dict:
+    script = Path(__file__).with_name("download_list.mjs")
+    body = packed([index, figures, season, teams, scores])
+    try:
+        return json.loads(subprocess.run(["node", str(script)], input=body, stdout=subprocess.PIPE, check=True).stdout)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise ValueError(f"cannot make the download list with Node: {e}") from e
+
+
+def build(index: dict, figures: dict | None = None, ratings: dict | None = None, *, root: Path | None = None, read=None) -> dict[str, bytes]:
+    """{file name: content}. figures is season_matches.json. ratings maps event keys to epa.py event views.
+    read(key) supplies the published bytes for the optional summaries."""
     entry, events = index.get("season_matches"), index.get("events") or {}
     if entry and (figures or {}).get("version") != entry["version"]:
         raise ValueError("season_matches.json is not the version index.json names")
@@ -74,6 +113,20 @@ def build(index: dict, figures: dict | None = None, ratings: dict | None = None,
         out[f"lists/{ek}.json"] = packed({"version": version, **body})
         start_events[ek] = {**e, "n": len(matches), "list": {"file": f"lists/{ek}.json", "version": version}}
     rest = {k: v for k, v in index.items() if k not in ("matches", "teams", "events")}
+    if read is not None:
+        teams_list, scores = summaries(index, read)
+        summaries_by_name = {"teams": teams_list, "scores": scores}
+        if entry and index.get("season"):
+            season = json.loads(read("season.json"))
+            if season.get("version") != index["season"]["version"]:
+                raise ValueError("season.json is not the version index.json names")
+            summaries_by_name["data"] = download_list(index, figures, season, teams_list, scores)
+        rest["summaries"] = {}
+        for name, value in summaries_by_name.items():
+            version = hashlib.sha1(packed(value)).hexdigest()[:12]
+            file = f"lists/{name}.json"
+            out[file] = packed({"version": version, "data": value})
+            rest["summaries"][name] = {"file": file, "version": version}
     out[START] = packed({**rest, "events": start_events, "teams": teams})
     if root and (calendars := seasons.saved(root)):
         out.update(seasons.files(calendars, index))

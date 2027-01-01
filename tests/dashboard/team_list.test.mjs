@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { places, ranking, stack } from "../../dashboard/js/teamlist.js";
+import { standing, averageAt } from "../../dashboard/js/teampage.js";
 import { iconHtml } from "../../dashboard/js/teamicons.js";
 
 const T = (n, fuel, events = {}) => ({ season: { n, fuel, auto: 1, def_s: 4, def_n: n }, events });
@@ -18,6 +19,33 @@ test("ranking: highest first, teams with too few matches left out, equal numbers
   assert.deepEqual(ranking(season, "fuel", null).map((r) => [r.team, r.pos]), [["1690", 1], ["254", 2], ["610", 2]]);
   const on = ranking(season, "fuel", ["2026onnob"]);
   assert.deepEqual(on.map((r) => [r.team, r.v]), [["610", 120]]);
+});
+test("the Teams and team pages rank regional averages at season precision", () => {
+  // [team, total, matches, Python round(total / matches, 1), place]. The first team has only local events.
+  const check = (k, cases) => {
+    const s = { teams: {} }, numbers = new Map(), eks = ["tx"];
+    for (const [team, total, n, v] of cases) {
+      if (team === cases[0][0]) s.teams[team] = { season: { n, [k]: v }, events: { tx: { n } } };
+      else {
+        s.teams[team] = { season: { n: n + 1 }, events: { tx: { n }, other: { n: 1 } } };
+        numbers.set(team, Array.from({ length: n }, (_, i) => ({ ek: "tx", [k]: Math.floor(total / n) + (i < total % n ? 1 : 0) })));
+      }
+    }
+    assert.deepEqual(ranking(s, k, eks, numbers).map((r) => [r.team, r.v, r.pos]), cases.map(([t, , , v, pos]) => [t, v, pos]));
+    for (const [team, , , v, pos] of cases) {
+      const m = standing(s, team, eks, numbers).find((x) => x.k === k);
+      assert.deepEqual([m.v, m.rank, m.of], [v, pos, cases.length]);
+    }
+  };
+  check("fuel", [["457", 2456, 30, 81.9, 1], ["3035", 3930, 48, 81.9, 1]]);
+  // 2.45 and 2.15 fall either side of halfway in binary. 1.75 and 1.25 are exact halves.
+  check("auto", [["1", 10, 4, 2.5, 1], ["2", 49, 20, 2.5, 1], ["3", 43, 20, 2.1, 3], ["4", 7, 4, 1.8, 4], ["5", 5, 4, 1.2, 5]]);
+});
+test("regional averages keep Python's sum, speed precision and rounding without match rows", () => {
+  const t = { events: { a: { n: 3, fuel: 1 }, b: { n: 1, fuel: 2 }, c: { n: 1 } } };
+  const rows = [0.1, 0.1, 0.1, 0.3].map((def_s, i) => ({ ek: i < 3 ? "a" : "b", def_s, spd_p95: i < 2 ? 1.12 : 1.13 }));
+  const x = averageAt(t, ["a", "b"], rows);
+  assert.deepEqual([x.def_s, x.spd_p95, averageAt(t, ["a", "b"]).fuel], [0.1, 1.12, 1.2]);
 });
 test("the hill: every dot inside the picture, in order of the number, none on top of another", () => {
   const rows = Array.from({ length: 500 }, (_, i) => ({ team: String(i), v: (i * 37) % 200 })), S = stack(rows, 343, 190, true);
