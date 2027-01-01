@@ -11,10 +11,26 @@ Reference: `hosting/README.md` ("Deploy the site", "Caching", "Roll back").
 
 ## Before you start
 
-- **One release at a time, data or pages.** Two that started in the same minute on 1 January 2027 both had to be undone. Take the project's release lock with one step that fails if it is taken
-  (`mkdir <lock folder>`), never "look, then create". If it is taken, wait; never stop or help along another agent's release. Free it at the end, also after a failure.
+**Three places you need.** Two of them are private, so they are not written here:
+
+| | Where to look | Not found |
+|---|---|---|
+| `LOCK`, the release lock's folder | the release notes in the project's private work folder; else ask the session that coordinates the releases | **do not release.** A lock of your own protects nobody |
+| `LIVE`, the commit that is live | the last release in the check log or the last report; else `git log --oneline -5 origin/main -- dashboard hosting replay3d` | prove it, see below |
+| `OLD`, the public folder of the last live build | beside the last release's notes | build it again, see below |
+
+```sh
+hosting/clean_copy.sh $LIVE <new folder> && (cd <new folder>/hosting && python3 build.py)       # OLD=<new folder>/hosting/public
+python3 hosting/live_files.py <new folder>/hosting/public                                       # 0 differences: this commit is the live one. Otherwise try the one before
+```
+
+This sees pages and headers, not the Worker's own code: when `git log $LIVE..<commit> -- hosting/src hosting/wrangler.jsonc` is not empty, the Worker changes too. No commit gives 0 differences: somebody has deployed something that is not on `main`. Stop and say so.
+
+- **One release at a time, data or pages.** Two that started in the same minute on 1 January 2027 both had to be undone. Take the lock with one step that fails if it is taken (`mkdir "$LOCK"`), never "look, then
+  create". If it is taken, wait; never stop or help along another agent's release. Free it at the end (`rmdir "$LOCK"`), also after a failure.
 - An interrupted release: find out how far it got (its log, `git log`, `wrangler versions list`, the live `index.json`) before anything is started again.
-- Only code that is committed, pushed and reviewed goes live. A major change needs `independent-review` first.
+- Only code that is committed and on `main` goes live. **A major change needs `independent-review` first: one that changes results, names, counts, limits, the release tools, the Worker or the security headers.** Everything else,
+  such as a line of text or a colour on a page, needs the tests and a look at the page (step 4), no review.
 
 ## What needs the owner's yes, every time
 
@@ -39,16 +55,16 @@ If neither order works for a visitor in between, the page has to read both forms
 ## 2. Test and build from a clean copy
 
 ```sh
-git fetch origin && git log --oneline <live commit>..<commit>          # exactly what goes out; nobody else's half-done work
+git fetch origin && git log --oneline $LIVE..<commit>          # exactly what goes out; nobody else's half-done work
 hosting/clean_copy.sh <commit> <new folder> && cd <new folder>          # the commit with its replay submodule
 node --test tests/dashboard/*.test.mjs tests/hosting/*.test.mjs
 python -m pytest -q tests/test_hosting_build.py tests/test_hosting_sync.py tests/test_event_zips.py
 cd hosting && python3 build.py                                          # writes hosting/public
-diff -rq <public of the last live build> public                          # only files you expect
+diff -rq $OLD public                                                     # only files you expect (diff then ends with code 1: that is no error)
 wrangler deploy --dry-run
 ```
 
-- Build only from the clean copy: a working folder holds other people's changes. `python` is the project's `.venv/bin/python`; `node` and `brotli` must be on the `PATH`.
+- Build only from the clean copy: a working folder holds other people's changes. The copy has no `.venv` and no `data/`: `python` is the main checkout's `.venv/bin/python` with its full path; `node` and `brotli` must be on the `PATH`.
 - `diff` names a file you did not mean to change: stop and find out why. Keep each live build's `public` folder and its commit for the next comparison.
 - `build.py` stops when a script imports a host that the policy does not allow, or the submodule is empty. Do not widen the policy to get past it.
 

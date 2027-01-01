@@ -1,8 +1,19 @@
 # Off-season events
 
-**First:** `grep -n OFFSEASON_EVENTS src/frc_vision_scout/config.py`. No output = the support is not in this code yet: stop and say so. Do not use `FRC_INCLUDE_OFFSEASON=1` instead: it lets every event in and changes none of the rules below.
+**May it be processed?** Yes for these six, approved by the owner on 1 January 2027: Chezy Champs (`2026cc`), Indiana Robotics Invitational (`2026iri`), STEMley Cup Championship (`2026onham1`), Overtime Sunday
+(`2026onham2`) and the two days of Robots@Mary Ward (`2026onsca`, `2026onsca1`). Any other event of type 99 or 100 (`screen-event-videos`, step 0): only on the owner's word.
 
-Only the events in that list, on the owner's word. What the program does differently stands in `docs/pipeline.md`, "Off-season events". What you have to know for the checks:
+**Can this code do it?**
+
+```sh
+grep -n "^OFFSEASON_EVENTS" src/frc_vision_scout/config.py
+```
+
+- **It prints a list:** the support is in. Only events on that list run, without any switch. What the program does differently: `docs/pipeline.md`, "Off-season events".
+- **It prints nothing:** the support is not in this version. You can look at the videos and read the wall tags; stop before the run and say "waits for the off-season code".
+- In neither case `FRC_INCLUDE_OFFSEASON=1`: it lets every event in and changes none of the rules below.
+
+What you have to know for the checks, once the support is in:
 
 - **Names.** Robots play with lent numbers and bumpers, in the other alliance's colour, or under a number that is not on the match's list. An unlisted number is never forced onto a listed team. A robot nobody can name stays
   without a name, and that is right. Do not fill names by elimination by hand.

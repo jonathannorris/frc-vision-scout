@@ -5,8 +5,8 @@ description: Get a major code change, a new model, a performance claim or an imp
 
 # Have it checked by somebody else
 
-**When** (owner, 1 January 2027): major code changes, questions of speed, training and comparing models. Also findings that would change many live matches, and rules with new limits.
-**Not for:** text changes, a fix with a test that shows it, or a single match (`check-event`, `check-robot-names` have their own second reader).
+**When** (owner, 1 January 2027): major code changes, questions of speed, training and comparing models. **A major change is one that changes results, names, counts, limits, the release tools, the Worker or the security headers.** Also findings that would change many live matches, and rules with new limits.
+**Not for:** a line of text or the look of a page (the tests and a look are enough), a fix with a test that shows it, or a single match (`check-event`, `check-robot-names` have their own second reader).
 
 ## Who
 

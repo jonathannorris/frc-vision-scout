@@ -165,10 +165,8 @@ deploy shows up at once.
 
 ## Deploy the site (after changing `dashboard/`)
 
-```sh
-cd hosting
-wrangler deploy
-```
+Follow the [`deploy` skill](../.claude/skills/deploy/SKILL.md): the release lock, tests, a build from a clean copy of a commit on `main` (`hosting/clean_copy.sh`), the comparison with the last live build, and the check of the
+live files. Never deploy from a working folder: it takes along whatever lies there. This section says what the deploy does.
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
 (`app.html`, `style.css`), `robots.txt` and `sitemap.xml`, every script under `js/`, the 3D replay as `js/replay3d/` (from the git submodule `replay3d/`; `hosting/clean_copy.sh` makes a copy of a commit with it, which `git archive` does not) and the landing

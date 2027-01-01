@@ -18,7 +18,8 @@ description: The map for bringing an FRC event into the project end to end - whi
 | 7. Release | [`publish-site`](../publish-site/SKILL.md) (data), then [`deploy`](../deploy/SKILL.md) (homepage) | verified on the live site |
 | 8. Docs and run entry | [`report-results`](../report-results/SKILL.md), `docs/keeping-docs-current.md` | in the same work |
 
-Beside the line: [`approve-robot-photos`](../approve-robot-photos/SKILL.md) for a photo library, [`independent-review`](../independent-review/SKILL.md) for new code or a new model. Off-season events: [off-season.md](off-season.md).
+Beside the line: [`approve-robot-photos`](../approve-robot-photos/SKILL.md) for a photo library, [`independent-review`](../independent-review/SKILL.md) for new code or a new model. Off-season events: [off-season.md](off-season.md),
+read before stage 1.
 Nobody checks their own work alone: stages 3, 5 and 6 need a second pair of eyes, and an agent's check is recorded as an agent's.
 
 References: `docs/pipeline.md` ("Running a whole event", "Running a match or event at a new venue"),
@@ -36,6 +37,8 @@ References: `docs/pipeline.md` ("Running a whole event", "Running a match or eve
 - The GPU PC is shared: check its GPU is idle and ask before starting the batch (an event of 60 to 110 matches
   runs for hours).
 - Ask before deleting anything; move superseded files into a dated backup folder instead.
+- **The one exception to the first rule:** the six off-season events that the owner approved on 1 January 2027. They need code that is not in every version yet: [off-season.md](off-season.md) says how to see it.
+  Never `FRC_INCLUDE_OFFSEASON=1` for them.
 
 ## Steps
 

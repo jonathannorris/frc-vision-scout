@@ -11,7 +11,8 @@ Reference: `hosting/README.md` ("Publish data", "Add a finished event from the b
 
 ## Rules
 
-- **Only checked matches.** An event needs the `check-event` verdict GO or GO WITHOUT, and its row in the check log.
+- **Only checked matches.** The **newest** verdict for the event in the check log is GO or GO WITHOUT (`check-event`, "Verdict"). An earlier NOT YET (or WAIT) needs a line that says who lifted it and why;
+  without it: no release.
 - **One release at a time**, under the release lock (`deploy`).
 - Never prune or delete in the bucket: no `sync.py --prune`, no `wrangler r2 object delete`. If something must come off the site, ask the owner first.
 - Files under `data/dashboard/` change only through the project's commands (`dashboard_export`, `dashboard_library`, `dashboard_replay3d`, `dashboard_season`, `add_event.py`, `event_zips.py`, `seasons.py`).
@@ -78,4 +79,4 @@ put it back with `add_event.py --replace`, give it a **new** export time, and sy
 
 ## Report
 
-Events and matches released, matches held back with the reason, totals before and after, what `--verify` said, what was looked at at phone and desktop width, whether pages were deployed too, and what is open. The check log gets the same line.
+Events and matches released, matches held back with the reason, totals before and after, what `--verify` said, what was looked at at phone and desktop width, whether pages were deployed too, and what is open. The check log gets a line: `<date> RELEASED <event>, <matches>, on the GO of <date> by <who>`.

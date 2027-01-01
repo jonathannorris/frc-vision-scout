@@ -9,7 +9,8 @@ description: Look at an event's match videos before anything is processed and sa
 **Not for:** the camera fit (`fit-camera`), a new score bar (`teach-screen-layout`), or a finished event (`check-event`).
 
 **You need:** the event key, the videos in the archive named by `FRC_NAS_DIR`, and `data/tba/` filled for the event
-(`python -m frc_vision_scout.tba fetch <event>`). Most tools below run in the run folder on the batch PC (`experiments/pc_rematch/README.md`).
+(`python -m frc_vision_scout.tba fetch <event>`). `all_starts.py`, `ffprobe` and `ffmpeg` run wherever the videos are; the tools of
+steps 6 and 7 run in the run folder on the batch PC (`experiments/pc_rematch/README.md`).
 
 ## Rules
 
@@ -21,17 +22,24 @@ description: Look at an event's match videos before anything is processed and sa
 
 ## Steps
 
+0. **What kind of event is it?** `python3 -c "import json; d = json.load(open('data/tba/event__<event>.json'))['data']; print(d['event_type'], d['event_type_string'])"`.
+   99 (off-season) or 100 (preseason): read [`add-event/off-season.md`](../add-event/off-season.md) before anything else. It says which ones the owner approved and whether this code can process them.
+   Looking at the videos is fine for any event; running them is not.
 1. **Count.** Files against the match list of The Blue Alliance; note missing, very short and very large files.
    `ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate:format=duration -of csv=p=0 <file>` gives size, rate and length.
-2. **One small picture of every match** on one sheet: `experiments/pc_rematch/all_starts.py <event> <out.jpg> [seconds]`. Look at it at 20, 90 and 150 s.
+   A match needs about 3 minutes; recordings of 3 to 10 minutes are usual at some events, because they run on after the match.
+2. **One small picture of every match** on one sheet: `experiments/pc_rematch/all_starts.py <event or folder> <out.jpg> [seconds]`. Look at it at 20, 90 and 150 s.
    Group the matches by camera position: each position needs its own first fit.
-3. **Cuts.** For two or three matches of every group, one picture every 10 s through the whole match, on one sheet:
+3. **Cuts.** For two or three matches of every group, one picture every 10 s **to the end of the recording**, on one sheet (a new, empty folder for each match):
 
    ```sh
-   for s in $(seq 5 10 165); do ffmpeg -v error -y -ss $s -i <file> -frames:v 1 -vf scale=480:-1 <folder>/f_$(printf %03d $s).jpg; done
-   ffmpeg -v error -y -pattern_type glob -i '<folder>/f_*.jpg' -vf tile=4x5 -frames:v 1 <folder>/sheet.jpg
+   L=$(ffprobe -v error -show_entries format=duration -of csv=p=0 <file> | cut -d. -f1)
+   for s in $(seq 5 10 $((L - 2))); do ffmpeg -v error -y -ss $s -i <file> -frames:v 1 -vf scale=480:-1 <folder>/f_$(printf %04d $s).jpg; done
+   N=$(ls <folder> | grep -c '^f_'); ffmpeg -v error -y -pattern_type glob -i '<folder>/f_*.jpg' -vf tile=6x$(((N + 5) / 6)) -frames:v 1 <folder>/sheet.jpg
    ```
 
+   Note the seconds of the match's start and end, of the results screen, and of anything after it: **some recordings show the match, or parts of it, again after the results screen**. Only the first showing counts. A replay
+   that the score bar reader takes for play has to be cut off or the match left out: say so in the report.
    The same wide view of the field in every picture = fixed. Another angle in some of them = find out how long: seconds can be marked, minutes are a cut broadcast.
 4. **A second recording.** Before a match or event is given up, look on The Blue Alliance for another video of it. Name the file `<match>_v2.<ext>` beside
    the first; `experiments/pc_rematch/video_links.py <event>` then builds a video folder that uses it. Check match and teams on its score bar.

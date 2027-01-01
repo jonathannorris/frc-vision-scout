@@ -10,6 +10,7 @@ does). Commands below were checked against `src/frc_vision_scout/cli.py` and `sr
 
 ## Before you start
 
+- An off-season event or match: read [`add-event/off-season.md`](../add-event/off-season.md) first. Six events are approved; they need code that is not in every version yet.
 - Heavy work (detection, bumper reading, whole events) runs on the GPU PC, not on a 16 GB laptop. On the laptop do
   not decode whole videos or load models; use `--until calibration` or single stages that read existing outputs.
 - The GPU PC is shared. Check the GPU is idle (no other job using it) and ask before long or heavy jobs.
