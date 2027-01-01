@@ -275,3 +275,24 @@ test("a partial match carries its warning into Markdown", async () => {
   const r = await site(k => data[k] && JSON.stringify(data[k])).ask("/match/2026aa_qm1");
   assert.ok((await r.text()).includes(note));
 });
+
+test("off-season events: a group of their own, in no number of the season, and no page for a number that is no official team", async () => {
+  const idx = structuredClone(small["index.json"]), s = structuredClone(small["season.json"]), figs = structuredClone(small["season_matches.json"]), nums = s.teams[1].season;
+  const off = { file: "tba/2026zz.json", name: "Made-up Invitational", short_name: "Made-up", start_date: "2026-10-10", end_date: "2026-10-11", offseason: true, unofficial_teams: [9980] };
+  idx.events["2026zz"] = off; idx.matches.push({ ...idx.matches[0], id: "2026zz_qm1", event_key: "2026zz", tba_match_key: "2026zz_qm1", teams: { ...idx.matches[0].teams, R2: "9980", R3: "12000" } });
+  for (const [t, slot] of [["1", "R1"], ["9980", "R2"], ["12000", "R3"]]) (idx.teams[t] ||= []).push({ match: "2026zz_qm1", slot, alliance: "red" });
+  s.match_ids.push("2026zz_qm1"); s.events["2026zz"] = { matches: 1, name: off.name, teams: 3 }; s.teams[1].events["2026zz"] = { ...nums, fuel: 77 };
+  for (const t of ["9980", "12000"]) s.teams[t] = { season: null, events: { "2026zz": { ...nums, fuel: 66 } } };
+  figs.matches["2026zz_qm1"] = figs.matches["2026aa_qm1"];
+  const robots = Object.fromEntries(SLOTS.map((k) => [k, { slot: k, team: idx.matches[1].teams[k], alliance: k[0] === "R" ? "red" : "blue" }]));
+  const files = { ...calendars, "index.json": idx, "season.json": s, "season_matches.json": figs, "tba/2026zz.json": { event: { name: off.name, type: "Offseason" }, teams: { 9980: { nickname: "Off-Season Demo Team 9980" }, 12000: { nickname: "New" } }, matches: [], rankings: null } };
+  const S = site((k) => files[k] && JSON.stringify(files[k])), ask = async (p) => { const r = await S.ask(p); return r.status === 200 ? r.text() : r.status; };
+  const list = await ask("/events"), at = list.indexOf("## Off-season"); assert.ok(at > list.indexOf("/event/2026aa")); assert.ok(list.indexOf("/event/2026zz") > at);
+  const ev = await ask("/event/2026zz"); assert.match(ev, /Off-season event: not counted in the season's numbers/); assert.match(ev, /\| 9980 \| Not an official team \|/); assert.doesNotMatch(ev, /Week|team\/9980|undefined|NaN/); assert.match(ev, /\[12000\]/);
+  const team = await ask("/team/1"), [season, rest] = team.split("## Off-season"); assert.doesNotMatch(season, /\| 77/); assert.match(rest, /2026zz\) \|.*77/); assert.match(rest, /### Made-up Invitational \(off-season\)/);
+  assert.match(await ask("/team/12000"), /No numbers from official events for this team yet/); assert.equal(await ask("/team/9980"), 404);
+  assert.doesNotMatch(await ask("/teams"), /9980|12000/);
+  robots.R1.bumper_colour = "blue"; robots.B1.bumper_number = "9999";
+  files["2026zz_qm1/meta.json"] = { id: "2026zz_qm1", exported_at: idx.matches[1].exported_at, event_key: "2026zz", tba_match_key: "2026zz_qm1", frames: 1, fps: 30, events: {}, robots, teams_schedule: {}, warnings: [], sources: {} };
+  const match = await ask("/match/2026zz_qm1"); assert.match(match, /Wore blue bumpers in this match, played for red\./); assert.match(match, /Its bumpers showed 9999; the match list says 4\./); assert.doesNotMatch(match, /team\/9980/);
+});
