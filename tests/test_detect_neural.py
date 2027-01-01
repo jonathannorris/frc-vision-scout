@@ -91,6 +91,12 @@ def test_shapes_and_padding():
                for i, (s, c) in enumerate((s, c) for s in N.STRIDES for c in N.CHANNELS)}
     fake = SimpleNamespace(predict=lambda inputs: outputs)
     assert len(N.predict(fake, x)) == 9
+    outputs["o0"] = outputs["o0"].astype(np.float32)        # as coremltools 9 returns them
+    assert len(N.predict(fake, x)) == 9
+    outputs["o0"] = outputs["o0"].astype(np.float64)
+    with pytest.raises(ValueError, match="o0"):
+        N.predict(fake, x)
+    outputs["o0"] = outputs["o0"].astype(np.float16)
     outputs["o8"].flat[-1] = np.inf
     with pytest.raises(ValueError, match="o8"):
         N.predict(fake, x)
