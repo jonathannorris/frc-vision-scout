@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import tempfile
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 
@@ -73,6 +74,25 @@ def cached(root, spec, build):
     return target / name
 
 
+@contextmanager
+def scalar_casts(ops):
+    """coremltools 9 calls int() on one-element arrays, which NumPy 2.4 and later refuse. Only while converting."""
+    original = ops._cast
+
+    def cast(context, node, dtype, dtype_name):
+        x = ops._get_inputs(context, node, expected=1)[0]
+        value = x.val if x.can_be_folded_to_const() else None
+        if isinstance(value, np.ndarray) and value.size == 1:
+            return context.add(ops.mb.const(val=dtype(value.item()), name=node.name), node.name)
+        return original(context, node, dtype, dtype_name)
+
+    ops._cast = cast
+    try:
+        yield
+    finally:
+        ops._cast = original
+
+
 def export(ct, net, shape, dest):
     """Trace the three convolutions at each scale. Leave all decoding and suppression in FP32."""
     import torch
@@ -93,10 +113,13 @@ def export(ct, net, shape, dest):
 
     with torch.no_grad():
         trace = torch.jit.trace(Raw().eval(), torch.zeros(shape), check_trace=False)
-    model = ct.convert(trace, inputs=[ct.TensorType("x", shape=shape, dtype=np.float16)],
-                       outputs=[ct.TensorType(f"o{i}", dtype=np.float16) for i in range(9)],
-                       minimum_deployment_target=ct.target.macOS15, compute_precision=ct.precision.FLOAT16,
-                       compute_units=ct.ComputeUnit.CPU_ONLY, skip_model_load=True)
+    from coremltools.converters.mil.frontend.torch import ops
+
+    with scalar_casts(ops):
+        model = ct.convert(trace, inputs=[ct.TensorType("x", shape=shape, dtype=np.float16)],
+                           outputs=[ct.TensorType(f"o{i}", dtype=np.float16) for i in range(9)],
+                           minimum_deployment_target=ct.target.macOS15, compute_precision=ct.precision.FLOAT16,
+                           compute_units=ct.ComputeUnit.CPU_ONLY, skip_model_load=True)
     package = dest.parent.parent / "finder.mlpackage"
     model.save(str(package))
     ct.models.utils.compile_model(str(package), str(dest))
