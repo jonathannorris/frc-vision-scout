@@ -147,7 +147,7 @@ A match on video has holes, and the software says so instead of filling them. De
 | More than half of a part (auto, a shift, the end game) was not shown | That part is "not known", never 0, and enters no average (`not_shown.py`) |
 | The field camera was moved or turned during the match | The pictures are laid back onto the usual one before measuring; the page still draws on the original video |
 | The broadcast changes its layout during the match | A warning where a camera is fitted anew; the change is then entered by hand (`layout_change.py`) |
-| A robot is out of sight for more than a second | Shown as "not seen". The data files say how much of the match a robot's distance rests on (`distance_seen.py`); the pages do not show it yet |
+| A robot is out of sight for more than a second | Shown as "not seen". The data files say how much of the match a robot's distance rests on (`distance_seen.py`); the pages do not show it yet. The 3D view lets the faint ghost move on an estimated path for gaps of up to 10 s, for the picture only |
 | A robot stood hidden all match, or was never there | No track and no fuel. One that drove in sight for a part of the match keeps its track, and only its numbers are left out. The software only names such robots; the video decides, and two Claude agents look at it |
 
 ### New since 27 December 2026
