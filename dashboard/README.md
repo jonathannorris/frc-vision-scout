@@ -212,7 +212,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 ### Off-season events
 
 An off-season event (Chezy Champs, a local invitational) has pages like any other and a neutral "Off-season" label wherever it is listed.
-On `/events` it stands in its own group after the official weeks, in both groupings. It is in no number of the season: counts, averages,
+The homepage's list of recent events leaves it out (the owner, 1 January 2027); its search finds it. On `/events` it stands in its own group after the official weeks, in both groupings. It is in no number of the season: counts, averages,
 records, ranks, EPA, the Teams page, Compare, the season charts and the "All" download are official events only. A team's page lists its
 off-season events under their own heading. A number that is not an official team (9970 to 9999, a second robot such as `610B`, or one in
 the event's list) says "Not an official team" and has no page and no link to The Blue Alliance. When a robot's bumpers showed another

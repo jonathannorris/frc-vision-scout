@@ -45,9 +45,8 @@ def test_the_sitemap_has_the_event_but_no_page_for_a_number_that_is_no_team():
     assert {"/event/2026zz", "/match/2026zz_qm1", "/team/610", "/team/12000"} <= set(paths) and "/team/9980" not in paths
 
 
-def test_the_homepage_counts_the_season_and_lists_the_event():
+def test_the_homepage_counts_and_lists_the_season_alone():
     one = landing_bake.latest(index())
     assert [m["id"] for m in one["matches"]] == ["2026aa_qm1"] and one["teams"] == {"610"} and list(one["events"]) == ["2026aa"]
-    assert landing_bake.recent_events(one, {"2026aa": {"week": 0}}) == [("2026zz", "Made-up Invitational"), ("2026aa", "Aa")]
-    card = landing_bake.event_card("2026zz", "Made-up Invitational", index(), {"matches": []}, {"2026aa": {"week": 0}})
-    assert "Off-season" in card and "Week" not in card
+    assert list(one["offseason"]) == ["2026zz"]                         # its teams' names, for the search
+    assert landing_bake.recent_events(one, {"2026aa": {"week": 0}}) == [("2026aa", "Aa")]

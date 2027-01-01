@@ -6,7 +6,6 @@ import re
 OFFSEASON, UNOFFICIAL = "offseason", "unofficial_teams"  # index.json events[<event>]
 CODES, TYPES = (99, 100), ("Offseason", "Preseason")     # The Blue Alliance's event types and their names
 DEMO = range(9970, 10000)
-LABEL = "Off-season"
 
 
 def is_offseason(event: dict | None) -> bool:

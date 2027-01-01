@@ -41,7 +41,7 @@ from pathlib import Path
 
 import sitemap  # dashboard/sitemap.py
 import seasons
-from offseason import LABEL, is_offseason, is_unofficial_team
+from offseason import is_offseason, is_unofficial_team
 
 DASH = Path(__file__).resolve().parent
 HERE = DASH / "img/landing"
@@ -79,8 +79,8 @@ LAST_WEEK = 8  # the weeks of the season, as in js/eventnames.js. Israel's champ
 
 
 def latest(index):
-    """Only official matches of the newest tracked year contribute to the homepage. Its off-season events are apart, for the list of events:
-    they are in no count."""
+    """Only official matches of the newest tracked year contribute to the homepage. Its off-season events are apart, for the names
+    in the search: they are in no count and not in the list of recent events."""
     off = {k for k, e in index["events"].items() if is_offseason(e)}
     official = [m for m in index["matches"] if m["event_key"] not in off]
     year = max(m["event_key"][:4] for m in official)
@@ -94,10 +94,9 @@ def latest(index):
 
 def recent_events(index, calendar=None):
     """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name. Events moved out
-    of the season's weeks are left out: they stand on the Events page with their date. Off-season events are in, by their full name."""
+    of the season's weeks are left out: they stand on the Events page with their date, as do off-season events."""
     ev = {k: v for k, v in index["events"].items() if k[4:] in HOUSTON or
           (k != "2026iscmp" and (season_week(k, calendar) or 0) <= LAST_WEEK)}
-    ev.update({k: {**e, "short_name": (e.get("name") or e["short_name"]).strip()} for k, e in (index.get("offseason") or {}).items()})
     rank = lambda k: HOUSTON.index(k[4:]) if k[4:] in HOUSTON else 99  # noqa: E731
     keys = sorted(ev, key=lambda k: (rank(k), ev[k]["short_name"]))
     keys.sort(key=lambda k: ev[k]["start_date"], reverse=True)
@@ -140,9 +139,7 @@ def event_card(key, name, index, tba, calendar=None) -> str:
     won = ""
     if len(wins[best]) >= 2:
         won = f'<span class="won {best}">Won by <b>{" ".join(str(t) for t in wins[best][-1][best]["teams"])}</b></span>'
-    if is_offseason((index.get("events") or {}).get(key)):
-        when = f'<span class="week">{LABEL}</span>, '
-    elif key[4:] in HOUSTON:
+    if key[4:] in HOUSTON:
         when = "Houston, "
     else:  # a district's event goes by its week
         week = season_week(key, calendar)
