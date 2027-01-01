@@ -75,6 +75,8 @@ def team_types(src: Path = SRC) -> dict:
             continue
         fr = json.loads((d / "frames.json").read_text())
         me = json.loads((d / "meta.json").read_text())
+        if me.get("offseason"):      # the types are the season's robots: a demo number, or a robot rebuilt since, is another one
+            continue
         f0 = fr["tracks_f0"]
         ev = me.get("events") or {}
         for s, r in (me.get("robots") or {}).items():

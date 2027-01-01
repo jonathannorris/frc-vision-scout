@@ -123,7 +123,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import event_excluded
+from .config import after_season, event_excluded
 from .dashboard_extras import load_extras
 from .dead_time import DeadTimeCache
 from .defence import PLAYED_S, DefenceCache
@@ -522,7 +522,8 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
             for robot in meta["robots"].values():
                 if robot.get("team"):
                     team_rows.setdefault(str(robot["team"]), {}).setdefault(ek, [])
-            for group in (season, events.setdefault(ek, _new_group())):
+            own = events.setdefault(ek, _new_group())
+            for group in (own,) if after_season(ek) else (season, own):      # an off-season match belongs to its event only
                 group["matches"] += 1
                 level = _level(meta)
                 group["levels"][level] = group["levels"].get(level, 0) + 1
@@ -550,7 +551,8 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         if ek not in events:
             events[ek] = _new_group()
         _add_match(events[ek], meta, rows)
-        _add_match(season, meta, rows)
+        if not after_season(ek):      # an off-season match belongs to its event only
+            _add_match(season, meta, rows)
         for r in rows:
             if r["team"] and r.get("absent"):   # listed as did not play, never averaged
                 dnp = team_dnp.setdefault(r["team"], {})
@@ -570,10 +572,10 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
                 tba_events[ek] = {}
         e = tba_events.get(ek) or {}
         g.update({"name": e.get("name"), "short_name": e.get("short_name"), "start_date": e.get("start_date"),
-                  "end_date": e.get("end_date")})
+                  "end_date": e.get("end_date"), **({"offseason": True} if after_season(ek) else {})})
         _finish_group(g)
     season = _finish_group(season)
-    season["events"] = len(events)
+    season["events"] = sum(1 for ek in events if not after_season(ek))
     order = sorted(events, key=lambda k: (events[k].get("start_date") or "9999", k))
     try:  # optional Statbotics ratings (cached files only); any trouble here just leaves them out
         sb_summary, sb_season, sb_events = load_statbotics(dash_dir, [ek for ek in order if ek])
@@ -582,23 +584,26 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
     teams = {}
     for t in sorted(team_rows, key=lambda x: (int(x) if x.isdigit() else 10 ** 9, x)):
         per = team_rows[t]
-        teams[t] = {"season": team_stats([r for ek in order if ek in per for r in per[ek]]),
+        teams[t] = {"season": None if all(map(after_season, per)) else      # None: no official match, so none of the season's numbers
+                    team_stats([r for ek in order if ek in per and not after_season(ek) for r in per[ek]]),
                     "events": {ek: team_stats(per[ek]) for ek in order if ek in per}}
-        if t in sb_season:   # added key "sb" (Statbotics); absent when the team has no record
+        if t in sb_season and teams[t]["season"]:   # added key "sb" (Statbotics); absent when the team has no record
             teams[t]["season"]["sb"] = sb_season[t]
         for ek, st in teams[t]["events"].items():
             if t in sb_events.get(ek, {}):
                 st["sb"] = sb_events[ek][t]
     for t, per in team_dnp.items():   # added key "dnp" (count of no-shows), only for teams with one
         if t not in teams:   # scheduled but never played a tracked match
-            teams[t] = {"season": team_stats([]), "events": {}}
-        teams[t]["season"]["dnp"] = sum(per.values())
+            teams[t] = {"season": None if all(map(after_season, per)) else team_stats([]), "events": {}}
+        if n := sum(k for ek, k in per.items() if not after_season(ek)):
+            teams[t]["season"] = {**(teams[t]["season"] or team_stats([])), "dnp": n}
         for ek, k in per.items():
             teams[t]["events"].setdefault(ek, team_stats([]))["dnp"] = k
     for t, per in team_doubt.items():   # added key "doubt" (matches withheld as possible no-shows), only where > 0
         if t not in teams:
-            teams[t] = {"season": team_stats([]), "events": {}}
-        teams[t]["season"]["doubt"] = sum(per.values())
+            teams[t] = {"season": None if all(map(after_season, per)) else team_stats([]), "events": {}}
+        if n := sum(k for ek, k in per.items() if not after_season(ek)):
+            teams[t]["season"] = {**(teams[t]["season"] or team_stats([])), "doubt": n}
         for ek, k in per.items():
             teams[t]["events"].setdefault(ek, team_stats([]))["doubt"] = k
     out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": None,
