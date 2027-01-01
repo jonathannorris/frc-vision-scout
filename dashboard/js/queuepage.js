@@ -1,9 +1,10 @@
 // The Queue page (/queue, /queue?q=177): how much of the season is processed, what is being worked on, and when an event's turn comes. Everything on it
 // is from /data/queue.json (queue.js), made anew every hour; index.json only says which events are on the site by now.
-import { esc, teamCount, unofficialEvents } from "./data.js";
+import { esc, teamCount, teamEventKeys, unofficialEvents } from "./data.js";
 import { int, plural } from "./home.js";
 import { setAddress } from "./route.js";
 import { eventInfo } from "./pages.js";
+import { isOffseason, NOT_OFFICIAL, OFFSEASON, offTagHtml } from "./offseason.js";
 import { searchEvent, findEvents } from "./eventnames.js";
 import { about, findQueued, isAside, isInLine, isWorking, loadQueue, reasonOf, STAGE, STEPS, stageSay, stepsDone, teamIn, waiting, WEAK, whereWhen } from "./queue.js";
 
@@ -95,10 +96,13 @@ export function foundHtml(typed, all, index) {
   if (team) {
     const n = unofficialEvents(index, team).length ? 0 : teamCount(index, team), page = n ? `<p><a href="/team/${team}">Team ${team}'s page</a> has ${plural(n, "match", "matches")} already.</p>` : "";
     if (found.length) return `<h2>Team ${team}: ${plural(found.length, "event")} to come</h2>${page}${lists}<p class="note">${NO_DATES}</p>`;
+    // off-season events are not of the season, but it did play there
+    const odd = unofficialEvents(index, team).length, offs = n ? [] : teamEventKeys(index, team).filter((ek) => isOffseason(index.events?.[ek]));
+    if (offs.length) return `<h2>Team ${team}</h2><p>${odd ? `${NOT_OFFICIAL}, a number that off-season events give to an extra robot.` : `We have <a href="/team/${team}">team ${team}</a> at off-season events only, and know of no official 2026 event of it that is still to come.`}</p><ul class="qp-list">${offs.map((ek) => `<li><a href="${href(ek)}"><b>${esc(index.events[ek].name.trim())}</b><span class="sub">${offTagHtml}</span></a></li>`).join("")}</ul>`;
     return n ? `<h2>Team ${team}</h2>${page}<p>We know of no other event of team ${team} that is still to come.</p>` : `<h2>Team ${team}</h2><p>We know of no 2026 event of team ${team}, on the site or in the queue.</p>`;
   }
   const eks = Object.keys(index.events || {}), here = findEvents(eks.map((k) => searchEvent(k, { ...index.events[k], ...eventInfo(k) }, eks)), typed);
-  const ready = here.length ? `<h2>On the site already</h2><ul class="qp-list">${here.slice(0, 10).map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.full)}</b><span class="sub">${esc(e.dates)}</span></a></li>`).join("")}</ul>` : "";
+  const ready = here.length ? `<h2>On the site already</h2><ul class="qp-list">${here.slice(0, 10).map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.full === OFFSEASON ? e.name : e.full)}</b><span class="sub">${e.full === OFFSEASON ? `${offTagHtml} ` : ""}${esc(e.dates)}</span></a></li>`).join("")}</ul>` : "";
   return `${found.length ? `<h2>${plural(found.length, "event")} to come</h2>${lists}<p class="note">${NO_DATES}</p>` : ""}${ready}` || `<p>No 2026 event fits “${esc(typed)}”. Try a team number, a place or a part of the event's name.</p>`;
 }
 

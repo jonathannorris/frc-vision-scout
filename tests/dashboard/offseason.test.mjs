@@ -13,6 +13,8 @@ import { official } from "../../dashboard/js/home.js";
 import { leftOut } from "../../dashboard/js/comparepage.js";
 import { officialTeams, robotRows, teamRows } from "../../dashboard/js/datapage.js";
 import { bumpersHtml } from "../../dashboard/js/stats.js";
+import { foundHtml } from "../../dashboard/js/queuepage.js";
+import { inEvent } from "../../dashboard/js/pages.js";
 
 const event = (name, start, more = {}) => ({ name, short_name: name, start_date: start, end_date: start, n: 1, ...more });
 const OFF = event("Made-up Invitational ", "2026-10-10", { [FIELDS.offseason]: true, [FIELDS.unofficial]: [9980, 150] });
@@ -114,3 +116,18 @@ test("the scripts use the same field names and types", () => {
   const py = readFileSync(new URL("../../dashboard/offseason.py", import.meta.url), "utf8");
   assert.ok(py.includes(`OFFSEASON, UNOFFICIAL = "${FIELDS.offseason}", "${FIELDS.unofficial}"`)); assert.match(py, /CODES, TYPES = \(99, 100\), \("Offseason", "Preseason"\)/);
 });
+
+test("the queue's search: a team that only played at off-season events, an extra robot's number, and the event's own name", () => withIndex(() => {
+  for (const idx of [index, partial]) {
+    const team = foundHtml("12000", [], idx), robot = foundHtml("9980", [], idx);
+    assert.match(team, /<a href="\/team\/12000">team 12000<\/a> at off-season events only[\s\S]*href="\/event\/2026zz"><b>Made-up Invitational/);
+    assert.match(robot, /Not an official team[\s\S]*\/event\/2026zz/); assert.doesNotMatch(robot, /href="\/team/);
+    assert.match(foundHtml("610", [], idx), /has 1 match already/); assert.match(foundHtml("777", [], idx), /no 2026 event of team 777/);
+    assert.match(foundHtml("made-up", [], idx), /<b>Made-up Invitational ?<\/b><span class="sub"><span class="off-season">Off-season<\/span>/);
+  }
+}));
+
+test("a second robot such as 610B has no link in an off-season event's charts", () => withIndex(() => {
+  const html = inEvent('<a class="r" href="/team/610B">610B</a><a class="r" href="/team/610">610</a>', "2026zz");
+  assert.equal(html, '<a class="r">610B</a><a class="r" href="/team/610/matches?event=2026zz">610</a>');
+}));
