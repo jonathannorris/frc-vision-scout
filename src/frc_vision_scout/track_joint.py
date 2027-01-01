@@ -498,7 +498,8 @@ class Joint:
 def observe(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict,
             dropk: frozenset | None = None, fmap=None) -> pd.DataFrame | None:
     """Every usable view box of the match (track_views.prepare without its claim step), measured by remeasure."""
-    from . import track_views as TV, views as V
+    from . import offseason, track_views as TV, views as V
+    from .config import offseason_match
 
     vlog: dict = {}
     cams = TV.settled_cameras(match_id, f_lo, f_hi, d, offset_m, log)
@@ -515,6 +516,10 @@ def observe(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: floa
     bad = [v for v in (vlog.get("borrowed") or {}) if not ag.get(v, {}).get("pass", False)]
     if bad:
         log["borrowed_fit_refused"] = bad
+    if offseason_match(match_id) and (off := offseason.turned_away(ag)):      # its camera was knocked round during the match
+        log["offseason_fit_refused"] = off
+        bad = [*bad, *(v for v in off if v not in bad)]
+    if bad:
         obs = obs[~obs["view"].isin(bad)].reset_index(drop=True)
         if not len(obs):
             return None

@@ -52,6 +52,7 @@ SEEN_MIN = 300             # boxes (10 s) before anything is said about the colo
 PAINT_READS, PAINT_SURE, PAINT_S, PAINT_SHARE, PAINT_DIGITS = 12, -2.0, 10.0, 0.7, 2
 SEEN_GAP_S, TOGETHER = 1.0, 0.5      # the last name: gaps this short do not count, and the other five are in sight this share of the time
 NEAR_M, NEAR_FRAMES = 1.0, 2      # a side-view box this near a turned robot, so many frames apart, is that robot
+AGREE_N = 100                     # side-view boxes beside field-camera ones that a camera fit is judged by
 FAINT_READS, FAINT_SHARE = 5, 0.35      # fewer reads than this and seen for less of the match than this (the share of track_noshow.MAX_SHARE): hardly_seen
 WHY = {"five": "no number read; the last number of the alliance is given only when the other five robots of the match are certain",
        "number": "its bumper is read as another number, which is not on the match's list, more often than as the team's",
@@ -336,6 +337,14 @@ def turn_views(o: pd.DataFrame, frame: np.ndarray, colour: np.ndarray, xy: np.nd
             al[i] = _other(a)
     log["offseason_colour"] = {"turned": int((al != o.alliance.to_numpy(object)).sum()), "left_out": int((~keep).sum())}
     return o.assign(alliance=al)[keep].reset_index(drop=True)
+
+
+def turned_away(agreement: dict) -> list[str]:
+    """The side views whose own camera fit puts robots where the field camera sees none (track_views.fit_agreement): at some off-season events a robot knocks the
+    camera round during the match, and one fit then stands for both ways it looks. 2026onham2_qm8, red: 58 of 100 boxes near a robot, 90 to 98 elsewhere."""
+    from .track_views import BORROW_PAIRED_MIN
+
+    return [v for v, a in agreement.items() if a["n"] >= AGREE_N and a["paired"] < BORROW_PAIRED_MIN]
 
 
 # ============================================================================ names
