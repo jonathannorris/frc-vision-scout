@@ -297,10 +297,15 @@ export function eventFolds(evs, k, ek, table = false) {
   return has.map((e) => { const v = e.games.map((g) => g[k.id]).filter((x) => x !== null);
     return `<details class="tp-ev" data-ek="${esc(e.ek)}"${e.ek === ek ? " open" : ""}><summary><h3>${esc(e.name)}</h3><span>${e.games.length} ${e.games.length === 1 ? "match" : "matches"}${v.length ? `, average <b>${num(mean(v))}</b>` : ""}</span></summary>${table ? numbersTable([e], has, k.id) : barList(e, k, top)}</details>`; }).join("");
 }
+// on a phone the number stands on its bar, at the end: after a bar too short for it ("out"), dark where only the yellow of auto is under it ("au")
+export function onBar(v, auto, top) {
+  const all = Math.min(100, (v / top) * 100), room = all - (auto / top) * 100;
+  return room >= 24 ? "" : all < 76 ? " out" : " au";
+}
 // one measure as a list: a bar, the number with its range, and the result
 function barList(e, k, top) {
   const w = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`, fuel = k.id === "fuel";
-  return `<div class="tp-list">${e.games.map((g) => { const v = g[k.id]; return `<a class="r${g.playoff ? " po" : ""}" data-id="${esc(g.id)}" href="/match/${encodeURIComponent(g.id)}"><span class="m">${esc(g.label)}</span><span class="tr">${v === null ? "" : `<i style="width:${w(v)}"></i>${fuel && fin(g.auto) ? `<em style="width:${w(Math.min(v, g.auto))}"></em>` : ""}${fuel && fin(g.lo) ? `<u style="left:${w(g.lo)};width:calc(${w(g.hi)} - ${w(g.lo)})"></u>` : ""}`}</span><span class="v"><b>${v !== null ? num(v) : k.id === "att" && g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : "–"}</b>${fuel && fin(g.lo) ? `<small>${g.lo}–${g.hi}</small>` : ""}</span><span class="res">${g.res ? `<b class="${g.res}">${({ won: "W", lost: "L" })[g.res] || "T"}</b> ${g.score}` : ""}</span></a>`; }).join("")}</div>`;
+  return `<div class="tp-list">${e.games.map((g) => { const v = g[k.id], said = v !== null ? num(v) : k.id === "att" && g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : "–"; return `<a class="r${g.playoff ? " po" : ""}" data-id="${esc(g.id)}" href="/match/${encodeURIComponent(g.id)}"><span class="m">${esc(g.label)}</span><span class="tr">${v === null ? `<span class="ov out">${said}</span>` : `<i style="width:${w(v)}"></i>${fuel && fin(g.auto) ? `<em style="width:${w(Math.min(v, g.auto))}"></em>` : ""}${fuel && fin(g.lo) ? `<u style="left:${w(g.lo)};width:calc(${w(g.hi)} - ${w(g.lo)})"></u>` : ""}<span class="ov${onBar(v, fuel && fin(g.auto) ? Math.min(v, g.auto) : 0, top)}" style="left:${w(v)}">${num(v)}</span>`}</span><span class="v"><b>${said}</b>${fuel && fin(g.lo) ? `<small>${g.lo}–${g.hi}</small>` : ""}</span><span class="res">${g.res ? `<b class="${g.res}">${({ won: "W", lost: "L" })[g.res] || "T"}</b> ${g.score}` : ""}</span></a>`; }).join("")}</div>`;
 }
 export const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
 // { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)

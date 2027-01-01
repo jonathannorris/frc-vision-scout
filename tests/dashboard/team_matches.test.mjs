@@ -1,7 +1,7 @@
 // the matches under a team's chart: bars or a table, and the file of them (teampage.js, datapage.js)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventFolds } from "../../dashboard/js/teampage.js";
+import { eventFolds, onBar } from "../../dashboard/js/teampage.js";
 import { teamMatchesCsv, teamMatchesFile } from "../../dashboard/js/datapage.js";
 import { METRICS } from "../../dashboard/js/eventcharts.js";
 
@@ -26,7 +26,11 @@ test("bars first; the table has every number", () => {
   assert.equal((table.match(/<tr data-id=/g) || []).length, 3);
   assert.ok(table.includes("Distance ft") && !table.includes("tp-list"));
 });
-test("attempts that are only a floor say so", () => assert.match(eventFolds(evs, att, "2026bb"), /70\+/));
+test("attempts that are only a floor say so", () => {
+  const html = eventFolds(evs, att, "2026bb");
+  assert.equal((html.match(/70\+/g) || []).length, 2); // on the bar for a phone, beside it on a wide screen
+  assert.match(html, /<span class="ov out">–<\/span>/);
+});
 
 test("the file has this team's matches only, event by event", () => {
   const f = { fuel: 20, fuel_lo: 15, fuel_hi: 29, auto: 3, pass_own: 4, dead_s: 2.25 };
@@ -37,4 +41,11 @@ test("the file has this team's matches only, event by event", () => {
   assert.match(lines[0], /^event,match,team,alliance,fuel,.*,passes,stopped_s$/);
   assert.deepEqual(lines.slice(1).map((l) => l.split(",").slice(0, 4).join()), ["2026aa,a1,610,red", "2026bb,b1,610,blue"]);
   assert.equal(teamMatchesFile("610"), "frc-vision-scout-team-610.csv");
+});
+
+test("the number on a bar stays readable: on the bar, after a short one, dark on yellow", () => {
+  assert.equal(onBar(200, 20, 250), "");
+  assert.equal(onBar(20, 0, 250), " out");
+  assert.equal(onBar(100, 90, 250), " out");
+  assert.equal(onBar(240, 230, 250), " au");
 });
