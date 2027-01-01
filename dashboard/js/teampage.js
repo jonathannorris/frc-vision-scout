@@ -74,8 +74,8 @@ export function groupsOf(season, team) {
   return out.filter((g) => !g.eks || g.eks.some((k) => mine.has(k)));
 }
 // the matches behind a number; the older name is in season files from before 23 Dec 2026
-const COUNTED = { att: ["att_n"], pass_own: ["pass_n", "extras_n"], dead_s: ["dead_n", "extras_n"], def_s: ["def_n"], defd_s: ["defd_n"] };
-const countOf = (e, k) => { for (const c of COUNTED[k] || []) if (fin(e[c])) return e[c]; return e.n; };
+const COUNTED = { att: ["att_n"], pass_own: ["pass_n", "extras_n"], dead_s: ["dead_n", "extras_n"], def_s: ["def_n"], defd_s: ["defd_n"], dist_m: ["dist_n"], spd_p95: ["spd_n"] };
+export const countOf = (e, k) => { for (const c of COUNTED[k] || []) if (fin(e[c])) return e[c]; return e.n; };
 // every team's tracked matches with their numbers (season_matches.json), from which averages over some events are made: team -> [{ek, fuel, ...}].
 // The matches season.json counts too: not one the team did not play, or may not have
 export function matchNumbers(index, figs) {
@@ -147,6 +147,8 @@ export const STAND_ABOUT = {
   spd_p95: "The speed it stays under for 95% of a match, so one short burst does not count.",
   dead_s: "Time it stood still for no visible reason. Less is better.",
 };
+// numbers missing in so many matches that a team needs enough matches with the number itself to be compared
+export const ASKS_MATCHES = ["def_s", "defd_s", "att", "dist_m", "spd_p95"];
 // where the team stands among the teams with enough tracked matches at those events (eks null: all):
 // [{label, value, unit, rank, of, all (sorted values)}]
 const STAND = [["auto", "Auto fuel scored"], ["fuel", "Fuel scored"], ["att", "Fuel attempted"], ["pass_own", "Passes"], ["def_s", "Defence", "s"], ["defd_s", "Defended", "s"], ["dist_m", "Distance", "ft", toFt], ["spd_p95", "Top speed", "ft/s", toFt], ["dead_s", "Stopped", "s", null, true]];
@@ -157,10 +159,10 @@ export function standing(season, team, eks = null, numbers = new Map()) {
   if (!me || me.n < min) return out;
   for (const [k, label, unit = "", conv, less] of STAND) {
     if (k === "pass_own") continue; // no ranking by passes for now (data.js PASS_NOTE)
-    const enough = (s) => fin(s[k]) && !((k === "def_s" || k === "defd_s" || k === "att") && countOf(s, k) < min); // defence asks for that many matches where it was counted
+    const enough = (s) => fin(s[k]) && !(ASKS_MATCHES.includes(k) && countOf(s, k) < min); // defence asks for that many matches where it was counted
     if (!enough(me)) continue;
     const c = conv || ((v) => v), all = others.filter(enough).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
-    out.push({ k, label, unit, less: !!less, v, all, of: all.length, rank: 1 + all.filter((x) => (less ? x < v : x > v)).length });
+    out.push({ k, label, unit, less: !!less, v, n: countOf(me, k), games: me.n, all, of: all.length, rank: 1 + all.filter((x) => (less ? x < v : x > v)).length });
   }
   return out;
 }
@@ -202,6 +204,13 @@ function bindBars(root, B, k) {
   plot.addEventListener(scrolls ? "click" : "pointerdown", pick);
 }
 
+// "Distance and top speed are from 5 of its 18 matches.": the numbers that are missing in some of the matches
+export function behindSay(list) {
+  const by = new Map();
+  for (const m of list) if (m.n < m.games) by.set(m.n, [...(by.get(m.n) || []), m.label.toLowerCase()]);
+  const all = list.length ? list[0].games : 0;
+  return [...by].sort((a, b) => a[0] - b[0]).map(([n, names]) => { const l = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]; return ` ${l[0].toUpperCase()}${l.slice(1)}: from ${n} of its ${all} matches.`; }).join("");
+}
 function standingHtml(list) {
   return `<div class="ec-rows tp-stand${list.some((m) => m.rank >= 1000) ? " far" : ""}">${list.map((m) => {
     const lo = m.all[0], hi = m.all[m.all.length - 1], X = (v) => ((v - lo) / (hi - lo || 1)) * 1000;
@@ -345,7 +354,7 @@ export class TeamView {
     const compare = (id) => {
       const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks, numbers), few = new Set(list.map((m) => m.of)).size > 1;
       if ($("tpGroup")) for (const b of $("tpGroup").children) { b.classList.toggle("on", b.dataset.g === g.id); b.setAttribute("aria-pressed", String(b.dataset.g === g.id)); }
-      $("tpStand").innerHTML = `${standingHtml(list)}<p class="note small">Average per match ${esc(g.where)}, for robots with at least ${season.min_matches || 3} matches${g.eks ? " there" : ""}. Each line is a team, the yellow one is ${esc(team)}.${list.some((m) => m.k === "att") ? " Fuel attempted is all it sent at the hub, in or not." : ""}${list.some((m) => m.less) ? " For time stopped, less is better." : ""}${few ? " Some numbers are not counted at every event yet, so they compare fewer teams." : ""}</p>`;
+      $("tpStand").innerHTML = `${standingHtml(list)}<p class="note small">Average per match ${esc(g.where)}, for robots with at least ${season.min_matches || 3} matches${g.eks ? " there" : ""}. Each line is a team, the yellow one is ${esc(team)}.${list.some((m) => m.k === "att") ? " Fuel attempted is all it sent at the hub, in or not." : ""}${list.some((m) => m.less) ? " For time stopped, less is better." : ""}${behindSay(list)}${few ? " Some numbers are not counted at every event yet, so they compare fewer teams." : ""}</p>`;
     };
     if ($("tpStand")) $("tpStand").onclick = (e) => { const r = e.target.closest(".r"); for (const x of $("tpStand").querySelectorAll(".r")) x.classList.toggle("open", x === r && !x.classList.contains("open")); };
     if ($("tpGroup")) $("tpGroup").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) compare((this.group = b.dataset.g)); };

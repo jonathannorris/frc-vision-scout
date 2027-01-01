@@ -11,7 +11,7 @@ import { cueRows } from "./scrollcue.js";
 import { save, teamRows, teamsCsv, teamsFile } from "./datapage.js";
 import { go } from "./route.js";
 import { soonLinks } from "./queue.js";
-import { averageAt, matchNumbers } from "./teampage.js";
+import { averageAt, countOf, matchNumbers, ASKS_MATCHES } from "./teampage.js";
 import { eventInfo, ESTIMATES } from "./pages.js";
 import { niceMax, nth } from "./eventcharts.js";
 
@@ -45,7 +45,7 @@ export function ranking(season, measure, eks, numbers = new Map()) {
   const min = season.min_matches || 3, k = MEASURES.find((m) => m.id === measure), c = k.conv || ((v) => v), out = [];
   for (const [team, t] of Object.entries(season.teams)) {
     const s = averageAt(t, eks, numbers.get(team), min);
-    if (!s || s.n < min || !fin(s[measure]) || ((measure === "def_s" || measure === "defd_s" || measure === "att") && !(({ att: s.att_n, def_s: s.def_n, defd_s: s.defd_n })[measure] >= min))) continue;
+    if (!s || s.n < min || !fin(s[measure]) || (ASKS_MATCHES.includes(measure) && !(countOf(s, measure) >= min))) continue;
     out.push({ team, v: c(+s[measure]), auto: fin(s.auto) ? +s.auto : 0 });
   }
   out.sort((a, b) => b.v - a.v || a.team - b.team);

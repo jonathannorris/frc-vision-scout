@@ -202,7 +202,7 @@ export class RankTable {
         auto: fx(s.auto, 1), tele: fx(s.tele, 1), hub: fx(s.hub, 1), att: xCell(s, "att", fin(s.att) ? `could be ${fx(s.att_lo)} to ${fx(s.att_hi)}${s.att_few ? `; ${plural(s.att_few, "more match", "more matches")} left out, too little was seen` : ""}` : ""), shoot: fx(s.shoot_s, 1),
         pown: xCell(s, "pass_own", fin(s.pass_own_land) ? `${fx(s.pass_own_land, 1)} per match seen landing inside its own zone` : ""),
         dead: xCell(s, "dead_s", ""),
-        dist: fx(toFt(s.dist_m)), spd: fx(toFt(s.spd_p95), 1),
+        dist: xCell(s, "dist_m", "", (v) => fx(toFt(v))), spd: xCell(s, "spd_p95", "", (v) => fx(toFt(v), 1)),
         zown: pct(s.z_own), zmid: pct(s.z_mid), zopp: pct(s.z_opp), det: pct(s.det),
         grade: `<span title="${esc(["A", "B", "C", "D", "-"].filter((k) => g[k]).map((k) => `${k === "-" ? "no grade" : k}: ${g[k]}`).join(", "))}">${pct(gradeAB(s))}</span>`,
         soft: s.id_soft ? `<span class="idmark auto" title="named by software in ${s.id_soft} of ${s.n} matches (bumper read, elimination or vote fill); entered by hand in ${s.id_hand}">A</span> ${s.id_soft}/${s.n}` : `0/${s.n}`,
@@ -233,15 +233,15 @@ export class RankTable {
 }
 
 const DASH = `<span class="dim">–</span>`;
-// the matches behind a team's passes, dead time or attempts; extras_n: season files from before 23 Dec 2026
-const BEHIND = { pass_own: "pass_n", dead_s: "dead_n", att: "att_n" };
-export const behind = (s, k) => (fin(s[BEHIND[k]]) ? s[BEHIND[k]] : fin(s.extras_n) ? s.extras_n : s.n);
+// the matches behind a team's passes, dead time, attempts, distance or top speed; extras_n: season files from before 23 Dec 2026
+const BEHIND = { pass_own: "pass_n", dead_s: "dead_n", att: "att_n", dist_m: "dist_n", spd_p95: "spd_n" }, EXTRAS = ["pass_own", "dead_s", "att"];
+export const behind = (s, k) => (fin(s[BEHIND[k]]) ? s[BEHIND[k]] : EXTRAS.includes(k) && fin(s.extras_n) ? s.extras_n : s.n);
 // a cell for one of them: dash without data; tooltip = extra detail and, when only some of the team's matches have the number, how many
-function xCell(s, k, detail) {
+function xCell(s, k, detail, show = (v) => fx(v, 1)) {
   if (!fin(s[k])) return DASH;
   const n = behind(s, k), part = n < s.n ? `from ${n} of ${s.n} tracked matches` : "";
   const tip = [detail, part].filter(Boolean).join("; ");
-  return tip ? `<span title="${esc(tip)}">${fx(s[k], 1)}${part ? "*" : ""}</span>` : fx(s[k], 1);
+  return tip ? `<span title="${esc(tip)}">${show(s[k])}${part ? "*" : ""}</span>` : show(s[k]);
 }
 function sbCell(r, k) { return fin(sbv(r, k)) ? fx(sbv(r, k), 1) : DASH; }
 function sbRank(r) {
