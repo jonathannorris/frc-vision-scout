@@ -140,8 +140,8 @@ def predict(model, x):
     for i in range(9):
         y = outputs[f"o{i}"]
         s = STRIDES[i // 3]
-        if y.shape != (1, CHANNELS[i % 3], h // s, w // s) or y.dtype != np.float16 or not np.isfinite(y).all():
-            raise ValueError(f"invalid finder output o{i} ({y.shape}, {y.dtype}, expected finite float16)")
+        if y.shape != (1, CHANNELS[i % 3], h // s, w // s) or y.dtype not in (np.float16, np.float32) or not np.isfinite(y).all():
+            raise ValueError(f"invalid finder output o{i} ({y.shape}, {y.dtype}, expected finite float16 or float32)")  # the type depends on coremltools
         heads.append(y[0])
     return heads
 
