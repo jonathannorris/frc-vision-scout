@@ -426,7 +426,7 @@ The Teams and team pages rank regional averages rounded as in `season.json` (one
 On phones the regions are a dropdown. Enter in the search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
 `team_avatars.py` makes one small PNG per team, `data/dashboard/icons/<team>.png`, and the list `icons/index.json` with each one's version.
 They are not in the repository: `hosting/sync.py` puts them in the public bucket, and the pages fetch `icons/<team>.png?v=<version>` from there, in the long
-lists only as they come near the screen (`ICON_BASE` in `js/teamicons.js` is the one place that says where). On 1 Jan 2027 3,047 teams had one, among them 2,802 of the 3,636 with tracked
+lists only as they come near the screen (`ICON_BASE` in `js/teamicons.js` is the one place that says where). On 1 Jan 2027 3,077 teams had one, among them 2,826 of the 3,636 with tracked
 matches in 2026. The others, and any icon that does not load, get a pixel robot drawn from their number (`robotIcon`). A download made with `get_data.py` has no icons, so it shows robots.
 
 **Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
