@@ -21,7 +21,7 @@ import { MD_PREFIX, markdownPage } from "./markdown.js";
 // The JSON files served: the site's own, each kind named, and nothing else. The bucket also holds things that are not the
 // site's (the video downloader's, under frc-<year>/), so a name that merely ends in .json is not enough. A new kind of file
 // goes in here and in hosting/sync.py, which refuses to upload what this does not serve.
-const KEY_RE = /^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+\/(?:meta|frames)\.json|(?:tba|statbotics|library)\/\d{4}[a-z0-9]{2,12}\.json|statbotics\/season_\d{4}\.json|library\/index\.json|replay3d\/team_types\.json|downloads\/index\.json)$/;
+const KEY_RE = /^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+\/(?:meta|frames)\.json|(?:tba|statbotics|library)\/\d{4}[a-z0-9]{2,12}\.json|statbotics\/season_\d{4}\.json|library\/index\.json|replay3d\/team_types\.json|downloads\/index\.json|lists\/(?:seasons|season-202[4-7])\.json)$/;
 // files served that are not JSON: library/<event>/<team>/<name>.jpg (robot photos, #/training)
 const PHOTO_RE = /^library\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$/;
 // the Data page's downloads: downloads/<event>.zip, at that depth only (downloads/index.json lists them)
@@ -136,7 +136,7 @@ export default {
     const cacheKey = new Request(cacheUrl, { method: "GET" });
     const cache = caches.default;
 
-    const lifetime = key === "index.json" ? CC_INDEX : version ? CC_VERSIONED : CC_OTHER;
+    const lifetime = key === "index.json" || key === "lists/seasons.json" ? CC_INDEX : version ? CC_VERSIONED : CC_OTHER;
 
     const hit = await cache.match(cacheKey);
     if (hit) return finish(request, hit, "cache", lifetime);

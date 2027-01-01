@@ -7,7 +7,8 @@
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
 import { dataUrl, fetchJson } from "./datahome.js";
-import { eventLine, findEvents, groupLines, searchEvent } from "./eventnames.js";
+import { eventLine, findEvents, groupLines, searchCatalog, searchEvent } from "./eventnames.js";
+import { GAMES, loadEventSearch } from "./seasons.js";
 import { seasonPictures } from "./seasonnumbers.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { film } from "./film.js";
@@ -271,25 +272,30 @@ let teamNames = {};
 let icons; // the teams' own icons, asked for when the team field is first used; undefined until they are here
 let eventGroups = null; // [[district, events as the search shows them (eventnames.js searchEvent)]], once data/index.json is here
 // the events that are not processed yet and the teams that are only there (queue.js), asked for when a field is first used
-let soonEvents = [], soonTeams = [];
+let soonEvents = [], soonTeams = [], catalog, searchable;
 const wantSoon = () => Promise.all([import("./queue.js"), indexed]).then(async ([Q, index]) => {
   const all = Q.waiting(await Q.loadQueue(), index), keys = all.map((e) => e.key), teams = new Map();
   soonEvents = all.map((e) => ({ ...searchEvent(e.key, Q.infoOf(e), [...Object.keys(index.events || {}), ...keys]), soon: Q.stageWords(e) }));
+  searchable = null;
   for (const e of all) for (const t of e.teams) if (!(index.teams || {})[t]) teams.set(t, [...(teams.get(t) || []), e]);
   soonTeams = [...teams].map(([num, at]) => ({ num, name: `Not processed yet: ${at.map((e) => Q.lineOf(e).name).join(", ")}`, href: at.length === 1 ? `/event/${encodeURIComponent(at[0].key)}` : `/queue?q=${num}` }));
   fields.refresh();
 }).catch(() => {});
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
+const currentYear = (index) => Math.max(...Object.entries(index.events).filter(([, e]) => e.n).map(([k]) => +k.slice(0, 4)));
+
 function fillSite(index) {
   const perEvent = new Map();
-  for (const [ek, e] of Object.entries(index.events)) if (e.n) perEvent.set(ek, e.n);
+  const year = currentYear(index), keys = Object.keys(index.events);
+  for (const [ek, e] of Object.entries(index.events)) if (e.n && ek.startsWith(year)) perEvent.set(ek, e.n);
   teamRows = Object.entries(index.teams || {}).map(([num, [n]]) => ({ num, n })).sort((a, b) => a.num - b.num);
   const put = (id, n) => { if (n > 0 && $(id)) $(id).textContent = n.toLocaleString("en-US"); };
-  put("nMatches", [...perEvent.values()].reduce((a, n) => a + n, 0)); put("nTeams", teamRows.length);
+  put("nMatches", [...perEvent.values()].reduce((a, n) => a + n, 0));
+  put("nTeams", Object.values(index.teams).filter(([, ...at]) => at.some((i) => perEvent.has(keys[i]))).length);
   const eks = [...perEvent.keys()].filter((k) => index.events && index.events[k]);
   eventGroups = groupLines(eks.map((k) => eventLine(k, index.events[k])), "district").map(([head, lines]) => [head, lines.map((l) => searchEvent(l.key, index.events[l.key], eks))]);
-  for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${perEvent.size} events`;
+  if (perEvent.size) for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${year} events`;
   // the events written in the page: today's number of matches, and none that has left the dataset
   for (const a of document.querySelectorAll("a[data-event]")) {
     const n = perEvent.get(a.dataset.event);
@@ -331,7 +337,7 @@ function combo({ door, input, list, msg, find, none, openEmpty, button }) {
     if (text && links.length) mark(0);
   };
   input.addEventListener("input", fill);
-  input.addEventListener("click", () => { if (list.hidden) fill(); else if (input.readOnly) show(false); });
+  input.addEventListener("click", () => { if (list.hidden) fill(); });
   input.addEventListener("blur", () => show(false));
   list.addEventListener("mousedown", (e) => e.preventDefault()); // the field keeps the focus while the list is used
   list.addEventListener("mousemove", (e) => { const i = links.indexOf(e.target.closest("a")); if (i >= 0 && i !== at) mark(i); });
@@ -356,8 +362,10 @@ function combo({ door, input, list, msg, find, none, openEmpty, button }) {
 function finder() {
   const touch = window.matchMedia("(pointer: coarse)").matches;
   const input = $("teamNo"), eventInput = $("eventName");
-  // digits match the start of a number, words any part of a name. On a phone the events are chosen from the list, without a keyboard over it
-  if (touch) eventInput.readOnly = true;
+  // Browsing the list needs only this year's names. Typing searches every season.
+  eventInput.addEventListener("input", () => {
+    loadEventSearch().then((data) => { catalog = data; events.refresh(); }).catch(() => {});
+  }, { once: true });
   const teams = combo({
     door: $("teamDoor"), button: $("teamGo"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
@@ -378,6 +386,10 @@ function finder() {
   const events = combo({
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,
     find(text) {
+      if (text && catalog) {
+        searchable ||= searchCatalog(catalog, {}, soonEvents);
+        return findEvents(searchable, text).map((e) => ({ href: `/event/${encodeURIComponent(e.key)}`, main: e.name, name: e.full, side: e.soon || e.dates, two: true }));
+      }
       if (!eventGroups) return [{ href: "/events", main: "All events", side: "" }]; // the list is not here yet
       const rows = [];
       for (const [head, list] of eventGroups) {
@@ -407,8 +419,15 @@ afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNa
 // season.json is about 100 kB on the wire: asked for when the section is a screen or so away
 const seasonWrap = $("seasonWrap");
 function season() {
-  indexed.then((index) => { const f = index.season; return getJson(dataUrl(f.file, f.version)); })
-    .then((d) => seasonPictures($("season"), d.season)).catch(() => { seasonWrap.hidden = true; });
+  indexed.then((index) => {
+    const year = currentYear(index), f = index.season;
+    if (!GAMES[year]?.scoring || Object.keys(index.events).some((k) => !k.startsWith(year))) return null;
+    return getJson(dataUrl(f.file, f.version));
+  })
+    .then((d) => {
+      if (d) seasonPictures($("season"), d.season);
+      else seasonWrap.hidden = true;
+    }).catch(() => { seasonWrap.hidden = true; });
 }
 if ("IntersectionObserver" in window) {
   const near = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { near.disconnect(); season(); } }, { rootMargin: "900px 0px" });

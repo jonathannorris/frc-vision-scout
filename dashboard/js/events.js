@@ -1,13 +1,10 @@
-// The Events page (/events): an index of every event, one short line each, in columns by district or by week of the season.
-// The events that are not processed yet (queue.js) are in it too and say only that; where each one stands is on the Queue page.
-// Made for a full season (about 200 events). Reads index.json, the TBA event files and season.json, all loaded already or
-// by home.js.
+// /events[/<year>]. Only a season with tracking needs the match index and its official results.
 import { esc } from "./data.js";
-import { TBA } from "./tba.js";
+import { TBA, loadTba } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
 import { loadSeason, officialCount, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { lineOf } from "./queue.js";
+import { GAMES, calendarLines, calendarGroups, loadCalendar } from "./seasons.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -33,66 +30,93 @@ export function openedFrom(text) {
 }
 export const openGroups = (heads, kept) => new Set(kept ? heads.filter((h) => kept.includes(h)) : heads.slice(0, 1));
 
-export class EventsView {
-  constructor(app) {
-    this.app = app; this.by = "district"; this.opened = {};
-    try { if (localStorage.getItem("eventsBy") === "week") this.by = "week"; this.opened = openedFrom(localStorage.getItem("eventsOpen")); } catch { /* no storage */ }
-  }
+export function yearLinks(years, active) {
+  return Object.keys(years).filter((y) => Object.hasOwn(GAMES, y)).map((y) => `<a href="/events/${y}"${+y === active ? ' aria-current="page"' : ""}>${y}</a>`).join("");
+}
 
-  async show() {
-    const index = this.app.index, body = $("eventsBody");
-    // asked for before the season's numbers, which are the larger file, so that the list is nearly always drawn once. Never waited for
-    let season, drawn = null;
-    this.soon = [];
-    this.app.waiting().then((soon) => { this.soon = soon.map(lineOf); if (drawn && soon.length) drawn(); });
-    try { season = await loadSeason(index); } catch (e) {
-      body.innerHTML = `<p class="error">Season numbers not available (${esc(e.message)}). Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
-      return;
+export function calendarRow(l) {
+  return `<li><a class="scheduled" href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span>${esc(l.dates)}</span><span>${esc(l.place)}</span></a></li>`;
+}
+
+export class EventsView {
+  constructor(app) { this.app = app; }
+
+  async show(year, seasons) {
+    const app = this.app, turn = app.turn, meta = seasons.years[year], tracked = meta.tracked;
+    const [calendar, index] = await Promise.all([meta.events ? loadCalendar(year) : {}, tracked ? app.ensureIndex() : null]);
+    if (turn !== app.turn) return;
+    let season, keys = [];
+    if (tracked) {
+      const played = index.partial ? null : new Set(index.matches.map((m) => m.event_key));
+      keys = Object.keys(index.events).filter((k) => k.startsWith(year) && (played ? played.has(k) : index.events[k].n));
+      [season] = await Promise.all([GAMES[year].scoring ? loadSeason(index).catch(() => null) : null, loadTba(index, keys)]);
+      if (turn !== app.turn) return;
     }
-    const tracked = new Set(index.partial ? season.match_ids || [] : index.matches.map((m) => m.id)), all = season.season;
-    this.lines = Object.keys(season.events).filter(Boolean).map((k) => ({
-      ...eventLine(k, { ...season.events[k], ...(index.events[k] || {}), type: ((TBA.events[k] || {}).event || {}).type }), n: season.events[k].matches, official: officialCount(k), bars: bars((TBA.events[k] || {}).matches, tracked),
+    const ids = new Set((index?.partial ? season?.match_ids || [] : index?.matches.map((m) => m.id) || []).filter((id) => id.startsWith(year)));
+    this.lines = keys.map((k) => ({
+      ...eventLine(k, { ...calendar[k], ...season?.events[k], ...index.events[k], type: TBA.events[k]?.event?.type }),
+      n: index.events[k].n ?? index.matches.filter((m) => m.event_key === k).length,
+      official: officialCount(k), bars: bars(TBA.events[k]?.matches, ids),
     }));
+    const here = new Set(keys);
+    this.other = calendarLines(calendar).filter((l) => !here.has(l.key));
+    const upcoming = this.other.some((l) => !l.past);
+    this.by = upcoming ? "week" : "district";
+    const suffix = year === 2026 ? "" : year;
+    this.byKey = "eventsBy" + suffix;
+    this.openKey = "eventsOpen" + suffix;
+    this.opened = {};
+    try {
+      const by = localStorage.getItem(this.byKey);
+      if (by === "week" || by === "district") this.by = by;
+      this.opened = openedFrom(localStorage.getItem(this.openKey));
+    } catch { /* no storage */ }
     const nOff = this.lines.reduce((a, l) => a + (l.official || 0), 0);
-    const inSeason = new Set(season.match_ids || []), missing = [...tracked].filter((id) => !inSeason.has(id)).length, gone = [...inSeason].filter((id) => !tracked.has(id)).length;
-    body.innerHTML = `
+    const n = this.lines.reduce((a, l) => a + l.n, 0);
+    const all = season && season.season.matches === n && Object.keys(season.events).every((k) => k.startsWith(year)) && season.season;
+    const game = meta.game ? `${meta.game[0]}${meta.game.slice(1).toLowerCase()} · ` : "";
+    const lead = keys.length
+      ? `${int(n)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(keys.length, "event")}${all ? `, with ${int(all.teams)} teams` : ""}. <a href="/queue">Which events come next?</a>`
+      : `${plural(this.other.length, "event")}. ${upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`;
+    app.setView("events");
+    document.title = `${year} events · FRC Vision Scout`;
+    $("evsYears").innerHTML = yearLinks(seasons.years, year);
+    $("eventsBody").innerHTML = `
       <div class="evs-top">
-        <p>${int(tracked.size)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(this.lines.length, "event")}, with ${int(all.teams)} teams. <a href="/queue">Which events come next?</a></p>
+        <p>${esc(game)}${lead}</p>
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
           <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div>
       </div>
+      ${keys.length && this.other.length ? `<details class="evs-extra"><summary>${plural(this.other.length, "event")} without tracking</summary><div id="evsOther"></div></details>` : ""}
       <div id="evsList"></div>
-      ${missing || gone ? `<p class="note diff">The numbers below cover ${plural(inSeason.size, "match", "matches")}; the match list has ${int(tracked.size)}. They match again after the next export.</p>` : ""}
-      ${seasonFigures(all)}`;
-    $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem("eventsBy", this.by); } catch { /* no storage */ } this.list(); };
+      ${all ? seasonFigures(all) : ""}`;
+    $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem(this.byKey, this.by); } catch { /* no storage */ } this.list(); };
     this.list();
-    const box = $("evsList"); // the page as it stands now: the queue may come when the visitor has left
-    drawn = () => { if (box.isConnected) this.list(); };
   }
 
   list() {
-    const lines = [...this.lines, ...this.soon];
     for (const b of document.querySelectorAll("#evsBy [data-by]")) { b.classList.toggle("on", b.dataset.by === this.by); b.setAttribute("aria-pressed", String(b.dataset.by === this.by)); }
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
-    // a full season is a long scroll on a phone: there the first group is open, and the others open at a tap
-    const groups = groupLines(lines, this.by), heads = groups.map(([h]) => h), fold = lines.length > 40 && window.matchMedia("(max-width: 700px)").matches;
+    const tracked = this.lines.length > 0;
+    if ($("evsOther")) $("evsOther").innerHTML = calendarGroups(this.other, this.by).map(([h, rows]) =>
+      `<section><h2>${esc(h)}</h2><ul>${rows.map(calendarRow).join("")}</ul></section>`).join("");
+    const groups = tracked ? groupLines(this.lines, this.by) : calendarGroups(this.other, this.by);
+    const heads = groups.map(([h]) => h), fold = (tracked ? this.lines : this.other).length > 40 && window.matchMedia("(max-width: 700px)").matches;
     const open = fold ? openGroups(heads, this.opened[this.by]) : new Set(heads);
-    $("evsList").className = this.by; // the district's name needs a wider column than the week's number
-    $("evsList").innerHTML = groups.map(([head, lines]) => `<details${open.has(head) ? " open" : ""}><summary><h2>${esc(head)}</h2><span class="c">${plural(lines.length, "event")}</span><span class="m">Matches</span></summary>
-      <ul>${lines.map((l) => this.line(l, scale)).join("")}</ul></details>`).join("");
-    // a click (or Enter) on a heading, before the group itself changes
+    $("evsList").className = this.by;
+    $("evsList").innerHTML = groups.map(([head, lines]) => `<details${open.has(head) ? " open" : ""}><summary><h2>${esc(head)}</h2><span class="c">${plural(lines.length, "event")}</span>${tracked ? '<span class="m">Matches</span>' : ""}</summary>
+      <ul>${lines.map((l) => tracked ? this.line(l, scale) : calendarRow(l)).join("")}</ul></details>`).join("");
     $("evsList").onclick = !fold ? null : (e) => {
       const at = e.target.closest("summary"), i = at ? [...$("evsList").children].indexOf(at.parentElement) : -1;
       if (i < 0) return;
       if (at.parentElement.open) open.delete(heads[i]); else open.add(heads[i]);
       this.opened[this.by] = heads.filter((h) => open.has(h));
-      try { localStorage.setItem("eventsOpen", JSON.stringify(this.opened)); } catch { /* no storage */ }
+      try { localStorage.setItem(this.openKey, JSON.stringify(this.opened)); } catch { /* no storage */ }
     };
   }
 
   line(l, scale) {
     const mid = this.by === "week" ? (isHouston(l) ? "" : l.district) : whenOf(l);
-    if (l.queued) return `<li><a class="soon" href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span class="q">Not processed yet</span><span class="mid">${esc(mid)}</span></a></li>`;
     return `<li><a href="/event/${encodeURIComponent(l.key)}"${l.official ? ` title="${int(l.n)} of ${int(l.official)} matches tracked"` : ""}><b>${esc(l.name)}</b>${spark(l.bars, scale)}<span class="mid">${esc(mid)}</span><span class="n">${int(l.n)}</span></a></li>`;
   }
 }

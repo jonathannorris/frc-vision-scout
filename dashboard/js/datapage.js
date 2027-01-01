@@ -203,7 +203,7 @@ export function positionRows(meta, fr) {
 // the files other apps may load, on the public address (datahome.js): [path, what it is, one that can be opened, kept by a browser, kept by the CDN].
 // The times are those of the bucket's files (hosting/README.md, "Caching"): change both together
 export const FILES = [
-  ["index.json", "Every match and event on the site, with the version of each match (<code>exported_at</code>). Start here.", "index.json", "60 seconds", "1 hour"],
+  ["index.json", "Every match and event we have tracked, with the version of each match (<code>exported_at</code>). Start here.", "index.json", "60 seconds", "1 hour"],
   ["season.json", "Averages of every team, by event and over the season.", "season.json", "5 minutes", "1 day"],
   ["season_matches.json", "Every robot in every match: fuel, attempts, distance and more.", "season_matches.json", "5 minutes", "1 day"],
   ["{match}/meta.json", "One match: teams, times, official result and totals.", "2026onnob_sf7m1/meta.json", "5 minutes", "1 day"],
@@ -367,7 +367,7 @@ export class DataView {
       <dl class="dt-files">${FILES.map(([path, what, open, browser, cdn]) => `<div><dt><a href="${PUBLIC_DATA}${open}" target="_blank" rel="noopener">${path}</a></dt><dd>${what}<small>Cached: ${browser} in the browser, ${cdn} at Cloudflare</small></dd></div>`).join("")}</dl>
       <ul class="dt-notes">${FILES_SAY.map((t) => `<li>${t}</li>`).join("")}</ul>
       <h3>Event and match names</h3>
-      <p>They are The Blue Alliance's keys. <code>index.json</code> lists all the ones we have.</p>
+      <p>They are The Blue Alliance's keys. <code>index.json</code> lists the ones we have tracked.</p>
       <dl class="dt-files">${KEYS.map(([k, what]) => `<div><dt>${k}</dt><dd>${what}</dd></div>`).join("")}</dl>
       <p>So the positions of that qualification match are at <code class="dt-long">${PUBLIC_DATA}2026onnob_qm12/frames.json</code>.</p>
       <h3>Caching</h3>

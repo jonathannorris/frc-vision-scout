@@ -10,7 +10,8 @@ import { esc, hiddenSay, isHidden } from "./data.js";
 import { TBA, teamLink, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { loadSeason, loadFigures, RankTable, official, int, officialCount, ownEpa } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { placeOf, seasonWeek } from "./eventnames.js";
+import { officialName, placeOf, seasonWeek } from "./eventnames.js";
+import { GAMES } from "./seasons.js";
 import { cueRows } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
 
@@ -111,7 +112,7 @@ export function subTabs(items, on, label) {
 
 function eventName(ek, short = false) {
   const e = (TBA.events[ek] && TBA.events[ek].event) || (TBA.index && TBA.index.events && TBA.index.events[ek]) || {};
-  return (short ? e.short_name || e.name : e.name || e.short_name) || ek || "No event";
+  return (short ? e.short_name || e.name : officialName(ek, e)) || ek || "No event";
 }
 export function eventInfo(ek) { return (TBA.events[ek] && TBA.events[ek].event) || (TBA.index && TBA.index.events && TBA.index.events[ek]) || {}; }
 
@@ -130,16 +131,18 @@ export class EventView {
   constructor(app) { this.app = app; this.metric = "fuel"; this.sort = "avg"; this.zone = "own"; this.order = "rank"; }
 
   async show(ek, tab) {
-    const app = this.app, el = $("view-event");
+    const app = this.app, el = $("view-event"), turn = app.turn;
     const known = (app.index.events && app.index.events[ek]) || TBA.events[ek] || app.index.matches.some((m) => m.event_key === ek);
     if (!known) { el.innerHTML = `<p class="error">No event "${esc(ek)}" on this site. <a href="/events">All events</a></p>`; return; }
-    const [season, figs] = await Promise.all([loadSeason(app.index).catch(() => null), loadFigures(app.index)]);
+    const scoring = GAMES[ek.slice(0, 4)]?.scoring;
+    const [season, figs] = scoring ? await Promise.all([loadSeason(app.index).catch(() => null), loadFigures(app.index)]) : [];
+    if (turn !== app.turn) return;
     const e = eventInfo(ek), rows = eventRows(app, ek), week = seasonWeek(ek, e.start_date);
     const nT = rows.filter((r) => r.t).length, nOff = officialCount(ek);
     const where = placeOf(e);
     const base = `/event/${encodeURIComponent(ek)}`;
     const scouted = !!(nT && season && season.events[ek]); // an event with nothing tracked opens with its matches
-    tab = OLD_TABS[tab] || (["matches", "scouting", "rankings"].includes(tab) ? tab : scouted ? "scouting" : "matches");
+    tab = !scoring ? "matches" : OLD_TABS[tab] || (["matches", "scouting", "rankings"].includes(tab) ? tab : scouted ? "scouting" : "matches");
     if (ek !== this.ek) { this.ek = ek; this.open = new Set(); }
     el.innerHTML = `
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span><span>${esc(eventName(ek, true))}</span></nav>
@@ -147,7 +150,7 @@ export class EventView {
         <h1>${esc(eventName(ek))}</h1>
         <p class="dim">${esc([week ? `Week ${week}` : "", fmtDates(e), where].filter(Boolean).join(", "))}. <span class="nb">${int(nT)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked.</span></p>
       </div>
-      ${subTabs([["scouting", "Scouting", scouted ? base : `${base}/scouting`], ["matches", "Matches", `${base}/matches`], ["rankings", "Rankings", `${base}/rankings`]], tab, "Event pages")}
+      ${scoring ? subTabs([["scouting", "Scouting", scouted ? base : `${base}/scouting`], ["matches", "Matches", `${base}/matches`], ["rankings", "Rankings", `${base}/rankings`]], tab, "Event pages") : ""}
       ${SOURCE[tab] ? `<p class="ec-src ${SOURCE[tab][0]}"><span>${SOURCE[tab][1]}</span></p>` : ""}
       <div id="eventBody"></div>`;
     const body = $("eventBody");

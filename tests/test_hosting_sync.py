@@ -42,6 +42,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(sync.pack, "packed", lambda b, out: b"BR" + b)
     monkeypatch.setattr(sync, "unpacked", lambda b: b[2:])
     monkeypatch.setattr(sync, "KEY_FILE", tmp_path / "key")
+    monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "missing")
     bucket, order = {}, []
     monkeypatch.setattr(sync, "r2_get", lambda b, k: bucket.get(k))
     monkeypatch.setattr(sync, "r2_put", lambda b, k, v: (bucket.__setitem__(k, v), order.append(k)))
@@ -548,6 +549,29 @@ def test_a_purge_clears_every_websites_copy_and_never_prints_the_token(tmp_path,
 
 
 # ---- the site's own extras: lists/ and br/
+def test_calendars_are_packed_from_the_published_index_and_precede_the_manifest(site):
+    data, _, _ = site
+    stage = data.parent / "lists"
+    stage.mkdir()
+    (stage / "seasons.json").write_text("{}")
+    for year in range(2024, 2028):
+        (stage / f"season-{year}.json").write_text(json.dumps({f"{year}aa": {"name": "Aa", "tracked": year == 2027}}))
+    files = sync.Files({"index.json": data / "index.json"})
+    sync.add_site_files(files)
+    assert json.loads(files["lists/seasons.json"])["default"] == 2026
+    for year in range(2024, 2028):
+        name = f"lists/season-{year}.json"
+        assert json.loads(files[name])[f"{year}aa"]["tracked"] == (year == 2026)
+        assert sync.KEY_RE.fullmatch(name)
+        assert sync.rank(name) < sync.rank("lists/seasons.json")
+    for key in ["lists/seasons.json", "lists/season-2027.json", "lists/event-search.json"]:
+        assert files["br/" + key] == b"BR" + files[key]
+        assert sync.bucket_of(key) == sync.public_bucket()
+    assert sync.KEY_RE.fullmatch("lists/seasons.json")
+    for key in ["lists/season-2028.json", "lists/season-2026/a.json", "lists/seasons.old.json", "lists/event-search.json"]:
+        assert not sync.KEY_RE.fullmatch(key)
+
+
 def test_lists_and_packed_copies_go_up_in_order_and_only_when_they_change(site):
     data, bucket, order = site
     assert sync.main([]) == 0

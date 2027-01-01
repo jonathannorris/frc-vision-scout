@@ -2,13 +2,15 @@
 // (events.js) and the two search fields (search.js, landing.js); it imports nothing, so the landing page stays light.
 // a district event's name starts with its district: "ONT District North Bay Event"
 const DISTRICTS = { ONT: "Ontario", CA: "California", FCH: "Chesapeake", FIN: "Indiana", ISR: "Israel", FIM: "Michigan", FMA: "Mid-Atlantic", NE: "New England", FNC: "North Carolina",
-  PNW: "Pacific Northwest", PCH: "Peachtree", FSC: "South Carolina", FIT: "Texas", WIN: "Wisconsin" };
+  PNW: "Pacific Northwest", PCH: "Peachtree", FSC: "South Carolina", FIT: "Texas", WIN: "Wisconsin", CHS: "Chesapeake", TX: "Texas" };
 const PROVINCIALS = { oncmp1: "Provincials, Science", oncmp2: "Provincials, Technology", oncmp: "Ontario Provincial Championship" };
 // a district's own championship: the letters before "cmp" in its key
 const CMP = { on: "ONT", ca: "CA", ch: "FCH", ga: "PCH", in: "FIN", is: "ISR", mi: "FIM", mr: "FMA", nc: "FNC", ne: "NE", pn: "PNW", sc: "FSC", tx: "FIT", wi: "WIN" };
 const HOUSTON = ["cmptx", "arc", "cur", "dal", "gal", "hop", "joh", "mil", "new"], CHAMPS = "Championship in Houston", REGIONALS = "Regionals", OTHER = "Other events";
 const WEEK_1 = { 2026: "2026-03-02" }; // the Monday of the season's first week, as The Blue Alliance counts the weeks
 const DAY = 86400000;
+
+export const officialName = (key, e) => key === "2026oncmp" ? PROVINCIALS.oncmp : e.name || e.short_name || key;
 
 // the week of the season an event is played in (1, 2, ...); null for a season without a first week here, and for an event
 // moved out of the season (Israel's, to July 2026), which goes by its date
@@ -26,14 +28,16 @@ function champName(code, name, own) {
   return PROVINCIALS[code] || `${own} champs${part ? `, ${part[1].replace(/ Foundation$/, "")}` : ""}`;
 }
 
-export const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+export const shortDay = (d) => monthDay.format(new Date(`${d}T00:00:00Z`));
 
 // one line of the index; info: the event's name, short_name, start_date and TBA type
 export function eventLine(key, info) {
   const code = key.slice(4), name = info.name || "", houston = HOUSTON.includes(code), cmp = /^([a-z]{2})s?cmp\d?$/.exec(code), prefix = /^([A-Z]{2,4}) District /.exec(name);
   const own = cmp && CMP[cmp[1]] ? DISTRICTS[CMP[cmp[1]]] : code === "cancmp" ? DISTRICTS.CA : null;
-  const district = houston ? CHAMPS : own || (prefix ? DISTRICTS[prefix[1]] || `${prefix[1]} District` : info.type === "Regional" || /\bRegional\b/.test(name) ? REGIONALS : OTHER);
-  return { key, district, name: own ? champName(code, name, own) : info.short_name || name || key, week: houston ? null : seasonWeek(key, info.start_date), start: info.start_date || "", order: houston ? HOUSTON.indexOf(code) : 0 };
+  const district = houston ? CHAMPS : DISTRICTS[String(info.district).toUpperCase()] || own || (prefix ? DISTRICTS[prefix[1]] || `${prefix[1]} District` : info.event_type === 0 || info.type === "Regional" || /\bRegional\b/.test(name) ? REGIONALS : OTHER);
+  const week = Number.isInteger(info.week) ? info.week + 1 : seasonWeek(key, info.start_date);
+  return { key, district, name: own ? champName(code, name, own) : info.short_name || name || key, week: houston || week > 8 ? null : week, start: info.start_date || "", order: houston ? HOUSTON.indexOf(code) : 0 };
 }
 
 // [[heading, lines]]: districts by name with Ontario first, or weeks in order; then regionals, others and Houston
@@ -77,9 +81,20 @@ const countryWords = (c) => (!c || c === "USA" ? "" : c === "Türkiye" ? "Türki
 // one event as the search fields show and find it. names: words of the names people use; also: words of the official name, the city and
 // the country. all: the keys of every event here
 export function searchEvent(key, info, all = []) {
-  const line = eventLine(key, info), full = info.name || key, region = regionName(key, full, all), name = region || line.name, prefix = /^([A-Z]{2,4}) District /.exec(full);
+  const line = eventLine(key, info), full = officialName(key, info), region = regionName(key, full, all), name = region || line.name, prefix = /^([A-Z]{2,4}) District /.exec(full);
   const extra = isHouston(line) ? "Championship champs worlds" : region ? `${CMP[key.slice(4, 6)]} champs championship districts dcmp${/State|Provincial/.test(name) ? " states" : ""}` : prefix ? prefix[1] : "";
-  return { key, line, name, full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(full, info.city || "", countryWords(info.country)) };
+  return { key, line, name, full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(info.name || full, info.city || "", countryWords(info.country)) };
+}
+// Combine the official list with anything already known locally. A queue entry may be in both.
+export function searchCatalog(catalog, local = {}, waiting = []) {
+  const current = catalog?.default ?? 2026, info = { ...local, ...catalog?.events };
+  const stages = new Map(waiting.map((e) => [e.key, e.soon]));
+  const keys = Object.keys(info);
+  const label = (e) => {
+    const year = e.key.slice(0, 4), other = +year !== current;
+    return { ...e, other, name: other ? `${e.name} · ${year}` : e.name, soon: stages.get(e.key) };
+  };
+  return [...keys.map((k) => searchEvent(k, info[k], keys)), ...waiting.filter((e) => !info[e.key])].map(label);
 }
 // how well an event fits what was typed: 2 every typed word begins a word of its names, 1 with the official name, the city and the country too, 0 not
 export function eventFit(ev, text) {
@@ -90,7 +105,8 @@ export function eventFit(ev, text) {
 export function findEvents(events, text) {
   const champs = /^champ/i.test(text.trim());
   const byDate = (a, b) => (isHouston(a) && isHouston(b) ? a.order - b.order : a.start.localeCompare(b.start));
-  return events.map((ev) => ({ ev, fit: eventFit(ev, text) })).filter((x) => x.fit).sort((a, b) => b.fit - a.fit || (champs ? isHouston(b.ev.line) - isHouston(a.ev.line) : 0)
+  const houston = /^championship$/i.test(text.trim());
+  return events.map((ev) => ({ ev, fit: eventFit(ev, text) })).filter((x) => x.fit && (!houston || isHouston(x.ev.line))).sort((a, b) => !!a.ev.other - !!b.ev.other || b.fit - a.fit || (champs ? isHouston(b.ev.line) - isHouston(a.ev.line) : 0)
     || byDate(a.ev.line, b.ev.line) || a.ev.name.localeCompare(b.ev.name)).map((x) => x.ev);
 }
 

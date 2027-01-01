@@ -32,6 +32,16 @@ def test_a_match_that_is_taken_out_leaves_the_list():
     assert not any("qm10" in u for u in locs({**INDEX, "matches": INDEX["matches"][1:]}))
 
 
+def test_all_calendars_with_and_without_matches():
+    calendars = {2026: {"2026arc": {}, "2026new": {}}, 2024: {"2024oncmp": {}}}
+    paths = sm.paths(INDEX, calendars)
+    assert paths[6:8] == ["/events/2024", "/events/2026"]
+    assert paths.count("/event/2026arc") == 1
+    assert set(sm.paths(INDEX)) <= set(paths)
+    assert "/event/2024oncmp" in paths and "/event/2026new" in paths
+    assert sm.sitemap(INDEX, calendars).count("<loc>") == len(paths)
+
+
 def test_more_than_one_file_may_hold_stops():
     with pytest.raises(SystemExit):
         sm.sitemap({**INDEX, "matches": [{"id": f"2026onwat_qm{i}"} for i in range(50_000)]})

@@ -29,6 +29,7 @@ from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import site_lists  # noqa: E402
+import seasons  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "dashboard"
@@ -83,11 +84,12 @@ def site_list(name: str) -> bytes | None:
     with _lists_lock:
         try:
             # rate replaces files by rename, which updates the epa directory even if the index stays the same.
-            now = [p.stat().st_mtime_ns if p.exists() else 0 for p in (index, figures, DATA_DIR / "epa")]
+            paths = (index, figures, DATA_DIR / "epa", DATA_DIR.parent / seasons.MANIFEST)
+            now = [p.stat().st_mtime_ns if p.exists() else 0 for p in paths]
             if _lists["of"] != now:
                 data = json.loads(index.read_bytes())
                 numbers = json.loads(figures.read_bytes()) if now[1] else None
-                _lists.update(files=site_lists.build(data, numbers, site_lists.load_ratings(DATA_DIR, data)), of=now)
+                _lists.update(files=site_lists.build(data, numbers, site_lists.load_ratings(DATA_DIR, data), root=DATA_DIR.parent), of=now)
         except (OSError, ValueError) as e:  # the pages then read index.json
             print(f"no lists: {e}", file=sys.stderr)
             return None

@@ -40,6 +40,7 @@ from html import escape
 from pathlib import Path
 
 import sitemap  # dashboard/sitemap.py
+import seasons
 
 DASH = Path(__file__).resolve().parent
 HERE = DASH / "img/landing"
@@ -76,18 +77,30 @@ RECENT = 10  # events on the page: the latest of the season by date; the rest ar
 LAST_WEEK = 8  # the weeks of the season, as in js/eventnames.js. Israel's championship was moved to July 2026, long after Houston
 
 
-def recent_events(index):
+def latest(index):
+    """Only matches of the newest tracked year contribute to the homepage."""
+    year = max(m["event_key"][:4] for m in index["matches"])
+    matches = [m for m in index["matches"] if m["event_key"].startswith(year)]
+    keys = {m["event_key"] for m in matches}
+    return {"matches": matches, "events": {k: v for k, v in index["events"].items() if k in keys},
+            "teams": {t for t, rows in index["teams"].items() if any(r["match"].startswith(year) for r in rows)}}
+
+
+def recent_events(index, calendar=None):
     """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name. Events moved out
     of the season's weeks are left out: they stand on the Events page with their date."""
-    ev = {k: v for k, v in index["events"].items() if k[4:] in HOUSTON or (season_week(k) or 0) <= LAST_WEEK}
+    ev = {k: v for k, v in index["events"].items() if k[4:] in HOUSTON or
+          (k != "2026iscmp" and (season_week(k, calendar) or 0) <= LAST_WEEK)}
     rank = lambda k: HOUSTON.index(k[4:]) if k[4:] in HOUSTON else 99  # noqa: E731
     keys = sorted(ev, key=lambda k: (rank(k), ev[k]["short_name"]))
     keys.sort(key=lambda k: ev[k]["start_date"], reverse=True)
     return [(k, PROVINCIALS.get(k[4:], ev[k]["short_name"])) for k in keys[:RECENT]]
 
 
-def season_week(key) -> int | None:
+def season_week(key, calendar=None) -> int | None:
     """The week of the season as teams count it (The Blue Alliance counts from 0)."""
+    if (calendar or {}).get(key, {}).get("week") is not None:
+        return calendar[key]["week"] + 1
     for f in (RAW / f"event__{key}.json", RAW / f"district__{key[:4]}ont__events.json"):
         if f.exists():
             d = json.loads(f.read_text())
@@ -103,7 +116,7 @@ def season_week(key) -> int | None:
     return None
 
 
-def event_card(key, name, index, tba) -> str:
+def event_card(key, name, index, tba, calendar=None) -> str:
     ids = {m["id"] for m in index["matches"] if m["event_key"] == key}
     order = {"qm": 0, "sf": 1, "f": 2}
     ms = sorted((m for m in tba["matches"] if m["key"] in ids and m["played"]), key=lambda m: (order.get(m["comp_level"], 1), m["set"], m["number"]))
@@ -123,7 +136,7 @@ def event_card(key, name, index, tba) -> str:
     if key[4:] in HOUSTON:
         when = "Houston, "
     else:  # a district's event goes by its week
-        week = season_week(key)
+        week = season_week(key, calendar)
         if week is None:
             raise SystemExit(f"no week of the season for {key} in {RAW}")
         when = f'<span class="week">Week {week}</span>, '
@@ -265,11 +278,14 @@ def main() -> None:
     out["facts"] = "\n".join("      " + s for s in facts)
 
     # ---- the events
-    index = load(f"{args.data}/index.json")
+    full = load(f"{args.data}/index.json")
+    index = latest(full)
+    calendars = seasons.saved(seasons.DATA if args.data.startswith("http") else Path(args.data).parent)
+    calendar = calendars.get(int(index["matches"][0]["event_key"][:4]))
     names, tba = {}, {key: load(f"{args.data}/tba/{key}.json") for key in index["events"]}
     for t in tba.values():
         names.update({n: v["nickname"] for n, v in t["teams"].items() if v.get("nickname") and n in index["teams"]})
-    ev = ['<ul class="events">'] + ["  " + event_card(key, name, index, tba[key]) for key, name in recent_events(index)] + ["</ul>"]
+    ev = ['<ul class="events">'] + ["  " + event_card(key, name, index, tba[key], calendar) for key, name in recent_events(index, calendar)] + ["</ul>"]
     out["events"] = "\n".join("    " + s for s in ev)
 
     # the names behind the team numbers, for the search field
@@ -288,7 +304,7 @@ def main() -> None:
             raise SystemExit(f"no {mark} in {PAGE.name}")
     PAGE.write_text(html)
     print("wrote", ", ".join(out), "into", PAGE.name)
-    print("wrote", sitemap.write(index), "pages into", sitemap.OUT.name)
+    print("wrote", sitemap.write(full, calendars), "pages into", sitemap.OUT.name)
 
 
 if __name__ == "__main__":

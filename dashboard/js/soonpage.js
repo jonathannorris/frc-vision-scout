@@ -5,7 +5,8 @@ import { dataUrl } from "./datahome.js";
 import { esc, loadJSON } from "./data.js";
 import { eventRows, bonusRp, matchTable, played } from "./pages.js";
 import { eventUrl, fmtDates, teamLink } from "./tba.js";
-import { placeOf, seasonWeek } from "./eventnames.js";
+import { officialName, placeOf, seasonWeek } from "./eventnames.js";
+import { daysUntil, eventDetails } from "./seasons.js";
 import { int, plural } from "./home.js";
 import { infoOf, isAside, stageSay, STAGE, WEAK } from "./queue.js";
 import { cueRows } from "./scrollcue.js";
@@ -13,6 +14,18 @@ import * as C from "./eventcharts.js";
 
 // the official matches as the rows of the site's own match tables; soon: nothing in them is "not tracked"
 export const soonRows = (app, ek, ev) => eventRows(app, ek, ev).map((r) => ({ ...r, soon: true }));
+
+export function calendarEvent(key, info, queued = null, now = new Date()) {
+  const year = key.slice(0, 4), days = daysUntil(info.start_date, now);
+  const status = days > 0 ? `Not played yet. This event starts in ${plural(days, "day")}.`
+    : queued && !isAside(queued) ? "This event is in the processing queue." : "We haven’t tracked these matches yet.";
+  return `<div class="calendar-event">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/events/${year}">${year} events</a></nav>
+    <div class="page-head"><h1>${esc(officialName(key, info))}</h1><p class="dim">${esc(eventDetails(key, info))}</p></div>
+    <div class="sn-box"><p>${status}${queued ? ` ${esc(stageSay(queued))}` : ""}</p>
+      ${queued ? '<a href="/queue">See the processing queue</a>' : ""}
+      <a href="${esc(eventUrl(key))}" target="_blank" rel="noopener">View on The Blue Alliance</a></div></div>`;
+}
 
 // the line under the name: week, dates and place, as exactly as is known
 function whenWhere(e, info) {
@@ -51,14 +64,16 @@ export function statusHtml(e) {
     ${isAside(e) ? "" : `<p>Where the robots drove and what each one scored will be here when it is done.</p>`}<p><a href="/queue">See the whole queue</a></p></div>`;
 }
 
-export function showSoon(app, el, e) {
+export function showSoon(app, el, e, info = null) {
   const turn = app.turn, own = infoOf(e);
-  el.innerHTML = `<div class="sn-top">${soonHead(e, own)}</div>${statusHtml(e)}<div class="sn-body"></div>`;
+  const head = info ? calendarEvent(e.key, info, e) : `<div class="sn-top">${soonHead(e, own)}</div>${statusHtml(e)}`;
+  el.innerHTML = `${head}<div class="sn-body"></div>`;
+  if (!app.index) return;
   return loadJSON(dataUrl(`tba/${e.key}.json`)).then((ev) => (ev && ev.event && Array.isArray(ev.matches) ? ev : null), () => null).then((ev) => {
     if (turn !== app.turn) return;
     const body = el.querySelector(".sn-body"), R = resultsHtml(app, e, ev);
-    if (ev) el.querySelector(".sn-top").innerHTML = soonHead(e, { ...own, ...ev.event });
-    body.innerHTML = R.html;
+    if (ev && !info) el.querySelector(".sn-top").innerHTML = soonHead(e, { ...own, ...ev.event });
+    body.innerHTML = info && !R.rows.length ? teamsHtml(e, ev) : R.html;
     cueRows(body); C.bindSkyline(body, R.sky); C.bindBracket(body);
   });
 }

@@ -1,7 +1,7 @@
 // Entry point: routing, robot selection, keyboard shortcuts and the selected-robot detail panel.
 // Pages (laid out like The Blue Alliance: an event lists its matches, a match opens its replay, a team lists its
 // matches across the season):
-//   /events                         every event (js/events.js EventsView)
+//   /events[/<year>]                every official event of one season (js/events.js EventsView)
 //   /event/<event>[/<tab>]          event page: scouting (default), matches, rankings (js/pages.js EventView)
 //   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there;
 //                                   /match/<match>/auto?team=610 opens with that team's robot picked
@@ -13,7 +13,7 @@
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
-import { SLOTS, slotOrder, loadIndex, loadLists, matchCount, teamEventKeys, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { SLOTS, slotOrder, loadIndex, loadLists, teamEventKeys, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { loadFailed, loadHelpHtml, mailTo } from "./datahome.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
@@ -22,7 +22,9 @@ import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotM
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
-import { go, startRouting, fromHash, partsOf, PAGES, EXACT_PAGES } from "./route.js";
+import { go, startRouting, fromHash, partsOf, eventsYear, PAGES, EXACT_PAGES } from "./route.js";
+import { officialName } from "./eventnames.js";
+import { loadSeasons, loadCalendar, daysUntil } from "./seasons.js";
 import { cueRows } from "./scrollcue.js";
 import { EventView, matchHeader, matchHeaderBonus } from "./pages.js";
 import { Search } from "./search.js";
@@ -31,7 +33,7 @@ import { TeamListView } from "./teamlist.js";
 import { DataView } from "./datapage.js";
 import { QueueView } from "./queuepage.js";
 import { loadQueue, waiting } from "./queue.js";
-import { showSoon } from "./soonpage.js";
+import { showSoon, calendarEvent } from "./soonpage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
 import { CompareView } from "./comparepage.js";
 import { loadTba, nickSpan, officialResult, teamInfo, periodComparison } from "./tba.js";
@@ -46,7 +48,7 @@ const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: 
 const APP_PAGES = [...PAGES, ...EXACT_PAGES];
 const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", queue: "events", teamlist: "teams", team: "teams", compare: "teams" };
 
-class App {
+export class App {
   constructor() {
     this.view = null; this.matchId = null; this.team = null; this.selected = null;
     this.match = null; this.index = null; this.field = null; this.mapMode = "heat"; this.pageKey = null;
@@ -54,15 +56,6 @@ class App {
 
   async init() {
     if (/^\/teams\/?$/.test(location.pathname)) document.body.dataset.view = "teamlist"; // that page has no search in the top bar: not even while it loads
-    try {
-      [this.index, this.field] = await Promise.all([loadIndex(), loadField()]);
-    } catch (e) {
-      return this.failLoad(e);
-    }
-    setStyle(this.field);
-    if (!matchCount(this.index)) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
-    this.matchById = this.index.byId; // of the events loaded so far (data.js loadLists)
-    await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
 
     $("view-robots").addEventListener("click", (e) => {
       const m = e.target.closest("[data-mode]"), r = e.target.closest(".rb-cmp [data-slot], .rb-maps [data-slot]");
@@ -101,6 +94,14 @@ class App {
   }
   fail(msg) { $("loading").classList.add("hidden"); const el = $("error"); el.textContent = msg; el.classList.remove("hidden"); }
 
+  // Calendars need neither the match export nor the field. Search can ask for the index independently.
+  async ensureIndex() {
+    if (!this.start) this.start = loadIndex().catch((e) => { this.start = null; throw e; });
+    this.index = await this.start;
+    this.matchById = this.index.byId;
+    return this.index;
+  }
+
   // used by the views: go("play" | "robots" | "auto", matchId), go("teams", team), go("home", event or "")
   go(view, arg) {
     const e = encodeURIComponent(arg ?? "");
@@ -116,15 +117,32 @@ class App {
     let [page, arg, tab, at] = partsOf(location.pathname);
     $("error").classList.add("hidden");
     try {
-      // a match or event page needs one event's TBA file; every other page reads across events (missing files are tolerated)
+      if (page === "events") {
+        const seasons = await loadSeasons(), year = eventsYear(arg, tab, seasons);
+        if (turn !== this.turn) return;
+        if (!year) this.showMissing("page", "");
+        else await this.page("events", year, () => this.eventsView.show(year, seasons));
+        return;
+      }
+      if (page === "event" && arg) {
+        await this.page("event", arg, () => this.showEvent(arg, tab));
+        return;
+      }
+      await this.ensureIndex();
+      if (turn !== this.turn) return;
+      if (["match", "team", "compare"].includes(page)) {
+        const field = await loadField(page === "match" ? arg?.slice(0, 4) : 2026);
+        if (turn !== this.turn) return;
+        this.field = field;
+        if (field) setStyle(field);
+      }
+      // A match page needs one event’s TBA file.
       const mEv = page === "match" ? String(arg || "").split("_")[0] : null;
       // and its matches: only the Data page needs all of them at once; Compare asks for its teams' events itself
-      const lists = page === "match" ? [mEv] : page === "event" ? [arg] : page === "team" ? teamEventKeys(this.index, arg) : page === "data" ? null : [];
-      await Promise.all([loadLists(this.index, lists), loadTba(this.index, page === "match" ? [mEv] : page === "event" ? [arg] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : [])]);
+      const lists = page === "match" ? [mEv] : page === "team" ? teamEventKeys(this.index, arg) : page === "data" ? null : [];
+      await Promise.all([loadLists(this.index, lists), loadTba(this.index, page === "match" ? [mEv] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : [])]);
       if (turn !== this.turn) return;
-      if (page === "events") await this.page("events", "", () => this.showEventsHome());
-      else if ((page === "event" || page === "match") && !arg) this.showMissing("page", "");
-      else if (page === "event") await this.page("event", arg, () => this.showEvent(arg, tab));
+      if ((page === "event" || page === "match") && !arg) this.showMissing("page", "");
       else if (page === "teams" && /^\d{1,5}$/.test(arg || "")) { go(`/team/${arg}${tab ? `/${tab}` : ""}`, { replace: true }); return; } // easily typed instead of /team/610
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
       else if (page === "team") {
@@ -146,8 +164,9 @@ class App {
       if (turn !== this.turn) return;
       console.error(e);
       this.failLoad(e);
+    } finally {
+      if (turn === this.turn) $("loading").classList.add("hidden");
     }
-    if (turn === this.turn) $("loading").classList.add("hidden");
   }
 
   // a new page (not just another frame of the same one) starts at the top, as following a link does
@@ -169,20 +188,33 @@ class App {
   }
 
   // ---------------------------------------------------------------- list pages (light files only)
-  async showEventsHome() { this.setView("events"); document.title = "Events · FRC Vision Scout"; await this.eventsView.show(); }
   async showEvent(ek, tab) {
-    const known = (this.index.events || {})[ek] || this.index.matches.some((m) => m.event_key === ek);
-    if (!known) { // index.json wins: only an event it does not have is looked for in the queue
-      const turn = this.turn, soon = (await this.waiting()).find((e) => e.key === ek);
+    const turn = this.turn, year = ek.slice(0, 4);
+    if (!/^\d{4}[a-z0-9]{2,12}$/.test(ek)) return this.showMissing("event", ek);
+    const meta = (await loadSeasons()).years[year];
+    const index = meta?.tracked ? await this.ensureIndex() : null;
+    if (turn !== this.turn) return;
+    const known = index && (index.events[ek]?.n || index.matches.some((m) => m.event_key === ek));
+    if (!known) {
+      const info = meta?.events && (await loadCalendar(year))[ek];
       if (turn !== this.turn) return;
-      if (!soon) { this.showMissing("event", ek); return; }
-      this.setView("event"); document.title = `${soon.name} · FRC Vision Scout`; showSoon(this, $("view-event"), soon);
+      const future = info && daysUntil(info.start_date) > 0;
+      const soon = !future && (await this.waiting()).find((e) => e.key === ek);
+      if (turn !== this.turn) return;
+      if (!soon && !info) { this.showMissing("event", ek); return; }
+      this.setView("event");
+      document.title = `${officialName(ek, info || soon)} · ${year} · FRC Vision Scout`;
+      if (soon) showSoon(this, $("view-event"), soon, info);
+      else $("view-event").innerHTML = calendarEvent(ek, info);
       return;
     }
-    this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`;
+    await Promise.all([loadLists(index, [ek]), loadTba(index, [ek])]);
+    if (turn !== this.turn) return;
+    this.setView("event"); await this.eventView.show(ek, tab);
+    if (turn === this.turn) document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`;
   }
   // the events that are not on the site yet, with their places in line (js/queue.js); none when there is no queue.json
-  async waiting() { return waiting(await loadQueue(), this.index); }
+  async waiting() { return waiting(await loadQueue(), this.index || {}); }
   // an address with nothing behind it; kind: event, team, match or page
   showMissing(kind, id, soon = []) {
     if (this.pageKey !== location.pathname) { this.pageKey = location.pathname; window.scrollTo(0, 0); }
@@ -379,6 +411,8 @@ class App {
 function fmt(v, d = 0) { return v === null || v === undefined || !Number.isFinite(+v) ? "–" : (+v).toFixed(d); }
 function pct(v) { return v === null || v === undefined ? "–" : `${Math.round(v * 100)}%`; }
 
-const app = new App();
-window.__frcDashboard = app; // for debugging from the console
-app.init();
+if (typeof window !== "undefined") {
+  const app = new App();
+  window.__frcDashboard = app; // for debugging from the console
+  app.init();
+}
