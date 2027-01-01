@@ -222,3 +222,23 @@ def test_bad_third_sample_never_enables_model(monkeypatch, tmp_path, capsys):
     assert d.detect_crops([crop]*4, 0) == [[], [], [], []]
     assert d.neural is None and not f.models and not f.status
     assert "median error" in capsys.readouterr().out
+
+
+def test_one_element_shapes_become_scalars_while_converting():
+    seen = []
+    ops = SimpleNamespace(
+        _cast=lambda context, node, dtype, name: seen.append("original"),
+        _get_inputs=lambda context, node, expected: [node.x],
+        mb=SimpleNamespace(const=lambda val, name: val))
+    original = ops._cast
+    context = SimpleNamespace(add=lambda value, name: seen.append(value))
+
+    def node(val, fixed=True):
+        return SimpleNamespace(name="n", x=SimpleNamespace(val=val, can_be_folded_to_const=lambda: fixed))
+
+    with N.scalar_casts(ops):
+        ops._cast(context, node(np.array([7])), int, "int32")
+        ops._cast(context, node(np.array([7]), fixed=False), int, "int32")
+        ops._cast(context, node(np.int32(3)), int, "int32")
+    assert seen == [7, "original", "original"] and type(seen[0]) is int
+    assert ops._cast is original
