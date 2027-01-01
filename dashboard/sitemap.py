@@ -6,7 +6,7 @@ landing_bake.py writes it too, so it is made anew with the homepage after every 
 (without teams), Data and Queue pages, every season of the first two and official event, and the events, teams and matches of the published index.json.
 The addresses are the ones js/route.js uses.
 
-Not in it: the robot photos page (a page for checking training data) and pages that are not linked from the site; this file is
+Not in it: a number that is no official team wherever it played, as it has no page (offseason.py), the robot photos page (a page for checking training data) and pages that are not linked from the site; this file is
 public, so nothing in it may name those. There is no <lastmod>: exported_at in index.json is when a match's files were made, and
 later steps can change them without touching it. The same index.json always gives the same bytes. Standard library only.
 """
@@ -15,10 +15,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 from xml.sax.saxutils import escape
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from offseason import is_offseason, is_unofficial_team  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "sitemap.xml"
 SITE = "https://frcscout.app"
@@ -35,8 +39,10 @@ def paths(index: dict, calendars: dict | None = None) -> list[str]:
     """Every public page's address, without the host."""
     years = calendars or {}
     events = set(index["events"]).union(*years.values())
-    newest = max((m["id"][:4] for m in index["matches"]), default="")  # its teams are at /teams
-    groups = (("events", map(str, years)), ("teams", [y for y in map(str, years) if y != newest]), ("event", events), ("team", index["teams"]), ("match", [m["id"] for m in index["matches"]]))
+    at = lambda p: index["events"].get(p["match"].split("_")[0])  # noqa: E731
+    teams = [t for t, played in index["teams"].items() if not played or not all(is_unofficial_team(t, at(p)) for p in played)]
+    newest = max((m["id"][:4] for m in index["matches"] if not is_offseason(index["events"].get(m["id"].split("_")[0]))), default="")  # its teams are at /teams
+    groups = (("events", map(str, years)), ("teams", [y for y in map(str, years) if y != newest]), ("event", events), ("team", teams), ("match", [m["id"] for m in index["matches"]]))
     return FIXED + [f"/{page}/{quote(key, safe='')}" for page, keys in groups for key in sorted(set(keys), key=natural)]
 
 

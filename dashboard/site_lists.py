@@ -1,6 +1,6 @@
 """The site's own small lists, made from index.json and season_matches.json (both hold the whole season and grow with it).
 
-lists/start.json     what every page needs first: the events, the versions of the season files, which teams played where
+lists/start.json     what every page needs first: the events, the versions of the season files, which teams played where (and in how many official matches)
 lists/scores.json    scores and match order for the event charts
 lists/teams.json     event details, team names, places and qualification records
 lists/data.json      download sizes, examples and match choices
@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 
 import seasons
+from offseason import is_offseason
 
 START = "lists/start.json"
 
@@ -86,7 +87,7 @@ def build(index: dict, figures: dict | None = None, ratings: dict | None = None,
         raise ValueError("season_matches.json is not the version index.json names")
     by: dict[str, list[dict]] = {}
     teams: dict[str, list[int]] = {}
-    order = {ek: i for i, ek in enumerate(events)}
+    order, off = {ek: i for i, ek in enumerate(events)}, {ek: is_offseason(e) for ek, e in events.items()}
     for m in index["matches"]:
         ek = m.get("event_key")
         if ek not in order or not m["id"].startswith(f"{ek}_"):
@@ -94,7 +95,7 @@ def build(index: dict, figures: dict | None = None, ratings: dict | None = None,
         by.setdefault(ek, []).append(m)
     for team, played in (index.get("teams") or {}).items():
         at = sorted({order[p["match"].split("_")[0]] for p in played})
-        teams[team] = [len(played), *at]
+        teams[team] = [sum(not off[p["match"].split("_")[0]] for p in played), *at]
     out, start_events = {}, {}
     for ek, e in events.items():
         matches = by.get(ek, [])
