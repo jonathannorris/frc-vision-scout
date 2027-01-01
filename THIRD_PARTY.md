@@ -17,7 +17,7 @@ Not ours, so not covered by the MIT licence:
   characters cut from them (the `*_templates.npz` files, `tests/nccab_shift_box.png`), belong to the event broadcasters.
 - **FIRST's REBUILT artwork** belongs to FIRST. It can be seen in the broadcast pictures and in the simulated matches
   (`experiments/synthetic/sim_matches_images/`, `dashboard/img/landing/sim_*.jpg`, `docs/images/simulated-match.jpg`).
-- **Team icons** (`dashboard/img/teams/avatars.png`) belong to the teams. They come from The Blue Alliance.
+- **Team icons** (on the website, not in this repository) belong to the teams. They come from The Blue Alliance.
 - **`src/frc_vision_scout/epa.py`** follows the code of [Statbotics](https://github.com/avgupta456/statbotics) (MIT, Copyright (c) 2020 Abhijit Gupta): its licence is [below](#statbotics).
 - **`experiments/synthetic/baku_hip.diff`** changes files of [Baku](https://github.com/anomalyco/baku) and is under its licence, GPL-3.0-or-later.
 

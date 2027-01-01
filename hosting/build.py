@@ -5,7 +5,7 @@ robots.txt and sitemap.xml (the list of public pages, written by landing_bake.py
 the scripts, js/*.js and the folders under js/, the 3D field view as js/replay3d/*.js (from the git submodule replay3d/,
 see replay_scripts()), and the landing page's
 files under img/landing/ (.json, .svg, .jpg, .mp4 only): its short broadcast clip, the clip's data and pictures, the
-team list. That clip is the only video published. Also the Teams page's two icon files, by name (TEAM_ICONS). Not
+team list. That clip is the only video published. Not
 server.py, landing_bake.py, landing_clip.py or any other Python file, not README.md, no match data (that lives in R2).
 The security headers go into public/_headers; the
 Content-Security-Policy is taken from dashboard/server.py so the hosted site and the local server send the same one.
@@ -37,9 +37,6 @@ TOP_FILES = ["index.html", "landing.css", "app.html", "style.css", "robots.txt",
 # team list and the mark
 LANDING_DIR = "img/landing"
 LANDING_TYPES = {".json", ".svg", ".jpg", ".mp4"}
-# the Teams page's icons: the teams' own FIRST avatars in one picture, and where each one is in it. Only these two files
-# of that folder; the page works without them
-TEAM_ICONS = ["img/teams/avatars.png", "img/teams/avatars.json"]
 
 # the review page (README.md, "Review page and comments API"); False serves a placeholder at /review/
 REVIEW_PAGE_LIVE = True
@@ -57,14 +54,6 @@ def review_csp(csp: str) -> str:
     if csp.count(old) != 1:
         raise SystemExit(f"build: the site policy no longer has exactly one {old!r}; update review_csp()")
     return csp.replace(old, f"media-src 'self' blob: {CLIPS_HOST};")
-
-
-def team_icons(app: Path) -> list[Path]:
-    """TEAM_ICONS, or nothing while neither is there. One without the other would show wrong or no icons: stop."""
-    found = [app / n for n in TEAM_ICONS if (app / n).is_file() and not (app / n).is_symlink()]
-    if found and len(found) != len(TEAM_ICONS):
-        raise SystemExit(f"build: only {found[0].name} of {', '.join(TEAM_ICONS)} is there; both or neither")
-    return found
 
 
 def replay_scripts(folder: Path, csp: str) -> list[Path]:
@@ -127,7 +116,7 @@ def main() -> int:
     landing = sorted(f for f in (APP / LANDING_DIR).glob("*")
                      if f.is_file() and not f.is_symlink() and f.suffix.lower() in LANDING_TYPES
                      and not f.name.startswith((".", "_")))
-    files = [APP / n for n in TOP_FILES] + scripts + landing + team_icons(APP)
+    files = [APP / n for n in TOP_FILES] + scripts + landing
     missing = [str(f) for f in files[: len(TOP_FILES)] if not f.is_file()]
     if missing or not scripts or not landing:
         print(f"build: dashboard files missing: {missing or ('js/*.js' if not scripts else LANDING_DIR)}",

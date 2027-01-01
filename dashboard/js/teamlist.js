@@ -1,7 +1,7 @@
 // The Teams page (/teams): every team as a dot on one hill, the top teams by the same measure, a wall of the teams' icons, and all
 // numbers in a fold. Everything is this project's video tracking (season.json); the icons are the teams' FIRST avatars
 // A season without tracking has the same page with official numbers: js/seasonteams.js, which changes only what it has to.
-// (img/teams/, made by dashboard/team_avatars.py).
+// (js/teamicons.js).
 import { esc, toFt, loadLists } from "./data.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { nickname } from "./tba.js";
@@ -188,13 +188,13 @@ export class TeamListView {
   paintTop() {
     const k = this.measures.find((m) => m.id === this.measure), rows = this.rows.slice(0, this.top), fuel = this.measure === "fuel", max = rows.length ? (k.zero ? rows[0].v : niceMax(rows[0].v)) : 1, w = (v) => `${(Math.max(0, v / max) * 100).toFixed(1)}%`;
     $("tlTop").innerHTML = `<h2>${this.spot.id === "all" ? "Top teams of the season" : `Top teams, ${esc(this.spot.name)}`}</h2>${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span></p>` : ""}
-      <div class="tl-top${fuel ? " fuel" : ""}">${rows.map((r) => `<a ${this.link(r.team)}><span class="p">${r.pos}</span>${iconHtml(this.icons, r.team)}<span class="t"><b>${esc(r.team)}</b><span>${esc(this.nameOf(r.team))}</span></span><span class="b"><i style="width:${w(r.v)}">${fuel ? `<em style="width:${((Math.min(r.auto, r.v) / (r.v || 1)) * 100).toFixed(1)}%"></em>` : ""}</i></span><span class="v">${num(r.v, k.dp)}</span></a>`).join("")}</div>
+      <div class="tl-top${fuel ? " fuel" : ""}">${rows.map((r) => `<a ${this.link(r.team)}><span class="p">${r.pos}</span>${iconHtml(this.icons, r.team, true)}<span class="t"><b>${esc(r.team)}</b><span>${esc(this.nameOf(r.team))}</span></span><span class="b"><i style="width:${w(r.v)}">${fuel ? `<em style="width:${((Math.min(r.auto, r.v) / (r.v || 1)) * 100).toFixed(1)}%"></em>` : ""}</i></span><span class="v">${num(r.v, k.dp)}</span></a>`).join("")}</div>
       ${this.rows.length > this.top ? `<button type="button" class="ec-more" data-more>Show more</button>` : ""}`;
   }
 
   paintWall() {
     const first = window.matchMedia("(max-width: 700px)").matches ? 30 : 72, list = this.wall ? this.teams : this.teams.slice(0, first);
-    $("tlWall").innerHTML = list.map((t) => `<a ${this.link(t)} title="${esc(this.nameOf(t))}">${iconHtml(this.icons, t)}<b>${esc(t)}</b></a>`).join("") + (list.length < this.teams.length ? `<button type="button" class="ec-more" data-more>Show all ${int(this.teams.length)} teams</button>` : "");
+    $("tlWall").innerHTML = list.map((t) => `<a ${this.link(t)} title="${esc(this.nameOf(t))}">${iconHtml(this.icons, t, true)}<b>${esc(t)}</b></a>`).join("") + (list.length < this.teams.length ? `<button type="button" class="ec-more" data-more>Show all ${int(this.teams.length)} teams</button>` : "");
   }
 
   table() {

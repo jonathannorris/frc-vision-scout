@@ -1,4 +1,4 @@
-"""hosting/build.py: the app's plain addresses are rewritten to the app, and nothing else is; the team icon files."""
+"""hosting/build.py: the app's plain addresses are rewritten to the app, and nothing else is."""
 import importlib.util
 import re
 from pathlib import Path
@@ -50,18 +50,6 @@ def test_exact_pages_have_one_address_and_nothing_under_it():
 def test_other_addresses_are_left_alone():
     for path in ("/", "/app", "/app.html", "/eventsx", "/matches", "/data/index.json", "/review/", "/js/events.js", "/x/events"):
         assert target(path) is None, path
-
-
-def test_team_icons_are_published_by_name_and_only_together(tmp_path):
-    folder = tmp_path / "img" / "teams"
-    folder.mkdir(parents=True)
-    (folder / "source.png").write_bytes(b"x")
-    assert build.team_icons(tmp_path) == []
-    (folder / "avatars.png").write_bytes(b"x")
-    with pytest.raises(SystemExit):
-        build.team_icons(tmp_path)
-    (folder / "avatars.json").write_text("{}")
-    assert [f.name for f in build.team_icons(tmp_path)] == ["avatars.png", "avatars.json"]
 
 
 def test_pages_with_a_markdown_version_vary_by_accept_and_nothing_else_does():

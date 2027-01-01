@@ -1,16 +1,33 @@
-// A team's icon: its own FIRST avatar out of the one picture for all teams (img/teams/, made by dashboard/team_avatars.py), else a robot
-// drawn from its number. For the Teams page, the team page, the search in the top bar and the homepage's; nothing else is imported here,
+// A team's icon: its own FIRST avatar, one small file per team (icons/, made by dashboard/team_avatars.py), else a robot drawn from its
+// number. For the Teams page, the team page, Compare, the search in the top bar and the homepage's; only datahome.js is imported here,
 // so the homepage stays light. The styles (.ico) are in style.css and, for the homepage, landing.css.
+import { dataUrl, fetchJson } from "./datahome.js";
+
+// Where the icons and their list are: this one line. The pages' security policy (img-src in dashboard/server.py) has to allow it;
+// where it does not, every icon fails to load and is drawn instead.
+export const ICON_BASE = dataUrl("icons/");
+
 let icons = null;
 export function loadIcons() {
-  if (!icons) icons = fetch("/img/teams/avatars.json").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((d) => ({ cols: d.cols, rows: Math.ceil(d.teams.length / d.cols), at: new Map(d.teams.map((t, i) => [String(t), i])), light: new Set((d.light || []).map(String)) })).catch(() => null);
+  if (!icons) {
+    icons = fetchJson(`${ICON_BASE}index.json`).then((d) => ({ at: new Map(Object.entries(d.icons)), light: new Set((d.light || []).map(String)) })).catch(() => null);
+    globalThis.document?.addEventListener?.("error", (e) => drawInstead(e.target), true); // an image's error does not bubble
+  }
   return icons;
 }
-// I: what loadIcons gave (null: they did not load, so all are drawn), or undefined while it is on its way: a plain square
-export function iconHtml(I, team) {
-  if (I === undefined) return `<i class="ico wait" aria-hidden="true"></i>`;
-  const i = I && I.at.get(String(team));
-  return i === undefined || i === null ? robotIcon(team) : `<i aria-hidden="true" class="ico${I.light && I.light.has(String(team)) ? " lt" : ""}" style="--x:${i % I.cols};--y:${Math.floor(i / I.cols)};--n:${I.cols}"></i>`;
+// an icon that did not load becomes the drawn robot, and is not asked for again on this visit
+export function drawInstead(el) {
+  const team = el?.dataset?.icon;
+  if (!team) return;
+  icons?.then((I) => I?.at.delete(team));
+  el.outerHTML = robotIcon(team);
+}
+// I: what loadIcons gave (null: they did not load, so all are drawn), or undefined while it is on its way: a plain square.
+// lazy: for the long lists, whose icons are fetched as they come near the screen
+export function iconHtml(I, team, lazy = false) {
+  if (I === undefined) return `<i class="ico" aria-hidden="true"></i>`;
+  const version = I && I.at.get(String(team));
+  return !version ? robotIcon(team) : `<img class="ico${I.light.has(String(team)) ? " lt" : ""}" src="${ICON_BASE}${team}.png?v=${version}" data-icon="${team}" width="40" height="40" alt=""${lazy ? ' loading="lazy"' : ""}>`;
 }
 // a team without an avatar gets a pixel robot drawn from its number: always the same one, in the size and manner of the real ones
 const GROUND = ["#2f6f6a", "#5a4a86", "#3f7044", "#8a5230", "#7d3f63", "#3d5f87", "#6b6a35", "#5b616d"];

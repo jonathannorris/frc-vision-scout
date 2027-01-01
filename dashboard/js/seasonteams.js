@@ -115,7 +115,7 @@ export class SeasonTeamsView extends TeamListView {
   paintRegistered() {
     for (const b of $("tlFresh").children) { const on = !!b.dataset.v === !!this.fresh; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
     const hits = this.q ? new Set(this.hits()) : null, all = this.list.filter((t) => (!hits || hits.has(t.team)) && (!this.fresh || t.rookie === this.year)), rows = all.slice(0, this.most);
-    $("tlNew").innerHTML = rows.map((t) => `<li><a ${this.link(t.team)}>${iconHtml(this.icons, t.team)}<span class="t"><b>${t.team}</b>${esc(t.name)}</span><span class="p">${esc(t.place)}</span><span class="r">${t.rookie ?? "–"}</span></a></li>`).join("") || `<li><p class="dim">No team here matches.</p></li>`;
+    $("tlNew").innerHTML = rows.map((t) => `<li><a ${this.link(t.team)}>${iconHtml(this.icons, t.team, true)}<span class="t"><b>${t.team}</b>${esc(t.name)}</span><span class="p">${esc(t.place)}</span><span class="r">${t.rookie ?? "–"}</span></a></li>`).join("") || `<li><p class="dim">No team here matches.</p></li>`;
     $("tlNewMore").innerHTML = all.length > rows.length ? `<button type="button" class="ec-more">Show ${int(Math.min(PAGE, all.length - rows.length))} more</button> <button type="button" class="ec-more" data-all="1">Show all ${int(all.length)}</button>` : "";
   }
 }

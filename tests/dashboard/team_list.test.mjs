@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { places, ranking, stack } from "../../dashboard/js/teamlist.js";
 import { standing, averageAt } from "../../dashboard/js/teampage.js";
-import { iconHtml } from "../../dashboard/js/teamicons.js";
+import { ICON_BASE, iconHtml, loadIcons, robotIcon } from "../../dashboard/js/teamicons.js";
 
 const T = (n, fuel, events = {}) => ({ season: { n, fuel, auto: 1, def_s: 4, def_n: n }, events });
 const season = { min_matches: 3,
@@ -55,11 +55,23 @@ test("the hill: every dot inside the picture, in order of the number, none on to
   assert.equal(S.lo, 0);
 });
 test("a team without an icon gets a drawn robot, the same every time, also when the icons did not load", () => {
-  const I = { cols: 2, at: new Map([["610", 3]]) };
-  assert.match(iconHtml(I, 610), /--x:1;--y:1;--n:2/);
+  const I = { at: new Map([["610", "3fa9c1d2"]]), light: new Set(["610"]) };
+  assert.equal(iconHtml(I, 610), `<img class="ico lt" src="${ICON_BASE}610.png?v=3fa9c1d2" data-icon="610" width="40" height="40" alt="">`);
+  assert.match(iconHtml(I, "610", true), / loading="lazy">$/);
   assert.match(iconHtml(I, 1), /ico gen/); assert.match(iconHtml(null, 610), /ico gen/);
-  assert.match(iconHtml(undefined, 610), /ico wait/); assert.doesNotMatch(iconHtml(undefined, 610), /gen/); // still loading: no wrong picture
+  assert.match(iconHtml(undefined, 610), /class="ico"/); assert.doesNotMatch(iconHtml(undefined, 610), /gen|img/); // still loading: no wrong picture
   assert.equal(iconHtml(I, 1), iconHtml(null, 1));
   const many = new Set(Array.from({ length: 200 }, (_, i) => iconHtml(null, i + 1)));
   assert.ok(many.size > 180, `${many.size} different robots of 200`);
+});
+test("the list of icons is read once; one that does not load, or may not, becomes the drawn robot for the rest of the visit", async () => {
+  let asked = 0, failed;
+  globalThis.document = { addEventListener(what, run, capture) { assert.deepEqual([what, capture], ["error", true]); failed = run; } };
+  globalThis.fetch = async () => { asked++; return { ok: true, json: async () => ({ icons: { 610: "3fa9c1d2", 254: "aa" }, light: [254] }) }; };
+  const I = await loadIcons(); await loadIcons();
+  assert.equal(asked, 1); assert.match(iconHtml(I, 254), /ico lt/); assert.match(iconHtml(I, 610), /<img/);
+  const el = { dataset: { icon: "610" } };
+  failed({ target: el }); failed({ target: { dataset: {} } }); failed({ target: globalThis }); await 0;
+  assert.equal(el.outerHTML, robotIcon("610")); assert.equal(iconHtml(I, 610), robotIcon("610")); assert.match(iconHtml(I, 254), /<img/);
+  delete globalThis.document; delete globalThis.fetch;
 });

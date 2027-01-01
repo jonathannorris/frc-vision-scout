@@ -102,7 +102,7 @@ The official name and dates appear below.
 | `/events`, `/events/<year>` | The newest tracked season or the year chosen beside the title. Grouped by week first, or by district; the choice holds for every year. Tracked events keep their match charts. An expandable section lists the rest with dates and places. Years with no tracking show the whole schedule, with upcoming weeks first. | `lists/seasons.json`, one calendar, and for a tracked year the start list, `lists/scores.json` and available season figures |
 | `/event/<event>[/<tab>]` | Tracked events have **Scouting**, **Matches** and **Rankings**. The old `teams` and `numbers` addresses open Rankings and Scouting. Other official events show dates, place, district, week, tracking status and a link to The Blue Alliance. | The tracked event’s lists and season files, or its calendar and any queue entry |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
-| `/teams` | Teams of the newest tracked season: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `lists/teams.json`, `season.json`, `img/teams/` and event lists for a chosen district |
+| `/teams` | Teams of the newest tracked season: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `lists/teams.json`, `season.json`, `icons/` and event lists for a chosen district |
 | `/teams/<year>` | The same page for the year chosen beside the title. 2024 and 2025 show EPA, records and places from official results, 2027 the teams registered so far; those teams open The Blue Alliance. `/teams/<number>` still opens that team, except for the four years. The top bar keeps a chosen year between Events and Teams | `lists/seasons.json` and `lists/teams-<year>.json` |
 | an event, team or match that is not here, or an unknown address | `js/missing.js`: a small animated picture of the field (the tracking box looks everywhere, the robot is always just behind it; still with reduced motion), a search button and all events. For an address outside the list of pages the host must send `app.html` (with status 404); `server.py` answers those with a plain 404 | nothing more |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `lists/teams.json`, `season.json`, the team’s event lists and official results, district lists for Scouting and match metadata for maps and Autos |
@@ -424,8 +424,10 @@ yellow with its place), and the top teams with bars. The wall lists every team b
 fold is opened: 50 rows and a button for more, in a box of its own that keeps the column names and the team in view, with the Data page's file of team averages above it.
 The Teams and team pages rank regional averages rounded as in `season.json` (one decimal, two for median speed). Ties share a place.
 On phones the regions are a dropdown. Enter in the search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
-`team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
-events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
+`team_avatars.py` makes one small PNG per team, `data/dashboard/icons/<team>.png`, and the list `icons/index.json` with each one's version.
+They are not in the repository: `hosting/sync.py` puts them in the public bucket, and the pages fetch `icons/<team>.png?v=<version>` from there, in the long
+lists only as they come near the screen (`ICON_BASE` in `js/teamicons.js` is the one place that says where). On 1 Jan 2027 3,047 teams had one, among them 2,802 of the 3,636 with tracked
+matches in 2026. The others, and any icon that does not load, get a pixel robot drawn from their number (`robotIcon`). A download made with `get_data.py` has no icons, so it shows robots.
 
 **Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
 season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV
@@ -982,7 +984,7 @@ dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams pa
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
 dashboard/sim_matches.py              makes the simulated matches' ZIPs, stills and list (img/landing/sim.json, sim_past.json)
-dashboard/team_avatars.py             makes img/teams/ (the team icons)
+dashboard/team_avatars.py             makes data/dashboard/icons/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches

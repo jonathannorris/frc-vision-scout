@@ -28,6 +28,7 @@ cached copies of the data files.
 | The private bucket (binding `DATA`) | R2, no `r2.dev` address, no custom domain. **Never make it public** | Robot photos, `statbotics/`, the records of what was uploaded (`_sync/`), old indexes (`_history/`), and things that are not the site's. The match data that was there before 30 Dec 2026 is still there; the Worker falls back to it for a file the public bucket does not have. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | The private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
 | The Data page's ZIPs (`downloads/<event>.zip`) | The public bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 51 files, 2.1 GB (28 Dec 2026). |
+| Team icons (`icons/<team>.png`) and their list (`icons/index.json`) | The public bucket | The teams' own 40 x 40 avatars, one plain PNG each, 3,047 files, 6 MB (1 Jan 2027). Made by `dashboard/team_avatars.py`, read by the pages straight from `data.frcscout.app`; the Worker does not serve them. |
 | Match video, and the site's own video on the homepage | YouTube's embedded player | Not part of the site's files. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
@@ -67,6 +68,19 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
   A Cache Rule's own lifetime is 2 hours at least on the free plan.
 - A Configuration Rule, `data_scripts`, turns the zone's Browser Integrity Check off for this host only (owner's choice, 29 Dec 2026), so
   scripts with a default `User-Agent` such as `Python-urllib/...` can read it. The site itself keeps the check.
+
+### The team icons
+
+```sh
+PYTHONPATH=src .venv/bin/python dashboard/team_avatars.py                     # from data/team_icons_raw.json, offline
+PYTHONPATH=src .venv/bin/python dashboard/team_avatars.py --fetch 2027onwat   # first ask The Blue Alliance for an event's avatars
+```
+
+It writes `data/dashboard/icons/`, only what is new or changed. `sync.py` then checks that the folder holds exactly the icons of its list and that each is a
+plain PNG of 40 x 40 pixels without text, colour profile or anything else, and uploads the new ones, 250 in a batch of at least 75 seconds, before the list.
+All 3,047 take 13 batches, about 16 minutes, once; a run that stops goes on where it was. The pages ask for `icons/<team>.png?v=<start of its SHA-1>`, so an icon is
+kept for a year and a new one has a new address. Icons have no packed copy; the list has one. `sync.py` stops when the site has icons and the folder is gone.
+A `sync.py` from before 1 Jan 2027 refuses the folder: merge the code first, then make the icons.
 
 ### The site's own extras: lists/ and br/
 
@@ -158,8 +172,8 @@ wrangler deploy
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
 (`app.html`, `style.css`), `robots.txt` and `sitemap.xml`, every script under `js/`, the 3D replay as `js/replay3d/` (from the git submodule `replay3d/`; `hosting/clean_copy.sh` makes a copy of a commit with it, which `git archive` does not) and the landing
-page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) and the Teams page's icons
-(`img/teams/avatars.png` and `avatars.json`, only those two and only together) into `public/`, and writes `public/_redirects`
+page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only)
+into `public/`, and writes `public/_redirects`
 (the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`,
 so local and hosted match; to change the policy, change it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_bake.py`,
 `landing_clip.py`), no README. The homepage's short broadcast clip, `img/landing/clip.mp4`, is the only video published.
@@ -310,6 +324,7 @@ settings, default `frc-pc`, and `FVS_PC_WAKE` a script that wakes it):
 
 ```sh
 .venv/bin/python hosting/add_event.py 2026onwel 2026oncmp   # copy from the PC, event files, index
+PYTHONPATH=src .venv/bin/python dashboard/team_avatars.py --fetch 2026onwel 2026oncmp   # optional: new or changed team icons
 python3 dashboard/event_zips.py                             # the events' ZIPs for the Data page
 python3 hosting/sync.py --dry-run                           # privacy check, list
 python3 hosting/sync.py --verify                            # upload, then compare every file through the site

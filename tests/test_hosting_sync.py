@@ -1,8 +1,10 @@
 """hosting/sync.py: the Data page's ZIPs (what may be in one, the order they go up in) and files read one at a time."""
+import hashlib
 import importlib.util
 import io
 import json
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -601,6 +603,84 @@ def test_a_purge_clears_every_websites_copy_and_never_prints_the_token(tmp_path,
     monkeypatch.setattr(sync.urllib.request, "urlopen", refused)
     assert not sync.purge(["index.json"])
     assert "SECRETTOKEN" not in capsys.readouterr().out
+
+
+# ---- the team icons
+def chunk(kind, body=b""):
+    return len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
+
+
+def png(size=40, extra=b"", rows=None, colour=6):
+    head = size.to_bytes(4, "big") * 2 + bytes([8, colour, 0, 0, 0])
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + extra + chunk(b"IDAT", zlib.compress(rows or (b"\0" + b"\x10\x20\x30\xff" * size) * size)) + chunk(b"IEND")
+
+
+def test_an_icon_is_a_small_plain_png_and_nothing_else():
+    good, rows = png(), (b"\0" + b"\x10\x20\x30\xff" * 40) * 40
+    assert sync.png_problem(good, [SECRET]) is None
+    text = chunk(b"tEXt", b"Author\0somebody")
+    for bad, why in ((b"GIF89a", "not a PNG"), (png(extra=text), "not picture data"), (png(extra=chunk(b"iCCP", b"x")), "not picture data"), (good + b"x", "after the end"),
+                     (good[:-4] + b"abcd", "well-formed"), (good[:-12], "well-formed"), (png(64), "40 x 40"), (png(rows=rows + b"hidden"), "more or less data"), (png(rows=rows[:-1]), "more or less data"),
+                     (good[:-12] + text + good[-12:], "not picture data"), (good.replace(zlib.compress(rows), b"nonsense"), "well-formed"), (good + b"\0" * 9000, "larger than")):
+        assert why in (sync.png_problem(bad, [SECRET]) or ""), why
+    assert "key" in sync.png_problem(good + SECRET.encode(), [SECRET])
+
+
+def add_icons(data, teams, **more):
+    (data / "icons").mkdir(exist_ok=True)
+    for t in teams:
+        (data / "icons" / f"{t}.png").write_bytes(png())
+    list_ = {"icons": {t: hashlib.sha1(png()).hexdigest()[:8] for t in teams} | more, "light": []}
+    (data / "icons" / "index.json").write_text(json.dumps(list_))
+
+
+def test_icons_go_up_before_their_list_without_packed_copies_and_only_when_new(site, monkeypatch):
+    data, bucket, order = site
+    monkeypatch.setattr(sync, "BATCH", 2)
+    sizes = []
+    put = sync.r2_put_many
+    monkeypatch.setattr(sync, "r2_put_many", lambda b, ks, read: (sizes.append([b, *ks]), put(b, ks, read)))
+    add_icons(data, ["1", "254", "610"])
+    assert sync.main([]) == 0
+    batches = [s for s in sizes if s[1].endswith(".png")]
+    assert batches == [[sync.public_bucket(), "icons/1.png", "icons/254.png"], [sync.public_bucket(), "icons/610.png"]]
+    assert order.index("icons/610.png") < order.index("icons/index.json") < order.index("index.json")
+    assert "br/icons/index.json" in bucket and not any(k.startswith("br/") and k.endswith(".png") for k in bucket)
+    assert sync.content_type("icons/610.png") == "image/png"
+    order.clear()
+    add_icons(data, ["1", "254", "610", "1114"])
+    assert sync.main(["--changed-only"]) == 0
+    assert [k for k in order if "icons" in k] == ["icons/1114.png", "br/icons/index.json", "icons/index.json"]
+
+
+def test_icons_that_are_not_those_of_the_list_stop_it(site):
+    data, bucket, order = site
+    add_icons(data, ["610"], **{"254": "00000000"})
+    with pytest.raises(SystemExit, match="does not name the icons"):
+        sync.main([])
+    add_icons(data, ["610"], **{"610": "00000000"})
+    with pytest.raises(SystemExit, match="icons/610.png is not the icon"):
+        sync.main([])
+    add_icons(data, ["610"])
+    (data / "icons" / "610.png").write_bytes(png(extra=chunk(b"tEXt", b"a\0b")))
+    (data / "icons" / "index.json").write_text(json.dumps({"icons": {"610": hashlib.sha1((data / "icons" / "610.png").read_bytes()).hexdigest()[:8]}, "light": []}))
+    assert sync.main([]) == 2 and order == []
+    add_icons(data, ["610"])
+    assert sync.main([]) == 0
+    for p in (data / "icons").iterdir():
+        p.unlink()
+    with pytest.raises(SystemExit, match="run dashboard/team_avatars.py"):
+        sync.main([])
+
+
+def test_the_first_upload_of_all_icons_is_cleared_as_one(tmp_path, monkeypatch):
+    (tmp_path / "token").write_text("T")
+    monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "token")
+    sent = []
+    monkeypatch.setattr(sync.urllib.request, "urlopen", lambda req, timeout: sent.append(json.loads(req.data)) or io.BytesIO(b'{"success": true}'))
+    assert sync.purge([f"icons/{n}.png" for n in range(1, 3000)] + ["icons/index.json"])
+    assert sync.purge(["icons/610.png"])
+    assert sent == [{"prefixes": ["data.frcscout.app/icons", "data.frcscout.app/icons/index.json"]}, {"prefixes": ["data.frcscout.app/icons/610.png"]}]
 
 
 # ---- the site's own extras: lists/ and br/

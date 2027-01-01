@@ -1,23 +1,21 @@
-"""The team icons of the site: every team's FIRST avatar in one picture, img/teams/avatars.png, and avatars.json ({"size", "cols",
-"teams": [numbers in the order of the picture], "light": [those too dark for a dark ground]}).
+"""The team icons of the site: every team's own FIRST avatar as a small PNG, data/dashboard/icons/<team>.png, and icons/index.json:
+{"icons": {team: start of the file's SHA-1}, "light": [teams whose drawing is too dark for a dark ground]}.
 
-Run by hand when events are added:
+    PYTHONPATH=src .venv/bin/python dashboard/team_avatars.py                       # make the icons from the saved answers, offline (needs Pillow)
+    PYTHONPATH=src .venv/bin/python dashboard/team_avatars.py --fetch 2027onwat     # first ask The Blue Alliance for these events' avatars
 
-    PYTHONPATH=src uv run python dashboard/team_avatars.py [--tba-key PATH]     (needs Pillow)
-
-The avatars are the teams' own 40 x 40 pictures. They come from The Blue Alliance's API with the project's read key, one request
-per event (/event/<event>/team_media), then /team/<team>/media/<last year> for teams that sent none this season, as far as the
-client's own limit of requests goes; answers are cached as all of the project's TBA data. Teams still without one get a drawn robot on the page (js/teamlist.js).
+The saved answers are one file, {year: {team: base64 picture}}, by default data/team_icons_raw.json; --fetch adds to it with the project's read
+key, one request per event (/event/<event>/team_media). A team gets its newest picture that is not one flat colour. hosting/sync.py
+uploads the icons to the public bucket, new and changed ones only. A team without one gets a drawn robot on the page (js/teamicons.js).
 The pictures under thebluealliance.com/avatar/ are not for scripts: they refuse most requests, which looks like "no avatar"."""
-import argparse, base64, io, json, math  # noqa: E401
+import argparse, base64, hashlib, io, json  # noqa: E401
 from pathlib import Path
 
 from PIL import Image
 
-from frc_vision_scout import tba
-
-APP = Path(__file__).resolve().parent
+DATA = Path(__file__).resolve().parent.parent / "data"
 SIZE = 40
+PLACEHOLDERS = range(9970, 10000)
 
 
 def pixels(im: Image.Image) -> list[tuple[int, ...]]:
@@ -31,52 +29,99 @@ def dark(im: Image.Image) -> bool:
     return bool(seen) and len(seen) < 0.8 * len(px) and sum(y < 70 for y in seen) > 0.75 * len(seen)
 
 
-def avatars(media: list | None) -> dict[str, Image.Image]:
-    """{team: picture} of the avatars in a list of TBA media; a picture of one flat colour (a few teams sent that) is left out."""
+def picture(code: str) -> Image.Image | None:
+    """The avatar, or None for a picture of one flat colour (a few teams sent that)."""
+    im = Image.open(io.BytesIO(base64.b64decode(code))).convert("RGBA")
+    if im.size != (SIZE, SIZE):
+        im = im.resize((SIZE, SIZE))
+    im = Image.frombytes("RGBA", im.size, im.tobytes())         # the pixels alone: Pillow would save a colour profile again
+    return im if len(set(pixels(im))) >= 3 else None
+
+
+def newest(raw: dict) -> dict[str, tuple[str, Image.Image]]:
+    """{team: (year, picture)}, in the order of the numbers"""
     out = {}
-    for m in media or []:
-        code = (m.get("details") or {}).get("base64Image")
-        if m.get("type") != "avatar" or not code:
-            continue
-        im = Image.open(io.BytesIO(base64.b64decode(code))).convert("RGBA")
-        if len(set(pixels(im))) >= 3:
-            out.update({k.removeprefix("frc"): im for k in m.get("team_keys") or []})
-    return out
+    for year in sorted(raw, reverse=True):
+        for team, code in raw[year].items():
+            if team.isdigit() and team not in out and int(team) not in PLACEHOLDERS and (im := picture(code)):
+                out[team] = (year, im)
+    return dict(sorted(out.items(), key=lambda x: int(x[0])))
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--index", type=Path, default=APP.parent / "data/dashboard/index.json")
-    ap.add_argument("--tba-key", type=Path, default=tba.KEY_FILE)
-    ap.add_argument("--cache", type=Path, default=tba.CACHE_DIR)
-    a = ap.parse_args()
-    client = tba.Client(key_file=a.tba_key, cache_dir=a.cache)
-    index = json.loads(a.index.read_text())
-    teams, have = sorted((t for t in index["teams"] if t.isdigit()), key=int), {}
-    events = sorted({m["event_key"] for m in index["matches"] if m.get("event_key")})
+def png(im: Image.Image) -> bytes:
+    """The smallest plain PNG with exactly these pixels: a palette where the colours fit in one, else full colour."""
+    px = pixels(im)
+    forms = [im if any(p[3] < 255 for p in px) else im.convert("RGB")]
+    colours = sorted(set(px), key=lambda c: (c[3], c))          # the see-through ones first, so their list stays short
+    if len(colours) <= 256:
+        at = {c: i for i, c in enumerate(colours)}
+        p = Image.frombytes("P", im.size, bytes(at[c] for c in px))
+        p.putpalette([v for c in colours for v in c[:3]])
+        if colours[0][3] < 255:
+            p.info["transparency"] = bytes(c[3] for c in colours if c[3] < 255)
+        forms.append(p)
+    made = []
+    for form in forms:
+        out = io.BytesIO()
+        form.save(out, "PNG", optimize=True)
+        made.append(out.getvalue())
+    body = min(made, key=len)
+    if Image.open(io.BytesIO(body)).convert("RGBA").tobytes() != im.tobytes():
+        raise ValueError("the packed icon does not have the same pixels")
+    return body
+
+
+def make(raw: dict, out: Path) -> dict[str, str]:
+    """Write the icons that are new or changed, and the list; take away those of teams that no longer have one. {team: year of its picture}"""
+    out.mkdir(parents=True, exist_ok=True)
+    icons, light, years = {}, [], {}
+    for team, (year, im) in newest(raw).items():
+        body, file = png(im), out / f"{team}.png"
+        if not file.is_file() or file.read_bytes() != body:
+            file.write_bytes(body)
+        icons[team], years[team] = hashlib.sha1(body).hexdigest()[:8], year
+        if dark(im):
+            light.append(int(team))
+    if not icons:
+        raise SystemExit("no icons in the saved answers: nothing changed")
+    for file in out.glob("*.png"):
+        if file.stem not in icons:
+            file.unlink()
+    (out / "index.json").write_text(json.dumps({"icons": icons, "light": light}, separators=(",", ":")))
+    return years
+
+
+def fetch(events: list[str], raw: dict, key_file: Path | None, cache: Path | None) -> None:
+    from frc_vision_scout import tba
+
+    client = tba.Client(key_file=key_file or tba.KEY_FILE, cache_dir=cache or tba.CACHE_DIR)
     for ek in events:
-        have.update(avatars(client.get(f"/event/{ek}/team_media")))
-    now, last = sum(t in have for t in teams), int(events[0][:4]) - 1
-    for t in [t for t in teams if t not in have]:
-        if client.requests >= tba.MAX_REQUESTS:
-            break
-        have.update(avatars(client.get(f"/team/frc{t}/media/{last}")))
+        for m in client.get(f"/event/{ek}/team_media") or []:
+            code = (m.get("details") or {}).get("base64Image")
+            if m.get("type") == "avatar" and code:
+                raw.setdefault(ek[:4], {}).update({k.removeprefix("frc"): code for k in m.get("team_keys") or []})
     failed = [e["path"] for e in client.log if e["error"]]
     if failed:
         raise SystemExit(f"nothing written: {len(failed)} requests failed, first {failed[0]}: {client.log[-1]['error']}")
-    got = [t for t in teams if t in have]
-    cols, light = math.ceil(math.sqrt(len(got))), []
-    sheet = Image.new("RGBA", (cols * SIZE, math.ceil(len(got) / cols) * SIZE))
-    for i, t in enumerate(got):
-        im = have[t]
-        if dark(im):
-            light.append(int(t))
-        sheet.paste(im if im.size == (SIZE, SIZE) else im.resize((SIZE, SIZE)), (i % cols * SIZE, i // cols * SIZE))
-    out = APP / "img/teams"
-    out.mkdir(parents=True, exist_ok=True)
-    sheet.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(out / "avatars.png", optimize=True)
-    (out / "avatars.json").write_text(json.dumps({"size": SIZE, "cols": cols, "teams": [int(t) for t in got], "light": light}, separators=(",", ":")))
-    print(f"{len(got)} of {len(teams)} teams have an avatar ({now} of this season); {(out / 'avatars.png').stat().st_size // 1024} kB; {client.requests} requests")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--raw", type=Path, default=DATA / "team_icons_raw.json")
+    ap.add_argument("--out", type=Path, default=DATA / "dashboard/icons")
+    ap.add_argument("--fetch", nargs="+", default=[], metavar="EVENT")
+    ap.add_argument("--tba-key", type=Path)
+    ap.add_argument("--cache", type=Path)
+    a = ap.parse_args()
+    raw = json.loads(a.raw.read_bytes()) if a.raw.is_file() or not a.fetch else {}
+    if a.fetch:
+        fetch(a.fetch, raw, a.tba_key, a.cache)
+        tmp = a.raw.with_name(f".{a.raw.name}.tmp")
+        tmp.write_text(json.dumps(raw))
+        tmp.replace(a.raw)
+    years = list(make(raw, a.out).values())
+    size = sum(f.stat().st_size for f in a.out.glob("*.png"))
+    print(f"{len(years)} icons, {size / 1e6:.1f} MB, by the year of the picture: " + ", ".join(f"{y} {years.count(y)}" for y in sorted(set(years), reverse=True)))
 
 
 if __name__ == "__main__":

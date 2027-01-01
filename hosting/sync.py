@@ -14,12 +14,12 @@ library/, statbotics/, the records of what was uploaded and the old indexes go t
     python3 hosting/sync.py --verify        # afterwards, fetch every file through the site and compare
 
 What it does, in order:
-  1. Lists data/dashboard/**/*.json, the robot photos data/dashboard/library/<event>/<team>/*.jpg and the Data page's
+  1. Lists data/dashboard/**/*.json, the team icons data/dashboard/icons/<team>.png, the robot photos data/dashboard/library/<event>/<team>/*.jpg and the Data page's
      ZIPs data/dashboard/downloads/<event>.zip (nothing else is ever uploaded) and checks that index.json, every match's meta.json and frames.json, every event file and
      every photo the library lists are present and parse.
   2. Privacy check on every file to be uploaded. Any hit stops the run before anything is uploaded:
      The Blue Alliance key (.tba_key), an email address, a private IP address, a MAC address, a home or local path.
-     A photo must be a plain JPEG with no metadata in it (no EXIF, comment or other text block).
+     A photo must be a plain JPEG with no metadata in it (no EXIF, comment or other text block), an icon a plain 40 x 40 PNG.
      A ZIP (made by dashboard/event_zips.py) must hold exactly its event's match files as they are here, field.json
      and the fixed README, and not one byte more; every event must have one and downloads/index.json must name it.
   3. Compares with the bucket's manifest (_sync/manifest.json, written by this script) and uploads what is new or
@@ -31,7 +31,7 @@ What it does, in order:
 
 Files are read one at a time (4.7 GB in all), never all together.
 
-Uploads go through `wrangler r2 object put` (photos: `wrangler r2 bulk put`) with the login wrangler already has
+Uploads go through `wrangler r2 object put` (photos, icons, match and event files: `wrangler r2 bulk put`) with the login wrangler already has
 (`wrangler login`); this script holds no token. Standard library only (Python >= 3.9). Names starting with "_" are never served by the Worker.
 """
 from __future__ import annotations
@@ -93,11 +93,15 @@ HEADS = ("index.json", START, "lists/seasons.json")  # what the pages start from
 EVENT_FILE_RE = re.compile(r"^(?:tba|lists)/\d{4}[a-z0-9]{2,12}\.json$")  # go up in batches with the match files
 LOCAL_RE = re.compile(r"^epa/(?:\d{4}[a-z0-9]{2,12}|season_\d{4})\.json$")  # our own EPA ratings: read on this Mac when season.json is built, never published
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
+ICONS = "icons/"                        # the teams' icons and the list of them (dashboard/team_avatars.py): read from the public bucket's address, not through the Worker
+ICON_LIST = ICONS + "index.json"
+ICON_RE = re.compile(r"^icons/[1-9]\d{0,4}\.png$")
+ICON_SIZE, ICON_BYTES = 40, 8000        # pixels each way, and more bytes than any of them needs
 DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
 ZIP_LIST = DOWNLOADS + "index.json"
 ZIP_RE = re.compile(r"^downloads/\d{4}[a-z0-9]{2,12}\.zip$")  # as in src/worker.js
 FREE_GB, WARN_GB = 10, 8                # what R2 stores for free, and when to say that it is getting full
-BATCH = 250              # photos, or match files, per `wrangler r2 bulk put`
+BATCH = 250              # photos, icons, or match files, per `wrangler r2 bulk put`
 RETRY_WAITS = (10, 30, 60, 120, 240)  # seconds between the six tries of one file when Cloudflare itself fails
 OUTAGE_LIMIT = 3600     # seconds spent on failed tries in one run; after that it stops
 BATCH_SECONDS = 75  # at least this long per full batch: about 200 uploads a minute, under Cloudflare's API limit
@@ -227,6 +231,45 @@ def jpeg_problem(data: bytes, secrets: list[str]) -> str | None:
     return "not a well-formed JPEG file"
 
 
+def png_problem(data: bytes, secrets: list[str]) -> str | None:
+    """why this icon must not be published, or None: it has to be a small plain PNG with nothing but picture data"""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return "not a PNG file"
+    if len(data) > ICON_BYTES:
+        return f"larger than {ICON_BYTES} bytes"
+    if any(s.encode() in data for s in secrets):
+        return "contains The Blue Alliance key"
+    i, kinds, parts = 8, [], {}
+    while i + 12 <= len(data) and kinds[-1:] != [b"IEND"]:
+        size, kind = int.from_bytes(data[i:i + 4], "big"), data[i + 4:i + 8]
+        body = data[i + 8:i + 8 + size]
+        if kind not in (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"):
+            return f"has a block that is not picture data ({kind!r}: text, colour profile or similar)"
+        if int.from_bytes(data[i + 8 + size:i + 12 + size], "big") != zlib.crc32(kind + body):
+            return "not a well-formed PNG file"
+        kinds.append(kind)
+        parts[kind] = parts.get(kind, b"") + body
+        i += 12 + size
+    once = [k for k in kinds if k != b"IDAT"]
+    if kinds[:1] != [b"IHDR"] or kinds[-1:] != [b"IEND"] or b"IDAT" not in parts or len(once) != len(set(once)) or parts[b"IEND"] or len(parts[b"IHDR"]) != 13:
+        return "not a well-formed PNG file"
+    if i != len(data):
+        return "has data after the end of the picture"
+    head = parts[b"IHDR"]
+    wide, high, bits, colour = int.from_bytes(head[:4], "big"), int.from_bytes(head[4:8], "big"), head[8], head[9]
+    if (wide, high) != (ICON_SIZE, ICON_SIZE) or head[10:] != b"\0\0\0" or colour not in (2, 3, 6):
+        return f"not a plain {ICON_SIZE} x {ICON_SIZE} picture"
+    d = zlib.decompressobj()
+    rows = high * (1 + (wide * bits * {2: 3, 3: 1, 6: 4}[colour] + 7) // 8)
+    try:
+        pixels = d.decompress(parts[b"IDAT"], rows + 1)
+    except zlib.error:
+        return "not a well-formed PNG file"
+    if len(pixels) != rows or not d.eof or d.unused_data:
+        return "has more or less data than its pixels"
+    return None
+
+
 # ---------------------------------------------------------------------------------------------- what to upload
 def unchecked(meta: dict) -> bool:
     """a match where some team was named by software alone, or an alliance is flagged for a check"""
@@ -319,10 +362,20 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
             continue
         if LOCAL_RE.match(rel) or rel == QUEUE_KEY:  # a copy of the queue here is for the local server, and may be old
             continue
-        if not KEY_RE.match(rel):
+        if not KEY_RE.match(rel) and rel != ICON_LIST:
             sys.exit(f"error: {rel}: not a file the hosted site serves (KEY_RE here and in src/worker.js)")
         files[rel] = p
-    # the robot photos: the only files that are not JSON, and only where the Worker serves them
+    # the team icons: exactly those the list names, each at the version it names
+    if ICON_LIST in files:
+        versions = json.loads(files[ICON_LIST])["icons"]
+        found = {p.relative_to(DATA_DIR).as_posix(): p for p in sorted((DATA_DIR / "icons").glob("*.png"))}
+        if set(found) != {f"{ICONS}{t}.png" for t in versions}:
+            sys.exit(f"error: {ICON_LIST} does not name the icons beside it; run dashboard/team_avatars.py again")
+        for rel, p in found.items():
+            if p.is_symlink() or not ICON_RE.match(rel) or not hashlib.sha1(p.read_bytes()).hexdigest().startswith(versions[p.stem]):
+                sys.exit(f"error: {rel} is not the icon {ICON_LIST} names; run dashboard/team_avatars.py again")
+            files[rel] = p
+    # the robot photos, only where the Worker serves them
     for p in sorted((DATA_DIR / "library").rglob("*.jpg")) if (DATA_DIR / "library").is_dir() else []:
         rel = p.relative_to(DATA_DIR).as_posix()
         if p.is_symlink() or not p.is_file() or any(part.startswith((".", "_")) for part in rel.split("/")):
@@ -543,7 +596,8 @@ def purge(keys: list[str]) -> bool:
         return True
     token = PURGE_TOKEN_FILE.read_text(encoding="utf-8").strip()
     host = PUBLIC_ORIGIN.split("//")[1]
-    prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(plain(k)) else k}" for k in keys})
+    many = sum(bool(ICON_RE.match(k)) for k in keys) > PURGE_PREFIXES    # the first upload of all icons: one prefix
+    prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(plain(k)) or (many and ICON_RE.match(k)) else k}" for k in keys})
     bodies = [{"prefixes": prefixes[n:n + PURGE_PREFIXES]} for n in range(0, len(prefixes), PURGE_PREFIXES)]
     if len(bodies) > PURGE_REQUESTS:
         bodies = [{"hosts": [host]}]
@@ -636,7 +690,7 @@ def r2_get(bucket: str, key: str) -> bytes | None:
 
 
 def content_type(key: str) -> str:
-    return "image/jpeg" if key.endswith(".jpg") else "application/zip" if key.endswith(".zip") else "application/json"
+    return "image/jpeg" if key.endswith(".jpg") else "image/png" if key.endswith(".png") else "application/zip" if key.endswith(".zip") else "application/json"
 
 
 def cache_args(bucket: str, key: str) -> list[str]:
@@ -778,6 +832,8 @@ def compare(origin: str, files: Files, keys=None) -> bool:
     version = {m["id"]: m.get("exported_at") for m in index.get("matches", [])}
     # the photo library: event files ?v=<version in library/index.json>, photos ?v=<start of the file's SHA-1>
     lib_version = {k: hashlib.sha1(files[k]).hexdigest()[:10] for k in files if k.endswith(".jpg")}
+    if ICON_LIST in files:                     # the icons: ?v=<version in icons/index.json>
+        lib_version |= {f"{ICONS}{t}.png": v for t, v in json.loads(files[ICON_LIST])["icons"].items()}
     if ZIP_LIST in files:                      # the ZIPs: ?v=<version in downloads/index.json>
         for e in json.loads(files[ZIP_LIST])["events"].values():
             lib_version[DOWNLOADS + e["file"]] = e["version"]
@@ -828,9 +884,9 @@ def compare(origin: str, files: Files, keys=None) -> bool:
 
 # ---------------------------------------------------------------------------------------------- main
 def rank(key: str) -> int:
-    """the order of the upload: photos, the files that go in batches, their packed copies, the rest, ZIPs, their list, season files, index and start list"""
+    """the order of the upload: photos and icons, the files that go in batches, their packed copies, the rest, ZIPs, their list, season files, index and start list"""
     k = plain(key)
-    if k.endswith(".jpg"):
+    if k.endswith((".jpg", ".png")):
         return 0
     if MATCH_FILE_RE.match(k) or EVENT_FILE_RE.match(k):
         return 2 if key.startswith(BR) else 1
@@ -897,8 +953,8 @@ def main(argv=None) -> int:
         if (changed is not None and key not in changed) or key.endswith(".zip") or key.startswith(BR):  # ZIPs: check_zips(); br/ unpacks to a file checked here
             continue
         data = files[key]
-        if key.endswith(".jpg"):
-            problem = jpeg_problem(data, secrets)
+        if key.endswith((".jpg", ".png")):
+            problem = jpeg_problem(data, secrets) if key.endswith(".jpg") else png_problem(data, secrets)
             if problem:
                 print(f"  FAIL {key}: {problem}")
                 bad += 1
@@ -925,6 +981,7 @@ def main(argv=None) -> int:
     print("privacy check passed" + (f" on the {len(changed)} changed files" if changed is not None else "")
           + ": no Blue Alliance key, email address, private IP, MAC address or local path"
           + ("; photos are plain JPEGs with no metadata" if any(k.endswith(".jpg") for k in files) else "")
+          + ("; icons are plain PNGs of their size" if ICON_LIST in files else "")
           + ("; ZIPs hold their event's match files and nothing else" if ZIP_LIST in files else ""))
     if a.check_only:
         return 0
@@ -947,12 +1004,15 @@ def main(argv=None) -> int:
     if ZIP_LIST in known and ZIP_LIST not in files and not held:
         sys.exit("error: the site offers a ZIP per event but data/dashboard/downloads/ has none, so they would go out of "
                  "date; run dashboard/event_zips.py first")
+    if ICON_LIST in known and ICON_LIST not in files:
+        sys.exit("error: the site has team icons but data/dashboard/icons/ has none; run dashboard/team_avatars.py first")
     if changed is not None and not set(todo) <= changed:
         sys.exit("error: the bucket's record changed while this was running; run it again")
-    photos = [k for k in todo if k.endswith(".jpg")]
-    if photos:
-        print(f"  upload {len(photos)} photos under {LIBRARY} ({sum(files.size(k) for k in photos) / 1e6:.2f} MB)")
-    for k in todo[len(photos):]:
+    photos, icons = ([k for k in todo if k.endswith(end)] for end in (".jpg", ".png"))
+    for what, folder, some in (("photos", LIBRARY, photos), ("icons", ICONS, icons)):
+        if some:
+            print(f"  upload {len(some)} {what} under {folder} ({sum(files.size(k) for k in some) / 1e6:.2f} MB)")
+    for k in todo[len(photos) + len(icons):]:
         print(f"  upload {k} ({files.size(k) / 1e6:.2f} MB)")
     for k in stale:
         print(f"  {'delete' if a.prune else 'keep (not in data/dashboard; --prune deletes)'} {k}")
@@ -985,7 +1045,7 @@ def main(argv=None) -> int:
             sys.exit("error: Cloudflare's old copies were not cleared; run this again (the files themselves are uploaded)")
         unpurged.difference_update(keys)
 
-    batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("match and event files", [k for k in todo if rank(k) == 1]), ("packed copies", [k for k in todo if rank(k) == 2])) for n in range(0, len(ks), BATCH)]
+    batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("icons", icons), ("match and event files", [k for k in todo if rank(k) == 1]), ("packed copies", [k for k in todo if rank(k) == 2])) for n in range(0, len(ks), BATCH)]
     up, compared, gate = 0, False, False
     for n, (kind, batch) in enumerate(batches, 1):
         began = time.monotonic()

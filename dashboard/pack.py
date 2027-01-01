@@ -53,7 +53,7 @@ def names(data: Path) -> list[str]:
     """the JSON files that are on the public address, but for the lists, which are not files here, and the hourly queue"""
     index = json.loads((data / "index.json").read_bytes())
     listed = [f"{m['id']}/{f}.json" for m in index["matches"] for f in ("meta", "frames")]
-    small = ["index.json", "season.json", "season_matches.json", "field.json", "replay3d/team_types.json", "downloads/index.json"]
+    small = ["index.json", "season.json", "season_matches.json", "field.json", "replay3d/team_types.json", "downloads/index.json", "icons/index.json"]
     return [n for n in [*small, *(e["file"] for e in index["events"].values() if e.get("file")), *listed] if (data / n).is_file()]
 
 
