@@ -108,7 +108,8 @@ const played = (o) => !!o && fin(o.red.score) && fin(o.blue.score);
 const score = (o) => (played(o) ? `${o.red.score}–${o.blue.score}` : "not played");
 const WINNER = { red: "Red", blue: "Blue" };
 
-// ------------------------------------------------------------------ the pages: each gives the text, or null for a page that does not exist
+// ------------------------------------------------------------------ the pages: text, UPDATING for a match between exports, or null for a page that does not exist
+const UPDATING = Symbol("updating");
 // x: { site, index (text), read(name, version) -> text or null, asset(path) -> text or null }
 const seasonFile = async (x, key) => { const p = pointer(x.index, key); const s = p && compact(await x.read(p.file, p.version) || "{}"); return s && (/"version":"([^"]*)"/.exec(s.slice(0, 200)) || [])[1] === p.version ? s : null; }; // not another build's (home.js, ofIndex)
 const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
@@ -285,9 +286,12 @@ const known = (v, d = 0) => (fin(v) ? fx(v, d) : "not known");
 async function match(x, id) {
   const ek = (MATCH.exec(id) || [])[1], at = ek && indexMatch(x.index, id);
   if (!at) return null;
+  if (!at.v.exported_at) return UPDATING;
   const m = at.v, info = indexEvents(x.index)[ek] || {}, [file, f, ev] = await Promise.all([x.read(`${id}/meta.json`, m.exported_at), seasonFile(x, "season_matches"), eventFile(x, ek, info)]);
-  if (!file) return null;
-  const meta = JSON.parse(file), figs = figuresOf(meta.exported_at === m.exported_at ? f : null, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
+  let meta;
+  try { meta = file && JSON.parse(file); } catch { return UPDATING; }
+  if (meta?.exported_at !== m.exported_at) return UPDATING;
+  const figs = figuresOf(f, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
   const extra = [["Tower", "tower_points"], ["Fouls", "foul_points"], ["Adjustment", "adjust_points"]].filter(([, k]) => T && (T.red[k] || T.blue[k]));
   const parts = T ? PARTS.filter(([, k]) => fin((T.red.hub || {})[k]) && fin((T.blue.hub || {})[k])) : [], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((o) => /_sf\d/.test(o.key));
   const counts = isReplayed(meta) ? [] : matchCounts(meta), first = firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);
@@ -384,7 +388,7 @@ export async function markdownPage(request, env, data) {
   if (!make) return missing();
   const read = async (name, version) => {
     const r = await data(new Request(`${url.origin}/data/${name}${version ? `?v=${encodeURIComponent(version)}` : ""}`));
-    if (r.status !== 200 && r.status !== 404) throw new Error(`${name}: ${r.status}`);
+    if (r.status !== 200 && r.status !== 404 && r.status !== 503) throw new Error(`${name}: ${r.status}`);
     return r.status === 200 ? r.text() : null;
   };
   // A calendar-only visit has no need for the large match index.
@@ -399,5 +403,6 @@ export async function markdownPage(request, env, data) {
   // the headers of the HTML page at the same address (build.py, _headers): policy, referrer, indexing
   const html = await asset(path, { method: "HEAD" }), same = {};
   for (const h of ["Content-Security-Policy", "Referrer-Policy", "X-Robots-Tag"]) if (html.headers.has(h)) same[h] = html.headers.get(h);
+  if (text === UPDATING) return say(503, "This match is being updated. Try again in a few minutes.\n", { ...same, "Retry-After": "120" });
   return say(200, text, { ...same, "Cache-Control": "public, max-age=60" });
 }

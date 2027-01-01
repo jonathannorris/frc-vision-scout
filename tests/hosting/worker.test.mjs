@@ -14,11 +14,11 @@ beforeEach(() => {
 });
 const ask = (path, init) => worker.fetch(new Request(SITE + path, init), env, { waitUntil() {} });
 
-test("a ZIP is sent whole, for a year with its version, and never through the cache", async () => {
+test("a ZIP is sent whole, kept briefly even with ?v=, and never through the cache", async () => {
   const r = await ask("/data/downloads/2026aa.zip?v=0123456789ab");
   assert.equal(r.status, 200);
   assert.equal(await r.text(), "PK-zip");
-  const want = { "content-type": "application/zip", "content-length": "6", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "x-robots-tag": "noindex", "x-data-source": "r2" };
+  const want = { "content-type": "application/zip", "content-length": "6", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "x-robots-tag": "noindex", "x-data-source": "r2" };
   for (const [k, v] of Object.entries(want)) assert.equal(r.headers.get(k), v, k);
   assert.equal(r.headers.get("access-control-allow-origin"), null);
   assert.deepEqual(cached, []);
@@ -41,9 +41,11 @@ test("a ZIP is served only as downloads/<event>.zip, and only to this site or a 
   assert.equal((await ask("/data/downloads/2026aa.zip", { method: "POST" })).status, 405);
 });
 
-test("JSON files are cached as before", async () => {
+test("a verified export is cached for a year, ordinary JSON for five minutes", async () => {
+  store["2026aa_qm1/meta.json"] = JSON.stringify({ exported_at: "2026-12-01" });
   const r = await ask("/data/2026aa_qm1/meta.json?v=2026-12-01");
   assert.deepEqual([r.status, r.headers.get("content-type"), cached.length], [200, "application/json", 1]);
+  assert.equal(r.headers.get("cache-control"), "public, max-age=31536000, immutable");
   assert.equal((await ask("/data/downloads/index.json")).headers.get("cache-control"), "public, max-age=300");
   store["queue.json"] = "{}";
   assert.equal((await ask("/data/queue.json")).headers.get("cache-control"), "public, max-age=300");   // new every hour, asked for without a version
@@ -87,4 +89,121 @@ test("the Worker allows only the four calendars and their summary under lists", 
   asked = [];
   for (const key of others) assert.equal((await ask("/data/" + key)).status, 404);
   assert.deepEqual(asked, []);
+});
+
+const id = "2026aa_qm1", key = `${id}/meta.json`, old = "2026-12-01T00:00:00+00:00", next = "2026-12-31T00:00:00+00:00";
+const path = (v) => `/data/${key}?v=${encodeURIComponent(v)}`, year = "public, max-age=31536000, immutable";
+const index = (exported_at) => JSON.stringify({ matches: [{ id, exported_at }], events: { "2026aa": { name: "Aa" } } });
+const meta = (exported_at, score) => JSON.stringify({ id, exported_at,
+  tba: { winner: "red", red: { score, teams: [1, 2, 3] }, blue: { score: 111, teams: [4, 5, 6] } },
+  robots: Object.fromEntries(["R1", "R2", "R3", "B1", "B2", "B3"].map((s, i) => [s, { team: i + 1, alliance: i < 3 ? "red" : "blue" }])) });
+const page = (method = "GET") => ask(`/_md/match/${id}`, { method, headers: { Accept: "text/markdown" } });
+function publish(listed, file) {
+  store["index.json"] = index(listed);
+  store[key] = file;
+  env.ASSETS = { fetch: async () => new Response(null) };
+  const entries = new Map();
+  globalThis.caches.default = {
+    match: async (r) => entries.get(r.url)?.clone(),
+    put: async (r, v) => entries.set(r.url, v),
+  };
+  return entries;
+}
+async function updating(method) {
+  const r = await page(method);
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.ok(+r.headers.get("retry-after") > 0);
+  assert.equal(await r.text(), method === "HEAD" ? "" : "This match is being updated. Try again in a few minutes.\n");
+}
+
+test("index first: no earlier score under the new URL, then the right export stays cached", async () => {
+  const entries = publish(next, meta(old, 350));
+  const early = await ask(path(next), { headers: { "If-None-Match": `"${key}"` } });
+  assert.equal(early.status, 503);
+  assert.equal(early.headers.get("cache-control"), "no-store");
+  await updating();
+  assert.equal([...entries.keys()].filter((k) => k.includes(key)).length, 0);
+  store[key] = meta(next, 349);
+  assert.match(await (await page()).text(), /red 349 to blue 111/);
+  const r = await ask(path(next));
+  assert.equal(r.headers.get("x-data-source"), "cache");
+  assert.equal(r.headers.get("cache-control"), year);
+  assert.equal(await r.text(), store[key]);
+  assert.equal((await ask(path(next), { headers: { "If-None-Match": `"${key}"` } })).status, 304);
+});
+
+test("file first: an old index or tab cannot keep the replacement as the old version", async () => {
+  const entries = publish(old, meta(next, 349));
+  await updating();
+  store["index.json"] = index(next);
+  for (const k of entries.keys()) if (k.endsWith("/index.json")) entries.delete(k); // one minute later
+  assert.match(await (await page()).text(), /red 349 to blue 111/);
+  const oldTab = await ask(path(old));
+  assert.equal(oldTab.status, 503);
+  assert.equal(oldTab.headers.get("cache-control"), "no-store");
+  assert.equal((await ask(path(next))).headers.get("x-data-source"), "cache");
+});
+
+test("previous cache keys are unreachable, a wrong copy at today's key costs one bucket read and is replaced", async () => {
+  const entries = publish(next, meta(next, 349)), wrong = new Response(meta(old, 350), { headers: { "Cache-Control": year } });
+  entries.set(SITE + path(next), wrong);
+  assert.equal(await (await ask(path(next))).text(), store[key]);
+  const freshKey = [...entries.keys()].find((k) => k !== SITE + path(next));
+  assert.equal(entries.get(freshKey).headers.get("cache-control"), year);
+  entries.set(freshKey, wrong);
+  asked = [];
+  assert.match(await (await page()).text(), /red 349 to blue 111/);
+  assert.equal(asked.filter(([, k]) => k === key).length, 1);
+  assert.equal((await ask(path(next))).headers.get("x-data-source"), "cache");
+});
+
+test("listed match missing or without a matching export: retry, including HEAD, then recover", async () => {
+  publish(next, null);
+  await updating();
+  await updating("HEAD");
+  store[key] = JSON.stringify({ nested: { exported_at: next }, exported_at: old });
+  await updating();
+  store[key] = "{}";
+  await updating();
+  store[key] = "{";
+  await updating();
+  store[key] = meta(next, 349);
+  assert.match(await (await page()).text(), /red 349 to blue 111/);
+});
+
+test("only the file's own version earns a year, even on a cache hit", async () => {
+  publish(next, meta(next, 349));
+  for (const k of ["season.json", "season_matches.json", "library/index.json", "library/2026aa.json"]) {
+    store[k] = JSON.stringify({ generated_at: "then", version: "v1" }, null, 1);
+    const url = `/data/${k}?v=v1`;
+    for (let i = 0; i < 2; i++) assert.equal((await ask(url)).headers.get("cache-control"), year, k);
+    assert.equal((await ask(`/data/${k}?v=then`)).headers.get("cache-control"), "no-store");
+  }
+  for (const k of [`${id}/frames.json`, "tba/2026aa.json", "downloads/index.json", "library/2026aa/1/a.jpg"]) {
+    store[k] = JSON.stringify({ generated_at: "v1", items: [{ version: "v1" }] });
+    for (let i = 0; i < 2; i++) assert.equal((await ask(`/data/${k}?v=v1`)).headers.get("cache-control"), "public, max-age=300", k);
+  }
+});
+
+test("a tab can still read its own verified export after replacement", async () => {
+  publish(old, meta(old, 350));
+  assert.equal(await (await ask(path(old))).text(), meta(old, 350));
+  store[key] = meta(next, 349);
+  assert.equal(await (await ask(path(next))).text(), meta(next, 349));
+  const r = await ask(path(old));
+  assert.equal(r.headers.get("x-data-source"), "cache");
+  assert.equal(await r.text(), meta(old, 350));
+});
+
+test("verification reads a bounded prefix across chunks and leaves the stream intact", async () => {
+  const text = meta(next, 349), bytes = new TextEncoder().encode(text);
+  let writer;
+  const body = new ReadableStream({ start(c) { writer = c; c.enqueue(bytes.slice(0, 35)); c.enqueue(bytes.slice(35, 256)); } });
+  const bucket = { get: async () => ({ body, uploaded: new Date(0), httpEtag: '"test"' }) };
+  const r = await worker.fetch(new Request(SITE + path(next)), { PUBLIC: bucket }, { waitUntil() {} });
+  assert.equal(r.headers.get("cache-control"), year);
+  writer.enqueue(bytes.slice(256));
+  writer.close();
+  assert.equal(await r.text(), text);
 });

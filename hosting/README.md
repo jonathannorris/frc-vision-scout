@@ -99,25 +99,44 @@ says the request comes from another site.
 
 ## Caching
 
-The Worker keeps answers in Cloudflare's cache (Cache API), so R2 is read only when the cache at that location
-does not have the file. The answer header `X-Data-Source` says `cache` or `r2`.
+The Worker keeps `/data/` answers in the Cache API at each Cloudflare data centre. `X-Data-Source` says
+`cache` or `r2`. These rules apply to **frcscout.app**. The public bucket at **data.frcscout.app** has its own
+rules above and serves most browser requests directly.
 
-| Request | Lifetime | Why |
+| Request | Lifetime | Check |
 | --- | --- | --- |
-| `/data/index.json`, `/data/lists/seasons.json` | 60 s | Match list and current season. |
-| `/data/<file>?v=<export time>` | 1 year, immutable | The page adds `?v=` from `index.json` (`exported_at` per match, `generated_at` for event files), so a re-export is a new URL. |
-| `/data/season.json?v=<content hash>` | 1 year, immutable | The season numbers of the homepage and the app; the hash comes from `index.json` (`season.version`), so a rebuild is a new URL. |
-| `/data/season_matches.json?v=<content hash>` | 1 year, immutable | Per-match numbers for the event and team pages; the hash comes from `index.json` (`season_matches.version`). |
-| `/data/library/index.json?v=<content hash>` | 1 year, immutable | The photo library's list of events; the hash comes from `index.json` (`library.version`). |
-| `/data/library/<event>.json?v=<content hash>` | 1 year, immutable | One event's photos and their review status; the hash comes from `library/index.json`. |
-| `/data/library/<event>/<team>/<name>.jpg?v=<hash of the photo>` | 1 year, immutable | A robot photo; `v` (the start of the file's SHA-1) comes from the event's library file. Always answered as `image/jpeg`. |
-| `/data/replay3d/team_types.json?v=<content hash>` | 1 year, immutable | Robot types (low or tall) for the 3D field view; the hash comes from `index.json` (`team_types.version`). |
-| `/data/downloads/<event>.zip?v=<hash of the ZIP>` | 1 year, immutable (browser only) | An event's ZIP; `v` comes from `downloads/index.json`. Always `application/zip`. It goes straight from R2 to the visitor and is **not** put in Cloudflare's cache: a copy for the cache beside a slow download would hold up to 70 MB of the Worker's 128 MB of memory. |
-| any other `/data/` file | 5 min | `downloads/index.json`, `field.json`, or a match file asked for without a version. |
-| a file that does not exist | 60 s | |
+| `/data/index.json`, `/data/lists/seasons.json` | 60 s | The list of matches and the current season, even with `?v=`. |
+| `/data/<match>/meta.json?v=…` | 1 year, immutable | The file's `exported_at` equals `v`. |
+| `season.json`, `season_matches.json`, `library/*.json`, `replay3d/team_types.json` under `/data/` with `?v=…` | 1 year, immutable | The file's own `version` equals `v`. |
+| A different version in the file | 503, no-store | Retry after 2 minutes. |
+| Other files, including unverified versions | 5 min | Frames have no export time. An event's `?v=` is the index time. Photos and ZIPs have no inner version. ZIPs stream from R2 without a Cache API copy to keep memory down. |
+| Missing file | 60 s | The Worker skips the Cache API write for a requested export or build that is missing. |
+
+On cache hits and bucket reads the Worker checks only the first 256 bytes of the files with an inner version.
+The exporter puts that field first or just after `id`, `event` or `generated_at`. The check starts at the opening
+brace so a nested value cannot qualify. If the layout changes and the check cannot tell, the Worker skips the
+cache write and gives the browser 5 minutes. It never parses frames to check a version. A wrong or unverifiable
+cached export gets one direct bucket read. Only a verified replacement goes back under that key.
 
 Page, styles and scripts are re-checked by the browser on every load (Cloudflare's default for static assets), so a
 deploy shows up at once.
+
+### Releasing the corrected matches
+
+1. Deploy the Worker first. Its internal keys now start with `frcscout.app/data/v2/`. That makes the old
+   unchecked entries unreachable at every data centre without a purge. Keep this change in any rollback.
+2. Give every changed match a fresh `exported_at`. Publish the files and rebuilt lists, season files and ZIPs
+   before the new index and start list. Confirm the publisher's **data.frcscout.app** purge succeeded. For
+   5,500 matches it should clear that whole host, including `br/`, plain files, all query strings and Origin
+   variants, then clear `index.json`, `lists/start.json` and their `br/` copies after uploading them. If in doubt,
+   purge that whole host after all uploads. Its versioned URLs still get a year without a Worker check.
+3. For an immediate cutover after the last upload, purge the **frcscout.app/data/** prefix zone-wide too.
+   This covers both generations of Worker keys, including any index and short-lived copies filled during the
+   upload. A purge by URL or prefix on one host cannot clear the other. A Worker's `cache.delete` clears
+   only its own data centre. The old site address redirects before reaching this Worker.
+4. Markdown itself has no Cache API entry. Allow 60 seconds for a previously served page or index to expire.
+   Cloudflare purges cannot clear a browser's immutable copies. Never reuse a version that could already
+   have reached a browser with the wrong content. Open tabs need to reload for the new index.
 
 ## Deploy the site (after changing `dashboard/`)
 
@@ -185,7 +204,10 @@ at the same address; browsers keep getting HTML. Pages include `/`, `/events`, `
   HTML; else the HTML page, from the static files (binding `ASSETS`). `/_md/...` asked for without `text/markdown` is a 404. Unknown pages are a
   404 in markdown. The review page and `/training` have no markdown.
 - **Headers.** `Vary: Accept` on both versions (`build.py`, `vary()`, for the HTML). The markdown takes the policy, referrer and indexing
-  headers from the HTML page at the same address, so a change in `build.py` covers both. It is kept for 60 s.
+  headers from the HTML page at the same address, so a change in `build.py` covers both. A successful page is kept for 60 s.
+  A match listed in the index needs metadata with that exact `exported_at` before any score or robot numbers are shown.
+  If unavailable, the page asks the reader to try again in a few minutes (503, `no-store`, `Retry-After: 120`).
+  An unlisted match still gets a 404.
 - **Cost.** One Worker request per markdown page. Inside it the Worker reads the data files as `/data/` does, through the same cache.
 - **CPU.** The aim is under 10 ms a request. Parsing `index.json` alone took 10 to 20 ms on the Mac, so the big files are read as text and only the entries a page
   needs are cut out and parsed: 0.4 to 7 ms once warm, more on the first request of a new Worker instance. Measured on Cloudflare on 27 Dec 2026, over the first 59 requests after the rule was made (all of the Worker's): half took under 6.3 ms, one in ten over 10.4 ms, the slowest 21 ms, and none failed. This relies on how the exporter
