@@ -352,7 +352,7 @@ export class DataView {
       <p class="dt-err" id="dtErr" role="status"></p>
       ${columns("What the columns are: positions", POSITION_COLUMNS)}
       <details class="dt-cols"><summary>What is in the JSON files</summary><dl>
-        <div><dt>meta.json</dt><dd>The match on one page: teams (<code>robots</code>), when each part starts (<code>events</code>), the official result (<code>tba</code>) and the totals per robot and per period (<code>tables</code>).</dd></div>
+        <div><dt>meta.json</dt><dd>The match on one page: teams (<code>robots</code>), when each part starts (<code>events</code>), the official result (<code>tba</code>) and the totals per robot and per period (<code>tables</code>). Optional <code>partial</code> gives a reason and a short note. Missing positions and individual numbers are unknown, not zero.</dd></div>
         <div><dt>frames.json</dt><dd>What changes during the match. <code>tracks</code>: each robot's position on the field (<code>x</code>, <code>y</code>), its box in the video (<code>b0</code> to <code>b3</code>) and its speed (<code>sp</code>), one value per video frame from <code>tracks_f0</code> on. <code>overlay</code>: the score bar. <code>fuel</code>: each robot's fuel so far.</dd></div>
         <div><dt>Units</dt><dd>Metres and metres per second. The spreadsheets are in feet.</dd></div>
         <div><dt>field.json</dt><dd>The field's size, zones and structures, in the same metres. <a href="${dataUrl("field.json")}" download="field.json">Download</a></dd></div>

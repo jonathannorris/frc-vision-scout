@@ -1821,7 +1821,7 @@ def write_index() -> dict:
             continue
         robots = m.get("robots", {})
         tba = m.get("tba") or {}
-        matches.append({"id": m["id"], "fps": m.get("fps"), "frames": m.get("frames"),
+        matches.append({"id": m["id"], **({"partial": m["partial"]["reason"]} if m.get("partial") else {}), "fps": m.get("fps"), "frames": m.get("frames"),
                         "exported_at": m.get("exported_at"), "has_video": bool(m.get("video")),
                         "youtube_id": (m.get("youtube") or {}).get("id"),
                         "warnings": len(m.get("warnings", [])),

@@ -513,6 +513,21 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         ek = meta.get("event_key") or ""
         if mid in exclude or event_excluded(ek):   # offseason events are left out (config.event_excluded)
             continue
+        if meta.get("partial") and not meta["partial"].get("count"):
+            # Keep the match and its official results. Do not turn withheld values into zeroes
+            # or run the motion estimators on disconnected observations.
+            ids.append(mid)
+            if figures is not None:
+                figures[mid] = _match_figures(meta, [])
+            for robot in meta["robots"].values():
+                if robot.get("team"):
+                    team_rows.setdefault(str(robot["team"]), {}).setdefault(ek, [])
+            for group in (season, events.setdefault(ek, _new_group())):
+                group["matches"] += 1
+                level = _level(meta)
+                group["levels"][level] = group["levels"].get(level, 0) + 1
+                group["_teams"].update(str(r["team"]) for r in meta["robots"].values() if r.get("team"))
+            continue
         rows = robot_rows(meta)
         if (meta.get("tables") or {}).get("robot_launches"):   # new tracks and counts: nothing from the extras file
             still = dead.match(d, meta)

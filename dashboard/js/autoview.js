@@ -189,7 +189,7 @@ function burstMarks(g, T, bursts, falseL = false) {
 // seconds at the start of the match in which the broadcast did not show the field: where the robots started is not known then
 export const notShown = (r) => (r.start && r.start.not_shown_s) || 0;
 // no starting place: the start was not shown, or the export found the robot on the other alliance's half, where no robot starts (start.other_half)
-export const startUnknown = (r) => !!notShown(r) || !!(r.start && r.start.other_half);
+export const startUnknown = (r) => !!notShown(r) || !!(r.start && (r.start.other_half || r.start.status === "-"));
 // the same for a match: the longest of its robots
 export const matchNotShown = (meta) => Math.max(0, ...Object.values((meta.auto && meta.auto.robots) || {}).map(notShown));
 // seconds to add to the auto times of the export (bursts, path, frames), which count from the first frame of auto on the video. Where the video begins
@@ -414,6 +414,7 @@ export class AutoView {
   // why a robot has no auto to show, "" when it has one
   noAuto(s) {
     const meta = this.m.meta, r = this.auto.robots[s] || {};
+    if (meta.partial && !r.has_track) return "Starting position unknown";
     return isAbsent(meta, s) ? "Did not play this match" : isDoubtful(meta, s) ? doubtShort(meta, s, true) : r.has_track ? "" : r.not_shown ? (partlyShown(meta, "auto") ? "Mostly not shown in the broadcast" : "Not shown in the broadcast") : "Not seen in auto";
   }
 

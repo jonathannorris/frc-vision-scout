@@ -262,6 +262,7 @@ async function match(x, id) {
   });
   const out = SLOTS.filter((s) => isAbsent(meta, s) || isDoubtful(meta, s)).map((s) => `${t(teamText(meta, s))}: ${t(((isAbsent(meta, s) ? absentWhy(meta, s) : doubtWhy(meta, s)).note || doubtShort(meta, s, true)).split(/ Checked by /)[0])}`);
   return page(`# ${t(label)}, ${t(eventLine(ek, info).name)}`,
+    meta.partial?.note && `> ${t(meta.partial.note)}`,
     done && `${T.winner ? `${WINNER[T.winner]} won` : "A tie"}, red ${T.red.score} to blue ${T.blue.score}.`,
     list([`Page: ${x.site}/match/${id}`, `Event: [${t(info.name || ek)}](${x.site}/event/${ek})`, m.youtube_id && `Video: https://www.youtube.com/watch?v=${m.youtube_id}`, m.tba_match_key && `On The Blue Alliance: ${matchUrl(m.tba_match_key)}`, first && `On FIRST's results site: ${first}`]),
     "## Official result", done ? table(["Alliance", "Teams", ...parts.map(([n]) => n), ...extra.map(([n]) => n), "Score", ...(fin(T.red.rp) ? ["Ranking points"] : [])],
@@ -287,7 +288,7 @@ async function data(x) {
     list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
     "## Raw match data", "One ZIP per event, with two JSON files for each match.",
     table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${PUBLIC_DATA}downloads/${z.file}?v=${z.version})`]; })),
-    list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/meta.json`,
+    list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). Optional partial: reason and note about missing data. One match: ${PUBLIC_DATA}2026onnob_sf7m1/meta.json`,
       `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/frames.json`,
       `\`field.json\`: the field's size, zones and structures: ${PUBLIC_DATA}field.json`, `The list of these ZIPs: ${PUBLIC_DATA}downloads/index.json`, "Units in the files: metres and metres per second."]),
     "## How accurate is it?", ACCURACY_SAYS.how, list(ACCURACY_SAYS.found.map(([what, say]) => `${what}: ${say}`)), ACCURACY_SAYS.real.join(" "),

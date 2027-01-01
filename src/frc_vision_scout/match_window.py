@@ -681,7 +681,7 @@ def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
     if prev.get("rule") == RULE_V1 and prev.get("applied", True):
         return _from_v1(meta, frames, win)
     again = prev.get("rule") == RULE and prev.get("applied", True)    # trimmed under this rule before
-    if again and (meta.get("not_shown") or {}).get("periods"):
+    if again and (meta.get("partial") or (meta.get("not_shown") or {}).get("periods")):
         # not_shown.apply came after that trim: built again here, auto, zone time and the fuel series would be back as if they had been seen
         return meta, frames, {"applied": True, "reason": "", "changed": False, "window": win, "not_recomputed": [], "closing": prev.get("closing"),
                               "bar": prev.get("bar"), "removed": dict.fromkeys(REMOVED, 0)}

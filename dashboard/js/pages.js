@@ -93,7 +93,7 @@ function matchRow(r, opts) {
   const res = !isPlayed || !mine ? "" : win === mine ? "W" : win ? "L" : "T";
   // the whole cell opens the replay; under the name (beside it on a wide screen) the team's result, or why there is no replay
   const RES = { W: ["W", "on"], L: ["L", "ost"], T: ["T", "ied"] }[res], sub = RES ? `<span class="sub res ${res}">${RES[0]}<span>${RES[1]}</span></span>` : why ? `<span class="sub why">${esc(why)}</span>` : "";
-  const name = href ? `<a class="mc a-nm" href="${href}" title="Open the replay"><span class="lb">${esc(r.label)}</span>${sub}</a>` : `<div class="mc a-nm"${why ? ` title="${esc(why)}"` : ""}><span class="lb">${esc(r.label)}</span>${sub}</div>`;
+  const name = href ? `<a class="mc a-nm" href="${href}" title="Open the replay"><span class="lb">${esc(r.label)}${t?.partial ? ' <span class="partial-mark" aria-label="Partial video" title="Partial video">△</span>' : ""}</span>${sub}</a>` : `<div class="mc a-nm"${why ? ` title="${esc(why)}"` : ""}><span class="lb">${esc(r.label)}</span>${sub}</div>`;
   return `<div class="mrow${t || r.soon ? "" : " untracked"}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}</div>`;
 }
 

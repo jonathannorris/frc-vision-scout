@@ -202,3 +202,12 @@ test("an event that is still in the queue has a markdown page; one that is on th
   assert.match(await ask("/event/2026aa"), /# Aa Regional/); assert.equal(await ask("/event/2026zz"), null);
   assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); const all = await ask("/events"); assert.match(all, /1 more event/); assert.match(all, /\[Bb\]\([^)]*\/event\/2026bb\) \| [^|]+ \| Not processed yet \| – \|/);
 });
+
+test("a partial match carries its warning into Markdown", async () => {
+  const data = structuredClone(small);
+  const note = "Some robot paths have gaps.";
+  data["2026aa_qm1/meta.json"] = { ...data["index.json"].matches[0], partial: {reason:"view", note},
+    robots: Object.fromEntries(SLOTS.map((s,i)=>[s,{team:String(i+1),alliance:i<3?"red":"blue"}])), tables:{} };
+  const r = await site(k => data[k] && JSON.stringify(data[k])).ask("/match/2026aa_qm1");
+  assert.ok((await r.text()).includes(note));
+});
