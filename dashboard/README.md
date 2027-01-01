@@ -88,7 +88,8 @@ change there; `tests/hosting/markdown.test.mjs` compares the two.
 ## Site structure
 
 The top bar in `app.html` links to the homepage, **Events**, **Teams** and **Data**. The search box in `js/search.js`
-finds teams by number or nickname. The Teams page has its own box. Arrow keys move through results and Enter opens
+finds teams by number or nickname. The Teams page has its own box as well, which marks a team in the chart and filters
+the list; on a phone it is the only one there. Arrow keys move through results and Enter opens
 the selected result.
 
 Both the homepage and the top bar find events by short or official name, district, place or key. Type the start of each

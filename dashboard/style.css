@@ -454,7 +454,8 @@ table.rank .idmark { vertical-align: 1px; margin: 0 2px 0 0; }
 .tabs a[aria-current="page"], .tabs a.on { background: var(--surface-2); color: var(--text); }
 #ghBtn { margin-left: auto; }
 .search { position: relative; flex: 0 1 300px; min-width: 0; }
-.search input { width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; color: var(--text); font: inherit; }
+.search input { width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px 5px 34px; color: var(--text); font: inherit; }
+.search > svg { position: absolute; top: 50%; left: 9px; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 .search input::placeholder { color: var(--text-3); }
 .q-list { position: absolute; top: calc(100% + 4px); left: 0; min-width: min(340px, calc(100vw - 24px)); right: 0; z-index: 30; list-style: none; margin: 0; padding: 4px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); max-height: 70vh; overflow-y: auto; }
@@ -1227,8 +1228,8 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ico.wait { background: #323842; } .ico.lt { background-color: #cdd2da; } #teamHead .ico { --s: 48px; float: left; margin: 2px 12px 6px 0; }
 #view-teamlist h1 { margin: 2px 0; font-size: 30px; }
 .tl-q { display: block; max-width: 520px; margin: 14px 0 0; } .tl-q input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 17px; }
-/* the page's own search box is the only one there (js/search.js is the top bar's) */
-body[data-view="teamlist"] .search { display: none; }
+/* on a phone the page's own search box is the only one there (js/search.js is the top bar's) */
+@media (max-width: 700px) { body[data-view="teamlist"] .search { display: none; } }
 
 .tl-found { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .tl-found:empty { display: none; } .tl-found p { align-self: center; margin: 0 6px; color: var(--text-2); }
 .tl-found a { display: flex; align-items: center; gap: 9px; max-width: 100%; padding: 5px 12px 5px 5px; border-radius: 7px; background: var(--surface-2); color: var(--text); text-decoration: none; } .tl-found a:hover { background: #30353d; }

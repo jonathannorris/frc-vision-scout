@@ -1,6 +1,7 @@
 // /teams/<year> (js/seasonteams.js): the router, the places, and what a season without tracking shows. Network and page in memory.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { App } from "../../dashboard/js/app.js";
 import { SeasonTeamsView, seasonPlaces, sorted, withPlaces } from "../../dashboard/js/seasonteams.js";
 import { placed, seasonTeams } from "../../dashboard/js/seasons.js";
@@ -94,4 +95,11 @@ test("a season to come: who has registered, and the new ones alone", async () =>
   node("tlFresh").onclick({ target: { closest: () => ({ dataset: { v: "1" } }) } });
   assert.match(node("tlNew").innerHTML, /New &amp; Keen[\s\S]*Oslo, Norway/);
   assert.doesNotMatch(node("tlNew").innerHTML, /Coyotes/);
+});
+
+test("the top bar's search: an icon that is only drawn, and hidden on /teams at phone width alone", () => {
+  const css = readFileSync(new URL("../../dashboard/style.css", import.meta.url), "utf8"), html = readFileSync(new URL("../../dashboard/app.html", import.meta.url), "utf8");
+  assert.match(html, /role="search">\s*<svg [^>]*aria-hidden="true"[^>]*>.*<\/svg>\s*<input type="search" id="q" placeholder="Team or event"/);
+  const hides = css.split("\n").filter((l) => /data-view="teamlist"\] \.search/.test(l));
+  assert.equal(hides.length, 1); assert.match(hides[0], /^@media \(max-width: 700px\) \{ body/);
 });
