@@ -50,7 +50,7 @@ export async function loadFigures(index) {
 }
 
 // one slot's numbers as an object: get(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null. exported: of the meta.json they are shown with; null for another export's
-function withGet(d, index) {
+export function withGet(d, index) {
   const made = new Map(index.matches.map((m) => [m.id, m.exported_at]));
   d.get = (id, slot, exported) => {
     if (exported && exported !== made.get(id)) return null;

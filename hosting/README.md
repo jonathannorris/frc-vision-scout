@@ -73,6 +73,15 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
 Only in the public bucket, made by `sync.py` at each upload from what it uploads; not in the ZIPs, not on the Data page.
 
 - `lists/start.json` and `lists/<event>.json` (`dashboard/site_lists.py`): the index in small parts, so a page need not load all of it.
+- Rebuild `lists/scores.json`, `lists/teams.json` and `lists/data.json` with every event update. The publisher
+  reads the official files from its upload selection. With season figures, it runs `dashboard/download_list.mjs`
+  using Node on PATH to measure the CSV rows and prepare examples with the page’s column definitions.
+  Each summary has a content version in `lists/start.json`. The app reads the public bucket directly.
+  These keys stay outside the Worker’s Markdown allowlist.
+- For the first release, publish and verify the data before releasing the pages. Upload event files and lists,
+  summaries, ZIPs and season files with the applicable packed copies. Clear changed data URLs and verify them
+  before publishing `index.json`, `lists/seasons.json` and `lists/start.json` and their packed copies.
+  Clear and verify those entry files, then release the static pages. Keep the old event files for old tabs.
 - Stage the [four calendars](../docs/seasons.md#event-calendars-on-the-website) beside the export before publishing.
   `site_lists.py` refreshes `lists/seasons.json`, `lists/season-2024.json` through `lists/season-2027.json` and
   `lists/event-search.json` from the published matches. Markdown reads the manifest and individual calendars.

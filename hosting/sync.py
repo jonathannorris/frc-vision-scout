@@ -265,7 +265,7 @@ def add_site_files(files: "Files") -> None:
     index = json.loads(files["index.json"])
     entry = index.get("season_matches")
     try:
-        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None, site_lists.load_ratings(DATA_DIR, index), root=DATA_DIR.parent)
+        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None, site_lists.load_ratings(DATA_DIR, index), root=DATA_DIR.parent, read=files.__getitem__)
     except (ValueError, KeyError) as e:
         sys.exit(f"error: the lists cannot be made from index.json: {e!r}")
     for key, data in lists.items():
@@ -782,7 +782,10 @@ def compare(origin: str, files: Files, keys=None) -> bool:
         for e in json.loads(files[ZIP_LIST])["events"].values():
             lib_version[DOWNLOADS + e["file"]] = e["version"]
     if START in files:                         # the lists: ?v=<version in lists/start.json>
-        for e in json.loads(files[START])["events"].values():
+        start = json.loads(files[START])
+        for entry in start.get("summaries", {}).values():
+            lib_version[entry["file"]] = entry["version"]
+        for e in start["events"].values():
             lib_version[e["list"]["file"]] = e["list"]["version"]
     lib_file = (index.get("library") or {}).get("file")
     if lib_file in files:

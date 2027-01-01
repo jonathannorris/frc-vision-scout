@@ -98,17 +98,17 @@ The official name and dates appear below.
 
 | Route | Page | Main data |
 | --- | --- | --- |
-| `/events`, `/events/<year>` | The newest tracked season or the year chosen beside the title. Group by district or week. Tracked events keep their match charts. An expandable section lists the rest with dates and places. Years with no tracking show the whole schedule, with upcoming weeks first. | `lists/seasons.json`, one calendar, and for a tracked year the start list, TBA results and available season figures |
+| `/events`, `/events/<year>` | The newest tracked season or the year chosen beside the title. Group by district or week. Tracked events keep their match charts. An expandable section lists the rest with dates and places. Years with no tracking show the whole schedule, with upcoming weeks first. | `lists/seasons.json`, one calendar, and for a tracked year the start list, `lists/scores.json` and available season figures |
 | `/event/<event>[/<tab>]` | Tracked events have **Scouting**, **Matches** and **Rankings**. The old `teams` and `numbers` addresses open Rankings and Scouting. Other official events show dates, place, district, week, tracking status and a link to The Blue Alliance. | The tracked event’s lists and season files, or its calendar and any queue entry |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
-| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
+| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `lists/teams.json`, `season.json`, `img/teams/` and event lists for a chosen district |
 | an event, team or match that is not here, or an unknown address | `js/missing.js`: a small animated picture of the field (the tracking box looks everywhere, the robot is always just behind it; still with reduced motion), a search button and all events. For an address outside the list of pages the host must send `app.html` (with status 404); `server.py` answers those with a plain 404 | nothing more |
-| `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
-| `/compare[/<red>[/<blue>]]` | Compare: up to three teams a side, split by commas (`/compare/610/1114`, `/compare/610,1114`; `-` is an empty red side). Opened by "Compare" on a team's page and on a match's | `season.json`, `season_matches.json`; near the end of the page the `meta.json` of one event per team |
-| `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
+| `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `lists/teams.json`, `season.json`, the team’s event lists and official results, district lists for Scouting and match metadata for maps and Autos |
+| `/compare[/<red>[/<blue>]]` | Compare: up to three teams a side, split by commas (`/compare/610/1114`, `/compare/610,1114`; `-` is an empty red side). Opened by "Compare" on a team's page and on a match's | `lists/teams.json`, `season.json`, selected teams’ event lists and official results, then the `meta.json` of one event per team |
+| `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon; no tab), every footer, the homepage and under a match | `lists/data.json`, `downloads/index.json` and the simulation lists. Spreadsheet inputs, one match’s files or an event’s ZIP on demand |
 | `/queue[?q=<team or event>]` | Processing queue: how much of the season is done, what is worked on, each waiting event's place in line, and a search by team or event (`js/queuepage.js`, `js/queue.js`). Linked from the footer, the Events page and the Data page | `queue.json`, made anew every hour apart from the exports; `index.json` wins over it, so an event that goes live leaves the queue by itself |
 | `/event/<event>` of an event still in the queue | Its place in line, teams, official matches and scores (`js/soonpage.js`); none of our own numbers. The usual event page takes over as soon as `index.json` has the event | `queue.json`, `tba/<event>.json` (not named in `index.json`; the page does without it) |
-| `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
+| `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `lists/teams.json`, `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
 Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 `/event/<event>`, `#/play/<id>[/<frame>]` -> `/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
@@ -428,7 +428,10 @@ events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixe
 **Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
 season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV
 (its `heading_sure` says which headings can be trusted: `sure` in `docs/headings.md`; the front is settled for about 7% of them, 27 Dec 2026);
-and a short Python script that takes the ZIPs. The spreadsheets are made in the browser from the files the pages already use.
+and a short Python script that takes the ZIPs. The browser makes only the spreadsheet requested, when its button is pressed.
+The initial view gets counts, sizes, the first six rows, match choices and file versions from `lists/data.json`.
+Team averages need `season.json` and the team names. Robot rows use the official scores and one event list
+or, for the whole season, `index.json` and `season_matches.json`. Positions use one match’s files.
 Files are in metres, spreadsheets in feet. Passes are left out of the spreadsheets (`PASS_NOTE` in `js/data.js`). `/data` is the page
 and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
 itself, because Cloudflare refuses Python's default name.
@@ -442,13 +445,25 @@ Cloudflare's cache; on any other server from its own `/data/`. Always make an ad
 the Data page says how under *Use the data* (`FILES`, `FILES_SAY`, `CACHE_SAY`; the times must be those the bucket has). A browser opens a JSON file of another address
 instead of saving it, so the page fetches it and saves it itself.
 
-**Small lists and packed copies.** `index.json` and `season_matches.json` hold the whole season and are for other apps; only the
-Data page still loads them. Pages with tracking start with `lists/start.json` (the events, the versions of the other files, which teams played
-where) and loads `lists/<event>.json` for the events it shows (its matches and their numbers). `dashboard/site_lists.py` makes both from
+**Small lists and packed copies.** Pages with tracking start with `lists/start.json` (events, file versions and which teams played
+where) and load `lists/<event>.json` for the events they show (matches and their numbers). `dashboard/site_lists.py` makes both from
 `index.json`: `hosting/sync.py` when it publishes, `server.py` when asked. In the pages, `loadLists(index, events)` (`js/data.js`) adds events to
 `app.index`; until then `index.partial` is true and `index.matches` has only what was loaded, so count with `matchCount` and `teamCount`. If a list is missing or
 newer than the start file, the page loads `index.json` instead. On frcscout.app each JSON file is read from `br/<same name>`, packed with Brotli 11
 (`dashboard/pack.py`, kept in `packed/` beside the data folder), and from the plain address when that fails (`fetchJson` in `js/datahome.js`).
+
+The start list also names three summaries by content version. `lists/scores.json` supplies the bars and official
+counts. `lists/teams.json` carries event details, team names, places, ranks and records. Full official results
+come from `tba/<event>.json` on an event or match page and for the teams selected on Team or Compare, including
+appearances without video. `lists/data.json` uses the same ordering and column functions as the download buttons.
+Missing or mismatched summaries fall back to the older files, including the whole index and figures for an old Data page.
+Failed calendar and official file requests can be retried on the next visit or when the browser comes online.
+
+Pass `read` to `site_lists.build` to read official files one event at a time and the published season totals.
+With season figures, the publisher, packer and local server use Node to run `dashboard/download_list.mjs` during
+list generation. For a local comparison, save the returned lists in a temporary directory and run
+`node tests/check_summaries.mjs data/dashboard /path/to/temp/lists`. It compares event groups, bars,
+official records, rankings, team names, examples and the season and per-event CSVs.
 
 For the team chart, pass `site_lists.load_ratings(DATA_DIR, index)` as the third argument to `site_lists.build(index, figures, ratings)`,
 where `DATA_DIR` is the dashboard data folder. The local server and packer do this. The event list gains
@@ -513,8 +528,7 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   position number and is listed after every team with 3 or more, whatever the sort; a checkbox hides them. Slots
   without a team number (R1-B3 "team unknown") cannot be ranked; they are counted in the event numbers and the note
   under the table says how many were left out.
-- These list pages load only `index.json`, the TBA event files, `season.json` (which carries the EPA ratings)
-  and, on the event and team pages, `season_matches.json`: never a match's `meta.json` or `frames.json`. If the season
+- Rankings use the small lists above and `season.json` (which carries the EPA ratings). If the season
   file and the index list different matches (one rebuilt before the other, or matches left out of a publish), a line
   under the title says so.
 

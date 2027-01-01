@@ -671,3 +671,23 @@ def test_a_packed_copy_says_so_and_lives_as_long_as_its_file(tmp_path, monkeypat
     for key in ("index.json", "lists/start.json"):
         assert sync.cache_control(b, key) == sync.cache_control(b, "br/" + key) == "public, max-age=60, s-maxage=60"
     assert sync.bucket_of("br/library/2026aa.json") == sync.bucket_name()
+
+
+def test_official_summaries_are_public_packed_and_precede_start(site):
+    data, _, _ = site
+    index = json.loads((data / "index.json").read_bytes())
+    index["events"]["2026aa"]["file"] = "tba/2026aa.json"
+    index["season"] = {"file": "season.json", "version": "s"}
+    index["season_matches"] = {"file": "season_matches.json", "version": "v"}
+    files = sync.Files({"index.json": json.dumps(index).encode(), "tba/2026aa.json": b'{"event":{"name":"A"}}',
+                        "season.json": b'{"version":"s","teams":{}}',
+                        "season_matches.json": b'{"version":"v","fields":[],"slots":[],"matches":{}}'})
+    sync.add_site_files(files)
+    assert json.loads(files["lists/teams.json"])["data"]["2026aa"]["event"]["name"] == "A"
+    for name in ("teams", "scores", "data"):
+        key = f"lists/{name}.json"
+        assert files["br/" + key] == b"BR" + files[key]
+        for k in (key, "br/" + key):
+            assert sync.bucket_of(k) == sync.public_bucket()
+            assert sync.rank(k) < sync.rank(sync.START)
+            assert not sync.KEY_RE.fullmatch(k)

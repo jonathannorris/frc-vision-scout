@@ -48,7 +48,7 @@ test("damaged settings default individually in Playback and Auto, valid choices 
   assert.deepEqual([pb.crop, pb.overlayOn, av.crop, av.overlayOn, av.loopOn, pb.loadSplit()], [false, true, false, true, true, 0.6]);
 });
 
-const index = { events: { "2026aa": { file: "tba/2026aa.json", name: "From index" } }, teams: {}, matches: [{ id: "2026bb_qm1" }],
+const index = { events: { "2026aa": { file: "tba/2026aa.json", name: "From index" } }, teams: {}, matches: [{ id: "2026aa_qm1", event_key: "2026aa" }],
   season_matches: { file: "season_matches.json", version: "v" } };
 const ok = (d) => ({ ok: true, json: async () => d }), down = { ok: false, status: 503 };
 const tick = () => new Promise(setImmediate);
@@ -75,13 +75,19 @@ test("coming online retries only missing files once and updates the open event",
   const { get, listeners } = browser(t, { "frcdash.hiddenSlots": "{}", "frcdash.fieldView": "true", "frcdash.autoFieldView": '"3d"',
     eventsBy: "week", eventsOpen: '{"district":true,"week":["Week 2",1]}', "frc.training.review.v1": "[]" });
   const asked = [];
-  let results = false, figures = false;
+  let results = false, figures = false, calendar = false, manifest = false;
+  const calendars = [];
   t.mock.method(console, "warn", () => {});
   globalThis.fetch = async (u) => {
     const path = new URL(u).pathname;
     if (path.endsWith("field.json")) return ok({});
     if (path.endsWith("start.json")) return down;
     if (path.endsWith("index.json")) return ok(index);
+    if (path.includes("/lists/")) {
+      calendars.push(path);
+      if (path.endsWith("/seasons.json")) return !manifest ? down : ok({ default: 2026, years: { 2026: { tracked: true, events: 1 } } });
+      return calendar ? ok({}) : down;
+    }
     asked.push(path);
     if (path.includes("/tba/")) return results ? ok({ event: { name: "Official name" }, matches: [] }) : down;
     return figures ? ok({ version: "v" }) : down;
@@ -89,11 +95,15 @@ test("coming online retries only missing files once and updates the open event",
   await import("../../dashboard/js/app.js?recover");
   await tick();
   const app = window.__frcDashboard;
-  assert.deepEqual([app.field3d.want, app.av.fv.want, app.eventsView.by, app.eventsView.opened, app.training.marks.list()], ["3d", "3d", "week", { week: ["Week 2"] }, []]);
+  assert.deepEqual([app.field3d.want, app.av.fv.want, app.training.marks.list()], ["3d", "3d", []]);
+  assert.deepEqual(calendars, ["/br/lists/seasons.json", "/lists/seasons.json"]);
+  assert.equal(app.missingCalendar, true);
+  manifest = true;
   assert.match(get("view-event").innerHTML, /From index/);
   assert.deepEqual(asked, ["/br/tba/2026aa.json", "/tba/2026aa.json", "/br/season_matches.json", "/season_matches.json"]);
   await Promise.all([listeners.online(), listeners.online()]);
   await tick();
+  assert.equal(app.missingCalendar, false);
   assert.equal(asked.length, 8); // still down: no loop
   results = true;
   await Promise.all([listeners.online(), listeners.online()]);
@@ -106,6 +116,28 @@ test("coming online retries only missing files once and updates the open event",
   await listeners.online();
   assert.equal(app.turn, turn);
   assert.equal(asked.length, 12);
+  location.pathname = "/events/2026";
+  t.mock.method(console, "error", () => {});
+  await app.route();
+  assert.equal(app.missingCalendar, true);
+  calendar = true;
+  await Promise.all([listeners.online(), listeners.online()]);
+  assert.deepEqual(calendars.slice(2), ["/br/lists/seasons.json", "/br/lists/season-2026.json", "/lists/season-2026.json", "/br/lists/season-2026.json"]);
+  assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["week", { week: ["Week 2"] }]);
+  localStorage.setItem("eventsBy", "broken");
+  localStorage.setItem("eventsOpen", '{"district":[1,null],"week":true}');
+  await app.route();
+  assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["district", {}]);
+  assert.equal(asked.length, 12);
+  app.index.events["2026zz"] = { file: "tba/2026zz.json", n: 1 };
+  app.index.matches.push({ event_key: "2026zz", id: "2026zz_qm1" });
+  results = false;
+  await app.route();
+  assert.equal(app.missingTba, true);
+  results = true;
+  await Promise.all([listeners.online(), listeners.online()]);
+  assert.equal(app.missingTba, false);
+  assert.deepEqual(asked.slice(12), ["/br/tba/2026zz.json", "/tba/2026zz.json", "/br/tba/2026zz.json"]);
 });
 
 test("visits during the connection waits share one load, a later visit retries only failures", async (t) => {

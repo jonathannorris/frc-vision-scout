@@ -95,3 +95,34 @@ def test_local_lists_pick_up_ratings_when_rate_replaces_files(tmp_path, monkeypa
     (folder / "new.tmp").write_text('{"event":"2026aa"}')
     (folder / "new.tmp").replace(folder / "2026aa.json")
     assert "fuel_epa" not in json.loads(server.site_list(key))
+
+
+def test_official_lists_version_only_the_fields_the_pages_read():
+    data = index()
+    data["events"]["2026aa"]["file"] = "tba/2026aa.json"
+    data["season"] = {"file": "season.json", "version": "s"}
+    event = {"event": {"name": "A", "type": "Regional"}, "teams": {"10": {"nickname": "Ten", "city": "Home"}},
+             "rankings": {"count": 2, "teams": {"10": {"rank": 1, "wins": 1, "losses": 0, "ties": 0}}},
+             "matches": [{"key": "2026aa_qm1", "comp_level": "qm", "set": 1, "number": 1, "played": True,
+                          "red": {"score": 12}, "blue": {"score": 10}, "winner": "red", "label": "Qual 1"}]}
+
+    def build():
+        files = {"season.json": {"version": "s", "teams": {"10": {"season": {"n": 1}}}}, "tba/2026aa.json": event}
+        out = site_lists.build(data, FIGS, read=lambda key: json.dumps(files[key]))
+        start = json.loads(out[site_lists.START])
+        for name, entry in start["summaries"].items():
+            assert entry["file"] == f"lists/{name}.json"
+            assert json.loads(out[entry["file"]])["version"] == entry["version"]
+        return out
+
+    first = build()
+    assert json.loads(first["lists/data.json"])["data"]["sheets"][""]["robots"] == 2
+    event["generated_at"] = "later"
+    assert first == build()
+    event["rankings"]["teams"]["10"]["rank"] = 2
+    second = build()
+    assert {k for k in first if first[k] != second[k]} == {"lists/start.json", "lists/teams.json"}
+    event["matches"][0]["red"]["score"] = 15
+    third = build()
+    assert second["lists/scores.json"] != third["lists/scores.json"]
+    assert second["lists/teams.json"] == third["lists/teams.json"]

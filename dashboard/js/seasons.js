@@ -17,7 +17,7 @@ function read(name) {
 }
 
 // Older exports (including the local one-event download) have just the tracked list.
-export const loadSeasons = () => read("seasons").catch(() => ({ default: 2026, years: { 2026: { tracked: true } } }));
+export const loadSeasons = () => read("seasons").catch(() => ({ missing: true, default: 2026, years: { 2026: { tracked: true } } }));
 export const loadCalendar = (year) => Object.hasOwn(GAMES, year) ? read(`season-${year}`) : Promise.resolve({});
 export const loadEventSearch = () => read("event-search");
 

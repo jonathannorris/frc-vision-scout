@@ -68,6 +68,18 @@ export async function loadIndex() {
   if (!indexCache) indexCache = await loadJSON(dataUrl("lists/start.json")).then(openStart, async () => listMatches(sortIndex(await loadJSON(dataUrl("index.json")))));
   return indexCache;
 }
+// Each summary belongs to the start list that named it. A stale or missing copy uses the old files.
+const summaries = new Map();
+export async function loadSummary(index, name) {
+  const entry = index.summaries?.[name];
+  if (!entry?.version || !entry.file) return null;
+  if (!summaries.has(entry)) summaries.set(entry, loadJSON(dataUrl(entry.file), entry.version).then((d) => {
+    if (d.version !== entry.version || !d.data) throw new Error("summary version changed");
+    return d.data;
+  }).catch(() => { summaries.delete(entry); return null; }));
+  return summaries.get(entry);
+}
+
 export function addList(index, list) {
   index.matches.push(...list.matches);
   for (const m of list.matches) for (const [slot, team] of Object.entries(m.teams || {})) if (index.teams[team]) index.teams[team].push({ match: m.id, slot, alliance: slot[0] === "R" ? "red" : "blue" });
@@ -93,7 +105,11 @@ export async function loadLists(index, eks = null) {
       return index;
     } catch (e) { console.warn(`the list of an event: ${e.message}; the whole index instead`); }
   }
-  if (!index.whole) index.whole = loadJSON(dataUrl("index.json")).then((all) => { Object.assign(index, all, { partial: false }); listMatches(sortIndex(index)); }, (e) => { index.whole = null; throw e; });
+  if (!index.whole) index.whole = loadJSON(dataUrl("index.json")).then((all) => {
+    if (all.generated_at !== index.generated_at) delete index.summaries;
+    Object.assign(index, all, { partial: false });
+    listMatches(sortIndex(index));
+  }, (e) => { index.whole = null; throw e; });
   await index.whole;
   return index;
 }
@@ -188,9 +204,9 @@ export function sameExport(meta, fr) {
 // A match's two files. The address with a version is of one export, but the bucket has only the newest: while the site's data is being updated, or
 // in a page opened before that, one of them can come from a cache and the other from the new export, with other names or other tracks. Then both are
 // asked for again as they are now
-export async function matchFiles(id) {
+export async function matchFiles(id, version = matchVersion(id)) {
   const url = (f) => dataUrl(`${encodeURIComponent(id)}/${f}`);
-  let [meta, fr] = await Promise.all([loadMeta(id), loadJSON(url("frames.json"), matchVersion(id))]);
+  let [meta, fr] = await Promise.all([version !== matchVersion(id) ? loadJSON(url("meta.json"), version) : loadMeta(id), loadJSON(url("frames.json"), version)]);
   if (!sameExport(meta, fr)) {
     [meta, fr] = await Promise.all([loadJSON(url("meta.json")), loadJSON(url("frames.json"))]);
     if (!sameExport(meta, fr)) throw new Error("this match is being updated, try again in a few minutes");

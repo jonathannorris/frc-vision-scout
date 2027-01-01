@@ -1,7 +1,7 @@
 // The Blue Alliance: outbound links and the TBA data the exporter wrote (data/tba/<event>.json, meta.tba).
 // The page never requests anything from TBA: links are plain <a target="_blank">, data comes from our own server.
 import { dataUrl } from "./datahome.js";
-import { loadJSON, esc } from "./data.js";
+import { loadJSON, loadSummary, teamEventKeys, esc } from "./data.js";
 
 const SITE = "https://www.thebluealliance.com";
 const EVENT_RE = /^(\d{4})[a-z0-9]{1,24}$/;
@@ -9,18 +9,48 @@ const MATCH_RE = /^\d{4}[a-z0-9]{1,24}_(?:qm\d{1,3}|(?:ef|qf|sf|f)\d{1,2}m\d{1,2
 export const TBA = { events: {}, index: null };
 
 // Event files listed in index.json; a missing or broken file just means no TBA data for that event.
-// keys names the events a page needs (a match or event page needs one); null loads every event (home, teams, team
-// and training pages, and the search box). Share pending and successful requests. A failure can be tried on the next visit.
+// keys names the events a page needs (a match or event page needs one); null loads every event on older exports. Share pending and successful requests. A failure can be tried on the next visit.
 const tbaLoads = new Map();
 export async function loadTba(index, keys = null) {
   TBA.index = index;
   const evs = Object.entries(index.events || {}).filter(([ek, e]) => e.file && (!keys || keys.includes(ek)));
-  await Promise.all(evs.map(([ek, e]) => {
+  const loaded = await Promise.all(evs.map(([ek, e]) => {
     if (!tbaLoads.has(ek)) tbaLoads.set(ek, loadJSON(dataUrl(e.file), index.generated_at)
-      .then((d) => { TBA.events[ek] = d; }, (err) => { tbaLoads.delete(ek); console.warn(`TBA data for ${ek}: ${err.message}`); }));
+      .then((d) => { TBA.events[ek] = d; return true; }, (err) => { tbaLoads.delete(ek); console.warn(`TBA data for ${ek}: ${err.message}`); }));
     return tbaLoads.get(ek);
   }));
-  return evs.every(([ek]) => TBA.events[ek]);
+  return loaded.every(Boolean);
+}
+
+// A summary never satisfies a request for a full event. Keep details already loaded on another page.
+export async function loadTeams(index) {
+  TBA.index = index;
+  const teams = await loadSummary(index, "teams");
+  if (!teams || Object.keys(index.events || {}).some((k) => index.events[k].file && !teams[k])) return loadTba(index);
+  for (const [k, e] of Object.entries(teams)) TBA.events[k] ??= e;
+  return true;
+}
+
+export function loadTeamEvents(index, teams) {
+  const keys = new Set(teams.flatMap((t) => teamEventKeys(index, t)));
+  // Official appearances include events where this team's video is missing.
+  for (const [k, e] of Object.entries(TBA.events)) if (teams.some((t) => e.teams?.[t])) keys.add(k);
+  return loadTba(index, [...keys]);
+}
+
+export function unpackScores(scores) {
+  return Object.fromEntries(Object.entries(scores).map(([k, e]) => [k, {
+    event: { type: e.type },
+    matches: e.matches.map(([key, comp_level, set, number, played, red, blue, winner, label]) =>
+      ({ key, comp_level, set, number, played, red: { score: red }, blue: { score: blue }, winner, label })),
+  }]));
+}
+
+export async function loadScores(index, keys) {
+  TBA.index = index;
+  const scores = await loadSummary(index, "scores");
+  if (scores && keys.every((k) => !index.events[k].file || scores[k])) return { events: unpackScores(scores), complete: true };
+  return { events: TBA.events, complete: await loadTba(index, keys) };
 }
 
 export const yearOf = (ek) => { const m = EVENT_RE.exec(ek || ""); return m ? +m[1] : null; };
