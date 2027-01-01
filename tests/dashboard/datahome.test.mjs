@@ -24,7 +24,7 @@ test("the files named for other apps are files the site has", () => {
 });
 test("the example names are real events and matches, in the form the files have", () => {
   for (const [k] of KEYS) assert.match(k, /^2026[a-z]+\d?(?:_(?:qm\d+|sf\d+m1|f1m\d))?$/);
-  const index = new URL("../../data/dashboard/index.json", import.meta.url);
+  const index = process.env.DASHBOARD_DATA ? `${process.env.DASHBOARD_DATA}/index.json` : new URL("../../data/dashboard/index.json", import.meta.url);
   if (!existsSync(index)) return;
   const { matches, events } = JSON.parse(readFileSync(index, "utf8")), ids = new Set(matches.map((m) => m.id));
   for (const [k] of KEYS) assert.ok(k.includes("_") ? ids.has(k) : events[k], k);

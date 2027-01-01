@@ -390,7 +390,8 @@ of the page is ignored):
    on the field map, timeline and cards, all following YouTube's clock;
 2. else the **local file** when the server has it (only `server.py`, never the hosted site);
 3. else a **virtual clock**, with the message "No video for this match (...). The field and timeline play on a
-   virtual clock."
+   virtual clock." A match that has neither a YouTube video nor a local file (all off-season matches so far) says it
+   shorter: "We have no video for this match. The field and the timeline still play."
 
 If YouTube fails to play, the page switches to the local file (or the virtual clock), says why and links to the
 video on YouTube (errors 101 and 150 are worded as a likely sign-in request, not as the owner's choice); if the local file
