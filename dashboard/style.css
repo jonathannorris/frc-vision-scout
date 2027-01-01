@@ -1031,11 +1031,12 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 #teamHead { max-width: 1240px; margin: 0 auto 12px; position: sticky; z-index: 9; background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(-14px -100vmax 0); }
 #teamHead .subtabs { margin-bottom: 0; position: relative; }
-.stick-name { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-right: 2px; min-width: 0; color: var(--text); text-decoration: none; white-space: nowrap; visibility: hidden; opacity: 0; transition: opacity 0.15s; }
-.stuck .stick-name { visibility: visible; opacity: 1; } .stick-name b { font-size: 16px; } .stick-name > span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+/* out of the row until the header sticks; then first in it, before the tabs */
+.stick-name { display: flex; align-items: center; gap: 8px; position: absolute; order: -1; margin-right: 14px; min-width: 0; color: var(--text); text-decoration: none; white-space: nowrap; visibility: hidden; opacity: 0; transition: opacity 0.15s; }
+.stuck .stick-name { position: static; visibility: visible; opacity: 1; } .stick-name b { font-size: 16px; } .stick-name > span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
 #teamHead .stick-name .ico { --s: 26px; float: none; flex: none; margin: 0; }
-@media (max-width: 700px) { .stick-name > span { display: none; } .stick-name { position: absolute; right: 12px; top: 0; bottom: 0; } #teamHead.stuck .subtabs { padding-right: 104px; } }
-@media (max-width: 350px) { .stick-name .ico { display: none; } #teamHead.stuck .subtabs { padding-right: 68px; } #teamHead.stuck .subtabs .st { padding-inline: 4px; } }
+@media (max-width: 700px) { .stick-name > span { display: none; } .stick-name { flex: none; margin-right: 6px; padding-left: 4px; } }
+@media (max-width: 350px) { .stick-name .ico { display: none; } #teamHead.stuck .subtabs .st { padding-inline: 4px; } }
 @media (prefers-reduced-motion: reduce) { .stick-name { transition: none; } }
 #teamHead .t-nick { font: inherit; color: var(--text-2); }
 .tp-box { position: relative; padding-top: 16px; }
@@ -1267,10 +1268,10 @@ html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 /* ---------------------------------------------------------------- the Teams page (js/teamlist.js) */
 .ico { --s: 40px; flex: none; display: inline-block; width: var(--s); height: var(--s); border-radius: 5px; background: #323842; }
 .ico.lt { background-color: #cdd2da; } #teamHead .ico { --s: 48px; float: left; margin: 2px 12px 6px 0; }
-#view-teamlist h1 { margin: 2px 0; font-size: 30px; }
+#view-teamlist h1 { margin: 2px 0; font: 600 32px/1.1 var(--narrow); font-stretch: condensed; } @media (min-width: 960px) { #view-teamlist h1 { font-size: 40px; } }
 .tl-q { display: block; max-width: 520px; margin: 14px 0 0; } .tl-q input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 17px; }
-/* on a phone the page's own search box is the only one there (js/search.js is the top bar's) */
-@media (max-width: 700px) { body[data-view="teamlist"] .search { display: none; } }
+/* on a phone the search in the top bar is the only one; the lists of the other years keep theirs, as the top bar does not know their teams */
+@media (max-width: 700px) { .tl-q.wide { display: none; } }
 
 .tl-found { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .tl-found:empty { display: none; } .tl-found p { align-self: center; margin: 0 6px; color: var(--text-2); }
 .tl-found a { display: flex; align-items: center; gap: 9px; max-width: 100%; padding: 5px 12px 5px 5px; border-radius: 7px; background: var(--surface-2); color: var(--text); text-decoration: none; } .tl-found a:hover { background: #30353d; }
