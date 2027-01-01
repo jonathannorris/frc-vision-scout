@@ -4,7 +4,7 @@
 import { dataUrl } from "./datahome.js";
 import { loadJSON, esc, toFt, PASS_NOTE } from "./data.js";
 import { countedIn } from "./seasonnumbers.js";
-import { TBA, teamLink, nickSpan, fmtDates, offTag } from "./tba.js";
+import { TBA, teamLink, nickSpan, fmtDates, offTag, offseasonAt } from "./tba.js";
 import { go } from "./route.js";
 
 const $ = (id) => document.getElementById(id);
@@ -61,9 +61,9 @@ export function withGet(d, index) {
   return d;
 }
 
-// official (TBA) facts for a team: at one event, or summed over every event loaded
+// official (TBA) facts for a team: at one event, or summed over every official event loaded
 export function official(team, ek) {
-  const evs = ek ? [ek] : Object.keys(TBA.events);
+  const evs = ek ? [ek] : Object.keys(TBA.events).filter((k) => !offseasonAt(k));
   let w = 0, l = 0, t = 0, n = 0, best = null, opr = null;
   for (const k of evs) {
     const ev = TBA.events[k];
@@ -137,7 +137,7 @@ export class RankTable {
     const min = season.min_matches || 3, s = this.ek ? season.events[this.ek] : season.season;
     this.el.innerHTML = `
       <div class="rank-ctl">
-        ${this.eventSelect ? `<label class="sel">Event <select data-rank-ev><option value="">All events</option>${Object.entries(season.events).map(([k, e]) => `<option value="${esc(k)}"${k === this.ek ? " selected" : ""}>${esc(e.short_name || e.name || k || "No event")}</option>`).join("")}</select></label>` : ""}
+        ${this.eventSelect ? `<label class="sel">Event <select data-rank-ev><option value="">All events</option>${Object.entries(season.events).filter(([k]) => !offseasonAt(k)).map(([k, e]) => `<option value="${esc(k)}"${k === this.ek ? " selected" : ""}>${esc(e.short_name || e.name || k || "No event")}</option>`).join("")}</select></label>` : ""}
         <label class="chk${this.video ? "" : " hidden"}"><input type="checkbox" data-rank-few${this.showFew ? " checked" : ""}> Show teams with fewer than ${min} matches</label>
       </div>
       ${this.page ? `<div class="table-wrap tall" data-rank-table tabindex="0" role="region" aria-label="All numbers, a table that scrolls"></div><div data-rank-more></div>` : `<div class="table-wrap" data-rank-table></div>`}
@@ -260,7 +260,7 @@ function sbNote(season, ek) {
   const sb = season.statbotics;
   if (ownEpa(season)) {
     const e = ek ? sb.events && sb.events[ek] : sb.season;
-    return ` EPA columns: worked out by us from official match scores, not from this project's video tracking, the way <a class="tba" href="${SB_SITE}" target="_blank" rel="noopener">Statbotics</a> does it${e && e.fetched ? ` (results of ${esc(e.fetched)})` : ""}; total EPA includes tower points, which have no column here.${e && e.ok ? "" : " None for this event yet."}`;
+    return ` EPA columns: worked out by us from official match scores, not from this project's video tracking, the way <a class="tba" href="${SB_SITE}" target="_blank" rel="noopener">Statbotics</a> does it${e && e.fetched ? ` (results of ${esc(e.fetched)})` : ""}; total EPA includes tower points, which have no column here.${e && e.ok ? "" : offseasonAt(ek) ? " None for off-season events." : " None for this event yet."}`;
   }
   if (!sb) return " Statbotics EPA columns: no Statbotics data in this build.";
   const e = ek ? sb.events && sb.events[ek] : sb.season;

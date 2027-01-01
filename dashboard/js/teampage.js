@@ -4,8 +4,9 @@
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
 import { soonLinks } from "./queue.js";
 import { hasCounts, countSeg, countKey, isReplayed } from "./fuelcount.js";
-import { esc, toFt, loadMeta, loadLists, PASS_NOTE } from "./data.js";
-import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
+import { esc, toFt, loadMeta, loadLists, inSeason, PASS_NOTE } from "./data.js";
+import { TBA, tbaTeamLink, nickname, teamInfo, offseasonAt, unofficialAt } from "./tba.js";
+import { OFFSEASON, offTagHtml } from "./offseason.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, startUnknown, quality } from "./autoview.js";
@@ -29,7 +30,7 @@ export const tabOf = (t) => (t === "auto" || t === "matches" ? t : "scouting"); 
 export function teamHeader(app, team, tab) {
   const has = !!app.index.teams[team], info = teamInfo(team) || {}, nick = nickname(team), base = `/team/${encodeURIComponent(team)}`;
   const where = [info.city, info.state_prov, info.country].filter(Boolean).join(", ");
-  $("teamHead").innerHTML = `${has ? `<a class="cmp-link" href="/compare/${encodeURIComponent(team)}">Compare</a>` : ""}
+  $("teamHead").innerHTML = `${has && inSeason(app.index, team) ? `<a class="cmp-link" href="/compare/${encodeURIComponent(team)}">Compare</a>` : ""}
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
     <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}<p id="tSoon" class="dim" hidden></p></div>
     ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages")}`;
@@ -39,19 +40,22 @@ export function teamHeader(app, team, tab) {
 }
 
 // ------------------------------------------------------------------ the numbers
-// a team's events in order of date: [{ek, name, rows (its matches there), games (the tracked ones, eventcharts.teamGames)}]
+// a team's events in order of date: [{ek, name, rows (its matches there), games (the tracked ones, eventcharts.teamGames)}]. Off-season
+// events come after the official ones and are marked `off`: no number of the season may have them in it (seasonOf, offsOf)
+export const seasonOf = (evs) => evs.filter((e) => !e.off), offsOf = (evs) => evs.filter((e) => e.off);
 export function teamEvents(app, team, figs) {
   const slots = new Map((app.index.teams[team] || []).map((e) => [e.match, e.slot])), eks = new Set();
   for (const id of slots.keys()) { const m = app.matchById.get(id); if (m && m.event_key) eks.add(m.event_key); }
   for (const [ek, ev] of Object.entries(TBA.events)) if (ev.teams && ev.teams[team]) eks.add(ek);
+  for (const ek of eks) if (unofficialAt(team, ek)) eks.delete(ek); // the same number, but not this team
   const sideOf = (o) => ["red", "blue"].find((a) => o[a].teams.includes(+team) || o[a].surrogates.includes(+team));
-  return [...eks].sort((a, b) => (eventInfo(a).start_date || "9999").localeCompare(eventInfo(b).start_date || "9999") || a.localeCompare(b)).map((ek) => {
+  return [...eks].sort((a, b) => offseasonAt(a) - offseasonAt(b) || (eventInfo(a).start_date || "9999").localeCompare(eventInfo(b).start_date || "9999") || a.localeCompare(b)).map((ek) => {
     const all = eventRows(app, ek), rows = all.filter((r) => (r.t && slots.has(r.t.id)) || (r.o && sideOf(r.o))), byId = new Map(rows.filter((r) => r.t).map((r) => [r.t.id, r]));
     const games = (C.teamGames(rows, figs).get(String(team)) || []).map((g) => {
       const o = byId.get(g.id).o, replayed = isReplayed(figs.matches[g.id]), a = played(o) && !replayed ? sideOf(o) : null, f = figs.get(g.id, slots.get(g.id)) || {};
       return { ...g, slot: slots.get(g.id), lo: f.fuel_lo, hi: f.fuel_hi, replayed, res: a ? (o.winner === a ? "won" : o.winner ? "lost" : "tied") : null, score: a ? `${o[a].score}–${o[a === "red" ? "blue" : "red"].score}` : "" };
     });
-    return { ek, name: eventLine(ek, eventInfo(ek)).name, rows, games, all, fuelEpa: app.index.events?.[ek]?.fuel_epa };
+    return { ek, name: eventLine(ek, eventInfo(ek)).name, rows, games, all, fuelEpa: app.index.events?.[ek]?.fuel_epa, ...(offseasonAt(ek) ? { off: true } : {}) };
   });
 }
 
@@ -62,10 +66,10 @@ export function throwsWords(games, matchById) {
   return n ? `In ${n === games.length ? (n === 1 ? "this match" : "these matches") : `${n} of ${games.length} matches`} no camera shows its human player's throws, so its auto fuel there is probably 1 to 3 too high.` : "";
 }
 
-// the groups a team can be compared in, each a set of events: every event, its district's, its district's championship
+// the groups a team can be compared in, each a set of events: every official event, its district's, its district's championship
 // (Ontario's provincials, a state championship) and the championship in Houston; only those it played in
 export function groupsOf(season, team) {
-  const mine = new Set(Object.keys((season.teams[team] || { events: {} }).events)), lines = Object.keys(season.events).filter(Boolean).map((ek) => eventLine(ek, { ...season.events[ek], ...eventInfo(ek) }));
+  const mine = new Set(Object.keys((season.teams[team] || { events: {} }).events)), lines = Object.keys(season.events).filter((ek) => ek && !offseasonAt(ek)).map((ek) => eventLine(ek, { ...season.events[ek], ...eventInfo(ek) }));
   const home = (lines.find((l) => mine.has(l.key) && !isHouston(l) && !NO_DISTRICT.includes(l.district)) || {}).district, champs = lines.filter((l) => l.district === home && isChamps(l.key));
   const out = [{ id: "all", name: "All", where: "over the season", eks: null },
     { id: "district", name: home, where: `at ${home} events`, eks: lines.filter((l) => home && l.district === home).map((l) => l.key) },
@@ -117,7 +121,7 @@ function seasonValue(k, v) {
 // as season.json's are (dashboard_season.py team_stats): the mean of the matches in which a number is known, the median for the speed, attempts from
 // min matches on. Without them, or for a number the file does not have, from the events' own averages, which is close
 export function averageAt(t, eks, rows = null, min = 3) {
-  const all = Object.keys(t.events), at = eks ? all.filter((k) => eks.includes(k)) : all;
+  const all = Object.keys(t.events).filter((k) => !offseasonAt(k)), at = eks ? all.filter((k) => eks.includes(k)) : all;
   if (at.length === all.length) return t.season;
   if (!at.length) return null;
   const out = { n: at.reduce((a, k) => a + t.events[k].n, 0) }, there = (rows || []).filter((r) => at.includes(r.ek));
@@ -219,7 +223,7 @@ function standingHtml(list) {
 
 function zonesHtml(season, team, evs) {
   const row = (name, s, cls = "") => { const z = { own: s.z_own, mid: (s.z_mid || 0) + (s.z_bump || 0), opp: s.z_opp || 0 }; return `<div class="r ${cls}" title="${C.ZONES.map(([id, n]) => `${n}: ${Math.round(z[id] * 100)}%`).join(", ")}"><span class="nm">${esc(name)}</span><span class="bar">${C.ZONES.map(([id]) => `<i class="z-${id}" style="flex-grow:${(z[id] * 1000).toFixed(0)}">${z[id] >= 0.1 ? `${Math.round(z[id] * 100)}%` : ""}</i>`).join("")}</span></div>`; };
-  const t = season.teams[team], all = Object.values(season.teams).map((x) => x.season).filter((s) => fin(s.z_own)), avg = Object.fromEntries(["z_own", "z_mid", "z_bump", "z_opp"].map((k) => [k, mean(all.map((s) => s[k] || 0))]));
+  const t = season.teams[team], all = Object.values(season.teams).map((x) => x.season).filter((s) => s && fin(s.z_own)), avg = Object.fromEntries(["z_own", "z_mid", "z_bump", "z_opp"].map((k) => [k, mean(all.map((s) => s[k] || 0))]));
   return `<div class="by-opp"><p class="ec-bars tp-zkey">${C.ZONES.map(([id, n]) => `<span class="z-${id}">${n}</span>`).join("")}</p>
     <div class="ec-rows ec-zones tp-zones">${evs.filter((e) => t.events[e.ek] && fin(t.events[e.ek].z_own)).map((e) => row(e.name, t.events[e.ek])).join("")}${row("Average robot", avg, "all")}</div></div>`;
 }
@@ -255,10 +259,10 @@ function numbersTable(evs) {
 }
 
 // ------------------------------------------------------------------ autos
-// the event shown first: the newest with a fair number of matches, else the one with the most
-export function firstEvent(evs, enough = 6) { return ([...evs].reverse().find((e) => e.games.length >= enough) || [...evs].sort((a, b) => b.games.length - a.games.length)[0]).ek; }
+// the event shown first: the newest with a fair number of matches, else the one with the most; an off-season one only if there is no other
+export function firstEvent(all, enough = 6) { const evs = seasonOf(all).length ? seasonOf(all) : all; return ([...evs].reverse().find((e) => e.games.length >= enough) || [...evs].sort((a, b) => b.games.length - a.games.length)[0]).ek; }
 // the event the address asks for (?event=<key>, or "all"): only one the team has tracked matches at, else null
-export const askedEvent = (search, has) => { const ek = new URLSearchParams(search).get("event"); return has.some((e) => e.ek === ek) || (ek === "all" && has.length > 1) ? ek : null; };
+export const askedEvent = (search, has) => { const ek = new URLSearchParams(search).get("event"); return has.some((e) => e.ek === ek) || (ek === "all" && seasonOf(has).length > 1) ? ek : null; };
 const DEEP = 11; // metres of field shown from the own wall: autos seldom go further
 // the autos of the shown matches by where the robot started, the most used first (left out where the start is not known)
 export function byStart(autos) {
@@ -273,6 +277,19 @@ export const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i
 // { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)
 export function defenceCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
 export function defendedCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => fin(x.defd_s)); return { d: g.filter(C.wasDefended).length, n: g.length }; }
+const shownAt = (has, ek) => (ek === "all" ? seasonOf(has) : has.filter((e) => e.ek === ek));
+// ------------------------------------------------------------------ off-season events: on their own, in no number of the season
+const OFF_SAY = "Off-season events are not official, so they are not in the season's numbers, record or ratings.";
+export function offHtml(season, team, offs) {
+  if (!offs.length) return "";
+  return `<section class="tp-off"><h2>${OFFSEASON}</h2><p class="note small">${OFF_SAY}</p>
+    ${offs.map((e) => {
+    const s = season?.teams[team]?.events[e.ek], ev = TBA.events[e.ek], rk = ev?.rankings?.teams?.[team], n = e.games.length;
+    const facts = [`${int(n)} ${n === 1 ? "match" : "matches"} tracked`, s && fin(s.fuel) ? `<b>${num(s.fuel)}</b> fuel a match${fin(s.auto) ? `, <b>${num(s.auto)}</b> of it in auto` : ""}` : "",
+      rk ? `Rank <b>${rk.rank}</b> of ${ev.rankings.count}, ${rk.wins}–${rk.losses}${rk.ties ? `–${rk.ties}` : ""} in qualifications` : "", playoffResult(e, team)].filter(Boolean);
+    return `<h3><a href="/event/${encodeURIComponent(e.ek)}">${esc(e.name)}</a> ${offTagHtml}</h3><p class="t-facts">${facts.join(". ")}.</p>`; }).join("")}
+    <details class="more"><summary><h3>Off-season numbers, match by match</h3></summary>${numbersTable(offs)}</details></section>`;
+}
 // ------------------------------------------------------------------ the page
 export class TeamView {
   constructor(app) {
@@ -306,12 +323,15 @@ export class TeamView {
   }
 
   scouting(el, team, evs, season, numbers) {
+    const every = evs, offs = offsOf(every).filter((e) => e.games.length);
+    evs = seasonOf(every);
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
     const history = fuelHistory(evs, team);
-    if (!games.length || !st) {
-      const why = games.length ? "The season summary is unavailable." : "No numbers from video for this team yet.";
-      el.innerHTML = `<p class="dim">${why} See the results under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>${fuelHistoryHtml(history)}`;
+    if (!games.length || !st?.season) {
+      const why = games.length ? "The season summary is unavailable." : offs.length ? "No numbers from official events for this team yet." : "No numbers from video for this team yet.";
+      el.innerHTML = `<p class="dim">${why} See the results under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>${fuelHistoryHtml(history)}${offs.length ? `<section id="tpMaps"></section>${offHtml(season, team, offs)}` : ""}`;
       bindFuelHistory(el, history);
+      if (offs.length) this.maps($("tpMaps"), team, every);
       return;
     }
     const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
@@ -328,7 +348,7 @@ export class TeamView {
         ${groups.length ? `<section id="tpAgainst"><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
       </div>
-      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
+      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>${offHtml(season, team, offs)}`;
     // looked up in this page: the event page, hidden before it in the document, has buttons of the same names
     const seg = el.querySelector("#ecMetric"), note = el.querySelector("#ecNote");
     const draw = (id) => {
@@ -341,7 +361,7 @@ export class TeamView {
     seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
     bindFuelHistory(el, history);
-    this.maps($("tpMaps"), team, evs);
+    this.maps($("tpMaps"), team, every);
     // the summary's links: to the numbers behind the words, with the measure they are about
     el.querySelector(".tp-sum").onclick = (e) => {
       const b = e.target.closest("[data-jump]"), to = b && $(b.dataset.jump);
@@ -369,7 +389,8 @@ export class TeamView {
   eventSeg(has) {
     if (this.ek !== "all" && !has.some((e) => e.ek === this.ek)) this.ek = firstEvent(has);
     const b = (id, name) => `<button type="button" data-e="${esc(id)}"${id === this.ek ? ` class="on"` : ""} aria-pressed="${id === this.ek}">${esc(name)}</button>`;
-    return has.length > 1 ? `<div class="ec-seg" id="tpEv" role="group" aria-label="Event">${has.map((e) => b(e.ek, e.name)).join("")}${b("all", "All")}</div>` : "";
+    const own = seasonOf(has), offs = offsOf(has); // "All" is the season: the off-season events stand after it
+    return has.length > 1 ? `<div class="ec-seg" id="tpEv" role="group" aria-label="Event">${own.map((e) => b(e.ek, e.name)).join("")}${own.length > 1 ? b("all", "All") : ""}${offs.length ? offTagHtml : ""}${offs.map((e) => b(e.ek, e.name)).join("")}</div>` : offs.length ? `<p class="tp-one">${esc(offs[0].name)} ${offTagHtml}</p>` : "";
   }
   bindEventSeg(change) {
     const s = $("tpEv");
@@ -393,13 +414,13 @@ export class TeamView {
     const has = evs.filter((e) => e.games.length), seg = this.eventSeg(has), ek = this.ek, field = this.app.field;
     box.innerHTML = `<h2>Where it plays</h2>${seg}<div class="tp-maps">${[["teleop", "Teleop"], ["auto", "Auto"]].map(([id, name]) => `<figure><canvas data-map="${id}" role="img" aria-label="${name}: where the robot was, its own wall on the left"></canvas><figcaption><b>${name}</b><span id="tpCap-${id}">Loading.</span></figcaption></figure>`).join("")}</div>
       <p class="note small">Its own wall is on the left and the outpost at the bottom, whichever alliance it was on. Time out of the camera's sight for more than ${GAP_S} seconds is left out of the teleop map.</p>`;
-    if (seg) this.bindEventSeg(() => this.maps(box, team, evs));
-    const games = has.filter((e) => ek === "all" || e.ek === ek).flatMap((e) => e.games), metas = await metasOf(games, team);
+    if ($("tpEv")) this.bindEventSeg(() => this.maps(box, team, evs));
+    const games = shownAt(has, ek).flatMap((e) => e.games), metas = await metasOf(games, team);
     if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
     $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored, grey where it passed. <a href="/team/${encodeURIComponent(team)}/auto${this.query()}">See every auto</a>` : "Not tracked in these matches.";
-    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}`, field, { starts: byStart(autos), autos: autos.filter((a) => !startUnknown(a.r)).length, heat, query: this.query() });
+    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}${offseasonAt(ek) ? " (off-season)" : ""}`, field, { starts: byStart(autos), autos: autos.filter((a) => !startUnknown(a.r)).length, heat, query: this.query() });
     this.draw = () => { drawTeamHeat(box.querySelector("[data-map=teleop]"), field, heat); drawAutos(box.querySelector("[data-map=auto]"), field, autos, "own"); };
     this.draw();
   }
@@ -409,8 +430,8 @@ export class TeamView {
     if (!has.length) { el.innerHTML = `<p class="dim">No tracked autos for this team.</p>`; return; }
     const seg = this.eventSeg(has);
     el.innerHTML = `<p class="ec-src scout">From our video tracking. Fuel for one robot is an estimate.</p>${seg}<div id="tpAutos"><p class="dim">Loading the autos.</p></div>`;
-    if (seg) this.bindEventSeg(() => { this.open = false; this.autos(el, team, evs); });
-    const ek = this.ek, shown = has.filter((e) => ek === "all" || e.ek === ek);
+    if ($("tpEv")) this.bindEventSeg(() => { this.open = false; this.autos(el, team, evs); });
+    const ek = this.ek, shown = shownAt(has, ek);
     const games = shown.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name }))), metas = await metasOf(games, team);
     if (this.app.view !== "team" || this.app.team !== team || this.ek !== ek || !$("tpAutos")) return; // the visitor moved on while loading
     const autos = autosOf(games, metas);
@@ -434,17 +455,17 @@ export class TeamView {
 
   matches(el, team, evs, season, figs) {
     let W = 0, L = 0, T = 0;
-    for (const e of evs) for (const r of e.rows) if (r.o && played(r.o)) { const a = ["red", "blue"].find((x) => r.o[x].teams.includes(+team) || r.o[x].surrogates.includes(+team)); if (!a) continue; if (r.o.winner === a) W++; else if (r.o.winner) L++; else T++; }
-    const newest = [...evs].reverse(), rows = evs.flatMap((e) => e.rows), can = hasCounts(rows, figs), fuel = can && this.count === "fuel";
-    const sb = season && season.teams[team] && season.teams[team].season.sb, yr = Object.keys(TBA.events)[0] || null, sbLink = `<a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a>`;
+    for (const e of seasonOf(evs)) for (const r of e.rows) if (r.o && played(r.o)) { const a = ["red", "blue"].find((x) => r.o[x].teams.includes(+team) || r.o[x].surrogates.includes(+team)); if (!a) continue; if (r.o.winner === a) W++; else if (r.o.winner) L++; else T++; }
+    const newest = [...seasonOf(evs).reverse(), ...offsOf(evs).reverse()], rows = evs.flatMap((e) => e.rows), can = hasCounts(rows, figs), fuel = can && this.count === "fuel";
+    const sb = season && season.teams[team] && season.teams[team].season?.sb, yr = Object.keys(TBA.events)[0] || null, sbLink = `<a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a>`;
     el.innerHTML = `<p class="ec-src rate">${fuel ? "Official results, with our own fuel count beside them." : "From official results, not from our video."}</p>
       <p class="ec-lead">${W + L + T ? `<b>${W}–${L}${T ? `–${T}` : ""}</b> over the season. ` : ""}${sb && fin(sb.epa) ? `Its <b>EPA</b> is <b>${fx(sb.epa)}</b>: ${ownEpa(season) ? `the points it adds to its alliance's score, worked out the way ${sbLink} does it.` : `the points ${sbLink} says it adds to its alliance's score.`}${fin(sb.rank_w) ? ` That is ${C.nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? ` and ${C.nth(sb.rank_d)} of ${sb.of_d} in its district` : ""}.` : ""} ` : ""}See it on ${tbaTeamLink(team, yr, { text: "The Blue Alliance" })}.</p>
       ${can ? countSeg(fuel ? "fuel" : "score") : ""}${fuel ? countKey(rows, figs) : ""}
       ${newest.length > 1 ? `<div class="jumps tp-jumps" role="group" aria-label="Go to an event">${newest.map((e) => `<button type="button" class="ec-more" data-to="tpEv-${esc(e.ek)}">${esc(e.name)}</button>`).join("")}</div>` : ""}
-      ${newest.map((e) => {
+      ${newest.map((e, i) => {
         const ev = TBA.events[e.ek], rk = ev && ev.rankings && ev.rankings.teams && ev.rankings.teams[team], est = season && season.teams[team] && season.teams[team].events[e.ek], opr = official(team, e.ek).opr, h = Math.ceil(e.rows.length / 2);
         const facts = [rk ? `Rank <b>${rk.rank}</b> of ${ev.rankings.count}, ${rk.wins}–${rk.losses}${rk.ties ? `–${rk.ties}` : ""} in qualifications` : "", playoffResult(e, team), est && est.sb && fin(est.sb.epa) ? `EPA <b>${fx(est.sb.epa)}</b>` : fin(opr) ? `OPR for fuel <b>${fx(opr)}</b>` : ""].filter(Boolean);
-        return `<section class="t-event" id="tpEv-${esc(e.ek)}"><h2 tabindex="-1"><a href="/event/${encodeURIComponent(e.ek)}">${esc(e.name)}</a></h2><p class="t-facts">${facts.join(". ")}${facts.length ? "." : ""}</p>
+        return `${e.off && !newest[i - 1]?.off ? `<h2 class="tp-offh">${OFFSEASON}</h2><p class="note small">${OFF_SAY}</p>` : ""}<section class="t-event" id="tpEv-${esc(e.ek)}"><h2 tabindex="-1"><a href="/event/${encodeURIComponent(e.ek)}">${esc(e.name)}</a>${e.off ? ` ${offTagHtml}` : ""}</h2><p class="t-facts">${facts.join(". ")}${facts.length ? "." : ""}</p>
           ${e.rows.length ? `<div class="ec-two">${[e.rows.slice(0, h), e.rows.slice(h)].filter((l) => l.length).map((l) => matchTable(l, { ek: e.ek, figs, team, fuel })).join("")}</div>` : `<p class="dim">No matches listed.</p>`}</section>`; }).join("")}
       <p class="ec-dots tp-dots">${fuel ? "" : `<span class="rps"><i class="on"></i></span> A yellow dot is a bonus ranking point. `}Greyed matches have no replay here.</p>`;
     if (can) el.querySelector("[data-seg=count]").onclick = (x) => { const b = x.target.closest("[data-c]"); if (b) { this.count = b.dataset.c; this.matches(el, team, evs, season, figs); } };

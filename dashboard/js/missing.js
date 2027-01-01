@@ -1,9 +1,10 @@
 // The page for an address with nothing behind it: an event, team or match we do not have, or an address that is no page. A picture of the field from
 // above, drawn here: the tracking box looks everywhere, and the robot is always just behind it. With reduced motion it stands still.
-import { esc } from "./data.js";
+import { esc, unofficialEvents } from "./data.js";
 import { eventLine } from "./eventnames.js";
 import { eventUrl, teamUrl, yearOf } from "./tba.js";
 import { eventInfo } from "./pages.js";
+import { NOT_OFFICIAL } from "./offseason.js";
 import { soonLinks } from "./queue.js";
 
 // the places the box looks at, in turn (the picture is 360 x 190), and what it says there
@@ -18,10 +19,11 @@ const at = (i) => STOPS[(i + STOPS.length) % STOPS.length];
 export const robotAt = (i) => { const [x, y] = at(i - 1), [a, b] = at(i); return { x, y, turn: (Math.atan2(b - y, a - x) * 180) / Math.PI }; };
 
 // what the page says: [title, text (HTML)]
-// soon: the events of a missing team that are not processed yet (queue.js)
-export function missingWords(kind, id, event = null, soon = []) {
+// soon: the events of a missing team that are not processed yet (queue.js); odd: [[event, name]] where a number that is no official team played
+export function missingWords(kind, id, event = null, soon = [], odd = []) {
   const q = `<b class="ms-id">${esc(id || "")}</b>`, out = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>`;
   if (kind === "event") return ["We're still working on this one", `We have no matches from ${q} yet. Events are added one by one.${yearOf(id) ? ` Until then, ${out(eventUrl(id), "The Blue Alliance")} may have its results.` : ""}`];
+  if (kind === "team" && odd.length) return [NOT_OFFICIAL, `${q} is a number that off-season events give to an extra robot. It played at ${odd.map(([ek, name]) => `<a href="/event/${encodeURIComponent(ek)}">${esc(name)}</a>`).join(", ").replace(/, (?!.*, )/, " and ")}.`];
   if (kind === "team" && soon.length) return ["We haven't seen this team yet", `Team ${q} played at ${soonLinks(soon)}. ${soon.length > 1 ? "Those events are" : "That event is"} not processed yet, so there are no numbers.`];
   if (kind === "team") return ["We haven't seen this team yet", /^\d{1,5}$/.test(id) ? `No match of team ${q} is on this site so far. ${out(teamUrl(id), "The Blue Alliance")} may know where it plays.` : `${q} is not a team number we know.`];
   if (kind === "match") return ["We can't find this match", `${id ? `${q} is not among the matches we have tracked.` : "This address names no match."}${event ? ` <a href="/event/${encodeURIComponent(event.key)}/matches">See the matches of ${esc(event.name)}</a>` : ""}`];
@@ -77,7 +79,8 @@ function play(svg) {
 // kind: event, team, match or page. app: for the event a missing match belongs to. Returns the title
 export function showMissing(app, el, kind, id, soon = []) {
   const ek = kind === "match" ? String(id || "").split("_")[0] : null, event = ek && app.index.events && app.index.events[ek] ? eventLine(ek, eventInfo(ek)) : null;
-  const [title, text] = missingWords(kind, id, event, soon);
+  const odd = kind === "team" && app.index?.teams?.[id] ? unofficialEvents(app.index, id).map((k) => [k, eventLine(k, eventInfo(k)).name]) : [];
+  const [title, text] = missingWords(kind, id, event, soon, odd);
   el.innerHTML = `<div class="ms">${picture()}<h1>${title}</h1><p>${text}</p>
     <div class="ms-do"><button type="button" class="dt-get main">Find a team</button><a class="dt-get" href="/events">Browse all events</a></div></div>`;
   el.querySelector("button").onclick = () => document.getElementById("q").focus();

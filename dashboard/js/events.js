@@ -1,7 +1,7 @@
 // /events[/<year>]. Only a season with tracking needs the match index and its official results.
 import { esc } from "./data.js";
 import { loadScores } from "./tba.js";
-import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
+import { eventLine, groupLines, isHouston, isOff, whenOf } from "./eventnames.js";
 import { loadSeason, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
 import { GAMES, calendarLines, calendarGroups, yearLinks } from "./seasons.js";
@@ -76,12 +76,14 @@ export class EventsView {
       if (by === "week" || by === "district") this.by = by;
       this.opened = openedFrom(localStorage.getItem(OPEN_KEY));
     } catch { /* no storage */ }
-    const nOff = this.lines.reduce((a, l) => a + (l.official || 0), 0);
-    const n = this.lines.reduce((a, l) => a + l.n, 0);
+    // the season is its official events; the off-season ones are only listed
+    const inSeason = this.lines.filter((l) => !isOff(l)), offs = this.lines.length - inSeason.length;
+    const nOff = inSeason.reduce((a, l) => a + (l.official || 0), 0);
+    const n = inSeason.reduce((a, l) => a + l.n, 0);
     const all = season && season.season.matches === n && Object.keys(season.events).every((k) => k.startsWith(year)) && season.season;
     const game = meta.game ? `${meta.game[0]}${meta.game.slice(1).toLowerCase()} · ` : "";
-    const lead = keys.length
-      ? `${int(n)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(keys.length, "event")}${all ? `, with ${int(all.teams)} teams` : ""}. <a href="/queue">Which events come next?</a>`
+    const lead = inSeason.length
+      ? `${int(n)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(inSeason.length, "event")}${all ? `, with ${int(all.teams)} teams` : ""}.${offs ? ` Also ${plural(offs, "off-season event")}.` : ""} <a href="/queue">Which events come next?</a>`
       : `${plural(this.other.length, "event")}. ${upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`;
     app.setView("events");
     document.title = `${year} events · FRC Vision Scout`;
@@ -122,7 +124,7 @@ export class EventsView {
   }
 
   line(l, scale) {
-    const mid = this.by === "week" ? (isHouston(l) ? "" : l.district) : whenOf(l);
+    const mid = this.by === "week" && !isOff(l) ? (isHouston(l) ? "" : l.district) : whenOf(l);
     return `<li><a href="/event/${encodeURIComponent(l.key)}"${l.official ? ` title="${int(l.n)} of ${int(l.official)} matches tracked"` : ""}><b>${esc(l.name)}</b>${spark(l.bars, scale)}<span class="mid">${esc(mid)}</span><span class="n">${int(l.n)}</span></a></li>`;
   }
 }

@@ -1343,3 +1343,11 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .partial-note { margin: 0 0 6px; padding: 5px 9px; border-left: 3px solid var(--warn);
   background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.35; }
 .partial-mark { color: var(--est); font-weight: 700; }
+/* off-season events (js/offseason.js): a neutral label, and what a robot wore that the match list does not say */
+.off-season { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text-2); font: 600 12px/1.6 system-ui, sans-serif; font-stretch: normal; letter-spacing: 0; white-space: nowrap; vertical-align: middle; }
+.unofficial { color: var(--text-2); }
+.bumpers { margin: 10px 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: var(--text-2); } .bumpers b { color: var(--text); }
+.ec-seg .off-season { flex: none; align-self: center; margin: 0 4px 0 10px; } .tp-one { margin: 0 0 10px; }
+.tp-off { margin-top: 30px; } .tp-off h3 { margin: 16px 0 2px; font-size: 16px; } .tp-off h3 a { color: var(--text); text-decoration: none; } .tp-off h3 a:hover { text-decoration: underline; text-underline-offset: 3px; } .tp-off summary h3 { display: inline; margin: 0; }
+#view-team .tp-offh { margin: 34px 0 2px; } .tp-offh + .note { margin: 0; }
+@media (max-width: 700px), (pointer: coarse) { .tp-off h3 a { display: inline-flex; align-items: center; min-height: 44px; } }

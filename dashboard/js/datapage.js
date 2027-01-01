@@ -4,7 +4,8 @@
 // spreadsheets are in feet, like the pages. A whole event is one ZIP, made with every export (dashboard/event_zips.py). Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
 import { dataUrl, PUBLIC_DATA } from "./datahome.js";
 import { esc, loadJSON, loadSummary, loadLists, matchFiles, toFt, SLOTS } from "./data.js";
-import { TBA, nickname, loadTeams, loadScores, loadTba } from "./tba.js";
+import { TBA, nickname, loadTeams, loadScores, loadTba, offseasonAt, unofficialAt } from "./tba.js";
+import { isOffseason, NOT_OFFICIAL } from "./offseason.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
 import { eventLine, groupLines } from "./eventnames.js";
 import { eventInfo, eventRows } from "./pages.js";
@@ -163,10 +164,11 @@ const csvLength = (names, rows) => rows.reduce((n, row) => n + csvLine(row).leng
 export const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
 
 // a row per robot per match, in the order of the match list; robots that did not play or may not have (no numbers) are left out, as in the team averages. ek: one event, or "" for all
+// official ones (an off-season event is downloaded on its own)
 export function robotRows(index, figs, ek = "", events = TBA.events) {
   const official = new Map(Object.values(events).flatMap((e) => ((e && e.matches) || []).map((o) => [o.key, o]))), out = [];
   for (const m of index.matches) {
-    if (ek && m.event_key !== ek) continue;
+    if (ek ? m.event_key !== ek : isOffseason(index.events?.[m.event_key]) || offseasonAt(m.event_key)) continue;
     const x = figs.matches[m.id];
     if (!x) continue;
     const o = isReplayed(x) ? null : official.get(m.tba_match_key);
@@ -179,7 +181,7 @@ export function robotRows(index, figs, ek = "", events = TBA.events) {
   return out;
 }
 export function teamRows(season, ek = "", name = nickname) {
-  return Object.entries(season.teams).map(([team, t]) => ({ team, name: name(team) || "", s: ek ? (t.events || {})[ek] : t.season })).filter((r) => r.s && r.s.n).sort((a, b) => a.team - b.team);
+  return Object.entries(season.teams).map(([team, t]) => ({ team, name: unofficialAt(team, ek) ? NOT_OFFICIAL : name(team) || "", s: ek ? (t.events || {})[ek] : t.season })).filter((r) => r.s && r.s.n).sort((a, b) => a.team - b.team);
 }
 // the team averages as a file, for this page and the Teams page
 export const teamsFile = (ek = "") => `frc-vision-scout-teams-${ek || "2026-season"}.csv`;
@@ -300,6 +302,8 @@ export function sheetInfo(robots, teams) {
     robotSize: csvLength(head, values), teamSize: csvLength(...table(TEAM_COLUMNS, teams)) };
 }
 
+// how many teams played at an official event
+export const officialTeams = (season) => Object.values(season.teams).filter((t) => Object.keys(t.events || {}).some((ek) => !offseasonAt(ek))).length;
 export function downloadEvents(index, results, info) {
   const events = {};
   for (const ek of new Set(index.matches.map((m) => m.event_key).filter(Boolean))) {
@@ -318,7 +322,7 @@ async function downloadList(app) {
   if (turn === app.turn) app.missingTba = !complete;
   const [season, figs] = await Promise.all([loadSeason(index), loadFigures(index)]);
   if (!figs) throw new Error("season_matches.json did not load");
-  return { events: downloadEvents(index, TBA.events, eventInfo), teams: Object.keys(season.teams).length,
+  return { events: downloadEvents(index, TBA.events, eventInfo), teams: officialTeams(season),
     preview: (ek) => sheetInfo(robotRows(index, figs, ek), teamRows(season, ek)) };
 }
 
@@ -349,12 +353,13 @@ export class DataView {
     for (const ek of has) for (const [id, exported_at, label, tba_label] of list.events[ek].matches) {
       this.byId.set(id, { id, event_key: ek, exported_at, label, tba_label });
     }
+    const own = has.filter((ek) => !isOffseason(list.events[ek].event) && !offseasonAt(ek)), offs = has.length - own.length, count = own.reduce((n, ek) => n + list.events[ek].matches.length, 0);
     const asked = this.byId.get(new URLSearchParams(location.search).get("match"));
     const options = groups.map(([name, lines]) => `<optgroup label="${esc(name)}">${lines.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join("")}</optgroup>`).join("");
     const simList = sims.filter((r) => this.byId.has(r.match)), simCard = (r) => { const m = this.byId.get(r.match); return simItem(r, eventLine(m.event_key, list.events[m.event_key].event).name, m.tba_label || r.match); };
     el.innerHTML = `<div class="dt">
       <h1>Data</h1>
-      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(this.byId.size)} matches, ${plural(list.teams, "team")} and ${plural(has.length, "event")} so far. <a href="/queue">Which events come next?</a></p>
+      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(count)} matches, ${plural(list.teams, "team")} and ${plural(own.length, "event")} so far${offs ? `, and ${plural(offs, "off-season event")}` : ""}. <a href="/queue">Which events come next?</a></p>
       <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><img src="/img/landing/github.svg" alt="" width="26" height="26"><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
       <ul class="dt-about">${PAGES_ABOUT.map(([url, name, what]) => `<li><a href="${url}" target="_blank" rel="noopener">${name}</a> <span>${what}</span></li>`).join("")}</ul>
 
@@ -387,7 +392,7 @@ export class DataView {
       <ul class="dt-notes">${ACCURACY_SAYS.notes.map((t) => `<li>${t}</li>`).join("")}</ul>
 
       ${title("Spreadsheets")}
-      <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
+      <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All ${offs ? "official " : ""}events</option>${options}</select></label>
       <ul class="dt-list" id="dtSheets"></ul>
       <div class="dt-peek" id="dtPeek" tabindex="0" role="region" aria-label="First rows of the robots spreadsheet"></div>
       ${columns("What the columns are: every robot in every match", ROBOT_COLUMNS)}

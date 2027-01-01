@@ -1,5 +1,6 @@
 // Events as people know them: short name, district and week of the season, and the groups made of them. Used by the Events page
-// (events.js) and the two search fields (search.js, landing.js); it imports nothing, so the landing page stays light.
+// (events.js) and the two search fields (search.js, landing.js); it imports only the small offseason.js, so the landing page stays light.
+import { isOffseason, OFFSEASON } from "./offseason.js";
 // a district event's name starts with its district: "ONT District North Bay Event"
 const DISTRICTS = { ONT: "Ontario", CA: "California", FCH: "Chesapeake", FIN: "Indiana", ISR: "Israel", FIM: "Michigan", FMA: "Mid-Atlantic", NE: "New England", FNC: "North Carolina",
   PNW: "Pacific Northwest", PCH: "Peachtree", FSC: "South Carolina", FIT: "Texas", WIN: "Wisconsin", CHS: "Chesapeake", TX: "Texas" };
@@ -34,6 +35,7 @@ export const shortDay = (d) => monthDay.format(new Date(`${d}T00:00:00Z`));
 
 // one line of the index; info: the event's name, short_name, start_date and TBA type
 export function eventLine(key, info) {
+  if (isOffseason(info)) return { key, district: OFFSEASON, name: (info.name || info.short_name || key).trim(), week: null, start: info.start_date || "", order: 0 };
   const code = key.slice(4), name = info.name || "", houston = HOUSTON.includes(code), cmp = /^([a-z]{2})s?cmp\d?$/.exec(code), prefix = /^([A-Z]{2,4}) District /.exec(name);
   const own = cmp && CMP[cmp[1]] ? DISTRICTS[CMP[cmp[1]]] : code === "cancmp" ? DISTRICTS.CA : null;
   const district = houston ? CHAMPS : DISTRICTS[String(info.district).toUpperCase()] || own || (prefix ? DISTRICTS[prefix[1]] || `${prefix[1]} District` : info.event_type === 0 || info.type === "Regional" || /\bRegional\b/.test(name) ? REGIONALS : OTHER);
@@ -41,10 +43,10 @@ export function eventLine(key, info) {
   return { key, district, name: own ? champName(code, name, own) : info.short_name || name || key, week: houston || week > 8 ? null : week, start: info.start_date || "", order: houston ? HOUSTON.indexOf(code) : 0 };
 }
 
-// [[heading, lines]]: districts by name with Ontario first, or weeks in order; then regionals, others and Houston
+// [[heading, lines]]: districts by name with Ontario first, or weeks in order; then regionals, others, Houston and the off-season events
 export function groupLines(lines, by) {
-  const headOf = (l) => (l.district === CHAMPS ? CHAMPS : by === "week" ? (l.week ? `Week ${l.week}` : OTHER) : l.district);
-  const rank = (h) => (h === CHAMPS ? 9 : h === OTHER ? 8 : h === REGIONALS ? 7 : h === DISTRICTS.ONT ? 0 : 1);
+  const headOf = (l) => (l.district === CHAMPS || isOff(l) ? l.district : by === "week" ? (l.week ? `Week ${l.week}` : OTHER) : l.district);
+  const rank = (h) => (h === OFFSEASON ? 10 : h === CHAMPS ? 9 : h === OTHER ? 8 : h === REGIONALS ? 7 : h === DISTRICTS.ONT ? 0 : 1);
   const heads = new Map();
   for (const l of [...lines].sort((a, b) => a.order - b.order || a.start.localeCompare(b.start) || a.name.localeCompare(b.name))) {
     const h = headOf(l);
@@ -55,6 +57,7 @@ export function groupLines(lines, by) {
 }
 
 export const isHouston = (line) => line.district === CHAMPS;
+export const isOff = (line) => line.district === OFFSEASON;
 
 // ------------------------------------------------------------------ the search fields (top bar, js/search.js; homepage, js/landing.js)
 // In a list of results the region comes first, so that two championships are told apart at a glance: "ONT Provincials, Science",
@@ -83,8 +86,8 @@ const countryWords = (c) => (!c || c === "USA" ? "" : c === "Türkiye" ? "Türki
 // the country. all: the keys of every event here
 export function searchEvent(key, info, all = []) {
   const line = eventLine(key, info), full = officialName(key, info), region = regionName(key, full, all), name = region || line.name, prefix = /^([A-Z]{2,4}) District /.exec(full);
-  const extra = isHouston(line) ? "Championship champs worlds" : region ? `${CMP[key.slice(4, 6)]} champs championship districts dcmp${/State|Provincial/.test(name) ? " states" : ""}` : prefix ? prefix[1] : "";
-  return { key, line, name, full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(info.name || full, info.city || "", countryWords(info.country)) };
+  const extra = isOff(line) ? "offseason" : isHouston(line) ? "Championship champs worlds" : region ? `${CMP[key.slice(4, 6)]} champs championship districts dcmp${/State|Provincial/.test(name) ? " states" : ""}` : prefix ? prefix[1] : "";
+  return { key, line, name, full: isOff(line) ? OFFSEASON : full, dates: eventDates(info), names: wordsOf(name, line.name, line.district, info.short_name || "", key, key.slice(4), whenOf(line), extra), also: wordsOf(info.name || full, info.city || "", countryWords(info.country)) };
 }
 // Combine the official list with anything already known locally. A queue entry may be in both.
 export function searchCatalog(catalog, local = {}, waiting = []) {

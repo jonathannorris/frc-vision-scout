@@ -5,7 +5,8 @@
 //   both, to check one against the other: agreement
 // Each has a plain function that works the numbers out (tested in tests/dashboard/event_charts.test.mjs) and one that draws.
 import { esc, toFt, PASS_NOTE } from "./data.js";
-import { TBA, nickname, teamLink } from "./tba.js";
+import { TBA, nickname, teamLink, offseasonAt, unofficialAt } from "./tba.js";
+import { NOT_OFFICIAL } from "./offseason.js";
 import { fin, fx } from "./home.js";
 import { cueEdges } from "./scrollcue.js";
 
@@ -84,11 +85,11 @@ export function bracket(rows, { seeds = true } = {}) {
   }
   return { complete: games.length === 13 && !!final, games, final };
 }
-const listOf = (t) => t.map((x) => TBA.index && !(TBA.index.teams || {})[x] ? teamLink(x) : `<a class="teamlink" href="${teamHref(x)}">${esc(x)}</a>`).join(", ").replace(/, ([^,]*)$/, " and $1");
-export function championHtml(B) {
+const listOf = (t, ek) => t.map((x) => unofficialAt(x, ek) || (TBA.index && !(TBA.index.teams || {})[x]) ? teamLink(x, ek) : `<a class="teamlink" href="${teamHref(x)}">${esc(x)}</a>`).join(", ").replace(/, ([^,]*)$/, " and $1");
+export function championHtml(B, ek = null) {
   const w = B.final && B.final.sides.find((x) => x.won), l = B.final && B.final.sides.find((x) => x !== w);
   if (!w) return "";
-  return `<p class="ec-champ"><b>${listOf(w.teams)}</b> won the event${w.seed ? ` as alliance ${w.seed}` : ""}, beating ${l.seed ? `alliance ${l.seed}` : listOf(l.teams)} by ${w.wins} matches to ${l.wins} in the final.</p>`;
+  return `<p class="ec-champ"><b>${listOf(w.teams, ek)}</b> won the event${w.seed ? ` as alliance ${w.seed}` : ""}, beating ${l.seed ? `alliance ${l.seed}` : listOf(l.teams, ek)} by ${w.wins} matches to ${l.wins} in the final.</p>`;
 }
 const CW = 184, CG = 16, CH = 66, PITCH = 78, TOP = 24, GAP = 26, FW = 240; // card width and gap, card height and pitch, room for the headings, final's width
 export function bracketHtml(B) {
@@ -174,13 +175,13 @@ export function strips(games, metric, sort = "avg") {
   }
   return { max: niceMax(Math.max(0, ...list.flatMap((t) => t.pts.map((p) => p.v)))), list: list.sort((a, b) => (metric === "pass_own" ? 0 : b[sort] - a[sort] || b.avg - a.avg) || a.team - b.team) }; // passes: by team number (PASS_NOTE)
 }
-const who = (t) => { const n = nickname(t); return `<span class="t"><b>${esc(t)}</b><span class="nk">${esc(n)}</span></span>`; };
+const who = (t, ek) => { const n = unofficialAt(t, ek) ? NOT_OFFICIAL : nickname(t); return `<span class="t"><b>${esc(t)}</b><span class="nk">${esc(n)}</span></span>`; };
 const more = (n, shown, key) => (n > shown ? `<button type="button" class="ec-more" data-more="${key}">Show all ${n} teams</button>` : "");
-export function stripsHtml(S, metric, shown, sort = "avg") {
+export function stripsHtml(S, metric, shown, sort = "avg", ek = null) {
   const by = SORTS.find((o) => o.id === sort), k = METRICS.find((m) => m.id === metric), x = (v) => `${((v / S.max) * 100).toFixed(1)}%`;
   return `<p class="ec-skey${k.plain ? " plain" : ""}"><span class="d">Qualification</span><span class="d po">Playoff</span><span class="av">Average</span><span class="bd">Middle half</span></p>
     <div class="ec-rows ec-strips${k.plain ? " plain" : ""}"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">${by.label.toLowerCase()}, <span>${k.unit}</span></span></div>
-    ${S.list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i class="bd" style="left:${x(t.lo)};right:${(100 - (t.hi / S.max) * 100).toFixed(1)}%"></i>${t.pts.map((p) => `<i class="d${p.playoff ? " po" : ""}" style="left:${x(p.v)}" title="${esc(p.label)}: ${Math.round(p.v)} ${k.unit}"></i>`).join("")}<i class="av" style="left:${x(t.avg)}"></i></span><span class="v">${t[sort] < 10 && t[sort] % 1 ? t[sort].toFixed(1) : Math.round(t[sort])}</span></a>`).join("")}
+    ${S.list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team, ek)}<span class="tr"><i class="bd" style="left:${x(t.lo)};right:${(100 - (t.hi / S.max) * 100).toFixed(1)}%"></i>${t.pts.map((p) => `<i class="d${p.playoff ? " po" : ""}" style="left:${x(p.v)}" title="${esc(p.label)}: ${Math.round(p.v)} ${k.unit}"></i>`).join("")}<i class="av" style="left:${x(t.avg)}"></i></span><span class="v">${t[sort] < 10 && t[sort] % 1 ? t[sort].toFixed(1) : Math.round(t[sort])}</span></a>`).join("")}
     </div>${more(S.list.length, shown, "strips")}`;
 }
 
@@ -202,15 +203,16 @@ export const DEF_NOTE = `Close defence is time within 5 ft of an opponent on the
 export function defenceHtml(events, ek, games) {
   const e = (events[ek] || {}).defence;
   if (!e) return "";
-  // events are compared from DEF_EVENT matches on: a finals event of 2 or 16 matches says little about how much is usual
-  const big = (x) => x.defence && x.matches >= DEF_EVENT, all = Object.values(events).filter(big).map((x) => x.defence), ranked = big(events[ek]) && all.length > 2, total = [e.qm[0] + e.playoff[0], e.qm[1] + e.playoff[1]], share = ([a, n]) => (n ? a / n : null), typical = (k) => { const v = all.map((x) => share(x[k])).filter((x) => x !== null); return v.length ? mean(v) : null; };
+  // events are compared from DEF_EVENT matches on: a finals event of 2 or 16 matches says little about how much is usual. An off-season event is
+  // set beside the average official one, without a place among them
+  const big = (x) => x.defence && x.matches >= DEF_EVENT, all = Object.entries(events).filter(([k, x]) => big(x) && !offseasonAt(k)).map(([, x]) => x.defence), ranked = big(events[ek]) && !offseasonAt(ek) && all.length > 2, total = [e.qm[0] + e.playoff[0], e.qm[1] + e.playoff[1]], share = ([a, n]) => (n ? a / n : null), typical = (k) => { const v = all.map((x) => share(x[k])).filter((x) => x !== null); return v.length ? mean(v) : null; };
   const rows = [["Qualifications", share(e.qm), typical("qm")], ["Playoffs", share(e.playoff), typical("playoff")]].filter((r) => r[1] !== null), top = Math.max(0.4, ...rows.flat().filter((x) => typeof x === "number")), w = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const place = 1 + all.filter((x) => x.s_match > e.s_match).length, pc = (v) => `${Math.round(v * 100)}%`;
   const teams = [...games].map(([team, l]) => { const g = l.filter((x) => x.def_s !== null); return { team, n: g.length, d: g.filter(defended).length }; }).filter((t) => t.d >= 2).sort((a, b) => b.d / b.n - a.d / a.n || b.d - a.d).slice(0, 5);
   return `<p class="ec-say"><b>${oneIn(share(total))}</b> robots played defence in a match here. Together they spent ${Math.round(e.s_match)} seconds a match on it${ranked ? `, ${place === 1 ? "the most" : place === all.length ? "the least" : nth(place)} of ${all.length} events` : ""}.${big(events[ek]) ? "" : ` That is from ${events[ek].matches} matches only.`}</p>
     <div class="ec-rows ec-def">${rows.map(([n, v, t]) => `<div class="r"><span class="nm">${n}</span><span class="tr"><i style="width:${w(v)}"></i>${t !== null && all.length > 2 ? `<s style="left:${w(t)}" title="average event: ${pc(t)}"></s>` : ""}</span><span class="v">${pc(v)}</span></div>`).join("")}</div>
     ${all.length > 2 ? `<p class="ec-defkey">Share of robots playing defence <span>average event</span></p>` : ""}
-    ${teams.length ? `<h3>Most often on defence</h3><div class="ec-rows ec-def">${teams.map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i style="width:${pc(t.d / t.n)}"></i></span><span class="v">${t.d} of ${t.n}</span></a>`).join("")}</div>` : ""}
+    ${teams.length ? `<h3>Most often on defence</h3><div class="ec-rows ec-def">${teams.map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team, ek)}<span class="tr"><i style="width:${pc(t.d / t.n)}"></i></span><span class="v">${t.d} of ${t.n}</span></a>`).join("")}</div>` : ""}
     <p class="note small">${DEF_NOTE}</p>`;
 }
 
@@ -225,9 +227,9 @@ export function zones(season, ek, by) {
   }
   return list.sort((a, b) => b[by] - a[by] || a.team - b.team);
 }
-export function zonesHtml(list, by, shown) {
+export function zonesHtml(list, by, shown, ek = null) {
   return `<div class="by-${by}"><div class="ec-key" role="group" aria-label="Order the teams by">${ZONES.map(([id, name]) => `<button type="button" data-zone="${id}" class="z-${id}${id === by ? " on" : ""}" aria-pressed="${id === by}">${name}</button>`).join("")}</div>
-    <div class="ec-rows ec-zones">${list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}" title="${esc(t.team)}: ${ZONES.map(([id, n]) => `${n.toLowerCase()} ${Math.round(t[id] * 100)}%`).join(", ")}">${who(t.team)}<span class="bar">${ZONES.map(([id]) => `<i class="z-${id}" style="flex-grow:${(t[id] * 1000).toFixed(0)}"></i>`).join("")}</span><span class="v">${Math.round(t[by] * 100)}%</span></a>`).join("")}</div></div>${more(list.length, shown, "zones")}`;
+    <div class="ec-rows ec-zones">${list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}" title="${esc(t.team)}: ${ZONES.map(([id, n]) => `${n.toLowerCase()} ${Math.round(t[id] * 100)}%`).join(", ")}">${who(t.team, ek)}<span class="bar">${ZONES.map(([id]) => `<i class="z-${id}" style="flex-grow:${(t[id] * 1000).toFixed(0)}"></i>`).join("")}</span><span class="v">${Math.round(t[by] * 100)}%</span></a>`).join("")}</div></div>${more(list.length, shown, "zones")}`;
 }
 
 // ------------------------------------------------------------------ scouting: who scored more, or less, as the event went on
@@ -244,10 +246,10 @@ export function trends(games) {
   list.sort((p, q) => q.diff - p.diff);
   return { up: list.filter((t) => t.diff >= TREND_DIFF).slice(0, 5), down: list.filter((t) => t.diff <= -TREND_DIFF).slice(-5).reverse() };
 }
-export function trendsHtml(T) {
+export function trendsHtml(T, ek = null) {
   if (!T.up.length && !T.down.length) return "";
   const top = Math.max(1, ...[...T.up, ...T.down].flatMap((t) => t.v));
-  const row = (t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="sp" aria-hidden="true">${t.v.map((v) => `<i style="height:${Math.max(2, (v / top) * 100).toFixed(0)}%"></i>`).join("")}</span><span class="v">${Math.round(t.a)} to <b>${Math.round(t.b)}</b></span></a>`;
+  const row = (t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team, ek)}<span class="sp" aria-hidden="true">${t.v.map((v) => `<i style="height:${Math.max(2, (v / top) * 100).toFixed(0)}%"></i>`).join("")}</span><span class="v">${Math.round(t.a)} to <b>${Math.round(t.b)}</b></span></a>`;
   return `<div class="ec-trends">${[["Scoring more", T.up], ["Scoring less", T.down]].filter(([, l]) => l.length).map(([h, l]) => `<div><h3>${h}</h3><div class="ec-rows">${l.map(row).join("")}</div></div>`).join("")}</div>`;
 }
 
@@ -267,12 +269,12 @@ export function ratings(season, ek) {
 }
 // places between the two ranks before a mark is shown: a sixth of the teams, at least five
 export const farOf = (R) => Math.max(5, Math.round(R.list.length / 6));
-export function ratingsHtml(R, by) {
+export function ratingsHtml(R, by, ek = null) {
   const none = 1e9, key = by === "rank" ? (t) => t.rank ?? none : (t) => t.pos ?? none, list = [...R.list].sort((a, b) => key(a) - key(b) || a.team - b.team);
   const far = farOf(R), top = Math.max(1, ...list.map((t) => t.val || 0)), w = (v) => `${((Math.max(0, v) / top) * 100).toFixed(1)}%`;
   return `${R.kind ? `<p class="ec-bars"><span class="au">Auto</span><span>Rest of the match</span></p>` : ""}<div class="ec-rows ec-rate"><div class="r ax"><span class="rk">Rank</span><span></span><span class="rec">Record</span><span class="rp">RP per match</span><span class="ebh">${R.kind ? `Points added per match (${R.kind})` : ""}</span><span class="pos">${R.kind ? `${R.kind} rank` : ""}</span></div>
     ${list.map((t) => { const d = t.rank && t.pos ? t.rank - t.pos : 0, auto = Math.min(Math.max(0, t.auto || 0), Math.max(0, t.val || 0));
-    return `<a class="r" href="${teamHref(t.team)}"><span class="rk">${t.rank ?? "–"}</span>${who(t.team)}<span class="rec">${t.rec}</span><span class="rp">${fx(t.rp, 2)}</span><span class="eb"><i class="au" style="width:${w(auto)}"></i><i style="width:${w((t.val || 0) - auto)}"></i></span><span class="v">${fx(t.val)}</span><span class="pos">${t.pos ?? "–"}${Math.abs(d) >= far ? `<em class="${d > 0 ? "up" : "dn"}" title="rated ${Math.abs(d)} places ${d > 0 ? "above" : "below"} its rank">${d > 0 ? "▲" : "▼"}</em>` : ""}</span></a>`; }).join("")}</div>`;
+    return `<a class="r" href="${teamHref(t.team)}"><span class="rk">${t.rank ?? "–"}</span>${who(t.team, ek)}<span class="rec">${t.rec}</span><span class="rp">${fx(t.rp, 2)}</span><span class="eb"><i class="au" style="width:${w(auto)}"></i><i style="width:${w((t.val || 0) - auto)}"></i></span><span class="v">${fx(t.val)}</span><span class="pos">${t.pos ?? "–"}${Math.abs(d) >= far ? `<em class="${d > 0 ? "up" : "dn"}" title="rated ${Math.abs(d)} places ${d > 0 ? "above" : "below"} its rank">${d > 0 ? "▲" : "▼"}</em>` : ""}</span></a>`; }).join("")}</div>`;
 }
 
 // ------------------------------------------------------------------ our fuel estimate against the rating's

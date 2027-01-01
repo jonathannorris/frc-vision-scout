@@ -2,9 +2,9 @@
 // numbers in a fold. Everything is this project's video tracking (season.json); the icons are the teams' FIRST avatars
 // A season without tracking has the same page with official numbers: js/seasonteams.js, which changes only what it has to.
 // (js/teamicons.js).
-import { esc, toFt, loadLists } from "./data.js";
+import { esc, toFt, loadLists, inSeason } from "./data.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
-import { nickname } from "./tba.js";
+import { nickname, offseasonAt } from "./tba.js";
 import { loadSeason, loadFigures, RankTable, fin, int } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { fitCanvas } from "./draw.js";
@@ -32,15 +32,15 @@ const MEASURES = [
 ];
 
 // ------------------------------------------------------------------ the numbers
-// the places to look at: every event, one district's, or Houston's; [{id, name, eks (null: all)}]
+// the places to look at: every official event, one district's, or Houston's; [{id, name, eks (null: all)}]
 export function places(season) {
   const by = new Map();
-  for (const ek of Object.keys(season.events).filter(Boolean)) { const l = eventLine(ek, { ...season.events[ek], ...eventInfo(ek) }), k = isHouston(l) ? "Championship" : l.district; by.set(k, [...(by.get(k) || []), ek]); }
+  for (const ek of Object.keys(season.events).filter((k) => k && !offseasonAt(k))) { const l = eventLine(ek, { ...season.events[ek], ...eventInfo(ek) }), k = isHouston(l) ? "Championship" : l.district; by.set(k, [...(by.get(k) || []), ek]); }
   const rank = (k) => (k === "Ontario" ? 0 : k === "Championship" ? 1 : 2);
   return [{ id: "all", name: "All events", eks: null }, ...[...by].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([name, eks]) => ({ id: name, name, eks }))];
 }
 // attempts and time defended are offered once enough teams have them to compare
-export const measuresOf = (season) => MEASURES.filter((m) => (m.id !== "att" && m.id !== "defd_s") || Object.values(season.teams).filter((t) => fin(t.season[m.id])).length >= 10);
+export const measuresOf = (season) => MEASURES.filter((m) => (m.id !== "att" && m.id !== "defd_s") || Object.values(season.teams).filter((t) => fin(t.season?.[m.id])).length >= 10);
 // the teams with enough matches there, the highest first: [{team, v, auto (of the fuel), pos}]
 // numbers: teampage.js matchNumbers, for the averages at some events only
 export function ranking(season, measure, eks, numbers = new Map()) {
@@ -92,7 +92,7 @@ export class TeamListView {
     const app = this.app, el = $("view-teamlist"), [season, I] = await Promise.all([loadSeason(app.index).catch(() => null), loadIcons()]);
     if (app.view !== "teamlist" || app.teamsView !== this) return;
     this.season = season; this.icons = I;
-    this.teams = Object.keys(app.index.teams).sort((a, b) => +a - +b);
+    this.teams = Object.keys(app.index.teams).filter((t) => inSeason(app.index, t)).sort((a, b) => +a - +b);
     if (!season) { el.innerHTML = `${teamsHead(year, seasons)}<p class="error">Season numbers not available.</p>`; return; }
     const spots = places(season);
     this.layout(el, spots, { top: `${teamsHead(year, seasons)}

@@ -6,6 +6,7 @@
 import { dataUrl } from "./datahome.js";
 import { esc, loadJSON } from "./data.js";
 import { eventLine, whenOf } from "./eventnames.js";
+import { FIELDS, isOffseason } from "./offseason.js";
 
 // ------------------------------------------------------------------ the stages
 // what is being done now, in the order it is done; then the line; then the events that are in no line
@@ -39,7 +40,7 @@ export function readQueue(raw) {
     hours: list(raw.by_hour).filter((h) => Array.isArray(h) && Date.parse(h[0]) && Number.isFinite(h[1])).map(([at, n]) => ({ at: Date.parse(at), n })),
     events: list(raw.queue).filter((e) => e && KEY.test(e.event)).map((e) => ({
       key: e.event, name: text(e.name) || e.event, start: /^\d{4}-\d\d-\d\d$/.test(e.start) ? e.start : "", place: text(e.place), stage: STAGE[e.stage] ? e.stage : "waiting", matches: num(e.matches), expected: num(e.expected),
-      weak: e.view === "weak", teams: list(e.teams).map(String), found: num(e.found), named: num(e.named), total: num(e.total), why: text(e.why).slice(0, 200),
+      weak: e.view === "weak", teams: list(e.teams).map(String), found: num(e.found), named: num(e.named), total: num(e.total), why: text(e.why).slice(0, 200), ...(isOffseason(e) ? { [FIELDS.offseason]: true } : {}),
     })),
     added: list(raw.added).filter((e) => e && KEY.test(e.event)).map((e) => ({ key: e.event, name: text(e.name) || e.event, matches: num(e.matches), at: Date.parse(e.processed) || null })),
   };
@@ -70,7 +71,7 @@ export const shortName = (name) => name.replace(/^[A-Z]{2,4} District (?=.)/, ""
 // an entry as the rest of the site knows events (eventnames.js, tba.js fmtDates)
 export function infoOf(e) {
   const p = e.place.split(", "), country = p.pop();
-  return { name: e.name, short_name: shortName(e.name), start_date: e.start, state_prov: p[0] || "", country };
+  return { name: e.name, short_name: shortName(e.name), start_date: e.start, state_prov: p[0] || "", country, ...(isOffseason(e) ? { [FIELDS.offseason]: true } : {}) };
 }
 export const lineOf = (e) => ({ ...eventLine(e.key, infoOf(e)), queued: e });
 export const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;

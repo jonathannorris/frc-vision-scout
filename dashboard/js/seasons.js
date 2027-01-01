@@ -1,5 +1,5 @@
 // Only published fields and scoring tables belong here. The calendar works without either.
-import { eventDates, eventLine, groupLines, officialName, placeOf } from "./eventnames.js";
+import { eventDates, eventLine, groupLines, isOff, officialName, placeOf } from "./eventnames.js";
 import { dataUrl, fetchJson } from "./datahome.js";
 
 export const GAMES = {
@@ -54,7 +54,7 @@ export function calendarGroups(lines, by) {
   if (by === "week" && lines.some((l) => !l.past)) {
     const order = (a, b) => a.past - b.past || a.start.localeCompare(b.start);
     for (const [, rows] of groups) rows.sort(order);
-    groups.sort((a, b) => order(a[1][0], b[1][0]));
+    groups.sort((a, b) => isOff(a[1][0]) - isOff(b[1][0]) || order(a[1][0], b[1][0]));
   }
   return groups;
 }

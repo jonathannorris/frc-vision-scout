@@ -1,6 +1,7 @@
 // The search box in the top bar, on every page of the app (on a phone not on /teams, which has its own field): teams by number or name, events by the short name the
 // site shows, the official name or the key (eventnames.js searchEvent, findEvents). Enter opens the first result, arrow keys move through the list.
-import { esc } from "./data.js";
+import { esc, unofficialEvents } from "./data.js";
+import { NOT_OFFICIAL } from "./offseason.js";
 import { nickname } from "./tba.js";
 import { fetchJson } from "./datahome.js";
 import { loadEventSearch } from "./seasons.js";
@@ -14,15 +15,15 @@ const $ = (id) => document.getElementById(id);
 const MOST = 8;
 
 // teams: [{num, name}], events: from searchEvent. An event that is not processed yet has `soon`, its stage in words; a team that is only at such events
-// has `soon`, those events (queue.js): both come after what is on the site and fits as well, but for a team number typed in full.
+// has `soon`, those events (queue.js). A number that is no official team has `odd`, the event it played at. All of them come after what is on the site and fits as well, but for a team number typed in full.
 // A number finds teams. Words find events and teams: a team of exactly that name, the events known
 // by those words, teams with a word that begins so, then the rest; the list is only longer than MOST for the first two kinds
 export function searchResults(text, teams, events) {
   const q = text.trim().toLowerCase();
   if (!q) return [];
-  const team = (t) => t.soon ? { kind: "team", href: t.soon.length === 1 ? `/event/${encodeURIComponent(t.soon[0].key)}` : `/queue?q=${t.num}`, num: t.num, name: t.num, sub: `not processed yet: ${t.soon.map((e) => lineOf(e).name).join(", ")}` } : ({ kind: "team", href: `/team/${encodeURIComponent(t.num)}`, num: t.num, name: t.num, sub: t.name });
+  const team = (t) => t.odd ? { kind: "team", unofficial: true, href: `/event/${encodeURIComponent(t.odd)}`, num: t.num, name: t.num, sub: NOT_OFFICIAL } : t.soon ? { kind: "team", href: t.soon.length === 1 ? `/event/${encodeURIComponent(t.soon[0].key)}` : `/queue?q=${t.num}`, num: t.num, name: t.num, sub: `not processed yet: ${t.soon.map((e) => lineOf(e).name).join(", ")}` } : ({ kind: "team", href: `/team/${encodeURIComponent(t.num)}`, num: t.num, name: t.num, sub: t.name });
   const event = (e) => ({ kind: "event", href: `/event/${encodeURIComponent(e.key)}`, name: e.name, sub: e.full, dates: e.soon ? e.soon : e.dates });
-  if (/^\d+$/.test(q)) return teams.filter((t) => t.num.startsWith(q)).sort((a, b) => (b.num === q) - (a.num === q) || !!a.soon - !!b.soon || a.num - b.num).slice(0, MOST).map(team);
+  if (/^\d+$/.test(q)) return teams.filter((t) => t.num.startsWith(q)).sort((a, b) => (b.num === q) - (a.num === q) || !!(a.soon || a.odd) - !!(b.soon || b.odd) || a.num - b.num).slice(0, MOST).map(team);
   const words = q.split(/\s+/), ranks = [[], [], []];
   for (const t of teams.filter((x) => x.name)) {
     const name = t.name.toLowerCase(), parts = name.split(/[^\p{L}\p{N}]+/u);
@@ -49,7 +50,7 @@ export class Search {
       const idx = this.app.index || { teams: {} }, soon = this.soon || [], here = Object.keys(idx.events || {}), eks = [...here, ...soon.map((e) => e.key)], later = new Map();
       for (const e of soon) for (const t of e.teams) if (!idx.teams[t]) later.set(t, [...(later.get(t) || []), e]);
       const local = Object.fromEntries(here.map((k) => [k, { ...idx.events[k], ...eventInfo(k) }]));
-      this.all = [Object.keys(idx.teams).map((num) => ({ num, name: this.names?.[num] || nickname(num) })).concat([...later].map(([num, soon]) => ({ num, name: "", soon }))),
+      this.all = [Object.keys(idx.teams).map((num) => { const odd = unofficialEvents(idx, num)[0]; return odd ? { num, name: "", odd } : { num, name: this.names?.[num] || nickname(num) }; }).concat([...later].map(([num, soon]) => ({ num, name: "", soon }))),
         searchCatalog(this.catalog, local, soon.map((e) => ({ ...searchEvent(e.key, infoOf(e), eks), soon: stageWords(e) })))];
     }
     return searchResults(text, ...this.all);

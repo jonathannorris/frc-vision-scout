@@ -8,6 +8,7 @@
 
 import { dataUrl, fetchJson } from "./datahome.js";
 import { eventLine, findEvents, groupLines, searchCatalog, searchEvent } from "./eventnames.js";
+import { isOffseason, isUnofficialTeam, NOT_OFFICIAL } from "./offseason.js";
 import { GAMES, loadEventSearch } from "./seasons.js";
 import { seasonPictures } from "./seasonnumbers.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
@@ -273,6 +274,7 @@ let icons; // the teams' own icons, asked for when the team field is first used;
 let eventGroups = null; // [[district, events as the search shows them (eventnames.js searchEvent)]], once data/index.json is here
 // the events that are not processed yet and the teams that are only there (queue.js), asked for when a field is first used
 let soonEvents = [], soonTeams = [], catalog, searchable;
+let offEvents = {}; // the off-season events here: not in the official calendars that a typed search reads
 const wantSoon = () => Promise.all([import("./queue.js"), indexed]).then(async ([Q, index]) => {
   const all = Q.waiting(await Q.loadQueue(), index), keys = all.map((e) => e.key), teams = new Map();
   soonEvents = all.map((e) => ({ ...searchEvent(e.key, Q.infoOf(e), [...Object.keys(index.events || {}), ...keys]), soon: Q.stageWords(e) }));
@@ -283,19 +285,23 @@ const wantSoon = () => Promise.all([import("./queue.js"), indexed]).then(async (
 }).catch(() => {});
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
-const currentYear = (index) => Math.max(...Object.entries(index.events).filter(([, e]) => e.n).map(([k]) => +k.slice(0, 4)));
+// the newest year with official matches. Off-season events are listed, but are in none of the numbers
+const currentYear = (index) => Math.max(...Object.entries(index.events).filter(([, e]) => e.n && !isOffseason(e)).map(([k]) => +k.slice(0, 4)));
 
 function fillSite(index) {
-  const perEvent = new Map();
+  const perEvent = new Map(), season = new Set();
   const year = currentYear(index), keys = Object.keys(index.events);
-  for (const [ek, e] of Object.entries(index.events)) if (e.n && ek.startsWith(year)) perEvent.set(ek, e.n);
-  teamRows = Object.entries(index.teams || {}).map(([num, [n]]) => ({ num, n })).sort((a, b) => a.num - b.num);
+  for (const [ek, e] of Object.entries(index.events)) if (e.n && ek.startsWith(year)) { perEvent.set(ek, e.n); if (isOffseason(e)) offEvents[ek] = e; else season.add(ek); }
+  searchable = null;
+  // a number that is no official team wherever it played has no page: its line opens that event
+  const oddAt = (num, at) => (at.length && at.every((i) => isUnofficialTeam(num, index.events[keys[i]])) ? keys[at[0]] : null);
+  teamRows = Object.entries(index.teams || {}).map(([num, [n, ...at]]) => ({ num, n, odd: oddAt(num, at) })).sort((a, b) => a.num - b.num);
   const put = (id, n) => { if (n > 0 && $(id)) $(id).textContent = n.toLocaleString("en-US"); };
-  put("nMatches", [...perEvent.values()].reduce((a, n) => a + n, 0));
-  put("nTeams", Object.values(index.teams).filter(([, ...at]) => at.some((i) => perEvent.has(keys[i]))).length);
+  put("nMatches", [...season].reduce((a, ek) => a + perEvent.get(ek), 0));
+  put("nTeams", Object.values(index.teams).filter(([, ...at]) => at.some((i) => season.has(keys[i]))).length);
   const eks = [...perEvent.keys()].filter((k) => index.events && index.events[k]);
   eventGroups = groupLines(eks.map((k) => eventLine(k, index.events[k])), "district").map(([head, lines]) => [head, lines.map((l) => searchEvent(l.key, index.events[l.key], eks))]);
-  if (perEvent.size) for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${year} events`;
+  if (season.size) for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${year} events`;
   // the events written in the page: today's number of matches, and none that has left the dataset
   for (const a of document.querySelectorAll("a[data-event]")) {
     const n = perEvent.get(a.dataset.event);
@@ -375,7 +381,7 @@ function finder() {
       const hits = teamRows.filter((t) => (digits && t.num.startsWith(q)) || (q.length > 1 && (teamNames[t.num] || "").toLowerCase().includes(q)));
       hits.sort((a, b) => (digits ? b.num.startsWith(q) - a.num.startsWith(q) : starts(b) - starts(a)) || a.num - b.num);
       const most = touch ? 5 : 8, exact = soonTeams.filter((t) => t.num === q), later = !digits ? [] : soonTeams.filter((t) => t.num !== q && t.num.startsWith(q)), soon = (t) => ({ href: t.href, main: t.num, name: t.name, side: "" });
-      return [...exact.map(soon), ...hits.map((t) => line(t.num, matchCount(t.n))), ...later.map(soon)].slice(0, most);
+      return [...exact.map(soon), ...hits.map((t) => (t.odd ? { href: `/event/${encodeURIComponent(t.odd)}`, main: t.num, name: NOT_OFFICIAL, side: "" } : line(t.num, t.n ? matchCount(t.n) : "Off-season"))), ...later.map(soon)].slice(0, most);
     },
     none: (text) => (!teamRows || (text.length < 2 && !/\d/.test(text)) ? "" : `No matches for \u201c${text}\u201d yet.`),
   });
@@ -387,7 +393,7 @@ function finder() {
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,
     find(text) {
       if (text && catalog) {
-        searchable ||= searchCatalog(catalog, {}, soonEvents);
+        searchable ||= searchCatalog(catalog, offEvents, soonEvents);
         return findEvents(searchable, text).map((e) => ({ href: `/event/${encodeURIComponent(e.key)}`, main: e.name, name: e.full, side: e.soon || e.dates, two: true }));
       }
       if (!eventGroups) return [{ href: "/events", main: "All events", side: "" }]; // the list is not here yet
