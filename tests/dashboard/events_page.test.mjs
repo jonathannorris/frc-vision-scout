@@ -41,6 +41,7 @@ test("bars: played matches in order, tracked or not, playoffs marked", () => {
 test("the open groups on a phone: the first one at the start, then what the visitor left open", () => {
   assert.deepEqual([...openGroups(["Ontario", "Texas"], undefined)], ["Ontario"]);
   assert.deepEqual([...openGroups(["Ontario", "Texas"], ["Texas", "Gone"])], ["Texas"]); assert.deepEqual([...openGroups(["Ontario"], [])], []);
+  assert.deepEqual([...openGroups(["Ontario", "Texas"], ["California"])], ["Ontario"]); // a season from before that district
   assert.deepEqual(openedFrom('{"district":["Texas",3],"week":"x","other":[]}'), { district: ["Texas"] });
   for (const bad of [null, "", "{", "null", "4", "[]"]) assert.deepEqual(openedFrom(bad), {});
 });

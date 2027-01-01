@@ -33,7 +33,11 @@ export function openedFrom(text) {
   }
   return opened;
 }
-export const openGroups = (heads, kept) => new Set(kept ? heads.filter((h) => kept.includes(h)) : heads.slice(0, 1));
+// Every season shares the choice. One without any of the kept groups (a district that is newer) opens its first
+export function openGroups(heads, kept) {
+  const here = kept && heads.filter((h) => kept.includes(h));
+  return new Set(here && (here.length || !kept.length) ? here : heads.slice(0, 1));
+}
 
 export function yearLinks(years, active) {
   return Object.keys(years).filter((y) => Object.hasOwn(GAMES, y)).map((y) => `<a href="/events/${y}"${+y === active ? ' aria-current="page"' : ""}>${y}</a>`).join("");
@@ -42,6 +46,8 @@ export function yearLinks(years, active) {
 export function calendarRow(l) {
   return `<li><a class="scheduled" href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span>${esc(l.dates)}</span><span>${esc(l.place)}</span></a></li>`;
 }
+
+const BY_KEY = "eventsGroup", OPEN_KEY = "eventsGroupOpen"; // one choice for all seasons
 
 export class EventsView {
   constructor(app) { this.app = app; }
@@ -68,14 +74,11 @@ export class EventsView {
     this.other = calendarLines(calendar).filter((l) => !here.has(l.key));
     const upcoming = this.other.some((l) => !l.past);
     this.by = "week";
-    const suffix = year === 2026 ? "" : year;
-    this.byKey = "eventsBy" + suffix;
-    this.openKey = "eventsOpen" + suffix;
     this.opened = {};
     try {
-      const by = localStorage.getItem(this.byKey);
+      const by = localStorage.getItem(BY_KEY);
       if (by === "week" || by === "district") this.by = by;
-      this.opened = openedFrom(localStorage.getItem(this.openKey));
+      this.opened = openedFrom(localStorage.getItem(OPEN_KEY));
     } catch { /* no storage */ }
     const nOff = this.lines.reduce((a, l) => a + (l.official || 0), 0);
     const n = this.lines.reduce((a, l) => a + l.n, 0);
@@ -96,7 +99,7 @@ export class EventsView {
       ${keys.length && this.other.length ? `<details class="evs-extra"><summary>${plural(this.other.length, "event")} without tracking</summary><div id="evsOther"></div></details>` : ""}
       <div id="evsList"></div>
       ${all ? seasonFigures(all) : ""}`;
-    $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem(this.byKey, this.by); } catch { /* no storage */ } this.list(); };
+    $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem(BY_KEY, this.by); } catch { /* no storage */ } this.list(); };
     this.list();
   }
 
@@ -116,8 +119,9 @@ export class EventsView {
       const at = e.target.closest("summary"), i = at ? [...$("evsList").children].indexOf(at.parentElement) : -1;
       if (i < 0) return;
       if (at.parentElement.open) open.delete(heads[i]); else open.add(heads[i]);
-      this.opened[this.by] = heads.filter((h) => open.has(h));
-      try { localStorage.setItem(this.openKey, JSON.stringify(this.opened)); } catch { /* no storage */ }
+      const elsewhere = (this.opened[this.by] || []).filter((h) => !heads.includes(h)); // open in another season
+      this.opened[this.by] = [...elsewhere, ...heads.filter((h) => open.has(h))];
+      try { localStorage.setItem(OPEN_KEY, JSON.stringify(this.opened)); } catch { /* no storage */ }
     };
   }
 
