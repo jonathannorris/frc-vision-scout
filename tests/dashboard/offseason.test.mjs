@@ -7,7 +7,9 @@ import { eventLine, groupLines, searchEvent } from "../../dashboard/js/eventname
 import { inSeason, matchCount, SLOTS, teamCount, teamEventKeys, unofficialEvents } from "../../dashboard/js/data.js";
 import { nickname, TBA, tbaTeamLink, teamLink, teamPageHref } from "../../dashboard/js/tba.js";
 import { searchResults } from "../../dashboard/js/search.js";
-import { askedEvent, firstEvent, offsOf, seasonOf, teamEvents } from "../../dashboard/js/teampage.js";
+import { askedEvent, averageAt, firstEvent, groupsOf, offsOf, seasonOf, standing, teamEvents } from "../../dashboard/js/teampage.js";
+import { measuresOf, places, ranking } from "../../dashboard/js/teamlist.js";
+import { official } from "../../dashboard/js/home.js";
 import { leftOut } from "../../dashboard/js/comparepage.js";
 import { officialTeams, robotRows, teamRows } from "../../dashboard/js/datapage.js";
 import { bumpersHtml } from "../../dashboard/js/stats.js";
@@ -42,6 +44,40 @@ test("bumpers: a sentence only where they differ from the match list, which keep
   assert.deepEqual(matchNotes(meta, SLOTS), [["1", "Wore red bumpers in this match, played for blue."]]);
   withIndex(() => { const html = bumpersHtml(meta); assert.match(html, /9980.*Not an official team\..*Wore red bumpers/s); assert.equal(bumpersHtml({ ...meta, event_key: "2026aa", robots: {} }), ""); });
 });
+test("a robot without a name: its slot, what its bumpers showed, and that we do not know it", () => {
+  const r = { alliance: "red", team: null, [FIELDS.unnamed]: "no number read, and the weak reads do not agree" }, say = "We could not tell which team this robot is.";
+  assert.deepEqual(bumperNotes(r), [say]);
+  assert.deepEqual(bumperNotes({ ...r, [FIELDS.number]: 9999 }), ["Its bumpers showed 9999, which is not in the match list.", say]);
+  assert.deepEqual(bumperNotes({ ...r, team: 610 }), []);
+  assert.deepEqual(matchNotes({ robots: { R2: r, B1: { team: 9990, [FIELDS.odd]: true } } }, SLOTS), [["R2", say], ["9990", "Not an official team."]]);
+});
+// 610 played an Ontario event and an off-season one there; 9980 and 9990 only the latter: no season of their own
+const num = (fuel, n = 5) => ({ n, fuel, z_own: 0.5, z_mid: 0.3, dist_m: 100, dist_n: n });
+const season = { min_matches: 3, season: {}, events: { "2026onaa": { district: "ont" }, "2026onbb": { district: "ont" }, "2026onham1": { district: "ont" } }, teams: {
+  610: { season: num(20, 10), events: { "2026onaa": num(10), "2026onbb": num(30), "2026onham1": num(500) } },
+  1114: { season: num(25), events: { "2026onaa": num(25) } },
+  9980: { season: null, events: { "2026onham1": num(900) } }, 9990: { season: null, events: {} } } };
+const atHamilton = (run) => { const was = [TBA.index, TBA.events], ev = (rank, more = {}) => ({ event: { district: { key: "2026ont", abbreviation: "ont", display_name: "Ontario" } }, teams: {}, matches: [], rankings: { count: 30, teams: { 610: { rank, wins: 5, losses: 1, ties: 0 } } }, ...more });
+  TBA.index = { events: { "2026onaa": event("A", "2026-03-05"), "2026onbb": event("B", "2026-03-12"), "2026onham1": event("STEMley Cup Championship", "2026-10-30", { [FIELDS.offseason]: true }) } };
+  TBA.events = { "2026onaa": ev(7), "2026onbb": ev(4), "2026onham1": ev(1) };
+  try { run(); } finally { [TBA.index, TBA.events] = was; } };
+test("a team without an official match breaks no ranking and is in none", () => atHamilton(() => {
+  for (const eks of [null, ["2026onaa"], ["2026onaa", "2026onbb"]]) {
+    assert.deepEqual(ranking(season, "fuel", eks).map((r) => r.team).sort(), ["1114", "610"]);
+    for (const t of ["9980", "9990"]) { assert.equal(averageAt(season.teams[t], eks), null); assert.deepEqual(standing(season, t, eks), []); }
+    assert.equal(standing(season, 610, eks).find((m) => m.k === "fuel").of, 2);
+  }
+  assert.ok(measuresOf(season).length); assert.ok(groupsOf(season, 9980).every((g) => !(g.eks || []).includes("2026onham1")));
+}));
+test("wins, best rank and the district leave the off-season event out", () => atHamilton(() => {
+  const o = official(610);
+  assert.deepEqual([o.w, o.l, o.events, o.best.rank, o.best.ek], [10, 2, 2, 4, "2026onbb"]);
+  assert.equal(official(610, "2026onham1").best.rank, 1);              // its own page has its own rank
+  for (const g of [...places(season), ...groupsOf(season, 610)]) assert.ok(!(g.eks || []).includes("2026onham1"), g.id);
+  const ontario = places(season).find((p) => p.eks);
+  assert.deepEqual(ontario.eks, ["2026onaa", "2026onbb"]);
+  assert.equal(averageAt(season.teams[610], ontario.eks).fuel, 20); assert.equal(averageAt(season.teams[610], null).fuel, 20);
+}));
 test("the list of events: a group of its own after the weeks, in both groupings, by the full name", () => {
   const lines = Object.entries(index.events).map(([k, e]) => eventLine(k, e)); lines.push(eventLine("2026cmptx", event("Einstein Field", "2026-05-02")));
   for (const by of ["week", "district"]) assert.deepEqual(groupLines(lines, by).at(-1)[0], "Off-season", by);

@@ -6,6 +6,8 @@ export const FIELDS = {
   unofficial: "unofficial_teams",  // index.json events[<event>]: [9980, 9981], the teams that are not official ones
   colour: "bumper_colour",         // meta.json robots[<slot>]: "red" or "blue", the bumpers it wore; only needed where it differs
   number: "bumper_number",         // meta.json robots[<slot>]: "9999", the number on its bumpers; only needed where it differs
+  odd: "not_official",             // meta.json robots[<slot>]: true for a number that is no official team
+  unnamed: "unnamed",              // meta.json robots[<slot>]: why the robot has no team (the text is for us; the page says it in its own words)
 };
 export const OFFSEASON = "Off-season", NOT_OFFICIAL = "Not an official team";
 const CODES = [99, 100], TYPES = ["Offseason", "Preseason"]; // The Blue Alliance's event types and their names, which its files have already
@@ -26,10 +28,11 @@ export function isUnofficialTeam(team, event) {
 export function bumperNotes(robot) {
   const { alliance, team } = robot || {}, colour = robot?.[FIELDS.colour], number = String(robot?.[FIELDS.number] ?? "");
   return [["red", "blue"].includes(colour) && alliance && colour !== alliance ? `Wore ${colour} bumpers in this match, played for ${alliance}.` : "",
-    /^\d{1,5}[A-Z]?$/.test(number) && team && number !== String(team) ? `Its bumpers showed ${number}; the match list says ${team}.` : ""].filter(Boolean);
+    !/^\d{1,5}[A-Z]?$/.test(number) || number === String(team) ? "" : team ? `Its bumpers showed ${number}; the match list says ${team}.` : `Its bumpers showed ${number}, which is not in the match list.`,
+    robot?.[FIELDS.unnamed] && !team ? "We could not tell which team this robot is." : ""].filter(Boolean);
 }
-// the robots of a match that need a word: [[team, sentences]]; slots: the order to name them in, odd(team): is it no official team here
-export const matchNotes = (meta, slots, odd = () => false) => slots.map((s) => meta.robots?.[s]).map((r) => [String(r?.team ?? ""), [odd(r?.team) ? `${NOT_OFFICIAL}.` : "", ...bumperNotes(r)].filter(Boolean).join(" ")]).filter(([, say]) => say);
+// the robots of a match that need a word: [[team, or its slot without one, sentences]]; slots: the order to name them in, odd(team): is it no official team here
+export const matchNotes = (meta, slots, odd = () => false) => slots.map((s) => [s, meta.robots?.[s]]).map(([s, r]) => [String(r?.team || s), [r?.[FIELDS.odd] === true || odd(r?.team) ? `${NOT_OFFICIAL}.` : "", ...bumperNotes(r)].filter(Boolean).join(" ")]).filter(([, say]) => say);
 // "9980 and 9981 are not official teams."; "" without any
 export const unofficialSay = (teams) => { const l = [...teams].sort((a, b) => parseInt(a) - parseInt(b)).join(", ").replace(/, ([^,]*)$/, " and $1"); return !teams.length ? "" : teams.length > 1 ? `${l} are not official teams.` : `${l} is not an official team.`; };
 
