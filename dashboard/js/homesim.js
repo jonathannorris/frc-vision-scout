@@ -26,7 +26,8 @@ export async function openSim(root, { match, version, teamTypes, first, last, fo
   if (!h.setLook || (h.status && h.status.level === "none")) { h.destroy(); throw new Error("this replay cannot be shown here"); }
   // the balls of the whole clip, then two pictures drawn: only then may the page fade to it
   const ready = Promise.resolve(h.whenBalls ? h.whenBalls(sec(last)) : null).then(() => { if (h.status && h.status.balls === "failed") throw new Error("the balls could not be worked out"); })
-    .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    .catch((e) => { h.destroy(); throw e; });      // not shown, so not kept: its worker and graphics go too
   return {
     ready, lost: () => lost,
     at(f, win) { h.seek(sec(first + f)); h.setLook(realLook(win), 0); },
