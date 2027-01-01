@@ -66,33 +66,42 @@ def trench_passes(field: dict, x: list, y: list, st: str, a: int, b: int) -> lis
     return out
 
 
+def match_passes(field: dict, fr: dict, me: dict) -> list[list]:
+    """[team, trench passes] of every robot of one match that played and has a track."""
+    out = []
+    f0 = fr["tracks_f0"]
+    ev = me.get("events") or {}
+    for s, r in (me.get("robots") or {}).items():
+        team, t = r.get("team"), fr["tracks"].get(s)
+        if not team or not t or r.get("absent"):   # absent: the team did not play this match, not a tracked match
+            continue
+        n = len(t["x"])
+        a = max(1, (ev.get("match_start") or f0) - f0)
+        b = min(n - 1, (ev.get("match_end") or (f0 + n)) - f0 + 1)
+        xs = [v if v is not None else -99.0 for v in t["x"]]
+        ys = [v if v is not None else -99.0 for v in t["y"]]
+        out.append([str(team), len(trench_passes(field, xs, ys, t["status"], a, b))])
+    return out
+
+
 def team_types(src: Path = SRC) -> dict:
     """Scan every match on the site and classify each team as tall or low from its measured trench passes."""
     field = json.loads((src / "field.json").read_text())
+    return classify((d.name, match_passes(field, json.loads((d / "frames.json").read_text()), json.loads((d / "meta.json").read_text())))
+                    for d in sorted(src.iterdir()) if (d / "frames.json").exists())
+
+
+def classify(matches) -> dict:
+    """team_types.json from (match, match_passes()) of every match, in the order of their names."""
     per: dict = {}
-    for d in sorted(src.iterdir()):
-        if not (d / "frames.json").exists():
-            continue
-        fr = json.loads((d / "frames.json").read_text())
-        me = json.loads((d / "meta.json").read_text())
-        f0 = fr["tracks_f0"]
-        ev = me.get("events") or {}
-        for s, r in (me.get("robots") or {}).items():
-            team, t = r.get("team"), fr["tracks"].get(s)
-            if not team or not t or r.get("absent"):   # absent: the team did not play this match, not a tracked match
-                continue
-            n = len(t["x"])
-            a = max(1, (ev.get("match_start") or f0) - f0)
-            b = min(n - 1, (ev.get("match_end") or (f0 + n)) - f0 + 1)
-            xs = [v if v is not None else -99.0 for v in t["x"]]
-            ys = [v if v is not None else -99.0 for v in t["y"]]
-            p = trench_passes(field, xs, ys, t["status"], a, b)
-            q = per.setdefault(str(team), {"matches": 0, "matches_with_pass": 0, "passes": 0, "pass_matches": []})
+    for name, rows in matches:
+        for team, passes in rows:
+            q = per.setdefault(team, {"matches": 0, "matches_with_pass": 0, "passes": 0, "pass_matches": []})
             q["matches"] += 1
-            q["passes"] += len(p)
-            if p:
+            q["passes"] += passes
+            if passes:
                 q["matches_with_pass"] += 1
-                q["pass_matches"].append(d.name)
+                q["pass_matches"].append(name)
     teams = {}
     for team, q in sorted(per.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0):
         low = q["matches_with_pass"] >= LOW_MIN_MATCHES and q["matches_with_pass"] >= LOW_MIN_SHARE * q["matches"]

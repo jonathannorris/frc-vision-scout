@@ -348,6 +348,9 @@ flowchart TD
   keeps answers in Cloudflare's cache. This stops other sites reading or embedding the data; it does not stop
   someone fetching a data file directly, because the site itself is public.
 - **Video** is never stored on Cloudflare: it is YouTube's embedded player.
+- **The season's results after an added event** (`dashboard/season_store.py`) come from a store with what the index, the season, the robot sizes and the
+  page's own check need from each match (about 6 kB of 2 MB), under the checksum of its files and of the code. Only new or changed matches are opened;
+  before, every match was read four times. `season_store.py check` rebuilds everything in full once a day and compares.
 - **Publishing** (`hosting/sync.py`) runs a privacy check on every file first (the TBA key, email addresses, private
   network addresses, local paths; one hit stops the run), uploads photos and match files before `index.json`, keeps
   the replaced index in a history folder, and deletes nothing unless asked. `--verify` fetches every file back
