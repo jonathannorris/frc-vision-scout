@@ -373,6 +373,10 @@ and two digits away from every listed number. On eight real matches the reader's
 **In no number of the season:** an off-season match counts for its own event only. `season.json` has official events alone in `season`, and a team without an official match has `"season": null`.
 Robot sizes, the site's counts and the ratings (EPA takes official event types only) leave these matches out as well.
 
+**Camera fits:** the automatic first fit read only the four hub tags at the four Ontario events and was wrong at both end walls although its error was small, and at Chezy Champs it found too few tags to
+begin. With the wall tags' centres in `landmark_picks.json` ([the rule](#the-first-fit-of-a-new-layout-or-camera-position-check-the-walls-rule-since-23-dec-2026)) all five sit right. Chezy's camera is turned a little
+from match to match, so most of its matches need a fit of their own, held to the first one's camera position.
+
 **A team's second robot** (`frc1114B`) keeps its letter in the TBA lists. The pipeline knows robots by whole numbers, so `batch prepare` stops at a match with one; give it a
 number of its own in `match.json`.
 
