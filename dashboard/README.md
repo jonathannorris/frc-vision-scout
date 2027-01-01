@@ -136,7 +136,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **Rows that scroll sideways** (`js/scrollcue.js`, 27 Dec 2026): a row of choices (`.ec-seg`) or another scroller fades at the edge that has more.
   Call `cueRows(root)` after drawing rows of choices, and again after a redraw; `cueEdges(el)` for one other scroller. Rows of four choices
   or fewer wrap onto a second line instead (style.css alone).
-- **The event a visitor came from** (27 Dec 2026): team links on an event's page carry `?event=<key>` (`inEvent` in `js/pages.js`). The team page opens
+- **The event a visitor came from** (27 Dec 2026): team links on an event's page go to `/team/<number>/matches?event=<key>` (`inEvent`
+  in `js/pages.js`; to the matches since 1 Jan 2027, the owner's wish), and the tab scrolls to that event's matches. The team page opens
   Scouting and Autos with that event chosen, keeps it in the links of its tabs, and writes another choice into the address without a history entry
   (`setAddress` in `js/route.js`); `?event=all` is the season. Without it, or with an event the team has no tracked match at, the newest is chosen.
 - **Event > Scouting**: *Each robot, match by match* (a dot per match, the average with its unit, a band over the middle half, with a key above; ordered by the average, the highest or lowest match, or either end of the middle half (`SORTS` in

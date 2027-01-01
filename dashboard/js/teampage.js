@@ -183,10 +183,11 @@ function barsHtml(evs, metric) {
   const fuel = metric === "fuel", top = C.niceMax(Math.max(1, ...list.flatMap((e) => e.games.map(val)))), h = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`;
   let i = 0;
   const games = list.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name })));
-  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span><span class="po">In the playoffs</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
+  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span><span class="po">In the playoffs</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" data-ek="${esc(e.ek)}" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
       <p>${esc(e.name)}<b>${num(mean(e.games.map(val)))}</b></p></div>`).join("")}</div></div><p class="ec-read" id="tpRead" aria-live="polite"></p>` };
 }
-function bindBars(root, B, k) {
+// onPick(game, event key, by touch): a bar was pointed at
+function bindBars(root, B, k, onPick = () => {}) {
   const plot = root.querySelector(".tp-plot"), read = root.querySelector("#tpRead"), cols = [...plot.querySelectorAll(".c")];
   read.innerHTML = `Average <b>${num(mean(B.games.map((g) => g[k.id])))}</b> ${k.unit} a match`;
   const pick = (e) => {
@@ -196,6 +197,7 @@ function bindBars(root, B, k) {
     for (const c of cols) c.classList.toggle("on", c === best);
     const g = B.games[+best.dataset.i];
     read.innerHTML = `<a href="/match/${encodeURIComponent(g.id)}">${esc(g.ev)}, ${esc(g.label)}</a>: <b>${num(g[k.id])}</b> ${k.unit}${k.id === "fuel" && fin(g.lo) ? ` <span class="dim">(${g.lo} to ${g.hi})</span>${fin(g.auto) ? `, ${num(g.auto)} in auto` : ""}` : ""}${g.res ? `, ${g.res} ${g.score}` : ""}`;
+    onPick(g, best.closest(".ev").dataset.ek, e.pointerType === "mouse");
   };
   // many events scroll sideways on a phone: there a touch picks by a tap, as dragging scrolls; the newest event is in view first
   plot.scrollLeft = plot.scrollWidth;
@@ -247,11 +249,12 @@ function defendedHtml(evs, season) {
     <p class="note small">Filled with at least ${C.DEF_MIN} seconds in its own zone with an opponent within 5 ft.</p>`;
 }
 
-function numbersTable(evs) {
+// shape: the events that decide which columns there are, so that the tables of one team are alike; k: the measure that stands out
+export function numbersTable(evs, shape = evs, k = "") {
   const c = (v, d = 0) => (v === null || v === undefined ? `<span class="dim">–</span>` : fx(v, d));
-  const att = evs.some((e) => e.games.some((g) => g.att !== null || g.attMin)), dfd = evs.some((e) => e.games.some((g) => fin(g.defd_s))), pas = evs.some((e) => e.games.some((g) => fin(g.pass_own)));
-  return `<div class="table-wrap"><table class="data"><thead><tr><th>Match</th><th>Result</th><th class="n">Fuel</th><th class="n">Could be</th><th class="n">Auto fuel</th>${att ? `<th class="n">Attempts</th>` : ""}${pas ? `<th class="n">Passes</th>` : ""}<th class="n">Defence s</th>${dfd ? `<th class="n">Defended s</th>` : ""}<th class="n">Distance ft</th><th class="n">Stopped s</th></tr></thead><tbody>
-    ${evs.filter((e) => e.games.length).map((e) => `<tr><th colspan="${8 + !!att + !!dfd + !!pas}">${esc(e.name)}</th></tr>${e.games.map((g) => `<tr><td><a class="mlink" href="/match/${encodeURIComponent(g.id)}">${esc(g.label)}</a></td><td>${g.res ? `${g.res} ${g.score}` : ""}</td><td class="n">${c(g.fuel)}</td><td class="n dim">${fin(g.lo) ? `${g.lo} to ${g.hi}` : ""}</td><td class="n">${c(g.auto)}</td>${att ? `<td class="n">${g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : c(g.att)}</td>` : ""}${pas ? `<td class="n">${c(g.pass_own)}</td>` : ""}<td class="n">${c(g.def_s)}</td>${dfd ? `<td class="n">${c(g.defd_s)}</td>` : ""}<td class="n">${c(g.dist_m)}</td><td class="n">${c(g.dead_s)}</td></tr>`).join("")}`).join("")}</tbody></table></div>`;
+  const some = (is) => shape.some((e) => e.games.some(is)), att = some((g) => g.att !== null || g.attMin), dfd = some((g) => fin(g.defd_s)), pas = some((g) => fin(g.pass_own)), on = (id, cls = "n") => ` class="${cls}${id === k ? " on" : ""}"`;
+  return `<div class="table-wrap"><table class="data"><thead><tr><th>Match</th><th>Result</th><th${on("fuel")}>Fuel</th><th class="n">Could be</th><th${on("auto")}>Auto fuel</th>${att ? `<th${on("att")}>Attempts</th>` : ""}${pas ? `<th${on("pass_own")}>Passes</th>` : ""}<th${on("def_s")}>Defence s</th>${dfd ? `<th${on("defd_s")}>Defended s</th>` : ""}<th${on("dist_m")}>Distance ft</th><th${on("dead_s")}>Stopped s</th></tr></thead><tbody>
+    ${evs.filter((e) => e.games.length).map((e) => `${evs.length > 1 ? `<tr><th colspan="${8 + !!att + !!dfd + !!pas}">${esc(e.name)}</th></tr>` : ""}${e.games.map((g) => `<tr data-id="${esc(g.id)}"${g.playoff ? ` class="po"` : ""}><td><a class="mlink" href="/match/${encodeURIComponent(g.id)}">${esc(g.label)}</a></td><td>${g.res ? `${g.res} ${g.score}` : ""}</td><td${on("fuel")}>${c(g.fuel)}</td><td class="n dim">${fin(g.lo) ? `${g.lo} to ${g.hi}` : ""}</td><td${on("auto")}>${c(g.auto)}</td>${att ? `<td${on("att")}>${g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : c(g.att)}</td>` : ""}${pas ? `<td${on("pass_own")}>${c(g.pass_own)}</td>` : ""}<td${on("def_s")}>${c(g.def_s)}</td>${dfd ? `<td${on("defd_s")}>${c(g.defd_s)}</td>` : ""}<td${on("dist_m")}>${c(g.dist_m)}</td><td${on("dead_s")}>${c(g.dead_s)}</td></tr>`).join("")}`).join("")}</tbody></table></div>`;
 }
 
 // ------------------------------------------------------------------ autos
@@ -269,6 +272,12 @@ export function byStart(autos) {
 // the tracked autos of some matches, with the match's file of each
 // the meta.json of a team's matches; null where it did not load, or is a newer export with another team in the slot
 export const metasOf = (games, team) => Promise.all(games.map((g) => loadMeta(g.id).then((m) => (String(m.robots[g.slot].team) === String(team) ? m : null)).catch(() => null)));
+// under the chart: the matches of each event with their numbers, one event open at a time (ek), in the order of the chart
+export function eventFolds(evs, k, ek) {
+  const has = evs.filter((e) => e.games.length);
+  return has.map((e) => { const v = e.games.map((g) => g[k.id]).filter((x) => x !== null);
+    return `<details class="tp-ev" data-ek="${esc(e.ek)}"${e.ek === ek ? " open" : ""}><summary><h3>${esc(e.name)}</h3><span>${e.games.length} ${e.games.length === 1 ? "match" : "matches"}${v.length ? `, average <b>${num(mean(v))}</b>` : ""}</span></summary>${numbersTable([e], has, k.id)}</details>`; }).join("");
+}
 export const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
 // { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)
 export function defenceCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
@@ -300,7 +309,13 @@ export class TeamView {
     this.team = team; this.ek = asked; this.segAt = 0;
     this.keepEvent();
     if (!evs.length) { el.innerHTML = `<p class="dim">No matches for team ${esc(team)} on this site. ${tbaTeamLink(team, null, { text: "The Blue Alliance" })}</p>`; return; }
-    if (tab === "matches") this.matches(el, team, evs, season, figs);
+    const arrived = this.app.arrived; this.app.arrived = false;
+    if (tab === "matches") {
+      this.matches(el, team, evs, season, figs);
+      // from an event's page: at its matches. Not when only the tab was changed, which keeps the event in the address
+      const from = new URLSearchParams(location.search).get("event"), to = arrived && evs.some((e) => e.ek === from) && $(`tpEv-${from}`);
+      if (to) to.scrollIntoView({ block: "start" });
+    }
     else if (tab === "auto") await this.autos(el, team, evs);
     else this.scouting(el, team, evs, season, matchNumbers(index, figs));
   }
@@ -322,21 +337,33 @@ export class TeamView {
       <h2 id="tpMatch">Match by match</h2>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
+      <div id="tpFolds"></div>${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}
       <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}</p>
       ${fuelHistoryHtml(history)}
       <div class="ec-grid tp-two">
         ${groups.length ? `<section id="tpAgainst"><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
-      </div>
-      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
+      </div>`;
     // looked up in this page: the event page, hidden before it in the document, has buttons of the same names
     const seg = el.querySelector("#ecMetric"), note = el.querySelector("#ecNote");
+    const folds = el.querySelector("#tpFolds"), has = evs.filter((e) => e.games.length);
+    let at = has.some((e) => e.ek === this.ek) ? this.ek : firstEvent(has), wait = null;
+    const openFold = (ek) => { at = ek; for (const d of folds.children) d.open = d.dataset.ek === ek; };
+    // the event under the pointer opens; a mouse that only passes over one does not open it
+    const picked = (g, ek, mouse) => {
+      const show = () => { if (ek !== at || !folds.querySelector(`details[open][data-ek="${ek}"]`)) openFold(ek); for (const r of folds.querySelectorAll("tr[data-id]")) r.classList.toggle("on", r.dataset.id === g.id); };
+      clearTimeout(wait);
+      if (mouse && ek !== at) wait = setTimeout(show, 160); else show();
+    };
     const draw = (id) => {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;
       for (const b of seg.children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
       $("tpBars").innerHTML = B.html; note.textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
-      bindBars($("tpBars"), B, k);
+      const open = [...folds.children].filter((d) => d.open).map((d) => d.dataset.ek), drawn = folds.children.length;
+      folds.innerHTML = eventFolds(evs, k, at);
+      if (drawn) for (const d of folds.children) d.open = open.includes(d.dataset.ek); // as the visitor left them
+      bindBars($("tpBars"), B, k, picked);
     };
     seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
