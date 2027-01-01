@@ -16,7 +16,7 @@ test("local calendar days, including a clock change, and no countdown once play 
   assert.equal(daysUntil(future.start_date, now), 2);
   const page = calendarEvent("2027aa", future, null, now);
   assert.match(page, /Not played yet.*starts in 2 days/);
-  assert.match(page, /Week 2/);
+  assert.match(page, /Week\u00a02/);
   assert.match(calendarEvent("2027aa", future, null, new Date(2027, 2, 14)), /starts in 1 day\./);
   assert.doesNotMatch(calendarEvent("2027aa", future, null, new Date(2027, 2, 15)), /starts in|Not played/);
 });
@@ -73,7 +73,7 @@ test("open an archive, an event, the default, and an old tracked link without mi
   assert.doesNotMatch(node("eventsBody").innerHTML, /fuel|queue|svg/);
   await visit("/event/2025aa/rankings");
   const html = node("view-event").innerHTML;
-  for (const s of ["University &amp; College", "North Bay, ON", "2025", "Ontario", "Week 1", "haven’t tracked", "/events/2025", "thebluealliance.com/event/2025aa"]) assert.ok(html.includes(s), s);
+  for (const s of ["University &amp; College", "North Bay, ON", "2025", "Ontario", "Week\u00a01", "haven’t tracked", "/events/2025", "thebluealliance.com/event/2025aa"]) assert.ok(html.includes(s), s);
   assert.doesNotMatch(html, /subtabs|class="error"|Scouting|undefined/);
   await visit("/event/2025zz");
   assert.equal(app.view, "missing-event");
