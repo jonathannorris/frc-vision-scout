@@ -348,7 +348,20 @@ def read_frame_values(frame: np.ndarray, clf: GlyphClassifier) -> dict:
     return row
 
 
+def reader(match_id: str) -> GlyphClassifier:
+    """The bar's reader: a bar of another maker has one of its own (seasons/y2026/chezy_bar.py)."""
+    from .layout import match_spec
+
+    if match_spec(match_id).bar == "chezy":
+        from .seasons.y2026.chezy_bar import Reader
+
+        return Reader()
+    return GlyphClassifier()
+
+
 def read_teams(frame: np.ndarray, clf: GlyphClassifier) -> dict:
+    if own := getattr(clf, "teams", None):
+        return own(frame)
     out = {}
     for side, slots in TEAM_SLOTS.items():
         nums = []
@@ -659,7 +672,7 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 @TM.part("reading the bar, with its video")
 def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -> pd.DataFrame:
     cfg.use_match(match_id)
-    clf = GlyphClassifier()
+    clf = reader(match_id)
     n_cv, n_prev = cv_threads(), cv2.getNumThreads()
     if n_cv > 0:
         cv2.setNumThreads(n_cv)

@@ -42,10 +42,12 @@ def plan(spec) -> tuple[int, int, list]:
     geo = LY.source_geometry(spec)
     if geo is None:
         return *ROWS, []
-    if set(geo) != set(LY.CANON):
+    more = LY.more_boxes(spec)
+    if set(geo) != set(LY.CANON) and not more:
         raise Unusable("a bar with other fields")
-    y0, y1 = min(r[1] for r in geo.values()), max(r[3] for r in geo.values())
-    return y0 - y0 % 2, min(1080, y1 + y1 % 2), [(LY.CANON[k], geo[k]) for k in LY.PASTE_ORDER]
+    paste = [(LY.CANON[k], geo[k]) for k in LY.PASTE_ORDER if k in geo] + more
+    y0, y1 = min(r[1] for _, r in paste), max(r[3] for _, r in paste)
+    return y0 - y0 % 2, min(1080, y1 + y1 % 2), paste
 
 
 def canvas(strip: np.ndarray, y0: int, paste: list, out: np.ndarray) -> None:

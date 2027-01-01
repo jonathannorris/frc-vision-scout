@@ -384,6 +384,14 @@ def source_geometry(spec: Spec) -> dict | None:
     return _swapped(geo) if spec.bar_swap else geo
 
 
+def more_boxes(spec: Spec) -> list[tuple[tuple, tuple]]:
+    """(place in the canonical frame, place in the broadcast) of what a season's own bar shows beside the small bar's elements (game.BARS[...]["more"])."""
+    more = game.BARS.get(spec.bar, {}).get("more", {})
+    source = {k: src for k, (_, src) in more.items()}
+    source = _swapped(source) if spec.bar_swap else source
+    return [(dst, source[k]) for k, (dst, _) in more.items()]
+
+
 def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
     import cv2
 
@@ -414,6 +422,11 @@ def plain(spec: Spec) -> Spec:
 
 # weights of its own for a layout's detector (detect.py)
 LAYOUT_WEIGHTS = {k: "robot_pose_cmp2026.pt" for k in ("cmp2026", "cmp2026_full", "cmp2026_red_left", "cmp2026_red_left_full")}
+
+
+def event_layout(event: str) -> str | None:
+    """The COMPOSITES key of an event with a screen of its own (game.EVENT_LAYOUTS), None for every other event."""
+    return getattr(game, "EVENT_LAYOUTS", {}).get(event)
 
 
 def composite_name(spec: Spec) -> str | None:
@@ -522,6 +535,8 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
             cx0, cy0, cx1, cy1 = CANON[k]
             sx0, sy0, sx1, sy1 = geo[k]
             out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
+    for (cx0, cy0, cx1, cy1), (sx0, sy0, sx1, sy1) in more_boxes(spec):
+        out[cy0:cy1, cx0:cx1] = frame[sy0:sy1, sx0:sx1]
     pl = side_place(spec) if side_views else None
     if pl is not None:
         a, b = side_band(spec, pl)
