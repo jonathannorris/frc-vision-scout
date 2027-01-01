@@ -84,7 +84,8 @@ def site_list(name: str) -> bytes | None:
     with _lists_lock:
         try:
             # rate replaces files by rename, which updates the epa directory even if the index stays the same.
-            paths = (index, figures, DATA_DIR / "epa", DATA_DIR / "tba", DATA_DIR / "season.json", DATA_DIR.parent / seasons.MANIFEST)
+            paths = (index, figures, DATA_DIR / "epa", DATA_DIR / "tba", DATA_DIR / "season.json",
+                     *(DATA_DIR.parent / n for n in (seasons.MANIFEST, *map(seasons.teams_filename, seasons.TEAM_YEARS))))
             now = [p.stat().st_mtime_ns if p.exists() else 0 for p in paths]
             if _lists["of"] != now:
                 data = json.loads(index.read_bytes())

@@ -80,9 +80,9 @@ test("match data comes from the public bucket, the old one only fills gaps, phot
   assert.deepEqual(seen, ["field.json", "2026aa_qm1/meta.json"]);
 });
 
-test("the Worker allows only the four calendars and their summary under lists", async () => {
-  const calendars = [2024, 2025, 2026, 2027].map((y) => `lists/season-${y}.json`);
-  const others = ["lists/season-2028.json", "lists/season-202.json", "lists/start.json", "lists/scores.json", "lists/teams.json", "lists/data.json", "lists/event-search.json", "lists/2026aa.json", "br/lists/season-2026.json", "lists/seasons.json/x"];
+test("the Worker allows only the four calendars, their summary and the team lists under lists", async () => {
+  const calendars = [2024, 2025, 2026, 2027].map((y) => `lists/season-${y}.json`).concat([2024, 2025, 2027].map((y) => `lists/teams-${y}.json`));
+  const others = ["lists/season-2028.json", "lists/season-202.json", "lists/teams-2026.json", "lists/start.json", "lists/scores.json", "lists/teams.json", "lists/data.json", "lists/event-search.json", "lists/2026aa.json", "br/lists/season-2026.json", "lists/seasons.json/x"];
   for (const name of [...calendars, "lists/seasons.json", ...others]) store[name] = "{}";
   assert.equal((await ask("/data/lists/seasons.json")).headers.get("Cache-Control"), "public, max-age=60");
   for (const key of calendars) assert.equal((await ask("/data/" + key)).status, 200);

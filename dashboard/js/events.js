@@ -4,7 +4,7 @@ import { loadScores } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
 import { loadSeason, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { GAMES, calendarLines, calendarGroups } from "./seasons.js";
+import { GAMES, calendarLines, calendarGroups, yearLinks } from "./seasons.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -37,10 +37,6 @@ export function openedFrom(text) {
 export function openGroups(heads, kept) {
   const here = kept && heads.filter((h) => kept.includes(h));
   return new Set(here && (here.length || !kept.length) ? here : heads.slice(0, 1));
-}
-
-export function yearLinks(years, active) {
-  return Object.keys(years).filter((y) => Object.hasOwn(GAMES, y)).map((y) => `<a href="/events/${y}"${+y === active ? ' aria-current="page"' : ""}>${y}</a>`).join("");
 }
 
 export function calendarRow(l) {

@@ -3,7 +3,7 @@
     python3 dashboard/sitemap.py [--data path/or/url/of/the/data/folder]
 
 landing_bake.py writes it too, so it is made anew with the homepage after every event. It lists the homepage, the Events, Teams, Compare
-(without teams), Data and Queue pages, every season and official event, and the events, teams and matches of the published index.json.
+(without teams), Data and Queue pages, every season of the first two and official event, and the events, teams and matches of the published index.json.
 The addresses are the ones js/route.js uses.
 
 Not in it: the robot photos page (a page for checking training data) and pages that are not linked from the site; this file is
@@ -35,7 +35,8 @@ def paths(index: dict, calendars: dict | None = None) -> list[str]:
     """Every public page's address, without the host."""
     years = calendars or {}
     events = set(index["events"]).union(*years.values())
-    groups = (("events", map(str, years)), ("event", events), ("team", index["teams"]), ("match", [m["id"] for m in index["matches"]]))
+    newest = max((m["id"][:4] for m in index["matches"]), default="")  # its teams are at /teams
+    groups = (("events", map(str, years)), ("teams", [y for y in map(str, years) if y != newest]), ("event", events), ("team", index["teams"]), ("match", [m["id"] for m in index["matches"]]))
     return FIXED + [f"/{page}/{quote(key, safe='')}" for page, keys in groups for key in sorted(set(keys), key=natural)]
 
 

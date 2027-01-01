@@ -238,6 +238,24 @@ test("a season's markdown has links to the other years but reads just its own ca
   for (const p of ["/events/2023", "/events/2025/aa", "/events/bad", "/event/2027zz"]) assert.equal((await S.ask(p)).status, 404);
 });
 
+test("a season's teams: official results or who has registered, from that one list", async () => {
+  const lists = { ...calendars,
+    "lists/teams-2025.json": { year: 2025, events: 1, fields: ["team", "name", "place", "epa", "wins", "losses", "ties", "events", "district", "houston"],
+      teams: [[254, "Cheesy | Poofs", "San Jose, California", 92.8, 42, 7, 0, 3, null, 1], [610, "Coyotes", "Toronto, Ontario", 70.5, 47, 20, 1, 4, "ont", 0]] },
+    "lists/teams-2027.json": { year: 2027, fields: ["team", "name", "place", "rookie"], teams: [[610, "Coyotes", "Toronto, Ontario", 2001], [12000, "Fresh", "Oslo, Norway", 2027]] } };
+  const S = site((k) => lists[k] && JSON.stringify(lists[k]));
+  const page = await (await S.ask("/teams/2025")).text();
+  assert.deepEqual(S.asked, ["lists/seasons.json", "lists/teams-2025.json"]);
+  for (const w of ["# 2025 teams · REEFSCAPE", `${SITE}/teams/2027`, "haven’t tracked", "| 1 | [254](https://www.thebluealliance.com/team/254/2025) | Cheesy \\| Poofs | San Jose, California | 92.8 | – | 42–7–0 | 3 |",
+    "| 70.5 | 1 (Ontario) | 47–20–1 | 4 |", "254, 610", "https://data.frcscout.app/lists/teams-2025.json"]) assert.ok(page.includes(w), w);
+  assert.doesNotMatch(page, /fuel|undefined|NaN/);
+  const next = await (await S.ask("/teams/2027")).text();
+  assert.match(next, /2 teams registered so far\. The list will grow\.[\s\S]*## New in 2027[\s\S]*\| Fresh \| Oslo, Norway \|/);
+  assert.equal(await (await S.ask("/teams/2026")).text(), await (await S.ask("/teams")).text());
+  assert.match(await (await S.ask("/teams/2024")).text(), /not available at the moment/);
+  for (const p of ["/teams/2023", "/teams/610", "/teams/2025/x"]) assert.equal((await S.ask(p)).status, 404, p);
+});
+
 test("official events have an event page with a place, status, date and TBA link", async () => {
   const S = multiple();
   const r = await S.ask("/event/2025aa"), page = await r.text();

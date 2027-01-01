@@ -7,8 +7,8 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { eventLine, groupLines, officialName, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
-import { GAMES, calendarGroups, calendarLines, daysUntil, eventDetails } from "../../dashboard/js/seasons.js";
+import { districtName, eventLine, groupLines, officialName, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { GAMES, calendarGroups, calendarLines, daysUntil, eventDetails, placed, seasonTeams } from "../../dashboard/js/seasons.js";
 import { eventsYear } from "../../dashboard/js/route.js";
 import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
@@ -243,6 +243,27 @@ async function teams(x) {
     "## All teams by number", all.map((r) => r.team).sort((a, b) => a - b).join(", "));
 }
 
+// another season's teams: official results, or who has registered so far (the page: js/seasonteams.js)
+async function teamsOf(x, year) {
+  if (x.seasons ? x.seasons.years[year]?.tracked : year === "2026") return teams(x);
+  const raw = x.seasons && await x.read(`lists/teams-${year}.json`);
+  if (!raw) return x.seasons?.years[year] ? page(`# ${year} teams`, "The list is not available at the moment.") : null;
+  const d = seasonTeams(JSON.parse(raw)), n = plural(d.teams.length, "team"), name = (r) => [`[${r.team}](${teamUrl(r.team, year)})`, t(r.name), t(r.place)];
+  const game = x.seasons.years[year].game, links = Object.keys(x.seasons.years).map((y) => `[${y}](${x.site}/teams/${y})`).join(" · ");
+  const top = [`# ${year} teams${game ? ` · ${t(game)}` : ""}`, links], numbers = ["## All teams by number", d.teams.map((r) => r.team).join(", ")];
+  const file = `Every team with these numbers, as JSON (\`fields\` names the columns): ${PUBLIC_DATA}lists/teams-${year}.json`;
+  if (!d.fields.includes("epa")) {
+    const fresh = d.teams.filter((r) => r.rookie === +year);
+    return page(...top, `${n} registered so far. The list will grow.`, file, fresh.length > 0 && `## New in ${year}`, fresh.length > 0 && table(["Team", "Name", "Place"], fresh.map(name)), ...numbers, TBA_SOURCE);
+  }
+  const all = placed(d.teams, "world"), TOP = 50;
+  for (const code of new Set(all.map((r) => r.district).filter(Boolean))) placed(all.filter((r) => r.district === code), "inDistrict");
+  return page(...top, `${n}, from official results. We haven’t tracked these matches.`, "EPA is a rating from official results: the points a team adds to its alliance's score, at the end of the season. The record counts every official match, playoffs too.", file,
+    `## Top ${Math.min(TOP, all.length)} by EPA`, table(["Place", "Team", "Name", "From", "EPA", "Place in its district", "Record", "Events"],
+      all.slice(0, TOP).map((r) => [r.world, ...name(r), fx(r.epa, 1), r.district ? `${r.inDistrict} (${t(districtName(r.district))})` : "–", `${r.wins}–${r.losses}–${r.ties}`, r.events])),
+    ...numbers, TBA_SOURCE);
+}
+
 async function team(x, number) {
   const own = TEAM.test(number) ? indexTeam(x.index, number) : null;
   if (!own) return null;
@@ -369,6 +390,7 @@ export function pageOf(path) {
   const [name, arg, ...tab] = p;
   if (!name) return (x) => home(x);
   if (name === "events" && !tab.length && (!arg || Object.hasOwn(GAMES, arg))) return (x) => calendarPage(x, arg);
+  if (name === "teams" && !tab.length && Object.hasOwn(GAMES, arg ?? "")) return (x) => teamsOf(x, arg);
   if (p.length === 1 && path !== "/data/") return { __proto__: null, teams, data, queue }[name] || null;
   const one = { __proto__: null, event, team, match }[name];
   return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
@@ -393,7 +415,7 @@ export async function markdownPage(request, env, data) {
   };
   // A calendar-only visit has no need for the large match index.
   const [name, arg] = path.split("/").filter(Boolean).map(decodeURIComponent);
-  const seasons = name === "events" || name === "event" ? JSON.parse(await read("lists/seasons.json") || "null") : null;
+  const seasons = name === "events" || name === "event" || (name === "teams" && arg) ? JSON.parse(await read("lists/seasons.json") || "null") : null;
   const year = arg?.slice(0, 4) || seasons?.default;
   const calendarOnly = seasons && !seasons.years[year]?.tracked;
   const index = calendarOnly ? "{}" : await read("index.json");

@@ -623,7 +623,8 @@ def test_calendars_are_packed_from_the_published_index_and_precede_the_manifest(
         assert files["br/" + key] == b"BR" + files[key]
         assert sync.bucket_of(key) == sync.public_bucket()
     assert sync.KEY_RE.fullmatch("lists/seasons.json")
-    for key in ["lists/season-2028.json", "lists/season-2026/a.json", "lists/seasons.old.json", "lists/event-search.json"]:
+    assert sync.KEY_RE.fullmatch("lists/teams-2025.json") and sync.rank("lists/teams-2025.json") < sync.rank("lists/seasons.json")
+    for key in ["lists/season-2028.json", "lists/season-2026/a.json", "lists/seasons.old.json", "lists/event-search.json", "lists/teams-2026.json"]:
         assert not sync.KEY_RE.fullmatch(key)
 
 

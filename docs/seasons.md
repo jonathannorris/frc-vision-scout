@@ -7,7 +7,8 @@ same for any game, which are tied to 2026, how the two are kept apart, and what 
 
 `/events` and the homepage follow the newest year with a published match. A date on the calendar or an event in the queue
 doesn't change the year. Each season also has a permanent list at `/events/<year>`. Event and match keys already include
-the year, so `/event/<key>` and `/match/<id>` stay the same. Teams and team statistics are still for 2026.
+the year, so `/event/<key>` and `/match/<id>` stay the same. `/teams/<year>` lists a season's teams; our own team
+statistics and `/team/<number>` are still for 2026.
 
 | Season | Game | Official events in the saved list | Events with tracking |
 | --- | --- | ---: | ---: |
@@ -31,7 +32,22 @@ event count and tracked event count. Typing in either event search loads `lists/
 and dates across seasons. Browsing a year only needs that year's calendar. The second command refreshes the homepage
 and the sitemap. Use `python3 dashboard/sitemap.py` to refresh just the sitemap.
 
-Keep those calendars beside the export on the publishing machine. They are ignored by Git. The local server, packer
+`/teams/2024`, `/teams/2025` and `/teams/2027` need a team list each. Save The Blue Alliance's `/teams/<year>` (all pages
+in one list) as `teams_<year>.json` in the same folder, then run:
+
+```sh
+PYTHONPATH=src .venv/bin/python dashboard/season_teams.py path/to/saved/answers
+```
+
+It works offline and writes `data/lists/teams-<year>.json`. A season with results in `data/epa_results/<year>/` gets every
+team that played an official match: record (playoffs included), number of events, EPA from `epa.py`, district and whether it
+played in Houston. A team belongs to the district where it played most, its district championship first, so a guest stays
+with its own district (`epa.py` takes the first one it finds). A season without results gets the registered teams and their
+rookie years. Places are worked out on the page from the EPA shown, so equal numbers share one. Numbers 9970 to 9999 are
+left out. Those lists change only when the saved answers do: for 2027, as teams register. The four years are never team
+numbers in `/teams/<number>`; team 2027 is at `/team/2027`.
+
+Keep those calendars and team lists beside the export on the publishing machine. They are ignored by Git. The local server, packer
 and publisher use `dashboard/site_lists.py` to update the counts, tracking flags and default from the matches they
 actually include. A local download without calendars still lists its tracked events.
 

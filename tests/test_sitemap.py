@@ -35,7 +35,7 @@ def test_a_match_that_is_taken_out_leaves_the_list():
 def test_all_calendars_with_and_without_matches():
     calendars = {2026: {"2026arc": {}, "2026new": {}}, 2024: {"2024oncmp": {}}}
     paths = sm.paths(INDEX, calendars)
-    assert paths[6:8] == ["/events/2024", "/events/2026"]
+    assert paths[6:9] == ["/events/2024", "/events/2026", "/teams/2024"]  # 2026's teams are at /teams
     assert paths.count("/event/2026arc") == 1
     assert set(sm.paths(INDEX)) <= set(paths)
     assert "/event/2024oncmp" in paths and "/event/2026new" in paths

@@ -3,6 +3,7 @@
 // a district event's name starts with its district: "ONT District North Bay Event"
 const DISTRICTS = { ONT: "Ontario", CA: "California", FCH: "Chesapeake", FIN: "Indiana", ISR: "Israel", FIM: "Michigan", FMA: "Mid-Atlantic", NE: "New England", FNC: "North Carolina",
   PNW: "Pacific Northwest", PCH: "Peachtree", FSC: "South Carolina", FIT: "Texas", WIN: "Wisconsin", CHS: "Chesapeake", TX: "Texas" };
+export const districtName = (code) => DISTRICTS[String(code).toUpperCase()] || code;
 const PROVINCIALS = { oncmp1: "Provincials, Science", oncmp2: "Provincials, Technology", oncmp: "Ontario Provincial Championship" };
 // a district's own championship: the letters before "cmp" in its key
 const CMP = { on: "ONT", ca: "CA", ch: "FCH", ga: "PCH", in: "FIN", is: "ISR", mi: "FIM", mr: "FMA", nc: "FNC", ne: "NE", pn: "PNW", sc: "FSC", tx: "FIT", wi: "WIN" };

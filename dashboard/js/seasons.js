@@ -21,6 +21,21 @@ export const loadSeasons = () => read("seasons").catch(() => ({ missing: true, d
 export const loadCalendar = (year) => Object.hasOwn(GAMES, year) ? read(`season-${year}`) : Promise.resolve({});
 export const loadEventSearch = () => read("event-search");
 
+// A season's teams where we tracked no match (dashboard/season_teams.py), as objects with the file's own field names
+export const seasonTeams = (d) => ({ ...d, teams: d.teams.map((r) => ({ ...Object.fromEntries(d.fields.map((f, i) => [f, r[i]])), team: String(r[0]) })) });
+export const loadSeasonTeams = (year) => read(`teams-${year}`).then(seasonTeams);
+// adds each team's place among these by EPA, the highest first. What shows as the same number shares a place
+export function placed(teams, key = "pos") {
+  const out = [...teams].sort((a, b) => b.epa - a.epa || a.team - b.team);
+  out.forEach((t, i) => { t[key] = i && out[i - 1].epa === t.epa ? out[i - 1][key] : i + 1; });
+  return out;
+}
+
+// the seasons beside a page's title. page: "events" or "teams"
+export function yearLinks(years, active, page = "events") {
+  return Object.keys(years).filter((y) => Object.hasOwn(GAMES, y)).map((y) => `<a href="/${page}/${y}"${+y === active ? ' aria-current="page"' : ""}>${y}</a>`).join("");
+}
+
 // Compare calendar dates in the visitor's time zone. Midnight to midnight may be 23 or 25 hours.
 export function daysUntil(start, now = new Date()) {
   return start ? (Date.parse(start) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000 : null;

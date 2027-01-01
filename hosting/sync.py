@@ -83,7 +83,7 @@ LIBRARY = "library/"                    # the robot photo library (#/training): 
 HISTORY_PREFIX = "_history/"
 KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
                     r"|(?:tba|statbotics|library)/\d{4}[a-z0-9]{2,12}\.json|statbotics/season_\d{4}\.json|library/index\.json"
-                    r"|replay3d/team_types\.json|downloads/index\.json|lists/(?:seasons|season-202[4-7])\.json)$")  # as in src/worker.js
+                    r"|replay3d/team_types\.json|downloads/index\.json|lists/(?:seasons|season-202[4-7]|teams-202[457])\.json)$")  # as in src/worker.js
 QUEUE_KEY = "queue.json"  # the processing queue: hosting/put_queue.py alone uploads it, every hour; nothing here writes, counts or deletes it
 MATCH_FILE_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json$")  # go up in batches, like the photos
 NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted

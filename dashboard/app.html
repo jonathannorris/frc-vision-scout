@@ -27,7 +27,7 @@
 
   <!-- ===================================================== Events /events (js/events.js EventsView) -->
   <section id="view-events" class="view hidden">
-    <div class="page-head"><h1>Events</h1><nav id="evsYears" aria-label="Season"></nav></div>
+    <div class="page-head with-years"><h1>Events</h1><nav class="years" id="evsYears" aria-label="Season"></nav></div>
     <div id="eventsBody"></div>
   </section>
 
@@ -40,7 +40,7 @@
   <!-- ===================================================== an address with nothing behind it (js/missing.js) -->
   <section id="view-missing" class="view hidden"></section>
 
-  <!-- ===================================================== Teams /teams (js/teamlist.js TeamListView) -->
+  <!-- ===================================================== Teams /teams[/<year>] (js/teamlist.js TeamListView, js/seasonteams.js) -->
   <section id="view-teamlist" class="view hidden"></section>
 
   <!-- ===================================================== Compare /compare[/<red teams>[/<blue teams>]] (js/comparepage.js) -->

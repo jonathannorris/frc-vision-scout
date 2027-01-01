@@ -86,7 +86,9 @@ Only in the public bucket, made by `sync.py` at each upload from what it uploads
   `site_lists.py` refreshes `lists/seasons.json`, `lists/season-2024.json` through `lists/season-2027.json` and
   `lists/event-search.json` from the published matches. Markdown reads the manifest and individual calendars.
   Search uses the public bucket directly. The Worker and the publisher allow `lists/seasons.json` and
-  `lists/season-202[4-7].json` for Markdown. The publisher puts the manifest in the last group with `lists/start.json`.
+  `lists/season-202[4-7].json` for Markdown, and the team lists `lists/teams-2024.json`, `-2025` and `-2027`
+  ([`season_teams.py`](../docs/seasons.md#event-calendars-on-the-website)), staged in the same folder and uploaded as they are. Without
+  any of them the publisher, `landing_bake.py` and `sitemap.py` stop. The publisher puts the manifest in the last group with `lists/start.json`.
   To give it the same edge lifetime as the start list, exclude both `/lists/seasons.json` and `/br/lists/seasons.json`
   from the `data_day` cache rule.
 - `br/<key>`: every JSON file packed with Brotli 11 (`dashboard/pack.py`), about a third smaller than what Cloudflare packs by itself. Cloudflare
@@ -191,7 +193,7 @@ Wrangler uses the login from `wrangler login` (a browser sign-in; no token is ke
 ## Markdown pages
 
 Since 27 Dec 2026, a request whose `Accept` names `text/markdown` gets a page as short markdown with full links,
-at the same address; browsers keep getting HTML. Pages include `/`, `/events`, `/events/<year>`, `/event/<key>`, `/teams`, `/team/<n>`, `/match/<id>`
+at the same address; browsers keep getting HTML. Pages include `/`, `/events`, `/events/<year>`, `/event/<key>`, `/teams`, `/teams/<year>`, `/team/<n>`, `/match/<id>`
 (with their tabs, which give the same text) and `/data`; also `/event/<key>` of an event still in the queue. `src/markdown.js` makes the text from the published JSON.
 `/compare` and `/queue` are not among them: they answer HTML to everybody, because the rule below does not name them. For `/queue` the text is ready in
 `src/markdown.js`; it is used as soon as the rule names it.

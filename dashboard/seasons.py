@@ -15,6 +15,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 GAMES = {2024: "CRESCENDO", 2025: "REEFSCAPE", 2026: "REBUILT", 2027: None}
+TEAM_YEARS = (2024, 2025, 2027)  # a team list each, made by season_teams.py; 2026's Teams page reads the tracked numbers
 MANIFEST = "lists/seasons.json"
 SEARCH = "lists/event-search.json"
 FIELDS = ("name", "short_name", "week", "start_date", "end_date", "city", "state_prov", "country",
@@ -23,6 +24,10 @@ FIELDS = ("name", "short_name", "week", "start_date", "end_date", "city", "state
 
 def filename(year: int) -> str:
     return f"lists/season-{year}.json"
+
+
+def teams_filename(year: int) -> str:
+    return f"lists/teams-{year}.json"
 
 
 def packed(value) -> bytes:
@@ -76,11 +81,19 @@ def saved(root: Path) -> dict:
     return {y: json.loads((root / filename(y)).read_bytes()) for y in GAMES}
 
 
+def team_lists(root: Path) -> dict[str, bytes]:
+    """The staged team lists as they are. An older or single-event local export need not have them."""
+    return {n: (root / n).read_bytes() for n in map(teams_filename, TEAM_YEARS) if (root / n).exists()}
+
+
 def needed(root: Path) -> dict:
-    """For everything that is published: without the calendars the seasons would quietly go from the homepage and the sitemap."""
+    """For everything that is published: without the calendars the seasons would quietly go from the homepage and the sitemap,
+    and without the team lists their Teams pages would be empty."""
     calendars = saved(root)
     if not calendars:
         raise SystemExit(f"error: no season calendars in {root / 'lists'}: run dashboard/seasons.py <folder of saved answers> first")
+    if missing := [n for n in map(teams_filename, TEAM_YEARS) if not (root / n).exists()]:
+        raise SystemExit(f"error: no {', '.join(missing)} in {root}: run dashboard/season_teams.py <folder of saved answers> first")
     return calendars
 
 

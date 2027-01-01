@@ -6,6 +6,7 @@ lists/teams.json     event details, team names, places and qualification records
 lists/data.json      download sizes, examples and match choices
 lists/<event>.json   one event's matches, their numbers and, when available, fuel EPA after each official match
 lists/season-<year>.json, seasons.json and event-search.json   official calendars staged by seasons.py
+lists/teams-<year>.json   the teams of a season without tracking, staged by season_teams.py
 
 The pages load the start file and the lists of the events they show (js/data.js loadIndex, loadLists). index.json stays the file for
 other apps, and what a page falls back to. hosting/sync.py makes the lists from the very
@@ -130,4 +131,5 @@ def build(index: dict, figures: dict | None = None, ratings: dict | None = None,
     out[START] = packed({**rest, "events": start_events, "teams": teams})
     if root and (calendars := seasons.saved(root)):
         out.update(seasons.files(calendars, index))
+        out.update(seasons.team_lists(root))
     return out
