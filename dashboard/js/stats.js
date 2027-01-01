@@ -6,10 +6,13 @@ import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { drawHeat } from "./heat.js";
 import { ZONES, niceMax } from "./eventcharts.js";
-import { teamLink, nickname } from "./tba.js";
+import { teamLink, nickname, unofficialAt } from "./tba.js";
+import { matchNotes } from "./offseason.js";
 
 const fin = Number.isFinite;
 const fmt = (v, d = 0) => (v === null || v === undefined || !fin(+v) ? "–" : (+v).toFixed(d));
+// robots that are no official team, or wore something the match list does not say, a line each; "" without any
+export const bumpersHtml = (meta) => { const list = matchNotes(meta, slotOrder(meta), (t) => unofficialAt(t, meta.event_key)); return list.length ? `<ul class="bumpers">${list.map(([team, say]) => `<li><b>${esc(team)}</b> ${esc(say)}</li>`).join("")}</ul>` : ""; };
 // a robot's team as a link, or its slot when the team is not known
 export const teamOf = (meta, s) => (meta.robots[s].team ? teamLink(teamLabel(meta, s), meta.event_key) : teamHtml(meta, s, String));
 const pct = (v) => (v === null || v === undefined ? "–" : `${Math.round(v * 100)}%`);

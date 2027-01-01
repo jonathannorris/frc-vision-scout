@@ -1,6 +1,7 @@
 // Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
 import { dataUrl, fetchJson } from "./datahome.js";
 import { GAMES } from "./seasons.js";
+import { isOffseason, isUnofficialTeam } from "./offseason.js";
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 // the six slots in the order the page names their teams above the match (the official one, meta.tba): red three, then blue three.
 // A slot whose team is not in the official list, or a match without one, keeps the places that are left, in slot order
@@ -113,10 +114,14 @@ export async function loadLists(index, eks = null) {
   await index.whole;
   return index;
 }
-// how many matches there are, and how many of one team, whatever has been loaded
-export const matchCount = (index) => (index.partial ? Object.values(index.events).reduce((a, e) => a + e.n, 0) : index.matches.length);
-export const teamCount = (index, team) => (index.partial ? (index.played[team] || {}).n || 0 : ((index.teams || {})[team] || []).length);
-export const teamEventKeys = (index, team) => (index.partial ? (index.played[team] || {}).events || [] : [...new Set(((index.teams || {})[team] || []).map((e) => e.match.split("_")[0]))]);
+// how many official matches there are, and how many of one team, whatever has been loaded
+const offAt = (index, ek) => isOffseason((index.events || {})[ek]);
+export const matchCount = (index) => (index.partial ? Object.values(index.events).reduce((a, e) => a + (isOffseason(e) ? 0 : e.n), 0) : index.matches.filter((m) => !offAt(index, m.event_key)).length);
+export const teamCount = (index, team) => (index.partial ? (index.played[team] || {}).n || 0 : ((index.teams || {})[team] || []).filter((e) => !offAt(index, String(e.match).split("_")[0])).length);
+export const teamEventKeys = (index, team) => (index.partial ? (index.played[team] || {}).events || [] : [...new Set(((index.teams || {})[team] || []).map((e) => String(e.match).split("_")[0]))]);
+// has a team a match at an official event, and is it no official team wherever it played (js/offseason.js): then it has no page of its own
+export const inSeason = (index, team) => teamEventKeys(index, team).some((ek) => !offAt(index, ek));
+export const unofficialEvents = (index, team) => { const eks = teamEventKeys(index, team); return eks.every((ek) => isUnofficialTeam(team, (index.events || {})[ek])) ? eks : []; };
 export async function loadField(year = 2026) {
   const file = GAMES[year]?.field;
   if (!file) return null;

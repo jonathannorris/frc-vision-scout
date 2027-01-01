@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker from "../../hosting/src/worker.js";
 import * as M from "../../hosting/src/markdown.js";
-import { SLOTS, sortIndex, toFt } from "../../dashboard/js/data.js";
+import { SLOTS, sortIndex, toFt, unofficialEvents } from "../../dashboard/js/data.js";
 import { TBA, nickname } from "../../dashboard/js/tba.js";
 import { robotNumbers } from "../../dashboard/js/stats.js";
-import { teamEvents, throwsWords } from "../../dashboard/js/teampage.js";
+import { teamEvents, seasonOf, throwsWords } from "../../dashboard/js/teampage.js";
 import { eventRows } from "../../dashboard/js/pages.js";
 import { fx, int } from "../../dashboard/js/home.js";
 
@@ -109,6 +109,8 @@ if (has) {
   TBA.index = index; for (const [ek, e] of Object.entries(index.events)) TBA.events[ek] = json(e.file);
 }
 const rowsOf = (s, part) => s.split("\n").filter((l) => l.startsWith("| ") && l.includes(part)).map((l) => l.slice(2, -2).split(" | "));
+// an index without off-season events has none of either
+const offEvents = () => Object.keys(app.index.events).filter((ek) => app.index.events[ek].offseason), pageTeams = () => Object.keys(app.index.teams).filter((t) => !unofficialEvents(app.index, t).length);
 const TEAMS = ["1114", "610", "8349", "148", "9401"], EVENTS = ["2026oncmp", "2026oncmp2", "2026alhu", "2026arc"], MATCHES = ["2026oncmp_f1m2", "2026onnob_sf7m1", "2026txcmp2_qm6", "2026alhu_qm11", "2026oncmp2_qm75"];
 
 test("the parts cut out of the big files are what parsing the whole file gives", { skip }, () => {
@@ -116,7 +118,7 @@ test("the parts cut out of the big files are what parsing the whole file gives",
   assert.deepEqual(M.indexEvents(I), index.events);
   assert.deepEqual(M.seasonAll(S), season.season); assert.deepEqual(M.seasonEvents(S), season.events);
   for (const ek of Object.keys(index.events)) assert.deepEqual(M.indexMatches(I, ek), index.matches.filter((m) => m.event_key === ek), ek);
-  const heads = M.seasonHeads(S); assert.equal(heads.length, Object.keys(season.teams).length);
+  const heads = M.seasonHeads(S); assert.deepEqual(heads.map((h) => h.team).sort(), Object.keys(season.teams).filter((t) => season.teams[t].season).sort()); // a team without an official match has no season
   for (const h of heads) for (const k of ["n", "fuel", "fuel_lo", "fuel_hi", "auto"]) assert.equal(h[k], season.teams[h.team].season[k], h.team);
   let at = 0;
   for (const t of Object.keys(season.teams)) { const p = M.seasonTeam(S, t, at); assert.deepEqual(p.v, season.teams[t], t); at = p.at; assert.deepEqual(M.indexTeam(I, t), index.teams[t]); }
@@ -139,8 +141,12 @@ for (const team of TEAMS) test(`team ${team}: averages and matches are the site'
   const s = await text(`/team/${team}`), evs = teamEvents(app, team, figs).filter((e) => e.games.length), v = season.teams[team].season, all = rowsOf(s, "All | ")[0];
   assert.ok(s.startsWith(`# Team ${team}, ${nickname(team)}`));
   assert.deepEqual(all.slice(0, 4), ["All", int(v.n), `${fx(v.fuel)} (${fx(v.fuel_lo)} to ${fx(v.fuel_hi)})`, fx(v.auto, 1)]);
-  for (const { ek } of evs) {
+  assert.equal(v.n, seasonOf(evs).reduce((n, e) => n + season.teams[team].events[e.ek].n, 0)); // the off-season matches are in none of the averages
+  for (const { ek, off } of evs) {
     const row = rowsOf(s, `${SITE}/event/${ek})`)[0];
+    assert.equal(row[1], int(season.teams[team].events[ek].n));
+    assert.equal(s.indexOf(`/event/${ek})`) > s.indexOf("## Off-season") && s.includes("## Off-season"), !!off, ek);
+    if (off) continue; // no EPA and no OPR there
     assert.deepEqual(row.slice(-2), [fx(season.teams[team].events[ek].sb?.fuel, 1), fx(TBA.events[ek].coprs?.[team]?.fuel_total, 1)]);
   }
   const games = evs.flatMap((e) => e.games), n = (x) => fx(x), got = rowsOf(s, `${SITE}/match/`);
@@ -172,13 +178,14 @@ test("the homepage, the lists and the data page", { skip }, async () => {
   assert.ok(h.includes(`${int(a.matches)} matches, ${int(a.teams)} teams and ${int(a.events)} events`));
   const e = await text("/events"); for (const ek of Object.keys(season.events)) assert.ok(rowsOf(e, `/event/${ek})`)[0][2] === int(season.events[ek].matches), ek);
   assert.match(e, /\[Ontario Provincial Championship\]\(https:\/\/frcscout\.app\/event\/2026oncmp\)/);
-  const t = await text("/teams"); assert.equal(t.split("## All teams by number")[1].trim().split(", ").length, Object.keys(app.index.teams).length);
-  const best = Object.entries(season.teams).filter(([, x]) => x.season.n >= 3).sort((x, y) => y[1].season.fuel - x[1].season.fuel)[0][0]; assert.equal(rowsOf(t, "/team/")[0][1], `[${best}](${SITE}/team/${best})`);
+  const t = await text("/teams"); assert.deepEqual(t.split("## All teams by number")[1].trim().split(", ").sort(), pageTeams().sort());
+  for (const ek of offEvents()) assert.ok(e.indexOf(`/event/${ek})`) > e.indexOf("## Off-season") && e.includes("## Off-season"), ek); // listed on their own
+  const best = Object.entries(season.teams).filter(([, x]) => x.season?.n >= 3).sort((x, y) => y[1].season.fuel - x[1].season.fuel)[0][0]; assert.equal(rowsOf(t, "/team/")[0][1], `[${best}](${SITE}/team/${best})`);
   const d = await text("/data"); for (const [ek, z] of Object.entries(json("downloads/index.json").events)) assert.ok(d.includes(`https://data.frcscout.app/downloads/${z.file}?v=${z.version}`), ek);
 });
 
 test("the site's words, no word of the review page, and no broken values", { skip }, async () => {
-  for (const p of ["/", "/events", "/teams", "/data", ...EVENTS.map((e) => `/event/${e}`), ...TEAMS.map((t) => `/team/${t}`), ...MATCHES.map((m) => `/match/${m}`)]) {
+  for (const p of ["/", "/events", "/teams", "/data", ...EVENTS.map((e) => `/event/${e}`), ...TEAMS.map((t) => `/team/${t}`), ...MATCHES.map((m) => `/match/${m}`), ...offEvents().flatMap((ek) => [`/event/${ek}`, `/match/${app.index.matches.find((m) => m.event_key === ek).id}`])]) {
     const s = (await text(p)).replace(/https?:\/\/\S+/g, "");
     assert.doesNotMatch(s, /\b(shots?|shooting|launch(?:es|ed)?|balls?|AI)\b/, p); assert.doesNotMatch(s, /undefined|NaN|\[object|\bnull\b/, p); assert.doesNotMatch(s, /review/i, p);
   }
@@ -274,4 +281,25 @@ test("a partial match carries its warning into Markdown", async () => {
     robots: Object.fromEntries(SLOTS.map((s,i)=>[s,{team:String(i+1),alliance:i<3?"red":"blue"}])), tables:{} };
   const r = await site(k => data[k] && JSON.stringify(data[k])).ask("/match/2026aa_qm1");
   assert.ok((await r.text()).includes(note));
+});
+
+test("off-season events: a group of their own, in no number of the season, and no page for a number that is no official team", async () => {
+  const idx = structuredClone(small["index.json"]), s = structuredClone(small["season.json"]), figs = structuredClone(small["season_matches.json"]), nums = s.teams[1].season;
+  const off = { file: "tba/2026zz.json", name: "Made-up Invitational", short_name: "Made-up", start_date: "2026-10-10", end_date: "2026-10-11", offseason: true, unofficial_teams: [9980] };
+  idx.events["2026zz"] = off; idx.matches.push({ ...idx.matches[0], id: "2026zz_qm1", event_key: "2026zz", tba_match_key: "2026zz_qm1", teams: { ...idx.matches[0].teams, R2: "9980", R3: "12000" } });
+  for (const [t, slot] of [["1", "R1"], ["9980", "R2"], ["12000", "R3"]]) (idx.teams[t] ||= []).push({ match: "2026zz_qm1", slot, alliance: "red" });
+  s.match_ids.push("2026zz_qm1"); s.events["2026zz"] = { matches: 1, name: off.name, teams: 3 }; s.teams[1].events["2026zz"] = { ...nums, fuel: 77 };
+  for (const t of ["9980", "12000"]) s.teams[t] = { season: null, events: { "2026zz": { ...nums, fuel: 66 } } };
+  figs.matches["2026zz_qm1"] = figs.matches["2026aa_qm1"];
+  const robots = Object.fromEntries(SLOTS.map((k) => [k, { slot: k, team: idx.matches[1].teams[k], alliance: k[0] === "R" ? "red" : "blue" }]));
+  const files = { ...calendars, "index.json": idx, "season.json": s, "season_matches.json": figs, "tba/2026zz.json": { event: { name: off.name, type: "Offseason" }, teams: { 9980: { nickname: "Off-Season Demo Team 9980" }, 12000: { nickname: "New" } }, matches: [], rankings: null } };
+  const S = site((k) => files[k] && JSON.stringify(files[k])), ask = async (p) => { const r = await S.ask(p); return r.status === 200 ? r.text() : r.status; };
+  const list = await ask("/events"), at = list.indexOf("## Off-season"); assert.ok(at > list.indexOf("/event/2026aa")); assert.ok(list.indexOf("/event/2026zz") > at);
+  const ev = await ask("/event/2026zz"); assert.match(ev, /Off-season event: not counted in the season's numbers/); assert.match(ev, /\| 9980 \| Not an official team \|/); assert.doesNotMatch(ev, /Week|team\/9980|undefined|NaN/); assert.match(ev, /\[12000\]/);
+  const team = await ask("/team/1"), [season, rest] = team.split("## Off-season"); assert.doesNotMatch(season, /\| 77/); assert.match(rest, /2026zz\) \|.*77/); assert.match(rest, /### Made-up Invitational \(off-season\)/);
+  assert.match(await ask("/team/12000"), /No numbers from official events for this team yet/); assert.equal(await ask("/team/9980"), 404);
+  assert.doesNotMatch(await ask("/teams"), /9980|12000/);
+  robots.R1.bumper_colour = "blue"; robots.B1.bumper_number = "9999";
+  files["2026zz_qm1/meta.json"] = { id: "2026zz_qm1", exported_at: idx.matches[1].exported_at, event_key: "2026zz", tba_match_key: "2026zz_qm1", frames: 1, fps: 30, events: {}, robots, teams_schedule: {}, warnings: [], sources: {} };
+  const match = await ask("/match/2026zz_qm1"); assert.match(match, /Wore blue bumpers in this match, played for red\./); assert.match(match, /Its bumpers showed 9999; the match list says 4\./); assert.doesNotMatch(match, /team\/9980/);
 });

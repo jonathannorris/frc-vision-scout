@@ -13,14 +13,15 @@
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { countsHtml, isReplayed, REPLAYED, skippedNote } from "./fuelcount.js";
-import { SLOTS, slotOrder, loadIndex, loadLists, teamEventKeys, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { SLOTS, slotOrder, loadIndex, loadLists, teamEventKeys, unofficialEvents, loadField, loadMeta, loadMatch, trackAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { loadFailed, loadHelpHtml, mailTo } from "./datahome.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
-import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
+import { bumpersHtml, mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures, figuresFailed, seasonFailed } from "./home.js";
 import { installTapTips } from "./touch.js";
+import { bumperNotes } from "./offseason.js";
 import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf, eventsYear } from "./route.js";
 import { officialName } from "./eventnames.js";
@@ -285,6 +286,7 @@ export class App {
   async showTeamPage(team, tab) {
     const has = !!(team && this.index.teams[team]);
     if (!team) { go("/teams", { replace: true }); return; }
+    if (has && unofficialEvents(this.index, team).length) { this.showMissing("team", team); return; }
     if (!has && !teamInfo(team)) {
       const turn = this.turn, soon = (await this.waiting()).filter((e) => e.teams.includes(team));
       if (turn === this.turn) this.showMissing("team", team, soon);
@@ -327,7 +329,7 @@ export class App {
       this.pb.layout();
       if (frame !== null) this.pb.seekFrame(frame);
     }
-    $("playOfficial").innerHTML = `${officialResult(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}${skippedNote(m.meta) ? `<p class="note small">${esc(skippedNote(m.meta))}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
+    $("playOfficial").innerHTML = `${officialResult(m.meta)}${bumpersHtml(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}${skippedNote(m.meta) ? `<p class="note small">${esc(skippedNote(m.meta))}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
     this.renderDetail();
     this.field3d.showMatch(m); // mounts the 3D view (or keeps it) unless the visitor chose 2D
   }
@@ -373,7 +375,7 @@ export class App {
       el.dataset.slot = s; el.dataset.match = m.id;
       el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamOf(m.meta, s)}</h2>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) : ""}</div>
         <div class="d-live"></div>
-        <p class="note small">${esc(sureText(m.meta, s))}</p>
+        <p class="note small">${esc([...bumperNotes(m.meta.robots[s]), sureText(m.meta, s)].filter(Boolean).join(" "))}</p>
         <p class="d-do"><button type="button" class="ec-more" id="dStats">All its numbers</button><button type="button" class="ec-more" id="dHide"></button></p>`;
       $("dStats").onclick = () => this.go("robots", m.id);
       $("dHide").onclick = () => this.pb.toggleSlot(s);
@@ -401,7 +403,7 @@ export class App {
   }
   drawRobots() {
     const meta = this.robotsMeta, s = this.selected || topRobot(meta);
-    $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s);
+    $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s) + bumpersHtml(meta);
     $("robotsNote").textContent = compareNote(meta, this.robotsFigs);
     $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
     cueRows($("robotOne"));

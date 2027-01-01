@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { sidesOf, compareHref, leftOut, teamFacts, compareRows, rowHtml, sideFuel, fewWords } from "../../dashboard/js/comparepage.js";
-import { TeamView, teamEvents, standing, num } from "../../dashboard/js/teampage.js";
+import { TeamView, teamEvents, seasonOf, standing, num } from "../../dashboard/js/teampage.js";
 import { seasonWords } from "../../dashboard/js/teamsummary.js";
 import { partsOf } from "../../dashboard/js/route.js";
 import { TBA } from "../../dashboard/js/tba.js";
@@ -54,14 +54,14 @@ test("a full side's fuel is a sum; few matches are said", () => {
 });
 
 // the same teams through the team page's own functions, on the real files
-const dir = new URL("../../data/dashboard/", import.meta.url), have = existsSync(new URL("season.json", dir));
+const dir = process.env.DASHBOARD_DATA ? new URL(`file://${process.env.DASHBOARD_DATA.replace(/\/?$/, "/")}`) : new URL("../../data/dashboard/", import.meta.url), have = existsSync(new URL("season.json", dir));
 test("the numbers are the team page's", { skip: !have && "no data here" }, () => {
   const json = (f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")), index = json("index.json"), season = json("season.json"), figs = json("season_matches.json");
   figs.get = (id, slot) => { const m = figs.matches[id], i = figs.slots.indexOf(slot); return m && m.s && m.s[i] ? Object.fromEntries(figs.fields.map((k, j) => [k, m.s[i][j]])) : null; };
   const app = { index, matchById: new Map(index.matches.map((m) => [m.id, m])) }, view = TeamView.prototype;
   for (const team of ["610", "1114", "7607"]) {
     TBA.events = Object.fromEntries(readdirSync(new URL("tba/", dir)).map((f) => [f.slice(0, -5), f]).filter(([ek]) => season.teams[team].events[ek]).map(([ek, f]) => [ek, json(`tba/${f}`)]));
-    const f = teamFacts(app, team, season, figs), cell = (id) => row([f], id).cells[0], evs = teamEvents(app, team, figs), s = season.teams[team].season, def = view.defence(evs), got = view.wasDefended(evs);
+    const f = teamFacts(app, team, season, figs), cell = (id) => row([f], id).cells[0], evs = seasonOf(teamEvents(app, team, figs)), s = season.teams[team].season, def = view.defence(evs), got = view.wasDefended(evs);
     const words = seasonWords(team, s, [], def, null, got).replace(/<[^>]*>/g, "");
     assert.ok(words.includes(`scores about ${cell("fuel").say} fuel a match`), words);
     assert.deepEqual([`${cell("def").say} ${cell("def").under}`, `${cell("got").say} ${cell("got").under}`], [`${def.d} of ${def.n}`, `${got.d} of ${got.n}`]);

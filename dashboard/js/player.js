@@ -147,7 +147,9 @@ export class Player {
     if (mode !== "local" && this.video.getAttribute("src")) { this.video.pause(); this.video.removeAttribute("src"); this.video.load(); }
     if (mode === "virtual") {
       const why = [this.problem.youtube, this.problem.local && this.problem.local !== "checking…" && `local file: ${this.problem.local}`].filter(Boolean);
-      this.message(quiet ? "" : `No video for this match (${why.join("; ") || "none available"}). The field and timeline play on a virtual clock.`);
+      // no video anywhere (off-season matches have none on YouTube that we know of): plain words, as there is nothing to fix
+      const none = !(this.m.meta.youtube && this.m.meta.youtube.id) && !localUrl(this.m);
+      this.message(quiet ? "" : none ? "We have no video for this match. The field and the timeline still play." : `No video for this match (${why.join("; ") || "none available"}). The field and timeline play on a virtual clock.`);
     } else this.message("");
     if (!quiet) this.onState();
   }

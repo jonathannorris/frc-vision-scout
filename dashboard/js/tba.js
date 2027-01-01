@@ -2,6 +2,7 @@
 // The page never requests anything from TBA: links are plain <a target="_blank">, data comes from our own server.
 import { dataUrl } from "./datahome.js";
 import { loadJSON, loadSummary, teamEventKeys, esc } from "./data.js";
+import { isOffseason, isUnofficialTeam, NOT_OFFICIAL } from "./offseason.js";
 
 const SITE = "https://www.thebluealliance.com";
 const EVENT_RE = /^(\d{4})[a-z0-9]{1,24}$/;
@@ -60,37 +61,43 @@ export const eventUrl = (ek) => `${SITE}/event/${ek}`;
 
 const ext = (href, html, title, cls = "") => `<a class="tba ${cls}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(title)}">${html}</a>`;
 
+// js/offseason.js by the event's key: what index.json says of it, else its TBA file
+const offInfo = (ek) => { const e = TBA.index?.events?.[ek]; return isOffseason(e) ? e : TBA.events[ek]?.event; };
+export const offseasonAt = (ek) => isOffseason(offInfo(ek));
+export const unofficialAt = (team, ek) => !!ek && isUnofficialTeam(team, offInfo(ek));
+
 export function teamInfo(team, ek = null) {
   const t = String(team);
   if (ek && TBA.events[ek] && TBA.events[ek].teams && TBA.events[ek].teams[t]) return TBA.events[ek].teams[t];
   for (const e of Object.values(TBA.events)) if (e.teams && e.teams[t]) return e.teams[t];
   return null;
 }
-export function nickname(team, ek = null) { const i = teamInfo(team, ek); return i && i.nickname ? i.nickname : ""; }
+export function nickname(team, ek = null) { if (unofficialAt(team, ek)) return NOT_OFFICIAL; const i = teamInfo(team, ek); return i && i.nickname ? i.nickname : ""; }
 
 // team number -> link to its TBA page for the season (text = the number); slot labels (R1 ...) stay plain text
 export function tbaTeamLink(team, ek = null, { text = null, cls = "" } = {}) {
   const t = String(team ?? "");
-  if (!/^\d{1,5}$/.test(t)) return esc(text ?? t);
+  if (!/^\d{1,5}$/.test(t) || unofficialAt(t, ek)) return esc(text ?? t);
   const nick = nickname(t, ek), year = yearOf(ek);
   return ext(teamUrl(t, year), esc(text ?? t), `Team ${t}${nick ? ` (${nick})` : ""} on The Blue Alliance${year ? `, ${year}` : ""}`, cls);
 }
 // a team with its own page in the Teams view (it appears in an analysed match: index.json "teams") -> that page's
-// hash route; null otherwise
-export function teamPageHref(team) {
+// hash route; null otherwise, and for a number that is no official team at event ek
+export function teamPageHref(team, ek = null) {
   const t = String(team ?? "");
-  return /^\d{1,5}$/.test(t) && TBA.index && TBA.index.teams && TBA.index.teams[t] ? `/team/${t}` : null;
+  return !unofficialAt(t, ek) && /^\d{1,5}$/.test(t) && TBA.index && TBA.index.teams && TBA.index.teams[t] ? `/team/${t}` : null;
 }
 // team number -> link to the team's page in the Teams view (a plain <a href="/team/N">: keyboard, middle-click and
 // Back work); a team without a page there keeps the link to its TBA page (never the default team's page)
 export function teamLink(team, ek = null, { text = null, cls = "" } = {}) {
-  const t = String(team ?? ""), href = teamPageHref(t);
+  const t = String(team ?? ""), href = teamPageHref(t, ek);
+  if (unofficialAt(t, ek)) return `<span class="unofficial ${cls}" title="${NOT_OFFICIAL}">${esc(text ?? t)}</span>`;
   if (!href) return tbaTeamLink(team, ek, { text, cls });
   const nick = nickname(t, ek);
   return `<a class="teamlink ${cls}" href="${href}" title="${esc(`Team ${t}${nick ? ` (${nick})` : ""}: open its page in Teams`)}">${esc(text ?? t)}</a>`;
 }
 export function nickSpan(team, ek = null) {
-  const n = nickname(team, ek), href = teamPageHref(team);
+  const n = nickname(team, ek), href = teamPageHref(team, ek);
   if (!n) return "";
   return href ? `<a class="nick teamlink" href="${href}" title="${esc(`${n} (team ${team}): open its page in Teams`)}">${esc(n)}</a>`
     : `<span class="nick" title="${esc(n)}">${esc(n)}</span>`;
@@ -152,7 +159,7 @@ const PARTS = [["Auto", "Auto", "autoCount"], ["Transition", "Trans", "transitio
 export function officialResult(meta) {
   const t = meta.tba, mk = meta.tba_match_key;
   if (!mk) return "";
-  const ev = TBA.events[meta.event_key], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((m) => /_sf\d/.test(m.key)), first = firstUrl(mk, bracket);
+  const ev = TBA.events[meta.event_key], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((m) => /_sf\d/.test(m.key)), first = offseasonAt(meta.event_key) ? null : firstUrl(mk, bracket); // FIRST's results site is for official events
   const link = (url, text, name) => `<a href="${esc(url)}" target="_blank" rel="noopener" aria-label="This match on ${name}">${text}</a>`;
   const head = `<div class="or-h"><h2>Official result</h2>${link(matchUrl(mk), "TBA", "The Blue Alliance")}${first ? link(first, "FIRST", "FIRST's results site") : ""}</div>`;
   if (!t || t.red.score === null || t.blue.score === null) return `<div class="official">${head}<p class="dim">No official result yet.</p></div>`;

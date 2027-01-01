@@ -55,6 +55,9 @@ actually include. A local download without calendars still lists its tracked eve
 For 2024 and 2025 the calendar works without a field or scores. Before adding tracked matches from another season,
 split team statistics and downloads by year, supply the right field, and check the match views and their Markdown pages.
 
+Off-season events (The Blue Alliance's types 99 and 100) are not in these calendars. The pages take them from `index.json` and list them
+in a group of their own, outside every number of the season: see "Off-season events" in `dashboard/README.md`.
+
 ## The shape
 
 One folder per season, and one line that picks it:

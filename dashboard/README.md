@@ -215,6 +215,20 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   the sum of its fuel, worded as an estimate and never as a prediction. Teams under 8 matches are named above the rows; unknown and
   repeated teams in the address are left out and named. Every change of a side is a new address, so Back undoes it.
 
+### Off-season events
+
+An off-season event (Chezy Champs, a local invitational) has pages like any other and a neutral "Off-season" label wherever it is listed.
+The homepage's list of recent events leaves it out (the owner, 1 January 2027); its search finds it. On `/events` it stands in its own group after the official weeks, in both groupings. It is in no number of the season: counts, averages,
+records, ranks, EPA, the Teams page, Compare, the season charts and the "All" download are official events only. A team's page lists its
+off-season events under their own heading. A number that is not an official team (9970 to 9999, a second robot such as `610B`, or one in
+the event's list) says "Not an official team" and has no page and no link to The Blue Alliance. When a robot's bumpers showed another
+colour or number than the match list, the match page says so in a sentence; its alliance stays the one of the match list.
+
+`js/offseason.js` is the one place that knows the names of these facts in the data (`FIELDS`), and `offseason.py` has the same names for
+the scripts. Any page that adds up events or teams must ask it: `isOffseason(event)`, `offseasonAt(key)` (`js/tba.js`), `inSeason(index,
+team)` (`js/data.js`). `season.json` must come with `season` totals, and each team's `season`, made from official matches only (`null` for
+a team without any): the pages cannot take the others out again. Tests: `tests/dashboard/offseason.test.mjs`, `tests/test_offseason.py`.
+
 ## Training data: robot photos (`/training`)
 
 A low-key page (footer link "Robot photos"; `js/training.js`) showing the robot
@@ -376,7 +390,8 @@ of the page is ignored):
    on the field map, timeline and cards, all following YouTube's clock;
 2. else the **local file** when the server has it (only `server.py`, never the hosted site);
 3. else a **virtual clock**, with the message "No video for this match (...). The field and timeline play on a
-   virtual clock."
+   virtual clock." A match that has neither a YouTube video nor a local file (all off-season matches so far) says it
+   shorter: "We have no video for this match. The field and the timeline still play."
 
 If YouTube fails to play, the page switches to the local file (or the virtual clock), says why and links to the
 video on YouTube (errors 101 and 150 are worded as a likely sign-in request, not as the owner's choice); if the local file

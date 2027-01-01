@@ -41,6 +41,7 @@ from pathlib import Path
 
 import sitemap  # dashboard/sitemap.py
 import seasons
+from offseason import is_offseason, is_unofficial_team
 
 DASH = Path(__file__).resolve().parent
 HERE = DASH / "img/landing"
@@ -78,17 +79,22 @@ LAST_WEEK = 8  # the weeks of the season, as in js/eventnames.js. Israel's champ
 
 
 def latest(index):
-    """Only matches of the newest tracked year contribute to the homepage."""
-    year = max(m["event_key"][:4] for m in index["matches"])
-    matches = [m for m in index["matches"] if m["event_key"].startswith(year)]
+    """Only official matches of the newest tracked year contribute to the homepage. Its off-season events are apart, for the names
+    in the search: they are in no count and not in the list of recent events."""
+    off = {k for k, e in index["events"].items() if is_offseason(e)}
+    official = [m for m in index["matches"] if m["event_key"] not in off]
+    year = max(m["event_key"][:4] for m in official)
+    matches = [m for m in official if m["event_key"].startswith(year)]
     keys = {m["event_key"] for m in matches}
+    later = {m["event_key"] for m in index["matches"] if m["event_key"] in off and m["event_key"].startswith(year)}
     return {"matches": matches, "events": {k: v for k, v in index["events"].items() if k in keys},
-            "teams": {t for t, rows in index["teams"].items() if any(r["match"].startswith(year) for r in rows)}}
+            "offseason": {k: v for k, v in index["events"].items() if k in later},
+            "teams": {t for t, rows in index["teams"].items() if any(r["match"].split("_")[0] in keys for r in rows)}}
 
 
 def recent_events(index, calendar=None):
     """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name. Events moved out
-    of the season's weeks are left out: they stand on the Events page with their date."""
+    of the season's weeks are left out: they stand on the Events page with their date, as do off-season events."""
     ev = {k: v for k, v in index["events"].items() if k[4:] in HOUSTON or
           (k != "2026iscmp" and (season_week(k, calendar) or 0) <= LAST_WEEK)}
     rank = lambda k: HOUSTON.index(k[4:]) if k[4:] in HOUSTON else 99  # noqa: E731
@@ -282,10 +288,11 @@ def main() -> None:
     index = latest(full)
     calendars = seasons.needed(seasons.DATA if args.data.startswith("http") else Path(args.data).parent)
     calendar = calendars.get(int(index["matches"][0]["event_key"][:4]))
-    names, tba = {}, {key: load(f"{args.data}/tba/{key}.json") for key in index["events"]}
-    for t in tba.values():
-        names.update({n: v["nickname"] for n, v in t["teams"].items() if v.get("nickname") and n in index["teams"]})
-    ev = ['<ul class="events">'] + ["  " + event_card(key, name, index, tba[key], calendar) for key, name in recent_events(index, calendar)] + ["</ul>"]
+    names, tba = {}, {key: load(f"{args.data}/tba/{key}.json") for key in {**index["events"], **index["offseason"]}}
+    for key, t in tba.items():  # the names are for the search, which finds the teams of off-season events too
+        names.update({n: v["nickname"] for n, v in t["teams"].items() if v.get("nickname") and (n in index["teams"] if key in index["events"]
+                      else n not in names and not is_unofficial_team(n, full["events"][key]) and any(p["match"].startswith(f"{key}_") for p in full["teams"].get(n, [])))})
+    ev = ['<ul class="events">'] + ["  " + event_card(key, name, full, tba[key], calendar) for key, name in recent_events(index, calendar)] + ["</ul>"]
     out["events"] = "\n".join("    " + s for s in ev)
 
     # the names behind the team numbers, for the search field

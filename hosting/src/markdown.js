@@ -7,7 +7,8 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { districtName, eventLine, groupLines, officialName, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { districtName, eventLine, groupLines, isOff, officialName, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { bumperNotes, isOffseason, isUnofficialTeam, NOT_OFFICIAL, OFFSEASON } from "../../dashboard/js/offseason.js";
 import { GAMES, calendarGroups, calendarLines, daysUntil, eventDetails, placed, seasonTeams } from "../../dashboard/js/seasons.js";
 import { eventsYear } from "../../dashboard/js/route.js";
 import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
@@ -72,7 +73,7 @@ export function indexMatches(s, ek) {
 const pointer = (s, key) => { const i = s.lastIndexOf(`"${key}":{"file":`); return i < 0 ? null : cut(s, i + key.length + 3); };
 export const seasonAll = (s) => (pick(s, "season", '{"matches":') || { v: null }).v;
 export const seasonEvents = (s) => { const i = s.indexOf('"events":{"'); return i < 0 ? {} : cut(s, i + 9); };
-export const seasonTeam = (s, team, from = 0) => pick(s, team, '{"season":{', from);
+export const seasonTeam = (s, team, from = 0) => pick(s, team, '{"season":', from); // null there: a team of off-season events only
 const minMatches = (s) => +((/"min_matches":(\d+)/.exec(s.slice(0, 500)) || [])[1] || 3);
 // the head of every team's season numbers: [{team, n, fuel, fuel_lo, fuel_hi, auto}]
 export function seasonHeads(s) {
@@ -116,7 +117,7 @@ const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
 const eventFile = async (x, ek, e) => { const s = e && e.file && await x.read(e.file, generated(x)); return s ? JSON.parse(s) : null; };
 
 async function home(x) {
-  const years = [...new Set(Object.keys(indexEvents(x.index)).map((key) => key.slice(0, 4)))];
+  const years = [...new Set(Object.entries(indexEvents(x.index)).filter(([, e]) => !isOffseason(e)).map(([key]) => key).map((key) => key.slice(0, 4)))];
   const s = years.length === 1 && GAMES[years[0]]?.scoring && await seasonFile(x, "season");
   const all = s && seasonAll(s), sum = (all && all.totals) || {};
   const fuel = all && sum.official_fuel_matches === all.matches ? sum.official_fuel : sum.score_bar_fuel;
@@ -148,6 +149,12 @@ async function home(x) {
 }
 
 const linesOf = (events, info) => Object.keys(events).filter(Boolean).map((k) => ({ ...eventLine(k, { ...events[k], ...(info[k] || {}) }), n: events[k].matches, teams: events[k].teams }));
+// the off-season events of a year: not in the official calendar, and in none of the season's numbers
+function offseasonTable(x, totals, year = "") {
+  const info = indexEvents(x.index), lines = Object.keys(info).filter((k) => k.startsWith(year) && isOffseason(info[k])).map((k) => eventLine(k, info[k])).sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
+  return lines.length > 0 && [`## ${OFFSEASON}`, "Not official events, so they are not in the season's numbers.", table(["Event", "When", "Matches tracked", "Teams"],
+    lines.map((l) => [`[${t(l.name)}](${x.site}/event/${l.key})`, whenOf(l) || "–", int(totals[l.key]?.matches), int(totals[l.key]?.teams)]))].join("\n\n");
+}
 async function calendarPage(x, requested) {
   const seasons = x.seasons === undefined ? JSON.parse(await x.read("lists/seasons.json") || "null") : x.seasons;
   if (!seasons) return requested && requested !== "2026" ? null : events(x);
@@ -168,6 +175,7 @@ async function calendarPage(x, requested) {
     `${plural(meta.events, "event")}. ${meta.tracked ? `Matches tracked at ${plural(meta.tracked, "event")}.` : upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`,
     groupLines(tracked, "district").flatMap(([h, rows]) => [`## ${t(h)}`, table(["Event", "When", "Matches tracked", "Teams"],
       rows.map((e) => [link(e), whenOf(e) || fmtDates(calendar[e.key]), int(e.n), int(e.teams)]))]),
+    tracked.length > 0 && offseasonTable(x, totals, year),
     tracked.length && other.length && "## Events without tracking",
     calendarGroups(other, upcoming ? "week" : "district").flatMap(([h, rows]) => [`${tracked.length ? "###" : "##"} ${t(h)}`,
       table(["Event", "Dates", "Place"], rows.map((e) => [link(e), t(e.dates), t(e.place)]))]));
@@ -177,9 +185,9 @@ async function calendarPage(x, requested) {
 async function events(x) {
   const s = await seasonFile(x, "season"), info = indexEvents(x.index);
   if (!s) return page("# Events", "Season numbers are not available at the moment.", list(Object.keys(info).map((k) => `[${t(eventLine(k, info[k]).name)}](${x.site}/event/${k})`)));
-  const lines = linesOf(seasonEvents(s), info), all = seasonAll(s), soon = await soonOf(x);
+  const totals = seasonEvents(s), lines = linesOf(totals, info).filter((l) => !isOff(l)), all = seasonAll(s), soon = await soonOf(x);
   return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(all.teams)} teams.`, soon.length > 0 && `${plural(soon.length, "more event")} of the season are not processed yet: ${x.site}/queue`,
-    groupLines([...lines, ...soon.map(lineOf)], "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", ...(e.queued ? ["Not processed yet", "–"] : [int(e.n), int(e.teams)])]))]));
+    groupLines([...lines, ...soon.map(lineOf)], "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", ...(e.queued ? ["Not processed yet", "–"] : [int(e.n), int(e.teams)])]))]), offseasonTable(x, totals));
 }
 
 async function event(x, ek) {
@@ -193,16 +201,17 @@ async function event(x, ek) {
   if (s) for (const team of [...teams].sort((a, b) => a - b)) { const p = seasonTeam(s, team, at); if (p) { at = p.at; if (p.v.events[ek]) rows.push({ team, s: p.v.events[ek] }); } }
   // the order of the site's own table: by fuel, the teams with too few matches last
   rows.sort((a, b) => (a.s.n < min) - (b.s.n < min) || fin(b.s.fuel) - fin(a.s.fuel) || b.s.fuel - a.s.fuel || a.team - b.team);
-  const rank = (ev && ev.rankings && ev.rankings.teams) || {}, epa = rows.some((r) => r.s.sb && fin(r.s.sb.epa)), ranked = rows.some((r) => rank[r.team]), week = seasonWeek(ek, e.start_date);
+  const rank = (ev && ev.rankings && ev.rankings.teams) || {}, epa = rows.some((r) => r.s.sb && fin(r.s.sb.epa)), ranked = rows.some((r) => rank[r.team]), off = isOffseason(info) || isOffseason(ev?.event), week = off ? null : seasonWeek(ek, e.start_date);
+  const odd = (team) => isUnofficialTeam(team, isOffseason(info) ? info : ev?.event);
   const byKey = new Map(tracked.map((m) => [m.tba_match_key || m.id, m])), official = [...((ev && ev.matches) || [])].sort(order);
   const nameOf = (label, m) => (m ? `[${t(label)}](${x.site}/match/${m.id})` : `${t(label)} (no replay)`), side = (a) => (a.teams || []).join(", ");
   const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
   return page(`# ${t(officialName(ek, e))}`,
-    `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
+    `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.${off ? ` ${OFFSEASON} event: not counted in the season's numbers.` : ""}`,
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${PUBLIC_DATA}downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     rows.length && "## Teams", rows.length && `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}`,
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
-      rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), some(v, "dist_m", (d) => fx(toFt(d), 0)), some(v, "spd_p95", (d) => fx(toFt(d), 1)),
+      rows.map(({ team, s: v }) => [odd(team) ? team : `[${team}](${x.site}/team/${team})`, odd(team) ? NOT_OFFICIAL : t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), some(v, "dist_m", (d) => fx(toFt(d), 0)), some(v, "spd_p95", (d) => fx(toFt(d), 1)),
         ...(ranked ? (rank[team] ? [rank[team].rank, `${rank[team].wins}–${rank[team].losses}–${rank[team].ties}`] : ["–", "–"]) : []), ...(epa ? [dash((v.sb || {}).epa, 1)] : [])])),
     rows.some((r) => r.s.n < min) && `(few): fewer than ${min} matches tracked, so listed last.`,
     rows.some((r) => fin(r.s.att) && behind(r.s, "att") < r.s.n) && "\\* counted in only some of the team's matches.",
@@ -264,13 +273,14 @@ async function teamsOf(x, year) {
     ...numbers, TBA_SOURCE);
 }
 
+const AVERAGES = ["Event", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", "Defence, s", "Defended, s", "Stopped, s", "Rank", "Record", "Fuel EPA at end", "Fuel OPR"];
 async function team(x, number) {
-  const own = TEAM.test(number) ? indexTeam(x.index, number) : null;
-  if (!own) return null;
-  const info = indexEvents(x.index), slots = new Map(own.map((m) => [m.match, m.slot])), ids = [...slots.keys()].sort(), found = new Map();
+  const info = indexEvents(x.index), own = TEAM.test(number) ? indexTeam(x.index, number)?.filter((m) => !isUnofficialTeam(number, info[m.match.split("_")[0]])) : null;
+  if (!own?.length) return null;
+  const slots = new Map(own.map((m) => [m.match, m.slot])), ids = [...slots.keys()].sort(), found = new Map();
   let at = 0;
   for (const id of ids) { const p = indexMatch(x.index, id, at); if (p) { found.set(id, p.v); at = p.at; } }
-  const eks = [...new Set([...found.values()].map((m) => m.event_key))].sort((a, b) => ((info[a] || {}).start_date || "9999").localeCompare((info[b] || {}).start_date || "9999") || a.localeCompare(b));
+  const eks = [...new Set([...found.values()].map((m) => m.event_key))].sort((a, b) => isOffseason(info[a]) - isOffseason(info[b]) || ((info[a] || {}).start_date || "9999").localeCompare((info[b] || {}).start_date || "9999") || a.localeCompare(b));
   const [s, f, ...files] = await Promise.all([seasonFile(x, "season"), seasonFile(x, "season_matches"), ...eks.map((ek) => eventFile(x, ek, info[ek]))]);
   const figs = figuresOf(f, ids), p = s && seasonTeam(s, number), num = p ? p.v : { season: null, events: {} }, who = files.map((ev) => ((ev && ev.teams) || {})[number]).find(Boolean) || {};
   const evs = eks.map((ek, i) => {
@@ -280,24 +290,26 @@ async function team(x, number) {
     const lo = (g) => figs.get(g.id, slots.get(g.id));
     const games = (teamGames(rows, figs).get(number) || []).map((g) => { const o = rows.find((r) => r.t.id === g.id).o, a = slots.get(g.id)[0] === "R" ? "red" : "blue", b = a === "red" ? "blue" : "red"; return { ...g, lo: lo(g).fuel_lo, hi: lo(g).fuel_hi, res: played(o) && !isReplayed(figs.matches[g.id]) ? `${o.winner === a ? "won" : o.winner ? "lost" : "tied"} ${o[a].score}–${o[b].score}` : "–" }; });
     const name = /^\d{4}oncmp$/.test(ek) ? "Provincials, Finals" : eventLine(ek, info[ek] || {}).name;
-    return { ek, name, games, opr: files[i]?.coprs?.[number]?.fuel_total, rank: files[i]?.rankings?.teams?.[number], of: files[i]?.rankings?.count };
+    return { ek, off: isOffseason(info[ek]), name, games, opr: files[i]?.coprs?.[number]?.fuel_total, rank: files[i]?.rankings?.teams?.[number], of: files[i]?.rankings?.count };
   });
-  const S = num.season, games = evs.flatMap((e) => e.games), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), some(v, "dist_m", (d) => fx(toFt(d), 0)), some(v, "spd_p95", (d) => fx(toFt(d), 1)), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
+  const S = num.season, games = evs.filter((e) => !e.off).flatMap((e) => e.games), all = evs.flatMap((e) => e.games), offs = evs.filter((e) => e.off), avg = (v) => [int(v.n), range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), some(v, "dist_m", (d) => fx(toFt(d), 0)), some(v, "spd_p95", (d) => fx(toFt(d), 1)), dash(v.def_s, 1), dash(v.defd_s, 1), some(v, "dead_s")];
   const left = S && [S.dnp ? `${int(S.dnp)} it did not play` : "", S.doubt ? `${int(S.doubt)} where it may not have played, was out of sight, or its fuel could not be counted or told from a partner's` : ""].filter(Boolean).join(" and ");
   const blind = games.filter((g) => (found.get(g.id).human_throws_not_shown || []).includes(slots.get(g.id)[0] === "R" ? "red" : "blue")).length, sb = S && S.sb;
   const year = +eks[0].slice(0, 4), soon = (await soonOf(x)).filter((e) => e.teams.includes(number));
   return page(`# Team ${number}${who.nickname ? `, ${t(who.nickname)}` : ""}`, [who.city, who.state_prov, who.country].filter(Boolean).map(t).join(", "),
     list([`Page: ${x.site}/team/${number}`, `On The Blue Alliance: ${teamUrl(number, year)}`]), soon.length > 0 && `Not processed yet: ${soon.map((e) => `[${t(e.name)}](${x.site}/event/${e.key}) (${stageWords(e)})`).join(", ")}.`,
     "## Averages per match", ESTIMATE,
-    S ? table(["Event", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", "Defence, s", "Defended, s", "Stopped, s", "Rank", "Record", "Fuel EPA at end", "Fuel OPR"],
-      [...evs.filter((e) => num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–", dash(num.events[e.ek].sb?.fuel, 1), dash(e.opr, 1)]), ["All", ...avg(S), "", "", dash(sb?.fuel, 1), ""]]) : "No numbers from video for this team yet.",
+    S ? table(AVERAGES,
+      [...evs.filter((e) => !e.off && num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–", dash(num.events[e.ek].sb?.fuel, 1), dash(e.opr, 1)]), ["All", ...avg(S), "", "", dash(sb?.fuel, 1), ""]]) : `No numbers from ${offs.length ? "official events" : "video"} for this team yet.`,
     S && "Fuel EPA uses Statbotics’ method and official scores. It starts from earlier seasons and changes slowly. The Blue Alliance gives one fuel OPR per event.",
     S && list(["Scoring attempts: fuel sent at its own hub, in or not. \\* means counted in only some of its matches.", "Defence: seconds within 5 ft of an opponent, in the opponents' zone. Defended: seconds an opponent was that close to it in its own zone. Stopped: seconds it stood still for no visible reason.",
       "Rank and record: official, from the qualification matches.", left && `Left out: ${left}.`, blind && `In ${blind} of ${games.length} matches no camera shows its human player's throws, so its auto fuel there is probably 1 to 3 too high.`]),
     S && fin(S.z_own) && `Where it spends a match: ${pct(S.z_own)} in its own zone, ${pct((S.z_mid || 0) + (S.z_bump || 0))} in the middle, ${pct(S.z_opp || 0)} in the opponents' zone.`,
     sb && fin(sb.epa) && `EPA ${fx(sb.epa)}: a rating from official results, the points it adds to its alliance's score.${fin(sb.rank_w) ? ` ${nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? `, ${nth(sb.rank_d)} of ${int(sb.of_d)} in its district` : ""}.` : ""}`,
-    games.length && "## Match by match",
-    evs.filter((e) => e.games.length).flatMap((e) => [`### ${t(e.name)}`, table(["Match", "Result", "Fuel", "Auto fuel", "Scoring attempts", "Defence, s", "Defended, s", "Distance, ft", "Stopped, s"],
+    offs.length > 0 && `## ${OFFSEASON}`, offs.length > 0 && "Off-season events are not official, so they are not in the numbers above.",
+    offs.length > 0 && table(AVERAGES.slice(0, 12), offs.filter((e) => num.events[e.ek]).map((e) => [`[${t(e.name)}](${x.site}/event/${e.ek})`, ...avg(num.events[e.ek]), e.rank ? `${e.rank.rank} of ${e.of}` : "–", e.rank ? `${e.rank.wins}–${e.rank.losses}–${e.rank.ties}` : "–"])),
+    all.length && "## Match by match",
+    evs.filter((e) => e.games.length).flatMap((e) => [`### ${t(e.name)}${e.off ? ` (${OFFSEASON.toLowerCase()})` : ""}`, table(["Match", "Result", "Fuel", "Auto fuel", "Scoring attempts", "Defence, s", "Defended, s", "Distance, ft", "Stopped, s"],
       e.games.map((g) => [`[${t(g.label)}](${x.site}/match/${g.id})`, g.res, range(g.fuel, g.lo, g.hi), dash(g.auto), g.attMin ? `at least ${Math.round(g.attMin)}` : dash(g.att), dash(g.def_s), dash(g.defd_s), dash(g.dist_m), dash(g.dead_s)]))]),
     TBA_SOURCE);
 }
@@ -315,15 +327,18 @@ async function match(x, id) {
   const figs = figuresOf(f, [id]), T = meta.tba, done = T && played(T), names = (ev && ev.teams) || {}, label = String((T && T.label) || m.tba_label || id).replace(/^Qual\b/, "Qualification");
   const extra = [["Tower", "tower_points"], ["Fouls", "foul_points"], ["Adjustment", "adjust_points"]].filter(([, k]) => T && (T.red[k] || T.blue[k]));
   const parts = T ? PARTS.filter(([, k]) => fin((T.red.hub || {})[k]) && fin((T.blue.hub || {})[k])) : [], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((o) => /_sf\d/.test(o.key));
-  const counts = isReplayed(meta) ? [] : matchCounts(meta), first = firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);
+  const counts = isReplayed(meta) ? [] : matchCounts(meta), first = isOffseason(isOffseason(info) ? info : ev?.event) ? null : firstUrl(m.tba_match_key, bracket), v = encodeURIComponent(m.exported_at);
+  const offEvent = isOffseason(info) ? info : ev?.event;
   const robots = SLOTS.map((s) => {
-    const r = meta.robots[s], al = WINNER[r.alliance], name = r.team ? `[${r.team}](${x.site}/team/${r.team})` : t(teamText(meta, s)), nick = t((names[r.team] || {}).nickname);
+    const r = meta.robots[s], odd = isUnofficialTeam(r.team, offEvent), al = WINNER[r.alliance], name = odd ? r.team : r.team ? `[${r.team}](${x.site}/team/${r.team})` : t(teamText(meta, s)), nick = odd ? NOT_OFFICIAL : t((names[r.team] || {}).nickname);
     if (isAbsent(meta, s) || isDoubtful(meta, s)) return [name, nick, al, isAbsent(meta, s) ? "did not play" : "left out", "–", "–", "–", "–", "–", "–"];
     const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, g = figs.get(id, s) || {}, a = attemptsOf(meta, s), ft = ftNum(sm.distance_m ?? sc.distance_m), is = (n, lo, hi) => (fin(n) ? range(n, lo, hi) : "not known");
     return [name, nick, al, is(sc.total_fuel_est, sc.total_fuel_low, sc.total_fuel_high), is(sc.auto_fuel_est, sc.auto_fuel_low, sc.auto_fuel_high), !a ? "–" : a.few ? `at least ${a.n}` : range(a.n, a.lo, a.hi), dash(g.def_s), dash(g.defd_s), ft === "–" ? "not known" : ft, pct(sm.detected_frac)];
   });
   const out = SLOTS.filter((s) => isAbsent(meta, s) || isDoubtful(meta, s)).map((s) => `${t(teamText(meta, s))}: ${t(((isAbsent(meta, s) ? absentWhy(meta, s) : doubtWhy(meta, s)).note || doubtShort(meta, s, true)).split(/ Checked by /)[0])}`);
+  const wore = SLOTS.flatMap((s) => bumperNotes(meta.robots[s]).map((say) => `${t(teamText(meta, s))}: ${say}`));
   return page(`# ${t(label)}, ${t(eventLine(ek, info).name)}`,
+    isOffseason(offEvent) && "Off-season event: not counted in the season's numbers.",
     meta.partial?.note && `> ${t(meta.partial.note)}`,
     done && `${T.winner ? `${WINNER[T.winner]} won` : "A tie"}, red ${T.red.score} to blue ${T.blue.score}.`,
     list([`Page: ${x.site}/match/${id}`, `Event: [${t(info.name || ek)}](${x.site}/event/${ek})`, m.youtube_id && `Video: https://www.youtube.com/watch?v=${m.youtube_id}`, m.tba_match_key && `On The Blue Alliance: ${matchUrl(m.tba_match_key)}`, first && `On FIRST's results site: ${first}`]),
@@ -334,7 +349,7 @@ async function match(x, id) {
     counts.length > 0 && `Fuel, official and read from the video: ${counts.map((c) => `${c.name.toLowerCase()} ${c.off} and ${known(c.ours)}${c.ours === null ? "" : ` (${diffWords(c.off, c.ours)})`}`).join(", ")}.`,
     "## Robots", [ESTIMATE, t(skippedNote(meta)), t(throwsNote(meta, { matches: [m], notes: notesOf(x.index) }))].filter(Boolean).join(" "),
     table(["Team", "Name", "Alliance", "Fuel", "Auto fuel", "Scoring attempts", "Defence, s", "Defended, s", "Distance, ft", "Seen by a camera"], robots),
-    out.length > 0 && list(out),
+    out.length > 0 && list(out), wore.length > 0 && list(wore),
     "## Data files", list([`Teams, times, official result and totals (JSON, about 0.2 MB): ${PUBLIC_DATA}${id}/meta.json?v=${v}`, `Where every robot was in every video frame (JSON, about 2 MB): ${PUBLIC_DATA}${id}/frames.json?v=${v}`]),
     TBA_SOURCE);
 }
@@ -349,7 +364,7 @@ async function data(x) {
   return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
     list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
     "## Raw match data", "One ZIP per event, with two JSON files for each match.",
-    table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${PUBLIC_DATA}downloads/${z.file}?v=${z.version})`]; })),
+    table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})${isOff(l) ? ` (${OFFSEASON.toLowerCase()})` : ""}`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${PUBLIC_DATA}downloads/${z.file}?v=${z.version})`]; })),
     list([`\`meta.json\`: teams (\`robots\`), when each part starts (\`events\`), the official result (\`tba\`) and the totals per robot and per period (\`tables\`). Optional partial: reason and note about missing data. One match: ${PUBLIC_DATA}2026onnob_sf7m1/meta.json`,
       `\`frames.json\`: what changes during the match, such as each robot's position in every video frame (\`tracks\`). One match: ${PUBLIC_DATA}2026onnob_sf7m1/frames.json`,
       `\`field.json\`: the field's size, zones and structures: ${PUBLIC_DATA}field.json`, `The list of these ZIPs: ${PUBLIC_DATA}downloads/index.json`, "Units in the files: metres and metres per second."]),
