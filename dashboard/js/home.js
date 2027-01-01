@@ -17,7 +17,10 @@ export const plural = (n, w, ws = `${w}s`) => `${int(n)} ${n === 1 ? w : ws}`;
 // The bucket has only the newest file, whatever version is asked for (hosting/src/worker.js). In a page opened before the last update, whose index
 // names the teams of then, a newer file could put a robot's numbers beside another team: it is not used
 const ofIndex = (d, entry) => { if (d.version !== entry.version) throw new Error("the site's data has been updated, load the page again"); return d; };
-let seasonCache = null;
+// Undefined until first asked for, null only after a failed load (app.js: try again when back online).
+let seasonCache, figCache;
+export const seasonFailed = () => seasonCache === null;
+export const figuresFailed = () => figCache === null;
 // season.json?v=<content hash from index.json>, so the hosted cache never serves an old aggregate. An index without
 // the entry has no season numbers: the build failed, or they were held back (hosting/sync.py --hold-unchecked). What the bucket still has
 // under that name is then of an earlier build and is not asked for
@@ -34,7 +37,6 @@ export async function loadSeason(index) {
 // passes, dead time, distance...); asked for with the version index.json names.
 // Resolves to null when index.json has no entry for it or the file is missing, so the pages show dashes instead of failing.
 // Of a partial index (data.js loadLists) the numbers of the events loaded so far, which came with their lists.
-let figCache = null;
 export async function loadFigures(index) {
   if (!index.season_matches) return null;
   if (index.partial) return withGet(index.figures, index);
@@ -42,7 +44,7 @@ export async function loadFigures(index) {
     figCache = loadJSON(dataUrl(index.season_matches.file), index.season_matches.version).then((d) => {
       ofIndex(d, index.season_matches);
       return withGet(d, index);
-    }).catch((e) => { console.warn(`season_matches.json: ${e.message}`); return null; });
+    }).catch((e) => { figCache = null; console.warn(`season_matches.json: ${e.message}`); return null; });
   }
   return figCache;
 }

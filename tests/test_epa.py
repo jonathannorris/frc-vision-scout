@@ -84,6 +84,35 @@ def test_left_out_all_fouls_disqualified_and_placeholder_teams():
         assert S["teams"][1] == base[1] and S["teams"][4] == base[4]
 
 
+def test_placeholder_teams_stay_in_match_history_only():
+    q = match(1, side(A, 90, 10, 60), side(B, 30, 3, 17))
+    skipped = match(2, side([1, 9970, 9999], 300), side([4, 9969, 10000], 200))
+    away = match(3, side(A, 50), side([7, 8, 9], 100), key="2026bbb")
+    events = [event(matches=[q, skipped]), event("2026bbb", 2, "fim", [away])]
+    S = epa.rate_season(2026, events, {})
+    views, season = epa.views(2026, S, events, ["2026aaa"])
+    local = views["2026aaa"]
+    teams = A + B + [9969, 10000]
+    assert local["status"] == season["status"] == "8 teams"
+    assert set(local["teams"]) == set(season["teams"]) == set(map(str, teams))
+    for m in (q, skipped):
+        assert local["matches"][m["key"]] == {str(t): epa.match_row(S["matches"]["2026aaa"][m["key"]][t])
+                                             for t in m["red"]["teams"] + m["blue"]["teams"]}
+    assert local["matches"][skipped["key"]]["1"] == local["matches"][q["key"]]["1"]
+
+    def ranks(pool, ratings):
+        return {t: i for i, t in enumerate(sorted(pool, key=lambda t: (-ratings[t][0], t)), 1)}
+
+    at = S["events"]["2026aaa"]
+    event_rank = ranks(teams, at)
+    district = ranks(teams, S["teams"])
+    world = ranks(teams + [7, 8, 9], S["teams"])
+    for t in teams:
+        assert local["teams"][str(t)] == {**epa.row(at[t]), "n": S["event_n"]["2026aaa"][t], "rank": event_rank[t], "of": 8}
+        assert season["teams"][str(t)] == {**epa.row(S["teams"][t]), "n": S["n"][t], "rank_w": world[t], "of_w": 11,
+                                          "district": "ont", "rank_d": district[t], "of_d": 8}
+
+
 def test_a_start_leans_on_the_last_two_seasons_and_is_never_below_zero():
     strong, new = epa.start_values([1900, 1800], [60, 15, 45], 40), epa.start_values([], [60, 15, 45], 40)
     assert strong[0] > new[0] and new[0] == pytest.approx(20 - 40 * 0.2)

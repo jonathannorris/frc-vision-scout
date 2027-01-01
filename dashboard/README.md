@@ -420,6 +420,7 @@ own numbers by the rules of `season.json`, `averageAt` and `matchNumbers` in `js
 two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
 fold is opened: 50 rows and a button for more, in a box of its own that keeps the column names and the team in view, with the Data page's file of team averages above it.
+The Teams and team pages rank regional averages rounded as in `season.json` (one decimal, two for median speed). Ties share a place.
 On phones the regions are a dropdown. Enter in the search box opens the team when one is meant (`meant`). Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
 `team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
@@ -792,7 +793,8 @@ uv run python -m frc_vision_scout.epa compare             # against the Statboti
   rank_w, of_w, rank_d, of_d, district, n}}`).
 - Run `rate` again to add match ratings to older files before building the lists. EPA starts from earlier seasons and
   changes slowly. Each match records all six teams after the update, including an unchanged rating when the method
-  skips an update. The last entry for each team in rating order agrees with its event rating. The lists take only fuel.
+  skips an update. The last entry for each real team in rating order agrees with its event rating. The lists take only fuel.
+  Placeholders 9970–9999 stay in match history. EPA team rows, ranks and counts exclude them.
 - Fields: `epa` = all points without the opponents' fouls (includes tower points; no tower column on purpose); `auto` /
   `tele` / `fuel` = fuel points in auto, in the rest of the match (transition, shifts and the endgame period), and both;
   `rank` / `of` = place by `epa` among the event's teams; `rank_w` / `rank_d` = place in the world / the district; `n` =

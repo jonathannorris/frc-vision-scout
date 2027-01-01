@@ -1,6 +1,7 @@
 """hosting/put_queue.py (the hourly upload of queue.json) and hosting/queue_events.py (results files of the queued events)."""
 import importlib.util
 import json
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,6 +35,9 @@ def run(tmp_path, monkeypatch, capsys):
     (tmp_path / "key").write_text(SECRET)
     monkeypatch.setattr(pq.sync, "KEY_FILE", tmp_path / "key")
     monkeypatch.setattr(pq.sync.pack, "packed", lambda b, out: b"BR" + b)
+    monkeypatch.setattr(pq.sync, "unpacked", lambda b: b[2:])
+    purges = []
+    monkeypatch.setattr(pq.sync, "purge", lambda keys: not purges.append(keys))
     bucket = {"index.json": b"other"}
     monkeypatch.setattr(pq.sync, "r2_get", lambda b, k: bucket.get(k))
     monkeypatch.setattr(pq.sync, "r2_put", lambda b, k, v: bucket.__setitem__(k, v))
@@ -48,6 +52,7 @@ def run(tmp_path, monkeypatch, capsys):
         assert set(bucket) <= {"index.json", "queue.json", "br/queue.json"} and bucket["index.json"] == b"other"
         return code, out
     go.bucket = bucket
+    go.purges = purges
     return go
 
 
@@ -63,6 +68,71 @@ def test_an_older_file_is_refused(run):
     assert run(queue(163, 0))[0] == 2 and len(json.loads(run.bucket["queue.json"])["queue"]) == 164
 
 
+@pytest.mark.parametrize("failed", ["queue.json", "br/queue.json"])
+def test_retry_after_either_write_repairs_the_pair_then_clears_both(run, monkeypatch, failed):
+    assert run(queue(164))[0] == 0
+    run.purges.clear()
+    new = queue(163, 1)
+    writes = []
+
+    def write(bucket, key, data):
+        writes.append(key)
+        run.bucket[key] = data
+        if key == failed:
+            sys.exit("stopped after write")
+
+    monkeypatch.setattr(pq.sync, "r2_put", write)
+    assert run(new)[0] == 1 and not run.purges
+    before = dict(run.bucket)
+    assert run(queue(164))[0] == 2 and run.bucket == before
+    assert run(new, "--dry-run")[0] == 0 and run.bucket == before and not run.purges
+    assert run(new)[0] == 0
+    assert writes == ["queue.json", "br/queue.json"]
+    assert run.bucket["br/queue.json"] == b"BR" + run.bucket["queue.json"] == b"BR" + json.dumps(new).encode()
+    assert run.purges == [["queue.json", "br/queue.json"]]
+
+
+@pytest.mark.parametrize("missing", ["queue.json", "br/queue.json"])
+def test_each_copy_guards_against_rollback_and_a_broken_run(run, missing):
+    new = queue(164, 1)
+    assert run(new)[0] == 0
+    saved = dict(run.bucket)
+    del run.bucket[missing]
+    assert run(queue(164))[0] == 2 and run(queue(1, 2))[0] == 2 and missing not in run.bucket
+    assert "uploaded" in run(new)[1] and run.bucket == saved
+    older = queue(164)
+    run.bucket[missing] = (b"BR" if missing.startswith("br/") else b"") + json.dumps(older).encode()
+    assert run(older)[0] == 2
+    assert "uploaded" in run(new)[1] and run.bucket == saved
+
+
+def test_failed_purge_is_retried_even_with_two_matching_copies(run, monkeypatch):
+    d = queue(164)
+    with monkeypatch.context() as m:
+        m.setattr(pq.sync, "purge", lambda keys: False)
+        code, out = run(d)
+        assert code == 1 and "run again" in out
+    monkeypatch.setattr(pq.sync, "r2_put", lambda *a: pytest.fail("already uploaded"))
+    assert run(d, "--dry-run")[0] == 0 and not run.purges
+    assert run(d)[0] == 0 and run.purges == [["queue.json", "br/queue.json"]]
+
+
+def test_packing_failure_leaves_both_copies_alone(run, monkeypatch):
+    def failed(*args):
+        raise subprocess.CalledProcessError(1, "brotli")
+
+    monkeypatch.setattr(pq.sync.pack, "packed", failed)
+    code, out = run(queue(1))
+    assert code == 1 and "brotli" in out and "queue.json" not in run.bucket and not run.purges
+
+
+def test_short_key_stops_before_reading_the_bucket(run, monkeypatch):
+    pq.sync.KEY_FILE.write_text("  too-short-12345\n")
+    monkeypatch.setattr(pq.sync, "r2_get", lambda *a: pytest.fail("read the bucket"))
+    code, out = run(queue(1))
+    assert code == 2 and "privacy check" in out and "too-short" not in out
+
+
 def test_a_broken_run_is_refused_but_a_queue_that_empties_is_not(run):
     run(queue(164))
     assert run(queue(20, 1))[0] == 2 and run(queue(0, 1))[0] == 2      # gone, and not on the site
@@ -74,7 +144,8 @@ def test_a_broken_run_is_refused_but_a_queue_that_empties_is_not(run):
 @pytest.mark.parametrize("bad", [
     b"", b"[]", b"{", queue(1, format=2), queue(1, updated="yesterday"), queue(1, updated="2026-12-28T09:42"), queue(1, 48), queue(1, on_site={}),
     queue(1, queue=[{"event": "2026aa"}]), queue(1, queue=queue(1)["queue"] * 2), queue(1, queue=[{**queue(1)["queue"][0], "event": "../x"}]),
-    queue(1, note="/Users/someone/x"), queue(1, note="someone@example.org"), queue(1, note=SECRET), queue(1, note="192.168.1.4")])
+    queue(1, note="/Users/someone/x"), queue(1, note="someone@example.org"), queue(1, note=SECRET), queue(1, format=SECRET),
+    queue(1, note="192.168.1.4"), queue(1, note="fd00::1")])
 def test_a_file_that_is_not_right_stays_off(run, bad):
     assert run(bad)[0] == 2 and "queue.json" not in run.bucket
 

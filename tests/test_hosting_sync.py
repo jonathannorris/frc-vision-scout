@@ -244,6 +244,60 @@ def test_an_email_address_is_found_wherever_it_is(raw):
     assert sync.privacy_hits(raw, json.loads(raw), [], []) == {"email address": ["someone@example.org"]}
 
 
+@pytest.mark.parametrize("kind,values", [
+    ("private IP address", ["fd00::1", "fc00::", "[FDab::123]:80", "fe80::123%en0", "::1", "0:0:0:0:0:0:0:1",
+                            "0000:0::0001", "::ffff:10.0.0.1", "fc12:3456:789a:1:2:3:4:5"]),
+    ("MAC address", ["aabb.ccdd.eeff", "AABB.CcDd.1234", "aa-bb-cc-dd-ee-ff"]),
+    ("home or local path", ["~user/test", r"\\server\share", r"\\lab-1.example\C$\file", "/root/file", "C:/Users/person"]),
+    ("email address", ["user@localhost", '"a b"@test.example', "x@é.example", "李@例子.测试"]),
+])
+def test_privacy_check_reads_escaped_keys_and_values(kind, values):
+    for value in values:
+        escaped = "".join(f"\\u{ord(c):04x}" for c in value)
+        for raw in [f'{{"{escaped}":1}}', f'[{{"note":"{escaped}"}}]', json.dumps([value])]:
+            assert kind in sync.privacy_hits(raw, json.loads(raw), [], []), value
+
+
+def test_custom_paths_are_checked_after_decoding():
+    raw = r'["\u002fopt/sample/file"]'
+    assert sync.privacy_hits(raw, json.loads(raw), [], ["/opt/sample"]) == {"home or local path": ["/opt/sample"]}
+
+
+def test_public_addresses_and_ordinary_text_pass():
+    values = ["2001:db8::1", "[2606:4700:4700::1111]", "2001:db8:fd00::1", "fd00:12", "::1234",
+              "12:34:56", "2026-12-01T00:00:00+00:00", "aabb.ccdd", "xaabb.ccdd.eeff", r"\server\share",
+              "/rooted/file", "https://example.org/~user/test", "https://example.org/root/file",
+              "@localhost", "A @ B", "name@localhosted", {"label": "@localhost"}]
+    for value in values:
+        assert not sync.privacy_hits(json.dumps([value]), [value], [], []), value
+
+
+@pytest.mark.parametrize("key", [None, b"", b"  too-short-12345\n", b"\xff" * 16])
+def test_unusable_key_stops_before_the_bucket(site, key, capsys, monkeypatch):
+    if key is None:
+        sync.KEY_FILE.unlink()
+    else:
+        sync.KEY_FILE.write_bytes(key)
+    monkeypatch.setattr(sync, "r2_get", lambda *a: pytest.fail("read the bucket"))
+    assert sync.main(["--changed-only"]) == 2 and not site[2]
+    out = capsys.readouterr().out
+    assert "privacy check" in out and "key" in out and "too-short" not in out
+
+
+def test_show_matches_never_prints_a_key_inside_another_match(site, capsys):
+    (site[0] / "field.json").write_text(json.dumps([SECRET + "@example.org"]))
+    assert sync.main(["--show-matches"]) == 2 and not site[2]
+    out = capsys.readouterr().out
+    assert "Blue Alliance key" in out and SECRET not in out
+
+
+def test_jpeg_ends_at_the_first_end_marker_in_picture_data():
+    photo = b"\xff\xd8\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00image\xff\x00\xd9\xff\xd9"
+    assert sync.jpeg_problem(photo, []) is None
+    for extra in [b"hidden", b"hidden\xff\xd9", b"\xff\xd9", photo]:
+        assert sync.jpeg_problem(photo + extra, [])
+
+
 def test_each_pattern_finds_what_a_plain_search_finds():
     texts = ["", "@", "a@b", "a@b.c", "x@y.z, q.r@s-t.u.v", "A9" * 500, "A9" * 50 + "@example.org", "10.1.2.3 aa:bb:cc:dd:ee:ff",
              "/Users/someone", "192.168.1.4 me@home.local"]

@@ -40,6 +40,7 @@ import argparse
 import hashlib
 import importlib.util
 import io
+import ipaddress
 import json
 import re
 import shutil
@@ -106,14 +107,22 @@ HAND_METHODS = {"bumper_read", "hand_read", "override"}  # a team entered by han
 _IP4 = (r"(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
         r"|169\.254\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}"
         r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})")
+_MAIL_HOST = r"@(?:[\w-]+(?:\.[\w-]+)+|localhost\b)"
 PATTERNS = {
-    "email address": re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"),
-    "private IP address": re.compile(rf"(?<![\d.]){_IP4}(?![\d.])|\bfe80:[0-9A-Fa-f:]+|\bf[cd][0-9A-Fa-f]{{2}}:[0-9A-Fa-f]{{1,4}}:[0-9A-Fa-f:]+"),
-    "MAC address": re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])"),
+    "email address": re.compile(r"(?<![\w.%+-])[\w.%+-]+" + _MAIL_HOST, re.I),
+    "private IP address": re.compile(rf"(?<![\d.]){_IP4}(?![\d.])"),
+    "MAC address": re.compile(r"(?<![0-9a-f:-])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f:-])"
+                              r"|(?<![\w.])(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}(?![\w.])", re.I),
     "home or local path": re.compile(
-        r"/Users/|/home/|/Volumes/|/mnt/|/private/|/var/folders/|/var/home/|(?<![\w.])~/|[A-Za-z]:\\|\\\\Users\\\\|\\Users\\"
+        r"/Users/|/home/|/Volumes/|/mnt/|/private/|/var/folders/|/var/home/|(?<![\w./])(?:/root/|~[\w.-]*/)|[A-Za-z]:\\|\\\\Users\\\\|\\Users\\"
         r"|Mobile Documents|\.nosync|\b[\w-]+\.local\b"),
 }
+# Decoded only: JSON adds quotes and doubles backslashes.
+_QUOTED_MAIL = re.compile(r'"(?:[^"\\\r\n]|\\.)+"' + _MAIL_HOST, re.I)
+_UNC = re.compile(r"\\\\[\w.-]+\\[^\\\s]+")
+_IP6 = re.compile(r"(?<![\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]|0{0,4}):[0-9a-f:]+(?![\w:])", re.I)
+_IP6_PART = re.compile(r"::|:(?:[0-9a-fA-F]{1,4}:){2}")
+_MAC_PART = re.compile(r"\.[0-9a-fA-F]{4}\.|[:-](?:[0-9a-fA-F]{2}[:-]){3}")
 
 
 def json_strings(value):
@@ -130,10 +139,34 @@ def json_strings(value):
             stack.extend(v)
 
 
+def private_ipv6(text: str):
+    """Check whole addresses: ::1 can also be the end of a public address."""
+    if not _IP6_PART.search(text):
+        return
+    for candidate in _IP6.findall(text):
+        try:
+            address = ipaddress.IPv6Address(candidate)
+        except ValueError:
+            continue
+        if address.is_loopback or address.is_link_local or address.packed[0] in (0xfc, 0xfd):
+            yield candidate
+
+
 def matches(kind: str, text: str) -> list[str]:
     """every match of one pattern. An email address has an "@" in it, so text without one is not searched for it: that
     pattern tries every long run of letters and digits, and took nine tenths of the whole check on the packed tracks"""
-    return [] if kind == "email address" and "@" not in text else PATTERNS[kind].findall(text)
+    if kind == "email address" and "@" not in text:
+        return []
+    if kind == "private IP address":
+        found = PATTERNS[kind].findall(text) if "." in text else []
+        if ":" in text:
+            found.extend(private_ipv6(text))
+        return found
+    if kind == "MAC address" and (len(text) < 14 or not _MAC_PART.search(text)):
+        return []
+    if kind == "home or local path" and not ("/" in text or "\\" in text or "." in text or "Mobile Documents" in text):
+        return []
+    return PATTERNS[kind].findall(text)
 
 
 def privacy_hits(text: str, decoded, secrets: list[str], extra_paths: list[str]) -> dict[str, list[str]]:
@@ -147,21 +180,27 @@ def privacy_hits(text: str, decoded, secrets: list[str], extra_paths: list[str])
         found = set(matches(kind, text))
         for s in strings:
             found.update(matches(kind, s))
+            if kind == "home or local path" and "\\\\" in s:
+                found.update(_UNC.findall(s))
+            if kind == "email address" and '"@' in s:
+                found.update(_QUOTED_MAIL.findall(s))
         if found:
             hits[kind] = sorted(found)
     for p in extra_paths:
-        if p and p in text:
+        if p and (p in text or any(p in s for s in strings)):
             hits.setdefault("home or local path", []).append(p)
     return hits
 
 
 def load_secrets() -> list[str]:
     """the TBA key (and nothing else); held in memory only for the comparison"""
-    if not KEY_FILE.is_file():
-        print(f"note: {KEY_FILE.name} not found, so the Blue Alliance key check has nothing to compare with")
-        return []
-    key = KEY_FILE.read_text(encoding="utf-8", errors="replace").strip()
-    return [key] if len(key) >= 16 else []
+    try:
+        key = KEY_FILE.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise ValueError(f"privacy check needs {KEY_FILE.name}: missing or unreadable") from None
+    if len(key) < 16:
+        raise ValueError(f"privacy check needs at least 16 characters in {KEY_FILE.name}")
+    return [key]
 
 
 def jpeg_problem(data: bytes, secrets: list[str]) -> str | None:
@@ -175,7 +214,9 @@ def jpeg_problem(data: bytes, secrets: list[str]) -> str | None:
         if data[i] != 0xFF:
             return "not a well-formed JPEG file"
         marker, size = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
-        if marker == 0xDA:                      # start of the picture data: no more blocks to look at
+        if marker == 0xDA:                      # FF in the picture data is escaped, so FF D9 ends the picture
+            if data.find(b"\xff\xd9", i + 2 + size) != len(data) - 2:
+                return "has data after the end of the picture or an invalid scan header"
             return None
         if marker == 0xE0:                      # the JFIF header (size and density, no text)
             if data[i + 4:i + 9] != b"JFIF\0" or size > 18:
@@ -815,6 +856,11 @@ def main(argv=None) -> int:
     if a.prune and a.hold_unchecked:
         ap.error("--prune does not go with --hold-unchecked: what is held back (its matches, every photo, ZIP and season file) would count as gone and be deleted")
 
+    try:
+        secrets = load_secrets()
+    except ValueError as e:
+        print(f"privacy check FAILED: {e}; nothing was uploaded")
+        return 2
     files, held = collect(a.hold_unchecked)
     seasons.needed(DATA_DIR.parent)
     add_site_files(files)
@@ -842,7 +888,6 @@ def main(argv=None) -> int:
               "only those are privacy-checked and verified")
 
     # ---- privacy check: all of it before anything is uploaded
-    secrets = load_secrets()
     extra_paths = [str(Path.home()), str(ROOT)]
     bad = 0
     for key in files:
@@ -862,9 +907,10 @@ def main(argv=None) -> int:
             print(f"  FAIL {key}: not valid JSON ({e})")
             bad += 1
             continue
-        for kind, found in privacy_hits(text, decoded, secrets, extra_paths).items():
+        hits = privacy_hits(text, decoded, secrets, extra_paths)
+        for kind, found in hits.items():
             bad += 1
-            detail = f": {', '.join(found[:5])}" if a.show_matches and found else ""
+            detail = f": {', '.join(found[:5])}" if a.show_matches and found and "The Blue Alliance key" not in hits else ""
             print(f"  FAIL {key}: contains {kind}" + (f" ({len(found)} different)" if found else "") + detail)
     for key, problem in check_zips(files, changed, secrets, extra_paths):
         print(f"  FAIL {key}: {problem}")

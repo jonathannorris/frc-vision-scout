@@ -19,7 +19,7 @@ import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
 import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
-import { loadFigures } from "./home.js";
+import { loadFigures, figuresFailed, seasonFailed } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf, eventsYear, PAGES, EXACT_PAGES } from "./route.js";
@@ -78,6 +78,13 @@ export class App {
     installTapTips();
     document.addEventListener("keydown", (e) => this.onKey(e));
     startRouting(() => this.route());
+    window.addEventListener("online", () => {
+      // Only revisit a page missing data. Let fetchJson finish its own waits first.
+      if (this.shownTurn !== this.turn) return;
+      const season = seasonFailed() && ["events", "event", "team", "teamlist", "compare", "data"].includes(this.view);
+      const figures = figuresFailed() && (["robots", "event", "team", "compare", "data"].includes(this.view) || (this.view === "teamlist" && this.teamList.place !== "all"));
+      if (this.missingTba || season || figures) return this.route(true);
+    });
     let rt = 0;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots") { this.drawRobotMaps(); this.drawRobotMap(); } }, 150); });
     await this.route();
@@ -92,7 +99,12 @@ export class App {
     mail("");
     fetch("/cdn-cgi/trace").then((r) => (r.ok ? r.text() : "")).then(mail).catch(() => {});
   }
-  fail(msg) { $("loading").classList.add("hidden"); const el = $("error"); el.textContent = msg; el.classList.remove("hidden"); }
+  fail(msg) {
+    $("loading").classList.add("hidden");
+    const el = $("error"), reload = document.createElement("button");
+    reload.type = "button"; reload.textContent = "Reload"; reload.onclick = () => location.reload();
+    el.textContent = msg; el.append("\n", reload); el.classList.remove("hidden");
+  }
 
   // Calendars need neither the match export nor the field. Search can ask for the index independently.
   async ensureIndex() {
@@ -110,8 +122,9 @@ export class App {
   }
 
   // Every address change is a new turn: files that arrive for a page the visitor has already left must not bring it back.
-  async route() {
+  async route(refresh = false) {
     const turn = (this.turn = (this.turn || 0) + 1);
+    this.missingTba = false;
     const old = fromHash(location.hash);
     if (old !== null) { go(old, { replace: true }); return; }
     let [page, arg, tab, at] = partsOf(location.pathname);
@@ -140,8 +153,11 @@ export class App {
       const mEv = page === "match" ? String(arg || "").split("_")[0] : null;
       // and its matches: only the Data page needs all of them at once; Compare asks for its teams' events itself
       const lists = page === "match" ? [mEv] : page === "team" ? teamEventKeys(this.index, arg) : page === "data" ? null : [];
-      await Promise.all([loadLists(this.index, lists), loadTba(this.index, page === "match" ? [mEv] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : [])]);
+      const events = page === "match" ? [mEv] : page === "queue" ? [] : APP_PAGES.includes(page) ? null : [];
+      const [, complete] = await Promise.all([loadLists(this.index, lists), loadTba(this.index, events)]);
       if (turn !== this.turn) return;
+      this.missingTba = !complete;
+      if (this.search?.all) this.search.all = null; // a retry may have filled in names
       if ((page === "event" || page === "match") && !arg) this.showMissing("page", "");
       else if (page === "teams" && /^\d{1,5}$/.test(arg || "")) { go(`/team/${arg}${tab ? `/${tab}` : ""}`, { replace: true }); return; } // easily typed instead of /team/610
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
@@ -151,7 +167,7 @@ export class App {
         // /match/<id>, /match/<id>/<tab>, /match/<id>/<tab>/<frame>, /match/<id>/<frame> (= Playback at that frame)
         if (/^\d{1,6}$/.test(tab || "")) { at = tab; tab = "play"; }
         tab = ["play", "robots", "auto"].includes(tab) ? tab : "play";
-        const frame = /^\d{1,6}$/.test(at || "") ? +at : null;
+        const frame = !refresh && /^\d{1,6}$/.test(at || "") ? +at : null;
         const team = new URLSearchParams(location.search).get("team"); // /match/<id>/auto?team=610
         await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame, team));
       } else if (page === "compare") await this.page("compare", "", () => this.showCompare(arg, tab));
@@ -165,7 +181,7 @@ export class App {
       console.error(e);
       this.failLoad(e);
     } finally {
-      if (turn === this.turn) $("loading").classList.add("hidden");
+      if (turn === this.turn) { this.shownTurn = turn; $("loading").classList.add("hidden"); }
     }
   }
 
@@ -208,8 +224,9 @@ export class App {
       else $("view-event").innerHTML = calendarEvent(ek, info);
       return;
     }
-    await Promise.all([loadLists(index, [ek]), loadTba(index, [ek])]);
+    const [, complete] = await Promise.all([loadLists(index, [ek]), loadTba(index, [ek])]);
     if (turn !== this.turn) return;
+    this.missingTba = !complete;
     this.setView("event"); await this.eventView.show(ek, tab);
     if (turn === this.turn) document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`;
   }
@@ -414,5 +431,5 @@ function pct(v) { return v === null || v === undefined ? "–" : `${Math.round(v
 if (typeof window !== "undefined") {
   const app = new App();
   window.__frcDashboard = app; // for debugging from the console
-  app.init();
+  app.init().catch((e) => { console.error(e); app.fail("The app could not start. Reload the page."); });
 }
