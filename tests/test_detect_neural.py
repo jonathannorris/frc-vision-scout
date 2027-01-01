@@ -1,0 +1,224 @@
+"""No model packages or hardware required except for the explicitly selected video test."""
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from frc_vision_scout import detect, detect_neural as N, views
+
+
+@pytest.mark.parametrize("system,device,setting,want", [
+    ("darwin", "mps", "", False), ("darwin", "auto", "0", False),
+    ("darwin", "mps", "matcher", False), ("darwin", "mps", "matcher, Finder", True),
+    ("darwin", None, "1", True), ("darwin", "cpu", "1", False),
+    ("linux", "mps", "1", False), ("linux", "cuda", "finder", False),
+])
+def test_switch(monkeypatch, system, device, setting, want):
+    monkeypatch.setenv("FRC_NEURAL_ENGINE", setting)
+    monkeypatch.setattr(sys, "platform", system)
+    assert detect._neural_requested(device) is want
+
+
+def test_key(tmp_path):
+    p = tmp_path / "finder.pt"
+    p.write_bytes(b"old")
+    sha = N.digest(p)
+    p.write_bytes(b"new")
+    spec = N.specification(sha, 352, 1920, {"tool": "1"})
+    assert spec["input"] == [1, 3, 352, 1920]
+    assert N.cache_key(spec) == N.cache_key(json.loads(json.dumps(spec)))
+    assert len({N.cache_key(v) for v in (
+        spec, dict(spec, weights=N.digest(p)), dict(spec, format=0), dict(spec, versions={"tool": "2"}),
+        N.specification(sha, 384, 1920, spec["versions"]), N.specification(sha, 352, 960, spec["versions"]))}) == 6
+
+
+@pytest.mark.parametrize("damage", ["weight", "spec", "extra", "missing"])
+def test_cache(tmp_path, damage):
+    def build(dest):
+        (dest / "weights").mkdir(parents=True)
+        (dest / "weights" / "weight.bin").write_bytes(b"ok")
+
+    spec = N.specification("a", 352, 1920, {})
+    path = N.cached(tmp_path, spec, build)
+    assert path == N.cached(tmp_path, spec, pytest.fail)
+    if damage == "spec":
+        (path.parent / "build.json").write_text("{}")
+    elif damage == "extra":
+        (path / "more").touch()
+    elif damage == "missing":
+        (path / "weights" / "weight.bin").unlink()
+    else:
+        (path / "weights" / "weight.bin").write_bytes(b"no")
+    with pytest.raises(ValueError, match="checksum|empty compiled directory"):
+        N.cached(tmp_path, spec, pytest.fail)
+
+
+def test_interrupted_build(tmp_path):
+    def fail(path):
+        path.mkdir()
+        raise OSError("disk full")
+
+    with pytest.raises(OSError):
+        N.cached(tmp_path, {}, fail)
+    assert not list(tmp_path.iterdir())
+
+
+def test_silent_error():
+    ref = [np.zeros((3, 2, 2), np.float32)] * 9
+    good = [a + .09 for a in ref]
+    boxes = np.array([[1, 2, 9, 10, .85, 0, 3, 4]], np.float32)
+    assert N.check(ref, good, boxes, boxes) == pytest.approx(.09)
+    for left, right in [(boxes, boxes[:0]), (boxes[:0], boxes), (boxes, boxes + [0, 0, 0, 0, 0, 1, 0, 0]),
+                        (boxes, boxes + [0, 0, 0, 0, 0, 0, 10, 0])]:
+        with pytest.raises(ValueError, match="disagree"):
+            N.check(ref, good, left, right)
+    for wrong in (ref[0] + .69, ref[0] + np.nan, ref[0][:1]):
+        with pytest.raises(ValueError, match="o7"):
+            N.check(ref, [*good[:7], wrong, good[8]], boxes, boxes)
+
+
+def test_shapes_and_padding():
+    crop = np.zeros((29, 64, 3), np.uint8)
+    crop[0, 0] = [3, 2, 1]
+    x = N.picture(crop)
+    assert x.shape == (1, 3, 32, 64) and x.dtype == np.float16
+    assert np.all(x[:, :, 0] == 114) and x[0, :, 1, 0].tolist() == [1, 2, 3]
+    assert N.clip(np.array([[-2., 0, 70, 32, .7, 1, 5, 7]]), 29, 64).tolist() == [[0, 0, 64, 29, .7, 1, 5, 6]]
+    outputs = {f"o{i}": np.zeros((1, c, 32 // s, 64 // s), np.float16)
+               for i, (s, c) in enumerate((s, c) for s in N.STRIDES for c in N.CHANNELS)}
+    fake = SimpleNamespace(predict=lambda inputs: outputs)
+    assert len(N.predict(fake, x)) == 9
+    outputs["o8"].flat[-1] = np.inf
+    with pytest.raises(ValueError, match="o8"):
+        N.predict(fake, x)
+    outputs["o8"] = np.zeros((4, 3, 1, 2), np.float16)
+    with pytest.raises(ValueError, match="o8"):
+        N.predict(fake, x)
+
+
+def detector():
+    d = detect.YoloRobotDetector.__new__(detect.YoloRobotDetector)
+    d.fast, d.half, d.device, d.imgsz, d.conf, d.iou = False, False, "mps", 64, .01, .5
+    d.settings = {"neural_engine": {}}
+    d.model = SimpleNamespace(predict=lambda crops, **kw: [SimpleNamespace(boxes=None) for c in crops])
+    return d
+
+
+def test_fallback_is_sticky_and_discards_batch(capsys):
+    d = detector()
+
+    def broken(crops):
+        raise RuntimeError("bad program\nwrong output")
+
+    d.neural = SimpleNamespace(run=broken)
+    crops = [np.zeros((32, 64, 3), np.uint8)] * 4
+    assert d.detect_crops(crops, 8) == [[], [], [], []]
+    assert d.detect_crops(crops, 8) == [[], [], [], []]
+    assert "bad program" in d.settings["neural_engine"]["refused"]
+    assert capsys.readouterr().out.splitlines() == [
+        "detector: Neural Engine disabled (RuntimeError: bad program wrong output), using PyTorch"]
+
+
+def test_loading_needs_real_pictures_per_size(monkeypatch):
+    d = detector()
+    f = d.neural = N.Finder.__new__(N.Finder)
+    f.samples, f.models, f.status, f.conf, f.iou = {}, {}, {}, .01, .5
+    calls = []
+
+    def load(h, w, samples):
+        assert len(samples) == 3
+        f.status[f"{h}x{w}"] = {"pictures": 0}
+        return h, w
+
+    f.load = load
+    monkeypatch.setattr(N, "predict", lambda model, x: calls.append((model, x.shape)))
+    monkeypatch.setattr(N, "decode", lambda *a: np.array([[2, 2, 12, 14, .8, 1, 8, 7]]))
+    band = np.zeros((64, 64, 3), np.uint8)
+    assert d.detect_crops([band] * 3, 8) == [[], [], []]
+    band[:32] = 255
+    assert d.detect_crops([band], 8) == [[]]
+    assert d.detect_crops([band, band], 8)[0][0]["by"] == 15
+    assert d.detect_crops([band], 8)[0][0]["alliance"] == "blue"
+    row = views.detect_half(d, [band] * 3, 540)[0][0]
+    assert (row["x1"], row["by"]) == (24, 554)
+    assert calls == [((64, 64), (1, 3, 64, 64))] * 3 + [((32, 32), (1, 3, 32, 32))] * 3
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not os.getenv("FRC_NEURAL_TEST_MATCH"), reason="Mac with local match inputs only")
+def test_mac_video(monkeypatch, tmp_path):
+    """Use a local match with its video, detector weights, calibration and score bar already staged."""
+    from frc_vision_scout import config, video
+
+    m = os.environ["FRC_NEURAL_TEST_MATCH"]
+    monkeypatch.setenv("FRC_NEURAL_ENGINE", "finder")
+    monkeypatch.setenv("FRC_NEURAL_CACHE", str(tmp_path))
+    config.use_match(m)
+    band = detect.detect_band(m, True)
+    start = detect.match_events(m)["match_start"]
+    frames = [fr.copy() for _, fr in video.iter_frames_selected(m, {start + k for k in (30, 70, 125)})]
+    assert len(frames) == 3
+    for _ in range(2):
+        d = detect.YoloRobotDetector(detect.weights_for(m), band=band, device="mps")
+        assert d.detect_batch(frames) == d.detect_batch(frames)
+        status = d.settings["neural_engine"]
+        assert "refused" not in status
+        info, = status.values()
+        assert info["checked"] == 3 and info["pictures"] == 6
+        del d
+    assert len(list(tmp_path.glob("*/build.json"))) == 1
+
+
+def test_sparse_pose_decode(monkeypatch):
+    # One blue candidate on the middle scale with a one-cell offset for each side.
+    heads = [np.full((c, 96 // s, 128 // s), -20, np.float16) for s in N.STRIDES for c in N.CHANNELS]
+    heads[3][1::16, 2, 4] = 20
+    heads[4][1, 2, 4] = 0
+    heads[5][:, 2, 4] = [.25, .5, 0]
+    monkeypatch.setattr(N, "suppress", lambda rows, iou: rows)
+    rows = N.decode(heads, 96, 128, .01, .5)
+    np.testing.assert_allclose(rows, [[56, 24, 88, 56, .5, 1, 72, 48]], atol=.0001)
+    assert rows.dtype == np.float32
+    assert N.decode(heads, 96, 128, .5, .5).shape == (0, 8)
+
+
+def test_missing_optional_package(monkeypatch, tmp_path, capsys):
+    # Exercise construction with a stand-in for YOLO, without importing PyTorch or touching any device.
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("FRC_NEURAL_ENGINE", "finder")
+    monkeypatch.delenv("FRC_DETECT_COMPILED", raising=False)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
+        backends=SimpleNamespace(cudnn=SimpleNamespace(enabled=False)), get_num_threads=lambda: 2, __version__="test"))
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda p: SimpleNamespace(model=None)))
+    monkeypatch.setitem(sys.modules, "coremltools", None)
+    w = tmp_path / "weights.pt"
+    w.write_bytes(b"fixture")
+    d = detect.YoloRobotDetector(w, device="mps")
+    assert d.neural is None and "coremltools" in d.settings["neural_engine"]["refused"]
+    assert len(capsys.readouterr().out.splitlines()) == 1
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(N, "digest", pytest.fail)
+    assert "neural_engine" not in detect.YoloRobotDetector(w, device="mps").settings
+
+
+def test_bad_third_sample_never_enables_model(monkeypatch, tmp_path, capsys):
+    d = detector()
+    f = d.neural = N.Finder.__new__(N.Finder)
+    f.samples, f.models, f.versions, f.sha, f.status = {}, {}, {}, "sha", {}
+    f.net, f.root, f.conf, f.iou = None, tmp_path, d.conf, d.iou
+    f.ct = SimpleNamespace(models=SimpleNamespace(CompiledMLModel=lambda *a, **kw: object()),
+                           ComputeUnit=SimpleNamespace(CPU_AND_NE="test"))
+    monkeypatch.setattr(N, "cached", lambda *a: tmp_path)
+    empty = np.empty((0, 8), np.float32)
+    ref = [np.ones((2, 4, 8), np.float32)] * 9
+    outputs = iter([ref, ref, [r * 2 for r in ref]])
+    monkeypatch.setattr(N, "reference", lambda *a: (ref, empty))
+    monkeypatch.setattr(N, "predict", lambda *a: next(outputs))
+    monkeypatch.setattr(N, "decode", lambda *a: empty)
+    crop = np.zeros((32, 64, 3), np.uint8)
+    crop[:16] = 1
+    assert d.detect_crops([crop]*4, 0) == [[], [], [], []]
+    assert d.neural is None and not f.models and not f.status
+    assert "median error" in capsys.readouterr().out
