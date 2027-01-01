@@ -84,11 +84,16 @@ def match_passes(field: dict, fr: dict, me: dict) -> list[list]:
     return out
 
 
+def folders(src: Path) -> list[Path]:
+    """the match folders that are counted, in the order of their names (dashboard/season_store.py asks here too)"""
+    return [d for d in sorted(src.iterdir()) if (d / "frames.json").exists()]
+
+
 def team_types(src: Path = SRC) -> dict:
     """Scan every match on the site and classify each team as tall or low from its measured trench passes."""
     field = json.loads((src / "field.json").read_text())
     return classify((d.name, match_passes(field, json.loads((d / "frames.json").read_text()), json.loads((d / "meta.json").read_text())))
-                    for d in sorted(src.iterdir()) if (d / "frames.json").exists())
+                    for d in folders(src))
 
 
 def classify(matches) -> dict:

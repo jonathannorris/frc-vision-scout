@@ -5,6 +5,7 @@
     python dashboard/season_store.py export                  # the page's check that the two files of every match belong together
     python dashboard/season_store.py fill [--code COPY]      # only the store, writing nothing else: every file is read once, where the three above would do it in turn
     python dashboard/season_store.py check [--code COPY]     # once a day: everything in full with the plain code, every file read, and compared
+    python dashboard/season_store.py rebuild [--code COPY]   # after a check that failed: a new store and new caches from the files alone, then the same check
 
 Use the project's Python (`uv run python ...`): new matches need numpy. Options of all: --data (default data/dashboard), --store.
 
@@ -19,6 +20,11 @@ matches in their order. Only where it would read a meta.json it is handed what i
 the code runs over the whole file, so it cannot be too little: a part of the file that was not recorded stops the run (Unrecorded) and the matches are
 opened again. Every new entry is tried before it is kept: the results of the new matches from the files and from the entries must be equal. The
 season's files are replaced together, at the end.
+
+`check` ends with 1 when the store is wrong. It then leaves STORE.wrong beside the store, and types, index, export and fill refuse to run until a
+`rebuild` has passed. It ends with 2 when the data folder changed meanwhile, with 3 when the store is right and the season's files in the data folder are not what the matches give.
+Dead time and defence come from caches that the full rebuild shares (dead_time.py, defence.py): `check` works them out again for a tenth of the matches,
+another tenth each time, `rebuild` for all.
 """
 from __future__ import annotations
 
@@ -46,6 +52,8 @@ DATA = ROOT / "data" / "dashboard"
 FILES = ("meta.json", "frames.json")
 RESULTS = ("season.json", "season_matches.json", "index.json")     # in the order they are replaced: the index names the versions of the others
 RESULT = "SELECT part, match, code, sha, body, own FROM result WHERE part = ?"
+PARTS = 10          # check: so many days until the dead time and the defence of every match were worked out again
+CACHES = (("FRC_DEAD_TIME_CACHE", "dead time"), ("FRC_DEFENCE_CACHE", "defence"))
 GAP = "\0"          # in a stored dict: names that were asked for and not there. Anything else that is missing was not recorded
 WHEN = re.compile(rb'"generated_at":"[^"]*"')
 
@@ -73,7 +81,7 @@ def packed(v) -> str:
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.path, self.damaged = path, 0
+        self.path, self.damaged, self.wrong = path, 0, path.with_name(path.name + ".wrong")
         self.lock = open(path.with_name(path.name + ".lock"), "w")
         fcntl.flock(self.lock, fcntl.LOCK_EX)
         try:
@@ -81,15 +89,15 @@ class Store:
             if self.db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
                 raise sqlite3.DatabaseError("quick_check")
         except sqlite3.DatabaseError as e:
-            self.aside(e)
+            self.aside(f"the store cannot be read ({e})")
 
     def open(self) -> None:
         self.db = sqlite3.connect(self.path, isolation_level=None)
-        self.db.execute("CREATE TABLE IF NOT EXISTS file (match TEXT PRIMARY KEY, sig TEXT, sha TEXT, own TEXT) WITHOUT ROWID")
+        self.db.execute("CREATE TABLE IF NOT EXISTS seen (match TEXT PRIMARY KEY, files TEXT, sha TEXT, own TEXT) WITHOUT ROWID")
         self.db.execute("CREATE TABLE IF NOT EXISTS result (part TEXT, match TEXT, code TEXT, sha TEXT, body TEXT, own TEXT, PRIMARY KEY (part, match)) WITHOUT ROWID")
 
     def aside(self, why) -> None:
-        print(f"the store cannot be read ({why}): put aside, everything is made again", file=sys.stderr)
+        print(f"{why}: the store is put aside, everything is made again", file=sys.stderr)
         self.db.close()
         for end in ("", "-journal"):
             p = self.path.with_name(self.path.name + end)
@@ -103,7 +111,7 @@ class Store:
             got = self.db.execute(sql, args).fetchall()
             good = [r[:-1] for r in got if r[-1] == sha(*(str(x).encode() for x in r[:-1]))[:16]]
         except (sqlite3.DatabaseError, UnicodeError) as e:
-            self.aside(e)
+            self.aside(f"the store cannot be read ({e})")
             return []
         self.damaged += len(got) - len(good)
         return good
@@ -120,15 +128,17 @@ class Matches:
     """the match folders as they are now, and the checksum of each, read only where the folder changed"""
 
     def __init__(self, data: Path, store: Store):
-        self.data, self.store, self.now, self.sha, self.old = data, store, {}, {}, {}
-        for d in os.scandir(data):
-            if (sig := self.look(d.name)) != "[null,null]":
-                self.now[d.name] = sig
-        for m, sig, h in store.rows("SELECT match, sig, sha, own FROM file"):
-            if self.now.get(m) == sig:
-                self.sha[m] = self.old[m] = h
-            elif m in self.now and all(map(filestate.same, json.loads(sig), json.loads(self.now[m]))):
-                self.sha[m] = h
+        self.data, self.store, self.sha, self.kept = data, store, {}, {}
+        self.now = self.folders()
+        for m, files, h in store.rows("SELECT match, files, sha, own FROM seen"):
+            if m in self.now:
+                seen, now = json.loads(files), json.loads(self.now[m])
+                if all(filestate.known([x[i] for x in seen], now[i]) for i in range(len(FILES))):
+                    self.sha[m], self.kept[m] = h, (h, seen)
+        self.save()         # a clone is known by its own inode from here on: once its original is gone, a clone keeps the clone id when it is written to
+
+    def folders(self) -> dict[str, str]:
+        return {d.name: sig for d in os.scandir(self.data) if (sig := self.look(d.name)) != "[null,null]"}
 
     def look(self, match: str) -> str:
         out = []
@@ -154,8 +164,19 @@ class Matches:
         return self.sha[match]
 
     def save(self) -> None:
-        self.store.write("file", [(m, self.now[m], h) for m, h in self.sha.items() if m not in self.old or self.old[m] != h])
-        self.old = dict(self.sha)
+        """the last few files that held this content are kept, not only the newest: a trial in a clone must not make the store forget the original"""
+        rows = []
+        for m, h in self.sha.items():
+            now = json.loads(self.now[m])
+            old = self.kept[m][1] if m in self.kept and self.kept[m][0] == h else []
+            if now not in old:
+                self.kept[m] = h, [x for x in old if inodes(x) != inodes(now)][-3:] + [now]
+                rows.append((m, packed(self.kept[m][1]), h))
+        self.store.write("seen", rows)
+
+
+def inodes(files: list) -> list:
+    return [f and f[3] for f in files]
 
 
 class Part:
@@ -194,12 +215,27 @@ def chunks(names: list[str], n: int = 500):
 
 
 # ---------------------------------------------------------------------------------------------- robot sizes
+def alone(path: Path):
+    """a module of this project, with what it imports from the project: --code may be another copy of the same package"""
+    ours = lambda: [k for k in sys.modules if k.split(".")[0] == "frc_vision_scout"]  # noqa: E731
+    others, where = {k: sys.modules.pop(k) for k in ours()}, list(sys.path)
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        for k in ours():
+            del sys.modules[k]
+        sys.modules.update(others)
+        sys.path[:] = where
+
+
 class Sizes(Part):
     def __init__(self, data: Path, store: Store, matches: Matches):
         path = ROOT / "src" / "frc_vision_scout" / "robot_sizes.py"
-        spec = importlib.util.spec_from_file_location("robot_sizes", path)
-        self.plain = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.plain)
+        self.plain = alone(path)
         self.data, self.field = data, json.loads((data / "field.json").read_text())
         super().__init__("robot sizes", sha_files([path, data / "field.json"], sys.version), store, matches, lambda names: {m: self.one(*matches.read(m)) for m in names})
 
@@ -207,7 +243,7 @@ class Sizes(Part):
         return packed(self.plain.match_passes(self.field, json.loads(frames), json.loads(meta)))
 
     def wanted(self) -> list[str]:
-        return sorted(m for m in self.matches.now if (self.data / m / "frames.json").exists())
+        return [d.name for d in self.plain.folders(self.data)]      # which matches count is decided there
 
     def whole(self) -> dict:
         return self.plain.classify((m, json.loads(body)) for m, body in self.of(self.wanted()).items())
@@ -526,7 +562,7 @@ def same_export(data: Path, names: list[str]) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------------------------- everything, and once a day
-def fill(parts, matches: Matches) -> None:
+def fill(parts) -> None:
     """a new store, or new code: every match is read from the disk once, for all parts"""
     todo = sorted({m for p in parts for m in p.lacks(p.wanted())})
     for i, some in enumerate(chunks(todo), 1):
@@ -536,57 +572,112 @@ def fill(parts, matches: Matches) -> None:
         print(f"{min(i * 500, len(todo))} of {len(todo)} matches", file=sys.stderr, flush=True)
 
 
-def check(data: Path, store: Store, matches: Matches, code: Path, work: Path) -> int:
-    """the plain code over all files, against the store"""
+def plain_run(data: Path, code: Path, tmp: Path, caches: dict[str, dict]) -> tuple[dict[str, bytes], dict[str, dict]]:
+    """write_index() of the code copy as it is, in a folder of links and with these caches: the three files, and the caches after it"""
+    full = tmp / "dashboard"
+    full.mkdir()
+    for p in data.iterdir():
+        if p.name not in RESULTS:
+            (full / p.name).symlink_to(p)
+    env = {**os.environ, "FRC_DASH_DIR": str(full), "PYTHONPATH": str(code / "src")}
+    for name, d in caches.items():
+        env[name] = str(tmp / name)
+        Path(env[name]).write_text(json.dumps(d))
+    subprocess.run([sys.executable, "-c", "from frc_vision_scout.dashboard_export import write_index; write_index()"], env=env, check=True, cwd=code)
+    return {n: (full / n).read_bytes() for n in RESULTS}, {name: json.loads((tmp / name).read_text()) for name in caches}
+
+
+def shared_caches() -> dict[str, dict]:
+    for name, _ in CACHES:
+        if not os.environ.get(name):
+            sys.exit(f"error: {name} is not set")
+    return {name: json.loads(p.read_text()) if (p := Path(os.environ[name])).exists() else {} for name, _ in CACHES}
+
+
+def in_turn(names, turn: int) -> set[str]:
+    return {m for m in names if int(sha(m.encode())[:8], 16) % PARTS == turn % PARTS}
+
+
+def check(data: Path, store: Store, code: Path, work: Path, anew: bool = False) -> int:
+    """the plain code over all files, against the store. anew: a new store and new caches first"""
     t0, bad = time.time(), []
     say = lambda what: print(f"{time.time() - t0:6.0f} s  {what}", flush=True)  # noqa: E731
-    sizes, both, pages = Sizes(data, store, matches), Index(data, store, matches, code, work), Export(data, store, matches)
-    sizes.whole()
-    fast = both.whole()
-    pages.whole()
-    say("made from the store")
-    opened = 0
-    for some in chunks(sorted(matches.now)):
-        for m in some:
-            was = matches.sha.get(m)
-            body = matches.read(m)
-            opened += 1
-            if was and matches.sha[m] != was:
-                bad.append(f"{m}: its files are not those the store knows, although nothing shows it")
-            if m in sizes.rows and sizes.one(*body) != sizes.rows[m][1]:
-                bad.append(f"{m}: robot sizes")
-        here = [m for m in some if m in pages.rows]
-        bad += [f"{m}: the page's check" for m in same_export(data, here)]
-    say(f"{opened} matches read: checksums, robot sizes and the page's check")
+    live = {n: (data / n).read_bytes() for n in RESULTS if (data / n).exists()}
+    if "season.json" in live and "extras" not in json.loads(live["season.json"]):
+        os.environ.setdefault("FRC_DASH_EXTRAS", "")        # the release had no such file (dashboard_extras.py): compare like with like
     with tempfile.TemporaryDirectory(dir=work) as tmp:
-        full, env = Path(tmp) / "dashboard", dict(os.environ)
-        full.mkdir()
-        for p in data.iterdir():
-            if p.name not in RESULTS:
-                (full / p.name).symlink_to(p)
-        for name in ("FRC_DEAD_TIME_CACHE", "FRC_DEFENCE_CACHE"):       # a copy: the plain code must not change them
-            old = env.get(name)
-            if not old:
-                sys.exit(f"error: {name} is not set")
-            env[name] = shutil.copy(old, tmp)
-        env |= {"FRC_DASH_DIR": str(full), "PYTHONPATH": str(code / "src")}
-        subprocess.run([sys.executable, "-c", "from frc_vision_scout.dashboard_export import write_index; write_index()"], env=env, check=True, cwd=code)
+        if anew:
+            shared_caches()
+            full, fresh = plain_run(data, code, Path(tmp), {name: {} for name, _ in CACHES})
+            for name, d in fresh.items():
+                part = Path(f"{os.environ[name]}.tmp-{os.getpid()}")
+                part.write_text(json.dumps(d, separators=(",", ":")))
+                part.replace(os.environ[name])
+            say("full rebuild without store and caches, dead time and defence of every match with it: the caches are new")
+            store.aside("rebuild")
+        matches = Matches(data, store)
+        sizes, both, pages = Sizes(data, store, matches), Index(data, store, matches, code, work), Export(data, store, matches)
+        if anew:
+            fill((sizes, both, pages))
+        before = dict(matches.now)
+        types = sizes.whole()
+        fast = both.whole()
+        pages.whole()
+        say("made from the store")
+        for some in chunks(sorted(matches.now)):
+            for m in some:
+                was = matches.sha.get(m)
+                body = matches.read(m)
+                if was and matches.sha[m] != was:
+                    bad.append(f"{m}: its files are not those the store knows, although nothing shows it")
+                if m in sizes.rows and sizes.one(*body) != sizes.rows[m][1]:
+                    bad.append(f"{m}: robot sizes")
+            bad += [f"{m}: the page's check" for m in same_export(data, [m for m in some if m in pages.rows])]
+        say(f"{len(matches.now)} matches read: checksums, robot sizes and the page's check")
+        if not anew:
+            turn, shared = store.db.execute("PRAGMA user_version").fetchone()[0], shared_caches()
+            again = in_turn(matches.now, turn)
+            full, fresh = plain_run(data, code, Path(tmp), {name: {**d, "matches": {m: v for m, v in d.get("matches", {}).items() if m not in again}} for name, d in shared.items()})
+            for name, what in CACHES:
+                old, new = shared[name].get("matches", {}), fresh[name].get("matches", {})
+                bad += [f"{m}: {what} in {os.environ[name]}" for m in sorted(again) if m in old and m in new and old[m] != new[m]]
+            say(f"full rebuild: dead time and defence worked out again for {len(again)} of {len(matches.now)} matches (part {turn % PARTS + 1} of {PARTS}, "
+                "another part each time); the others are taken from the caches")
+            store.db.execute(f"PRAGMA user_version = {turn + 1}")
         for n in RESULTS:
-            same = undated((full / n).read_bytes()) == undated(fast[n])
+            same = undated(full[n]) == undated(fast[n])
             say(f"{n}: {'identical but for generated_at' if same else 'DIFFERS'} ({len(fast[n])} bytes)")
             if not same:
                 bad.append(n)
-                shutil.copy(full / n, work / f"full_{n}")
+                (work / f"full_{n}").write_bytes(full[n])
                 (work / f"store_{n}").write_bytes(fast[n])
+    if before != matches.folders() or live != {n: (data / n).read_bytes() for n in RESULTS if (data / n).exists()}:
+        print(f"{data} changed while it was checked (a release?): this check says nothing, run it again")
+        return 2
     for b in bad:
         print("WRONG", b)
-    print("the store gives what the full rebuild gives" if not bad else f"the store is wrong: delete {store.path} and rebuild")
-    return 1 if bad else 0
+    if bad:
+        store.wrong.write_text("\n".join(bad) + "\n")
+        print(f"the store is wrong. {store.wrong} stops every release that uses it until `season_store.py rebuild` has passed")
+        return 1
+    print("the store gives what the full rebuild gives")
+    if anew:
+        store.wrong.unlink(missing_ok=True)
+    elif store.wrong.exists():
+        print(f"{store.wrong} is still there from an earlier check: only `season_store.py rebuild` takes it away")
+        return 1
+    behind = [n for n in RESULTS if n in live and undated(live[n]) != undated(full[n])]
+    shown = data / "replay3d" / "team_types.json"
+    if shown.exists() and json.loads(shown.read_bytes()).get("teams") != types["teams"]:
+        behind.append("replay3d/team_types.json")
+    if behind:
+        print(f"NOTE {', '.join(behind)} in {data}: not what the matches give now. The next release makes them again")
+    return 3 if behind else 0
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=("types", "index", "export", "check", "fill"))
+    ap.add_argument("what", choices=("types", "index", "export", "fill", "check", "rebuild"))
     ap.add_argument("--data", type=Path, default=DATA)
     ap.add_argument("--store", type=Path, help="default: season_store/store.sqlite beside the data folder")
     ap.add_argument("--code", type=Path, default=ROOT, help="the project copy whose src/ makes the index and the season (default: this one)")
@@ -597,8 +688,12 @@ def main(argv=None) -> int:
         sys.exit(f"error: no {data / 'field.json'}: is the data disk mounted?")
     store = Store(a.store or data.parent / "season_store" / "store.sqlite")
     work = store.path.parent
-    matches = Matches(data, store)
     try:
+        if a.what in ("check", "rebuild"):
+            return check(data, store, a.code, work, a.what == "rebuild")
+        if store.wrong.exists():
+            sys.exit(f"error: the last full check found the store wrong, see {store.wrong}. Nothing was changed. Run `season_store.py rebuild` first")
+        matches = Matches(data, store)
         if a.what == "types":
             if not a.out:
                 ap.error("types needs --out")
@@ -609,16 +704,16 @@ def main(argv=None) -> int:
             print(f"{path}: {t['low']} low, {t['tall']} tall teams; trench passes by low teams {t['low_passes']}, by tall teams {t['tall_passes']}")
         elif a.what == "index":
             files = Index(data, store, matches, a.code, work).whole()
-            replace(files, data)
             i = json.loads(files["index.json"])
+            if not i.get("team_types"):
+                sys.exit("error: replay3d/team_types.json cannot be read, so the index has no robot sizes; nothing was changed")
+            replace(files, data)
             print(sys.modules["frc_vision_scout.dashboard_export"].__file__)
             print(len(i["matches"]), i["season"], i["season_matches"], i.get("team_types"))
         elif a.what == "export":
             print(Export(data, store, matches).whole(), end="")
-        elif a.what == "fill":
-            fill((Sizes(data, store, matches), Index(data, store, matches, a.code, work), Export(data, store, matches)), matches)
         else:
-            return check(data, store, matches, a.code, work)
+            fill((Sizes(data, store, matches), Index(data, store, matches, a.code, work), Export(data, store, matches)))
     finally:
         if store.damaged:
             print(f"{store.damaged} damaged entries of the store were made again", file=sys.stderr)

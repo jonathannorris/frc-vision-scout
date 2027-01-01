@@ -44,6 +44,12 @@ def same(was: list[int] | None, now: list[int] | None) -> bool:
     return was[:3] == now[:3] and was[2] != 0
 
 
+def known(seen: list, now: list[int] | None) -> bool:
+    """`now` is one of these files with the same content. A file that was seen itself is held to its own times: its clones say nothing about it"""
+    own = [was for was in seen if was and now and was[3] == now[3]]
+    return same(own[-1], now) if own else any(same(was, now) for was in seen)
+
+
 def scan(root: Path) -> dict[str, list[int]]:
     """{path below root: look()} of every file. A link, or anything that is no plain file or folder, stops it"""
     out, todo = {}, [""]
