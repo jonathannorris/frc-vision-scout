@@ -11,9 +11,7 @@
 //   - A request that says it comes from another site (Sec-Fetch-Site, Origin or Referer) is refused with 403.
 //     That stops other websites and hotlinks. It does not stop someone fetching the URL directly (curl, or typing
 //     it in the address bar): only a login in front of the site (Cloudflare Access) would.
-//   - Responses are kept in Cloudflare's cache (Cache API), so R2 is read only when the cache at that location does
-//     not have the file. Lifetimes: index.json 60 s; a URL with ?v=<export time> names one export of a file and is
-//     kept for a year; anything else 5 minutes (queue.json, the processing queue, too: it is new every hour and has no version).
+//   - The Cache API keeps index.json for 60 s, a verified ?v= for a year, other files for 5 minutes.
 
 import { API_PREFIX, reviewApi } from "./review_api.js";
 import { MD_PREFIX, markdownPage } from "./markdown.js";
@@ -41,6 +39,33 @@ const CC_INDEX = "public, max-age=60";
 const CC_VERSIONED = "public, max-age=31536000, immutable";
 const CC_OTHER = "public, max-age=300";
 const CC_MISSING = "public, max-age=60";
+
+// Only the leading fields written by the exporters. A nested version (e.g. a ZIP in downloads/index.json)
+// cannot vouch for the file. frames.json has no export time of its own.
+const EXPORT = /^\s*\{\s*(?:"id"\s*:\s*"[^"\\]*"\s*,\s*)?"exported_at"\s*:\s*"([^"\\]*)"\s*[,}]/;
+const BUILD = /^\s*\{\s*(?:"event"\s*:\s*"[^"\\]*"\s*,\s*)?(?:"generated_at"\s*:\s*"[^"\\]*"\s*,\s*)?"version"\s*:\s*"([^"\\]*)"\s*[,}]/;
+function versionPattern(key) {
+  if (key.endsWith("/meta.json")) return EXPORT;
+  return /^(?:season(?:_matches)?|library\/[^/]+|replay3d\/team_types)\.json$/.test(key) ? BUILD : null;
+}
+
+async function versionOf(response, pattern) {
+  if (!response.body) return;
+  const reader = response.clone().body.getReader(), head = new Uint8Array(256);
+  let n = 0;
+  try {
+    while (n < head.length) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = value.subarray(0, head.length - n);
+      head.set(part, n);
+      n += part.length;
+    }
+  } finally {
+    reader.cancel(); // the other branch still has to go to the visitor
+  }
+  return pattern.exec(new TextDecoder().decode(head.subarray(0, n)))?.[1];
+}
 
 // on every answer from this Worker; deliberately no Access-Control-* header anywhere
 const BASE_HEADERS = {
@@ -85,7 +110,7 @@ function finish(request, stored, source, lifetime) {
   for (const [k, v] of Object.entries(BASE_HEADERS)) headers.set(k, v);
   // restated on every answer: the zone's "Browser Cache TTL" setting (4 hours by default) otherwise replaces a
   // shorter max-age on answers that come out of the cache
-  headers.set("Cache-Control", stored.status === 200 ? lifetime : CC_MISSING);
+  headers.set("Cache-Control", stored.status === 404 ? CC_MISSING : lifetime);
   headers.set("X-Data-Source", source); // "cache" or "r2"
   if (stored.status === 200 && notModified(request, headers.get("ETag"))) {
     headers.delete("Content-Length");
@@ -96,17 +121,17 @@ function finish(request, stored, source, lifetime) {
 
 // A ZIP goes straight from the bucket to the visitor, without the Cache API: putting a copy in the cache while a slow
 // visitor downloads would hold up to 68 MB in this Worker's memory, which has 128 MB for all requests it is serving.
-async function sendZip(request, env, key, lifetime) {
+async function sendZip(request, env, key) {
   const head = request.method === "HEAD";
   const object = await fromBucket(env, key, head ? "head" : "get");
-  if (!object) return finish(request, plain(404, "Not found"), "r2", lifetime);
+  if (!object) return finish(request, plain(404, "Not found"), "r2", CC_MISSING);
   const headers = new Headers({
     "Content-Type": "application/zip",
     "Content-Length": String(object.size),
     "ETag": object.httpEtag,
     "Last-Modified": object.uploaded.toUTCString(),
   });
-  return finish(request, new Response(head ? null : object.body, { status: 200, headers }), "r2", lifetime);
+  return finish(request, new Response(head ? null : object.body, { status: 200, headers }), "r2", CC_OTHER);
 }
 
 export default {
@@ -129,22 +154,27 @@ export default {
     const version = url.searchParams.get("v");
     if (version !== null && !VERSION_RE.test(version)) return plain(400, "Bad version");
 
-    if (zip) return sendZip(request, env, key, version ? CC_VERSIONED : CC_OTHER);
+    if (zip) return sendZip(request, env, key);
 
-    // one cache entry per file and version; any other query parameter is ignored
-    const cacheUrl = `${url.origin}${PREFIX}${key}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
+    // A new internal path leaves all copies kept before version checks out of reach, at every location.
+    const cacheUrl = `${url.origin}${PREFIX}v2/${key}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
     const cacheKey = new Request(cacheUrl, { method: "GET" });
     const cache = caches.default;
 
-    const lifetime = key === "index.json" ? CC_INDEX : version ? CC_VERSIONED : CC_OTHER;
+    const pattern = version && versionPattern(key);
+    let lifetime = key === "index.json" ? CC_INDEX : CC_OTHER;
 
     const hit = await cache.match(cacheKey);
-    if (hit) return finish(request, hit, "cache", lifetime);
+    if (hit) {
+      if (!pattern) return finish(request, hit, "cache", lifetime);
+      if (hit.status === 200 && await versionOf(hit, pattern) === version) return finish(request, hit, "cache", CC_VERSIONED);
+      hit.body?.cancel(); // stale or missing: go straight to the bucket once
+    }
 
     const object = await fromBucket(env, key);
     if (!object) {
       const missing = plain(404, "Not found", { "Cache-Control": CC_MISSING });
-      ctx.waitUntil(cache.put(cacheKey, missing.clone()));
+      if (!pattern) ctx.waitUntil(cache.put(cacheKey, missing.clone()));
       return finish(request, missing, "r2", lifetime);
     }
     const headers = new Headers({
@@ -152,9 +182,18 @@ export default {
       "Content-Type": photo ? "image/jpeg" : (object.httpMetadata && object.httpMetadata.contentType) || "application/json",
       "ETag": object.httpEtag,
       "Last-Modified": object.uploaded.toUTCString(),
-      "Cache-Control": lifetime,
     });
     const fresh = new Response(object.body, { status: 200, headers });
+    if (pattern) {
+      const actual = await versionOf(fresh, pattern);
+      if (actual === undefined) return finish(request, fresh, "r2", CC_OTHER);
+      if (actual !== version) {
+        fresh.body.cancel();
+        return finish(request, plain(503, "This file is being updated. Try again in a few minutes.", { "Retry-After": "120" }), "r2", "no-store");
+      }
+      lifetime = CC_VERSIONED;
+    }
+    fresh.headers.set("Cache-Control", lifetime);
     ctx.waitUntil(cache.put(cacheKey, fresh.clone()));
     return finish(request, fresh, "r2", lifetime);
   },
