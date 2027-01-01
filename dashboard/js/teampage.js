@@ -300,7 +300,13 @@ export class TeamView {
     this.team = team; this.ek = asked; this.segAt = 0;
     this.keepEvent();
     if (!evs.length) { el.innerHTML = `<p class="dim">No matches for team ${esc(team)} on this site. ${tbaTeamLink(team, null, { text: "The Blue Alliance" })}</p>`; return; }
-    if (tab === "matches") this.matches(el, team, evs, season, figs);
+    const arrived = this.app.arrived; this.app.arrived = false;
+    if (tab === "matches") {
+      this.matches(el, team, evs, season, figs);
+      // from an event's page: at its matches. Not when only the tab was changed, which keeps the event in the address
+      const from = new URLSearchParams(location.search).get("event"), to = arrived && evs.some((e) => e.ek === from) && $(`tpEv-${from}`);
+      if (to) to.scrollIntoView({ block: "start" });
+    }
     else if (tab === "auto") await this.autos(el, team, evs);
     else this.scouting(el, team, evs, season, matchNumbers(index, figs));
   }
