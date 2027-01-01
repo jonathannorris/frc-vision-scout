@@ -269,6 +269,17 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 - Device and speed options (`--device`, `--fast`, `--cudnn`, `--half`, `--batch`, `--prefetch`, or the
   `FRC_DETECT_*` variables; see `detect.py`) only change behaviour on a CUDA/ROCm GPU; on the Mac the defaults are
   unchanged (MPS, batch 8, FP32).
+- **Experimental Mac finder**. Set `FRC_NEURAL_ENGINE=finder` (or `1`) with MPS selected and the optional
+  `coremltools` package available. Unset it to turn it off. Linux and an explicit CPU choice ignore it.
+  Each field band or combined pair of views, including the reduced view, goes to Core ML one picture at a time.
+  Larger batches have silently given wrong answers. Core ML may also use the CPU. Decoding and suppression use
+  full precision on the CPU. The first use builds a fixed-size program under `FRC_NEURAL_CACHE` (default
+  `WORK_DIR/neural_engine`) from the selected weights. The cache key includes their checksum, shape, software
+  versions and export format. Each load checks the bundle and compares the raw outputs, strong boxes and bumper
+  points with PyTorch on three input pictures. Until enough pictures arrive the regular predictor runs. Any
+  refusal disables the option for that detector and redoes the current batch with PyTorch. See the log and
+  `detect` result's `settings.neural_engine` for shapes, picture counts and refusals. Remove a damaged cache
+  entry before retrying. Roundoff can change weak boxes and their tracks. Agent checks of match quality are pending.
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to

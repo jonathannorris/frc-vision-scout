@@ -24,6 +24,7 @@ Runtime options. Unset = on MPS / CPU exactly the behaviour before they existed 
 predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the flags of this module's CLI:
     FRC_DETECT_DEVICE    --device   mps, cpu, 0 / cuda / cuda:0 (CUDA or ROCm GPU), or auto (GPU if available, else
                                     MPS, else CPU)
+    FRC_NEURAL_ENGINE    1 or finder: try checked Core ML programs for the finder on Macs using MPS (default off)
     FRC_DETECT_FAST      --fast     on a CUDA/ROCm GPU: the fast path (default on; off = ultralytics predict()). Fast
                                     path = fused model, FP16 with the pose head in FP32, preprocessing and one batched
                                     torchvision NMS on the GPU, batch 16, decoding in a background thread. Tuned on the
@@ -242,6 +243,15 @@ def _half_head(head) -> None:
     head.forward_head = forward_head
 
 
+def _neural_requested(device: str | None) -> bool:
+    names = os.environ.get("FRC_NEURAL_ENGINE", "").lower().split(",")
+    if not any(name.strip() in ("1", "finder") for name in names):
+        return False
+    import sys
+
+    return sys.platform == "darwin" and (device or "").strip().lower() in ("", "auto", "mps")
+
+
 class YoloRobotDetector:
     def __init__(self, weights: Path = DEFAULT_WEIGHTS, conf: float = 0.01, imgsz: int = 1920,
                  device: str | None = None, iou: float = 0.5, band: tuple[int, int] | None = None,
@@ -259,9 +269,18 @@ class YoloRobotDetector:
 
         where = detect_compiled.folder()
         sha = detect_compiled.digest(weights) if where is not None and Path(weights).exists() else None      # before the weights are read: a file replaced meanwhile is noticed
+        requested = device if device is not None else os.environ.get("FRC_DETECT_DEVICE")
+        neural_sha = trouble = None
+        if _neural_requested(requested):
+            try:
+                from . import detect_neural
+
+                neural_sha = detect_neural.digest(weights)
+            except Exception as e:
+                trouble = e
         self.model = YOLO(str(weights))
         self.conf, self.imgsz, self.iou, self.band = conf, imgsz, iou, band
-        self.device = resolve_device(device if device is not None else os.environ.get("FRC_DETECT_DEVICE"))
+        self.device = resolve_device(requested)
         if self.device == "cpu":
             _no_gpu_queries(torch)
         gpu = self.device not in ("cpu", "mps") and torch.cuda.is_available()
@@ -309,6 +328,30 @@ class YoloRobotDetector:
             self.settings["head_half"] = True
         if getattr(self, "compiled", None) is not None:
             self.settings["compiled"] = self.compiled.why or f"{self.compiled.where}, MIGraphX {self.compiled.version}"
+
+        if self.device == "mps" and (neural_sha or trouble is not None):
+            status = self.settings["neural_engine"] = {}
+            if trouble is not None:
+                self._neural_failed(trouble)
+            else:
+                try:
+                    self.neural = detect_neural.Finder(self.model.model, weights, neural_sha, WORK_DIR / "neural_engine", conf, iou, status)
+                except Exception as e:
+                    self._neural_failed(e)
+
+    def _neural_failed(self, error):
+        self.neural = None
+        why = f"{type(error).__name__}: {' '.join(str(error).split())[:240]}"
+        self.settings["neural_engine"]["refused"] = why
+        print(f"detector: Neural Engine disabled ({why}), using PyTorch", flush=True)
+
+    def neural_rows(self, crops):
+        """None asks the caller to redo the entire batch with its ordinary predictor."""
+        try:
+            return self.neural.run(crops)
+        except Exception as e:
+            self._neural_failed(e)
+            return None
 
     def default_batch(self) -> int:
         """FRC_DETECT_BATCH, else 16 on the fast path (best measured) and 8 on the predict path (as before)."""
@@ -406,6 +449,10 @@ class YoloRobotDetector:
             for a in got if h % 32 else ():
                 np.minimum(a[:, 1:8:2], [h, h, np.inf, h], out=a[:, 1:8:2], casting="same_kind")      # y0, y1, (class), ky: no box in the black rows
             return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0) for a in got]
+        if getattr(self, "neural", None) is not None and w == self.imgsz:
+            got = self.neural_rows(crops)
+            if got is not None:
+                return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0) for a in got]
         kw = dict(half=True) if self.half else {}
         res = self.model.predict(crops, imgsz=self.imgsz, conf=self.conf, iou=self.iou,
                                  device=self.device, verbose=False, agnostic_nms=False, **kw)

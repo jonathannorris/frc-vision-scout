@@ -266,8 +266,11 @@ def detect_half(det, bands: list, y0: int) -> list[list[dict]]:
     small = [cv2.resize(b, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA) for b in bands]
     h, w = small[0].shape[:2]
     small = [cv2.copyMakeBorder(x, 0, -h % 32, 0, -w % 32, cv2.BORDER_CONSTANT) for x in small]
-    if getattr(det, "fast", False):
-        res = [(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8]) for a in det._detect_batch_fast(small)]
+    rows = det.neural_rows(small) if getattr(det, "neural", None) is not None else None
+    if rows is not None or getattr(det, "fast", False):
+        if rows is None:
+            rows = det._detect_batch_fast(small)
+        res = [(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8]) for a in rows]
     else:
         res = []
         for r in det.model.predict(small, imgsz=small[0].shape[1], conf=det.conf, iou=det.iou, device=det.device,
