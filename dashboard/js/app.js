@@ -48,6 +48,7 @@ const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: 
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
 const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", queue: "events", teamlist: "teams", team: "teams", compare: "teams" };
 
+const isTeam = (key) => /^team-/.test(key || "");
 export class App {
   constructor() {
     this.view = null; this.matchId = null; this.team = null; this.selected = null;
@@ -210,10 +211,11 @@ export class App {
     }
   }
 
+  // arrived: it was not just another tab of the same team's page
   // a new page (not just another frame of the same one) starts at the top, as following a link does
   async page(view, arg, show) {
     const key = `${view}/${arg}`;
-    if (key !== this.pageKey) { this.pageKey = key; window.scrollTo(0, 0); }
+    if (key !== this.pageKey) { this.arrived = !(isTeam(key) && isTeam(this.pageKey) && this.pageKey.endsWith(`/${arg}`)); this.pageKey = key; window.scrollTo(0, 0); }
     await show();
   }
 
