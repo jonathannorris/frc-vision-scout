@@ -569,3 +569,9 @@ def test_an_official_match_asks_for_nothing_of_this(tmp_path, monkeypatch):
                             cand1_score=-1.0, cand2_score=-21.0, cand3_score=-30.0, s1=-1.0, s2=-21.0, s3=-30.0, s67=-60.0, s51=-60.0, s6002=-60.0)])
     doc = I.write_outputs(OFFICIAL, sc, TEAMS, {**I.DEFAULTS, "model": "x"}, {})
     assert list(pd.read_csv(cfg.out_dir(OFFICIAL) / I.SCORES_FILE).columns) == I.SCORE_COLS + [f"s{t}" for t in RED + BLUE] and "colours" not in doc
+
+
+
+def test_a_side_view_whose_camera_was_knocked_round_is_left_out():
+    ag = {"red": {"n": 186, "paired": 0.581}, "blue": {"n": 784, "paired": 0.925}, "few": {"n": 40, "paired": 0.2}}
+    assert OFF.turned_away(ag) == ["red"] and OFF.turned_away({}) == []
