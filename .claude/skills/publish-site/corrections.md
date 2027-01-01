@@ -24,7 +24,7 @@ python3 hosting/compare_exports.py <folder of new match folders> --site data/das
 
 - `hosting/add_event.py <event> --from-dir <folder> --only <match_id> ... --replace`, then `publish-site` from step 2. Files, lists, season files and ZIPs go up before the index; `sync.py` keeps that order.
 - Season figures, rankings and team pages change too: compare one team that is concerned before and after.
-- Many corrections go in groups of whole events, not match by match, and each group is checked live before the next starts.
+- Many corrections go in groups of whole events, not match by match, and each group is checked live before the next starts. The season store opens only the corrected matches (`publish-site`, "Several events at once, and the season store").
 
 ## Withdrawing a match
 

@@ -51,8 +51,21 @@ python3 hosting/sync.py --verify                  # everything again: after a ch
 - About 130 match files a minute. Interrupted: start the same command again, it skips what is recorded; then compare the earlier batches with the site as well.
 - Purges: read that the publisher's purge succeeded. If not: `hosting/README.md`, "Releasing the corrected matches".
 
-**UPDATE HERE (the one place).** On 1 January 2027 two changes to these steps were being built: several events in one release as a group, and a rebuild that reads only the changed matches. Until they are on `main`, steps 1 and 2 above
-are right. When they land, change the commands of steps 1 and 2 and the last bullet of [corrections.md](corrections.md), "Put it live", and delete this paragraph. The order, the rules and the checks stay.
+### Several events at once, and the season store
+
+- **What a release does now.** The owner's release tools (they lie beside the data, not in this repository; `release_events.py` takes `<event>:<matches> ...`) do steps 1 and 2 for all named events in one private copy of the data folder:
+  each event is brought in and compared, then the index and the season files are made once, all checks run once, and one upload follows. `--prepare` does everything before the upload and changes nothing. Without these tools, steps 1 and 2 above
+  are right, one event at a time.
+- **The season store.** The index, the season files, the robot sizes and the page's check of every match come from `dashboard/season_store.py` (`types`, `index`, `export`). It opens only matches whose files or whose code changed, and keeps what it
+  needs of the others in one file outside the repository. The result is the same, byte for byte but for `generated_at`. After a release of new season code the first run opens every match again (about 10 to 20 minutes); `season_store.py fill` does
+  that beforehand.
+- **Once a day, when no release runs: `season_store.py check`.** It reads every file, rebuilds everything with the plain code and compares. 0: all well. 1: the store is wrong, and every release that uses it stops. 2: a release came in between, run it
+  again. 3: the store is right, but the season files of the data folder are older than its matches; the next release makes them again.
+- **After a 1: `season_store.py rebuild`.** It makes the store and the caches of dead time and defence new from the files alone and checks them; only when that passes do releases go on. Find out what was wrong before you trust the site's numbers:
+  compare the files named in the message with the live ones.
+- **Without the store:** `switch_off.sh` beside the release tools puts the old steps back, and nothing else has to change; `add_event.py` and `write_index()` never used it. Do not edit or copy the store by hand.
+- **Off-season events** (`config.OFFSEASON_EVENTS`) go out in the same way, with `FRC_INCLUDE_OFFSEASON` unset or 0: the names in the list let them in, nothing else. Compare afterwards: season averages, rankings, robot sizes and the homepage's two
+  counts are the same as before; the sitemap has the new pages.
 
 ## 3. Check the live data
 
