@@ -29,8 +29,9 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | Where the models can be downloaded, and their licences | [models.md](models.md) | README; the Hugging Face page |
 | Background queue, new venues | [season-queue.md](season-queue.md) | skills `add-event`, `process-match` |
 | Runs on rented machines, quality check | [vast-rematch.md](vast-rematch.md) | nowhere |
+| How an agent checks, decides and releases, with the limits | the [skills](README.md#skills-for-agents) | the scripts that hold the same limits |
 | The website's pages and data files | [dashboard/README.md](../dashboard/README.md) | skill `dashboard-dev` |
-| Address, deploy, sync, cost | [hosting/README.md](../hosting/README.md) | README; skill `publish-site` |
+| Address, deploy, sync, cost | [hosting/README.md](../hosting/README.md) | README; skills `deploy` (pages), `publish-site` (data) |
 
 ## What to change when
 
@@ -38,10 +39,11 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 |---|---|
 | **A default** | pipeline.md, with the setting that brings the old behaviour back; the switch table in `process-match`; identity.md if it is about names; a `RUNS` entry |
 | **A model** | pipeline.md ("Detector", or identity.md for the reader and matcher); page: `MODELS`, the pipeline diagram ("YOLO pose, v4") and the stage cards; the table in architecture.md; README, "How it works"; [models.md](models.md) and the Hugging Face page. Say what the site's matches were made with: they stay old until they are run again |
-| **A screen layout** | pipeline.md, "The broadcast frame"; the layout table in architecture.md; `add-event`; the page's score-bar card |
+| **A check, a limit or a release step** | the skill of that step (`check-event/limits.md` for the event check), the script with the same number, and the table in [README.md](README.md#skills-for-agents) when a skill is new or renamed |
+| **A screen layout** | pipeline.md, "The broadcast frame"; the layout table in architecture.md; `teach-screen-layout`; the page's score-bar card |
 | **An event published or run again** | the steps below |
 | **The site's look** | the note under the README's pictures (or new pictures); dashboard/README.md |
-| **The site address** | hosting/README.md, README, architecture.md, dashboard/README.md, `publish-site`. Find the rest with `git grep -n frcscout.app`. The public architecture page names no address |
+| **The site address** | hosting/README.md, README, architecture.md, dashboard/README.md, `deploy`, `publish-site`. Find the rest with `git grep -n frcscout.app`. The public architecture page names no address |
 | **Something the owner marked or judged** | "Who checked what" in identity.md, the last paragraph of "Honest limits" in status.md, `report-results` |
 
 ### An event

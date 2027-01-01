@@ -31,7 +31,9 @@ python experiments/vast_rematch/quality_check.py list <m.csv> --limits experimen
 
 Also: `experiments/vast_rematch/not_on_field.py <event folder>` lists robots that perhaps never played. `partner_reads.py` needs the queue's folder; `name_check.py` finds the same and more.
 
-FAULT = that match does not go out. LOOK = step 2. Everything else: one line in the log.
+FAULT = that match does not go out until you can explain it. LOOK = step 2. Everything else: one line in the log.
+`check_event.py` calls it a fault when the live version has a field that the new one lacks; `partial` is such a field and comes only later, from `hosting/partial.py`.
+`box_colours` skips matches whose reader scores (`data/work/<match>/identity/`) are not on this machine: run it where the event was processed.
 
 ## 2. Pictures for the flagged matches
 
