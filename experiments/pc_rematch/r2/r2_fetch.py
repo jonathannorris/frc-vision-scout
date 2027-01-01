@@ -5,7 +5,7 @@ Keeps 30 GB free on the disk of the temporary files, 4 GB on the Mac's own disk 
 import csv, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
-B, TMP, NAS = "frc-match-tracker-data", Path(__file__).resolve().parent.parent / "tmp", Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC Match Tracker Data"
+B, TMP, NAS = "frc-match-videos", Path(__file__).resolve().parent.parent / "tmp", Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / "FRC Match Tracker Data"
 ev, name, L, only = sys.argv[1], sys.argv[2], json.loads(Path(sys.argv[3]).read_text()), set(sys.argv[4:]); assert NAS.is_dir(), "the NAS is not mounted"
 D = NAS / "videos_r2_2026" / (f"{ev} - {name}" if name else ev); D.mkdir(parents=True, exist_ok=True); man = D / "manifest.csv"; F = ["file", "bytes", "seconds", "width", "height", "fps", "codec", "sha256", "r2_modified", "fetched", "note"]
 sha = lambda p: hashlib.file_digest(open(p, "rb"), "sha256").hexdigest(); free = lambda p: shutil.disk_usage(p).free / 1e9; done = bad = 0      # noqa: E731,E702
