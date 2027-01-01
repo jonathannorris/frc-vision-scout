@@ -12,6 +12,12 @@ export const isAppPath = (path) => PAGES.includes(path.split("/")[1]) || EXACT_P
 // "/match/x/play" -> ["match", "x", "play"]; an escape that is not valid stays as it is
 export const partsOf = (path) => path.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
 
+// /events follows the newest year with matches. A link to a specific year stays there.
+export function eventsYear(arg, extra, seasons) {
+  const year = arg ?? seasons.default ?? Object.keys(seasons.years).at(-1);
+  return !extra && /^\d{4}$/.test(year) && Object.hasOwn(seasons.years, year) ? +year : null;
+}
+
 const enc = encodeURIComponent;
 // the address for an old "#/..." route (also the forms from before the page structure of Dec 2026), or null
 export function fromHash(hash) {

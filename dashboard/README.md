@@ -17,10 +17,10 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   each group repeats its rules. To refuse training, set `Disallow: /` in the training group and change to `ai-train=no` in all three
   Content-Signal lines; the signal alone is not enough, because ClaudeBot follows the rule that names it. The test and the
   file's comment change with it.
-- **`sitemap.xml`** (served at `/sitemap.xml`) lists every public page: the homepage, Events, Teams, Compare (without teams), Data, and each event, team and
-  match in `data/index.json`, one address each (no tabs, not `/training`, never `/review/`). `landing_bake.py` writes it on
-  every run, so commit it together with `index.html` and `teams.json`; an event or match that is taken out leaves the list the same
-  way. `python3 dashboard/sitemap.py` writes only this file. A test compares its counts with the ones on the homepage.
+- **`sitemap.xml`** lists the homepage, Events, one list per year, Teams, Compare, Data, the queue, every official event and
+  every event, team and match in the published index. Each address appears once, without tabs. Stage the
+  [calendars](../docs/seasons.md#event-calendars-on-the-website) before running `landing_bake.py` or
+  `python3 dashboard/sitemap.py`. The former refreshes the homepage and team names as well.
 - **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
   broadcast with the tracking drawn on it, two search fields (team, event), the ten latest events as small charts of
   their matches with a link to all of them, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
@@ -56,7 +56,8 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (`seasonPictures` in `js/seasonnumbers.js`). `season.json` is loaded when the reader is about a screen away; the
   pictures move once, the first time they are on screen, and stand still with reduced motion.
 - **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
-  Teams come from `data/index.json` and `img/landing/teams.json`; events, all of them, from `data/index.json`, grouped by district (`js/eventnames.js`).
+  Teams come from `lists/start.json` and `img/landing/teams.json`. The event field opens with the latest tracked
+  season grouped by district. Typing loads `lists/event-search.json` for all four years.
 - **610's match as three small maps**: where it drove (averaged over about a second, thin where it was hidden), its shots
   (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
   rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
@@ -78,24 +79,27 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 
 ### Pages as markdown
 
-On the hosted site a request with `Accept: text/markdown` gets the homepage, `/events`, `/event/<key>`, `/teams`, `/team/<n>`,
+On the hosted site a request with `Accept: text/markdown` gets the homepage, `/events`, `/events/<year>`, `/event/<key>`, `/teams`, `/team/<n>`,
 `/match/<id>` and `/data` as short markdown, made by the Worker (`hosting/src/markdown.js`; `hosting/README.md`, "Markdown
-pages"). `server.py` does not do this. It uses functions of `js/data.js`, `eventnames.js`, `eventcharts.js`, `fuelcount.js`, `home.js`,
+pages"). `server.py` does not do this. It uses functions of `js/data.js`, `seasons.js`, `eventnames.js`, `eventcharts.js`, `fuelcount.js`, `home.js`,
 `tba.js` and `datapage.js`, so these must stay loadable without a browser, and a number or a rule changed on a page may need the same
 change there; `tests/hosting/markdown.test.mjs` compares the two.
 
 ## Site structure
 
-All of this is the app, `app.html`. Top bar on every page: the site title (links to the landing page), **Events**, **Teams**, a search box (team number or nickname,
-event; `js/search.js`; Enter opens the first result, arrow keys move through the list; not on `/teams`, which has its own box). Events are found by the
-short name the site shows, the official name, the district or the key, a typed word being the start of a word (`searchEvent`, `findEvents` in `js/eventnames.js`, also used by the homepage).
-In the results of both searches a championship starts with its region ("ONT Provincials, Science", "MI State, DTE Energy"; the owner's wish, 27 Dec 2026), with the official name and dates below; the other lists keep their names), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
-23 Dec 2026; the keyboard keys still work and are listed below.)
+The top bar in `app.html` links to the homepage, **Events**, **Teams** and **Data**. The search box in `js/search.js`
+finds teams by number or nickname. The Teams page has its own box. Arrow keys move through results and Enter opens
+the selected result.
 
-| Route | Page | Loads (besides `lists/start.json`, `field.json`, the TBA event files and the lists of the events shown) |
+Both the homepage and the top bar find events by short or official name, district, place or key. Type the start of each
+word (`searchEvent` and `findEvents` in `js/eventnames.js`). The newest tracked season comes first. Other results show
+their year. District championships start with the region, as in “ONT Provincials, Science” and “MI State, DTE Energy”.
+The official name and dates appear below.
+
+| Route | Page | Main data |
 | --- | --- | --- |
-| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked. An event that is not processed yet says only "Not processed yet" (a list without them if `queue.json` cannot be read); above 40 events the groups fold on a phone: the first is open, and the ones a visitor opens are remembered in the browser. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json`, `queue.json` |
-| `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
+| `/events`, `/events/<year>` | The newest tracked season or the year chosen beside the title. Group by district or week. Tracked events keep their match charts. An expandable section lists the rest with dates and places. Years with no tracking show the whole schedule, with upcoming weeks first. | `lists/seasons.json`, one calendar, and for a tracked year the start list, TBA results and available season figures |
+| `/event/<event>[/<tab>]` | Tracked events have **Scouting**, **Matches** and **Rankings**. The old `teams` and `numbers` addresses open Rankings and Scouting. Other official events show dates, place, district, week, tracking status and a link to The Blue Alliance. | The tracked event’s lists and season files, or its calendar and any queue entry |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/`; `season_matches.json` once a district is chosen |
 | an event, team or match that is not here, or an unknown address | `js/missing.js`: a small animated picture of the field (the tracking box looks everywhere, the robot is always just behind it; still with reduced motion), a search button and all events. For an address outside the list of pages the host must send `app.html` (with status 404); `server.py` answers those with a plain 404 | nothing more |
@@ -438,7 +442,7 @@ the Data page says how under *Use the data* (`FILES`, `FILES_SAY`, `CACHE_SAY`; 
 instead of saving it, so the page fetches it and saves it itself.
 
 **Small lists and packed copies.** `index.json` and `season_matches.json` hold the whole season and are for other apps; only the
-Data page still loads them. Every other page starts with `lists/start.json` (the events, the versions of the other files, which teams played
+Data page still loads them. Pages with tracking start with `lists/start.json` (the events, the versions of the other files, which teams played
 where) and loads `lists/<event>.json` for the events it shows (its matches and their numbers). `dashboard/site_lists.py` makes both from
 `index.json`: `hosting/sync.py` when it publishes, `server.py` when asked. In the pages, `loadLists(index, events)` (`js/data.js`) adds events to
 `app.index`; until then `index.partial` is true and `index.matches` has only what was loaded, so count with `matchCount` and `teamCount`. If a list is missing or

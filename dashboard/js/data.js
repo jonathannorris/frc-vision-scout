@@ -1,5 +1,6 @@
 // Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
 import { dataUrl, fetchJson } from "./datahome.js";
+import { GAMES } from "./seasons.js";
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 // the six slots in the order the page names their teams above the match (the official one, meta.tba): red three, then blue three.
 // A slot whose team is not in the official list, or a match without one, keeps the places that are left, in slot order
@@ -10,16 +11,18 @@ export function slotOrder(meta) {
     return out.map((s) => s || left.shift());
   });
 }
-export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
+export const PERIODS = GAMES[2026].periods;
 // The periods a match's fuel tables have. Matches limited to the match window (export meta.match_window, records from
 // the start of autonomous to the buzzer) have no "post" rows (balls by launch time after the buzzer), so they get no
 // Post column or bar; older exports keep it, so their totals still add up on the page. Where the shifts could not be read from
 // the video there is one "teleop" row in their place.
 export function periodsOf(meta) {
+  const game = GAMES[(meta?.event_key || meta?.id || "").slice(0, 4)] || GAMES[2026];
+  if (!game.scoring) return game.periods;
   const rf = (meta && meta.tables && meta.tables.robot_fuel) || [];
   const has = (p) => rf.some((r) => r.period === p);
-  if (has("teleop") && !PERIODS.some((p) => p.startsWith("shift") && has(p))) return ["auto", "teleop"];
-  return has("post") ? PERIODS : PERIODS.filter((p) => p !== "post");
+  if (has("teleop") && !game.periods.some((p) => p.startsWith("shift") && has(p))) return ["auto", "teleop"];
+  return has("post") ? game.periods : game.periods.filter((p) => p !== "post");
 }
 
 // `version` (an export time from index.json) names one export of a file: the URL gets ?v=<version>, so the hosted
@@ -30,7 +33,8 @@ export async function loadJSON(url, version) {
   return version ? fetchJson(`${url}?v=${encodeURIComponent(version)}`) : fetchJson(url, { cache: "no-cache" });
 }
 
-let indexCache = null, fieldCache = null;
+let indexCache = null;
+const fieldCache = new Map();
 const metaCache = new Map(), matchCache = new Map();
 // when this match was exported (index.json), or undefined before the index is loaded / for an unknown match
 const matchVersion = (id) => ((indexCache && indexCache.byId.get(id)) || {}).exported_at;
@@ -97,9 +101,11 @@ export async function loadLists(index, eks = null) {
 export const matchCount = (index) => (index.partial ? Object.values(index.events).reduce((a, e) => a + e.n, 0) : index.matches.length);
 export const teamCount = (index, team) => (index.partial ? (index.played[team] || {}).n || 0 : ((index.teams || {})[team] || []).length);
 export const teamEventKeys = (index, team) => (index.partial ? (index.played[team] || {}).events || [] : [...new Set(((index.teams || {})[team] || []).map((e) => e.match.split("_")[0]))]);
-export async function loadField() {
-  if (!fieldCache) fieldCache = await loadJSON(dataUrl("field.json"));
-  return fieldCache;
+export async function loadField(year = 2026) {
+  const file = GAMES[year]?.field;
+  if (!file) return null;
+  if (!fieldCache.has(file)) fieldCache.set(file, await loadJSON(dataUrl(file)));
+  return fieldCache.get(file);
 }
 const KEEP_METAS = 200;                       // a team page reads those of a whole event or season
 export async function loadMeta(id) {

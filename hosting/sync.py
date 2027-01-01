@@ -61,6 +61,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.append(str(ROOT / "dashboard"))
 import pack  # noqa: E402  dashboard/pack.py
+import seasons  # noqa: E402  dashboard/seasons.py
 import site_lists  # noqa: E402  dashboard/site_lists.py
 DATA_DIR = ROOT / "data" / "dashboard"
 KEY_FILE = ROOT / ".tba_key"
@@ -81,13 +82,13 @@ LIBRARY = "library/"                    # the robot photo library (#/training): 
 HISTORY_PREFIX = "_history/"
 KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
                     r"|(?:tba|statbotics|library)/\d{4}[a-z0-9]{2,12}\.json|statbotics/season_\d{4}\.json|library/index\.json"
-                    r"|replay3d/team_types\.json|downloads/index\.json)$")  # the site's own files, as in src/worker.js
+                    r"|replay3d/team_types\.json|downloads/index\.json|lists/(?:seasons|season-202[4-7])\.json)$")  # as in src/worker.js
 QUEUE_KEY = "queue.json"  # the processing queue: hosting/put_queue.py alone uploads it, every hour; nothing here writes, counts or deletes it
 MATCH_FILE_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json$")  # go up in batches, like the photos
 NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted
 BR = "br/"                              # br/<key>: the same JSON, packed with Brotli 11
 START = "lists/start.json"
-HEADS = ("index.json", START)           # what the pages start from: last, each with its packed copy
+HEADS = ("index.json", START, "lists/seasons.json")  # what the pages start from: last, each with its packed copy
 EVENT_FILE_RE = re.compile(r"^(?:tba|lists)/\d{4}[a-z0-9]{2,12}\.json$")  # go up in batches with the match files
 LOCAL_RE = re.compile(r"^epa/(?:\d{4}[a-z0-9]{2,12}|season_\d{4})\.json$")  # our own EPA ratings: read on this Mac when season.json is built, never published
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
@@ -223,7 +224,7 @@ def add_site_files(files: "Files") -> None:
     index = json.loads(files["index.json"])
     entry = index.get("season_matches")
     try:
-        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None, site_lists.load_ratings(DATA_DIR, index))
+        lists = site_lists.build(index, json.loads(files[entry["file"]]) if entry else None, site_lists.load_ratings(DATA_DIR, index), root=DATA_DIR.parent)
     except (ValueError, KeyError) as e:
         sys.exit(f"error: the lists cannot be made from index.json: {e!r}")
     for key, data in lists.items():
@@ -815,6 +816,7 @@ def main(argv=None) -> int:
         ap.error("--prune does not go with --hold-unchecked: what is held back (its matches, every photo, ZIP and season file) would count as gone and be deleted")
 
     files, held = collect(a.hold_unchecked)
+    seasons.needed(DATA_DIR.parent)
     add_site_files(files)
     total = sum(files.size(k) for k in files)
     print(f"{len(files)} files, {total / 1e6:.2f} MB to publish from {DATA_DIR}")

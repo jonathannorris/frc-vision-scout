@@ -203,6 +203,52 @@ test("an event that is still in the queue has a markdown page; one that is on th
   assert.match(await ask("/team/1"), /Not processed yet: \[Bb Regional\]/); const all = await ask("/events"); assert.match(all, /1 more event/); assert.match(all, /\[Bb\]\([^)]*\/event\/2026bb\) \| [^|]+ \| Not processed yet \| – \|/);
 });
 
+const calendars = {
+  ...small,
+  "lists/seasons.json": { default: 2026, years: {
+    2024: { events: 1, tracked: 0, game: "CRESCENDO" }, 2025: { events: 1, tracked: 0, game: "REEFSCAPE" },
+    2026: { events: 2, tracked: 1, game: "REBUILT" }, 2027: { events: 2, tracked: 0, game: null },
+  } },
+  "lists/season-2024.json": { "2024aa": { name: "Aa Regional", start_date: "2024-03-07", event_type: 0 } },
+  "lists/season-2025.json": { "2025aa": { name: "Aa | Event", district: "ont", week: 0, city: "Toronto", country: "Canada", state_prov: "ON", start_date: "2025-03-01", end_date: "2025-03-02" } },
+  "lists/season-2026.json": { "2026aa": { ...small["index.json"].events["2026aa"], tracked: true }, "2026bb": { name: "Bb Regional", start_date: "2026-03-10", event_type: 0, week: 1 } },
+  "lists/season-2027.json": { "2027cc": { name: "Cc Regional", start_date: "2027-03-02", event_type: 0, week: 1 }, "2027aa": { name: "Aa Regional", start_date: "2027-02-28", event_type: 0, week: 0 } },
+  "queue.json": { queue: [{ event: "2026bb", name: "Old name", start: "2026-03-10", stage: "waiting" }] },
+};
+const multiple = () => site((k) => calendars[k] && JSON.stringify(calendars[k]));
+
+test("a season's markdown has links to the other years but reads just its own calendar", async () => {
+  const S = multiple();
+  const r = await S.ask("/events/2025"), page = await r.text();
+  assert.equal(r.status, 200);
+  assert.match(page, /REEFSCAPE/);
+  assert.match(page, /haven’t tracked/);
+  for (const y of [2024, 2025, 2026, 2027]) assert.ok(page.includes(`${SITE}/events/${y}`));
+  assert.ok(page.includes("[Aa \\| Event](" + SITE + "/event/2025aa)"));
+  assert.match(page, /Mar 1–2.*Toronto, ON/);
+  assert.doesNotMatch(page, /fuel|2026aa|undefined/);
+  assert.deepEqual(S.asked, ["lists/seasons.json", "lists/season-2025.json"]);
+  const next = await (await S.ask("/events/2027")).text();
+  assert.ok(next.indexOf("/event/2027aa") < next.indexOf("/event/2027cc"));
+  assert.doesNotMatch(next, /null|starts in|REBUILT/);
+  const current = await (await S.ask("/events")).text();
+  assert.equal(current, await (await S.ask("/events/2026")).text());
+  assert.match(current, /2026aa\) \| Week 1 \| 1 \| 1/);
+  assert.match(current, /without tracking[\s\S]*2026bb/);
+  for (const p of ["/events/2023", "/events/2025/aa", "/events/bad", "/event/2027zz"]) assert.equal((await S.ask(p)).status, 404);
+});
+
+test("official events have an event page with a place, status, date and TBA link", async () => {
+  const S = multiple();
+  const r = await S.ask("/event/2025aa"), page = await r.text();
+  assert.equal(r.status, 200);
+  for (const w of ["Aa \\| Event", "Toronto, ON", "Ontario", "2025", "Week 1", "haven’t tracked", "thebluealliance.com/event/2025aa"]) assert.ok(page.includes(w), w);
+  assert.doesNotMatch(page, /## Teams|## Matches|fuel/);
+  assert.ok(!S.asked.includes("index.json"));
+  assert.match(await (await S.ask("/event/2026bb")).text(), /Bb Regional[\s\S]*processing queue[\s\S]*first in line/);
+  assert.match(await (await S.ask("/event/2026aa/matches")).text(), /Qual 1/);
+});
+
 test("a partial match carries its warning into Markdown", async () => {
   const data = structuredClone(small);
   const note = "Some robot paths have gaps.";

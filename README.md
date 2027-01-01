@@ -101,6 +101,14 @@ air back to the robot that sent it, and the alliance's official count is then sp
 - [How the 3D replay is made](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w) ([its code](https://github.com/jonathannorris/frc-match-3d-replay) has its own repository), [the tracking drawn on real match videos](https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9), and [the simulated matches](https://claude.ai/artifact/74RF6hZog1WG9kdNo87tiM).
 - [Next season](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
+## Events on the website
+
+[Events](https://frcscout.app/events) opens the newest season with tracked matches. Choose
+[2024](https://frcscout.app/events/2024), [2025](https://frcscout.app/events/2025),
+[2026](https://frcscout.app/events/2026) or [2027](https://frcscout.app/events/2027)
+for the full official schedule. The 2027 dates may change. Only 2026 has tracked matches so far.
+Search covers all four seasons. Each event has its own address, even before it is played.
+
 ## Run it yourself
 
 **The website, with real data.** No models, videos or keys needed:
@@ -110,6 +118,9 @@ git submodule update --init         # the 3D replay, from its own repository
 python3 dashboard/get_data.py       # one event, about 40 MB
 python3 dashboard/server.py         # then open http://127.0.0.1:8765/app
 ```
+
+To include the [four event calendars](docs/seasons.md#event-calendars-on-the-website), run
+`python3 dashboard/seasons.py path/to/saved/answers` after downloading the data and before starting the server.
 
 **A match video.** Install the program and the models as [docs/models.md](docs/models.md) says, then:
 

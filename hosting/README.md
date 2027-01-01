@@ -73,6 +73,13 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
 Only in the public bucket, made by `sync.py` at each upload from what it uploads; not in the ZIPs, not on the Data page.
 
 - `lists/start.json` and `lists/<event>.json` (`dashboard/site_lists.py`): the index in small parts, so a page need not load all of it.
+- Stage the [four calendars](../docs/seasons.md#event-calendars-on-the-website) beside the export before publishing.
+  `site_lists.py` refreshes `lists/seasons.json`, `lists/season-2024.json` through `lists/season-2027.json` and
+  `lists/event-search.json` from the published matches. Markdown reads the manifest and individual calendars.
+  Search uses the public bucket directly. The Worker and the publisher allow `lists/seasons.json` and
+  `lists/season-202[4-7].json` for Markdown. The publisher puts the manifest in the last group with `lists/start.json`.
+  To give it the same edge lifetime as the start list, exclude both `/lists/seasons.json` and `/br/lists/seasons.json`
+  from the `data_day` cache rule.
 - `br/<key>`: every JSON file packed with Brotli 11 (`dashboard/pack.py`), about a third smaller than what Cloudflare packs by itself. Cloudflare
   sends those bytes as they are to a browser, and unpacks them for a program that cannot. `queue.json`'s copy comes from `put_queue.py`. The packed files are kept by
   checksum in `packed/` beside the data folder; `sync.py` checks that each one unpacks to its file before it goes up, and records it under the plain file's checksum.
@@ -98,7 +105,7 @@ rules above and serves most browser requests directly.
 
 | Request | Lifetime | Check |
 | --- | --- | --- |
-| `/data/index.json` | 60 s | The list of matches, even with `?v=`. |
+| `/data/index.json`, `/data/lists/seasons.json` | 60 s | The list of matches and the current season, even with `?v=`. |
 | `/data/<match>/meta.json?v=…` | 1 year, immutable | The file's `exported_at` equals `v`. |
 | `season.json`, `season_matches.json`, `library/*.json`, `replay3d/team_types.json` under `/data/` with `?v=…` | 1 year, immutable | The file's own `version` equals `v`. |
 | A different version in the file | 503, no-store | Retry after 2 minutes. |
@@ -175,7 +182,7 @@ Wrangler uses the login from `wrangler login` (a browser sign-in; no token is ke
 ## Markdown pages
 
 Since 27 Dec 2026, a request whose `Accept` names `text/markdown` gets a page as short markdown with full links,
-at the same address; browsers keep getting HTML. Pages: `/`, `/events`, `/event/<key>`, `/teams`, `/team/<n>`, `/match/<id>`
+at the same address; browsers keep getting HTML. Pages include `/`, `/events`, `/events/<year>`, `/event/<key>`, `/teams`, `/team/<n>`, `/match/<id>`
 (with their tabs, which give the same text) and `/data`; also `/event/<key>` of an event still in the queue. `src/markdown.js` makes the text from the published JSON.
 `/compare` and `/queue` are not among them: they answer HTML to everybody, because the rule below does not name them. For `/queue` the text is ready in
 `src/markdown.js`; it is used as soon as the rule names it.

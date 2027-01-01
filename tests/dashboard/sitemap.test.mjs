@@ -21,7 +21,7 @@ test("one address for each page, and the app knows it", () => {
   assert.deepEqual(paths.slice(0, 6), ["/", "/events", "/teams", "/compare", "/data", "/queue"]);
   for (const p of paths.slice(6)) {
     assert.ok(isAppPath(p), p);
-    assert.match(p, /^\/(event\/\d{4}[a-z0-9]+|team\/\d{1,5}[A-Z]?|match\/\d{4}[a-z0-9]+_(qm\d+|(sf|f)\d+m\d+))$/);
+    assert.match(p, /^\/(events\/202[4-7]|event\/\d{4}[a-z0-9]+|team\/\d{1,5}[A-Z]?|match\/\d{4}[a-z0-9]+_(qm\d+|(sf|f)\d+m\d+))$/);
   }
 });
 
@@ -34,7 +34,12 @@ test("made from the same data as the homepage: run landing_bake.py and commit al
   const events = new Set(keys("event")), teams = new Set(keys("team")), matches = keys("match");
   assert.equal(matches.length, count("nMatches"));
   assert.equal(teams.size, count("nTeams"));
-  assert.deepEqual(new Set(matches.map((m) => m.split("_")[0])), events, "every event has its matches, and the other way round");
+  assert.deepEqual(keys("events"), ["2024", "2025", "2026", "2027"]);
+  for (const [year, n] of [["2024", 190], ["2025", 203], ["2026", 215]]) {
+    assert.equal([...events].filter((k) => k.startsWith(year)).length, n);
+  }
+  assert.ok(events.has("2027oncmp1"));
+  for (const m of matches) assert.ok(events.has(m.split("_")[0]), m);
   for (const t of Object.keys(JSON.parse(read("img/landing/teams.json")))) assert.ok(teams.has(t), `team ${t}`);
   for (const [, href] of html.matchAll(/href="(\/event\/[^"\/]+)"/g)) assert.ok(paths.includes(href), href);
 });

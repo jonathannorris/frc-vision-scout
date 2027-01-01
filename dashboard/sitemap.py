@@ -3,8 +3,8 @@
     python3 dashboard/sitemap.py [--data path/or/url/of/the/data/folder]
 
 landing_bake.py writes it too, so it is made anew with the homepage after every event. It lists the homepage, the Events, Teams, Compare
-(without teams), Data and Queue pages, and every event, team and match of the published index.json: one address for each page, not its tabs. An event or match
-taken out of index.json leaves the list on the next run. The addresses are the ones js/route.js uses.
+(without teams), Data and Queue pages, every season and official event, and the events, teams and matches of the published index.json.
+The addresses are the ones js/route.js uses.
 
 Not in it: the robot photos page (a page for checking training data) and pages that are not linked from the site; this file is
 public, so nothing in it may name those. There is no <lastmod>: exported_at in index.json is when a match's files were made, and
@@ -31,14 +31,16 @@ def natural(s: str) -> list:
     return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.findall(r"\d+|\D+", s)]
 
 
-def paths(index: dict) -> list[str]:
+def paths(index: dict, calendars: dict | None = None) -> list[str]:
     """Every public page's address, without the host."""
-    groups = (("event", index["events"]), ("team", index["teams"]), ("match", [m["id"] for m in index["matches"]]))
+    years = calendars or {}
+    events = set(index["events"]).union(*years.values())
+    groups = (("events", map(str, years)), ("event", events), ("team", index["teams"]), ("match", [m["id"] for m in index["matches"]]))
     return FIXED + [f"/{page}/{quote(key, safe='')}" for page, keys in groups for key in sorted(set(keys), key=natural)]
 
 
-def sitemap(index: dict) -> str:
-    urls = paths(index)
+def sitemap(index: dict, calendars: dict | None = None) -> str:
+    urls = paths(index, calendars)
     text = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             + "".join(f"<url><loc>{escape(SITE + p)}</loc></url>\n" for p in urls) + "</urlset>\n")
     if len(urls) > MAX_URLS or len(text.encode()) > MAX_BYTES:
@@ -46,14 +48,16 @@ def sitemap(index: dict) -> str:
     return text
 
 
-def write(index: dict) -> int:
+def write(index: dict, calendars: dict | None = None) -> int:
     """Write the file; how many pages it lists."""
-    text = sitemap(index)
+    text = sitemap(index, calendars)
     OUT.write_text(text, encoding="utf-8")
     return text.count("<loc>")
 
 
 def main() -> None:
+    import seasons
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default=str(OUT.parent.parent / "data/dashboard"))
     src = f"{ap.parse_args().data}/index.json"
@@ -62,7 +66,8 @@ def main() -> None:
             index = json.load(r)
     else:
         index = json.loads(Path(src).read_text(encoding="utf-8"))
-    print("wrote", write(index), "pages into", OUT.name)
+    root = seasons.DATA if src.startswith("http") else Path(src).parent.parent
+    print("wrote", write(index, seasons.needed(root)), "pages into", OUT.name)
 
 
 if __name__ == "__main__":

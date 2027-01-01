@@ -2,9 +2,10 @@
 
 lists/start.json     what every page needs first: the events, the versions of the season files, which teams played where
 lists/<event>.json   one event's matches, their numbers and, when available, fuel EPA after each official match
+lists/season-<year>.json, seasons.json and event-search.json   official calendars staged by seasons.py
 
 The pages load the start file and the lists of the events they show (js/data.js loadIndex, loadLists). index.json stays the file for
-other apps, and what a page falls back to. Nothing here is written by hand or kept on disk: hosting/sync.py makes the lists from the very
+other apps, and what a page falls back to. hosting/sync.py makes the lists from the very
 index.json it uploads, dashboard/server.py makes them when they are asked for. The same input always gives the same bytes. Standard library only.
 """
 
@@ -13,6 +14,8 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+
+import seasons
 
 START = "lists/start.json"
 
@@ -36,7 +39,7 @@ def load_ratings(dash: Path, index: dict) -> dict:
     return ratings
 
 
-def build(index: dict, figures: dict | None = None, ratings: dict | None = None) -> dict[str, bytes]:
+def build(index: dict, figures: dict | None = None, ratings: dict | None = None, *, root: Path | None = None) -> dict[str, bytes]:
     """{file name: content}. figures is season_matches.json. ratings maps event keys to epa.py event views."""
     entry, events = index.get("season_matches"), index.get("events") or {}
     if entry and (figures or {}).get("version") != entry["version"]:
@@ -72,4 +75,6 @@ def build(index: dict, figures: dict | None = None, ratings: dict | None = None)
         start_events[ek] = {**e, "n": len(matches), "list": {"file": f"lists/{ek}.json", "version": version}}
     rest = {k: v for k, v in index.items() if k not in ("matches", "teams", "events")}
     out[START] = packed({**rest, "events": start_events, "teams": teams})
+    if root and (calendars := seasons.saved(root)):
+        out.update(seasons.files(calendars, index))
     return out

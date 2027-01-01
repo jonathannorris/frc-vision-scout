@@ -1,10 +1,12 @@
 // The search box in the top bar, on every page of the app but /teams (which has its own): teams by number or name, events by the short name the
 // site shows, the official name or the key (eventnames.js searchEvent, findEvents). Enter opens the first result, arrow keys move through the list.
 import { esc } from "./data.js";
-import { TBA, loadTba, nickname } from "./tba.js";
+import { nickname } from "./tba.js";
+import { fetchJson } from "./datahome.js";
+import { loadEventSearch } from "./seasons.js";
 import { go } from "./route.js";
 import { eventInfo } from "./pages.js";
-import { searchEvent, findEvents, eventFit } from "./eventnames.js";
+import { searchCatalog, searchEvent, findEvents, eventFit } from "./eventnames.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { infoOf, lineOf, stageWords } from "./queue.js";
 
@@ -26,7 +28,8 @@ export function searchResults(text, teams, events) {
     const name = t.name.toLowerCase(), parts = name.split(/[^\p{L}\p{N}]+/u);
     if (words.every((w) => name.includes(w))) ranks[name === q ? 0 : words.every((w) => parts.some((p) => p.startsWith(w))) ? 1 : 2].push(team(t));
   }
-  const fit = findEvents(events, q), found = [...fit.filter((e) => !e.soon), ...fit.filter((e) => e.soon)], sure = found.filter((e) => eventFit(e, q) === 2), first = [...ranks[0], ...sure.map(event)];
+  const found = findEvents(events, q).sort((a, b) => !!a.other - !!b.other || !!a.soon - !!b.soon);
+  const sure = found.filter((e) => eventFit(e, q) === 2), first = [...ranks[0], ...sure.map(event)];
   return [...first, ...ranks[1], ...found.filter((e) => !sure.includes(e)).map(event), ...ranks[2]].slice(0, Math.max(MOST, first.length));
 }
 
@@ -43,10 +46,11 @@ export class Search {
 
   results(text) {
     if (!this.all) {
-      const idx = this.app.index, soon = this.soon || [], here = [...new Set([...Object.keys(idx.events || {}), ...Object.keys(TBA.events)])], eks = [...here, ...soon.map((e) => e.key)], later = new Map();
+      const idx = this.app.index || { teams: {} }, soon = this.soon || [], here = Object.keys(idx.events || {}), eks = [...here, ...soon.map((e) => e.key)], later = new Map();
       for (const e of soon) for (const t of e.teams) if (!idx.teams[t]) later.set(t, [...(later.get(t) || []), e]);
-      this.all = [Object.keys(idx.teams).map((num) => ({ num, name: nickname(num) })).concat([...later].map(([num, soon]) => ({ num, name: "", soon }))),
-        here.map((ek) => searchEvent(ek, eventInfo(ek), eks)).concat(soon.map((e) => ({ ...searchEvent(e.key, infoOf(e), eks), soon: stageWords(e) })))];
+      const local = Object.fromEntries(here.map((k) => [k, { ...idx.events[k], ...eventInfo(k) }]));
+      this.all = [Object.keys(idx.teams).map((num) => ({ num, name: this.names?.[num] || nickname(num) })).concat([...later].map(([num, soon]) => ({ num, name: "", soon }))),
+        searchCatalog(this.catalog, local, soon.map((e) => ({ ...searchEvent(e.key, infoOf(e), eks), soon: stageWords(e) })))];
     }
     return searchResults(text, ...this.all);
   }
@@ -54,9 +58,12 @@ export class Search {
   update() {
     const again = () => { if (document.activeElement === this.input) this.update(); };
     if (!this.asked) { this.asked = true; loadIcons().then((I) => { this.icons = I; again(); }); }
-    if (!this.full) this.full = loadTba(this.app.index).then(() => { this.all = null; again(); });
-    if (!this.queued) this.queued = this.app.waiting().then((soon) => { this.soon = soon; this.all = null; again(); if (!soon.length) this.queued = null; });
-    const text = this.input.value.trim(), r = this.items = this.results(text);
+    const text = this.input.value.trim();
+    if (!this.full) this.full = Promise.all([this.app.ensureIndex(), fetchJson("/img/landing/teams.json").catch(() => ({}))])
+      .then(([, names]) => { this.names = names; this.all = null; again(); return this.app.waiting(); })
+      .then((soon) => { this.soon = soon; this.all = null; again(); }).catch(() => {});
+    if (text && !/^\d+$/.test(text) && !this.events) this.events = loadEventSearch().then((d) => { this.catalog = d; this.all = null; again(); }).catch(() => {});
+    const r = this.items = text ? this.results(text) : [];
     this.list.innerHTML = r.map((x) => `<li><a class="${x.kind}" href="${x.href}" aria-label="${esc([`${x.kind} ${x.name}`, x.sub, x.dates].filter(Boolean).join(", "))}">${x.kind === "team"
       ? `${iconHtml(this.icons, x.num)} <b>${esc(x.name)}</b> <span class="dim">${esc(x.sub)}</span>`
       : `<b>${esc(x.name)}</b><span class="q-sub"><span>${esc(x.sub)}</span><span>${esc(x.dates)}</span></span>`}</a></li>`).join("")

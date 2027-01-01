@@ -3,7 +3,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fromHash, isAppPath, partsOf, PAGES } from "../../dashboard/js/route.js";
+import { fromHash, isAppPath, partsOf, eventsYear, PAGES } from "../../dashboard/js/route.js";
+
+test("events follows the published default, explicit years and old links stay put", () => {
+  const seasons = { default: 2026, years: { 2024: {}, 2025: {}, 2026: {}, 2027: {} } };
+  const year = (path) => { const [, arg, extra] = partsOf(path); return eventsYear(arg, extra, seasons); };
+  assert.equal(year("/events"), 2026);
+  seasons.default = 2027;
+  assert.equal(year("/events/"), 2027);
+  for (const y of Object.keys(seasons.years)) {
+    assert.ok(isAppPath(`/events/${y}`));
+    assert.equal(year(fromHash(`#/events/${y}`)), +y);
+    assert.equal(fromHash(`#/home/${y}oncmp`), `/event/${y}oncmp`);
+    assert.equal(fromHash(`#/play/${y}oncmp_qm1/99`), `/match/${y}oncmp_qm1/play/99`);
+  }
+  for (const bad of ["2023", "2025/matches", "2025.0", "constructor", "2026%2f"]) assert.equal(year("/events/" + bad), null);
+});
 
 test("old links become the new addresses", () => {
   const cases = {

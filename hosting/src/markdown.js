@@ -7,7 +7,9 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { eventLine, groupLines, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { eventLine, groupLines, officialName, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { GAMES, calendarGroups, calendarLines, daysUntil, eventDetails } from "../../dashboard/js/seasons.js";
+import { eventsYear } from "../../dashboard/js/route.js";
 import { teamGames, nth } from "../../dashboard/js/eventcharts.js";
 import { diffWords, isReplayed, matchCounts, REPLAYED, skippedNote } from "../../dashboard/js/fuelcount.js";
 import { behind, fin, fx, int, pct, plural } from "../../dashboard/js/home.js";
@@ -114,7 +116,9 @@ const generated = (x) => (/^\{"generated_at":"([^"]+)"/.exec(x.index) || [])[1];
 const eventFile = async (x, ek, e) => { const s = e && e.file && await x.read(e.file, generated(x)); return s ? JSON.parse(s) : null; };
 
 async function home(x) {
-  const s = await seasonFile(x, "season"), all = s && seasonAll(s), sum = (all && all.totals) || {};
+  const years = [...new Set(Object.keys(indexEvents(x.index)).map((key) => key.slice(0, 4)))];
+  const s = years.length === 1 && GAMES[years[0]]?.scoring && await seasonFile(x, "season");
+  const all = s && seasonAll(s), sum = (all && all.totals) || {};
   const fuel = all && sum.official_fuel_matches === all.matches ? sum.official_fuel : sum.score_bar_fuel;
   return page("# FRC Vision Scout: open scouting data from FRC match videos",
     `Vision models and code find each robot in the broadcast of FIRST Robotics Competition matches, then trace where it drives and what it scores. The result is an open scouting dataset that anyone can use${all ? `: ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far` : ""}.`,
@@ -144,6 +148,32 @@ async function home(x) {
 }
 
 const linesOf = (events, info) => Object.keys(events).filter(Boolean).map((k) => ({ ...eventLine(k, { ...events[k], ...(info[k] || {}) }), n: events[k].matches, teams: events[k].teams }));
+async function calendarPage(x, requested) {
+  const seasons = x.seasons === undefined ? JSON.parse(await x.read("lists/seasons.json") || "null") : x.seasons;
+  if (!seasons) return requested && requested !== "2026" ? null : events(x);
+  const year = eventsYear(requested, null, seasons);
+  if (!year) return null;
+  const meta = seasons.years[year], raw = await x.read(`lists/season-${year}.json`);
+  if (!raw) return page(`# ${year} events`, "The calendar is not available at the moment.");
+  const calendar = JSON.parse(raw), links = Object.keys(seasons.years).map((y) => `[${y}](${x.site}/events/${y})`);
+  const s = meta.tracked && GAMES[year].scoring && await seasonFile(x, "season");
+  const totals = s ? seasonEvents(s) : {};
+  const lines = calendarLines(calendar), tracked = lines.filter((l) => calendar[l.key].tracked).map(({ key }) => ({
+    ...eventLine(key, calendar[key]), n: totals[key]?.matches, teams: totals[key]?.teams,
+  }));
+  const other = lines.filter((l) => !calendar[l.key].tracked);
+  const upcoming = other.some((l) => !l.past);
+  const link = (e) => `[${t(e.name)}](${x.site}/event/${e.key})`;
+  return page(`# ${year} events${meta.game ? ` · ${t(meta.game)}` : ""}`, links.join(" · "),
+    `${plural(meta.events, "event")}. ${meta.tracked ? `Matches tracked at ${plural(meta.tracked, "event")}.` : upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`,
+    groupLines(tracked, "district").flatMap(([h, rows]) => [`## ${t(h)}`, table(["Event", "When", "Matches tracked", "Teams"],
+      rows.map((e) => [link(e), whenOf(e) || fmtDates(calendar[e.key]), int(e.n), int(e.teams)]))]),
+    tracked.length && other.length && "## Events without tracking",
+    calendarGroups(other, upcoming ? "week" : "district").flatMap(([h, rows]) => [`${tracked.length ? "###" : "##"} ${t(h)}`,
+      table(["Event", "Dates", "Place"], rows.map((e) => [link(e), t(e.dates), t(e.place)]))]));
+}
+
+// Older exports with no calendar.
 async function events(x) {
   const s = await seasonFile(x, "season"), info = indexEvents(x.index);
   if (!s) return page("# Events", "Season numbers are not available at the moment.", list(Object.keys(info).map((k) => `[${t(eventLine(k, info[k]).name)}](${x.site}/event/${k})`)));
@@ -153,9 +183,11 @@ async function events(x) {
 }
 
 async function event(x, ek) {
-  const info = EVENT.test(ek) ? indexEvents(x.index)[ek] : null;
-  if (!info) return EVENT.test(ek) ? soonEvent(x, ek) : null;
-  const [ev, s] = await Promise.all([eventFile(x, ek, info), seasonFile(x, "season")]), e = { ...info, ...((ev && ev.event) || {}) }, tracked = indexMatches(x.index, ek), min = s ? minMatches(s) : 3;
+  if (!EVENT.test(ek)) return null;
+  const info = indexEvents(x.index)[ek], tracked = info && indexMatches(x.index, ek);
+  if (!tracked?.length) return soonEvent(x, ek);
+  const [ev, s] = await Promise.all([eventFile(x, ek, info), GAMES[ek.slice(0, 4)]?.scoring && seasonFile(x, "season")]);
+  const e = { ...info, ...((ev && ev.event) || {}) }, min = s ? minMatches(s) : 3;
   const names = (ev && ev.teams) || {}, teams = new Set([...Object.keys(names), ...tracked.flatMap((m) => Object.values(m.teams)).filter(Boolean)]), rows = [];
   let at = 0;
   if (s) for (const team of [...teams].sort((a, b) => a - b)) { const p = seasonTeam(s, team, at); if (p) { at = p.at; if (p.v.events[ek]) rows.push({ team, s: p.v.events[ek] }); } }
@@ -165,10 +197,10 @@ async function event(x, ek) {
   const byKey = new Map(tracked.map((m) => [m.tba_match_key || m.id, m])), official = [...((ev && ev.matches) || [])].sort(order);
   const nameOf = (label, m) => (m ? `[${t(label)}](${x.site}/match/${m.id})` : `${t(label)} (no replay)`), side = (a) => (a.teams || []).join(", ");
   const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
-  return page(`# ${t(e.name || ek)}`,
+  return page(`# ${t(officialName(ek, e))}`,
     `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.`,
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${PUBLIC_DATA}downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
-    "## Teams", rows.length ? `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}` : "No tracked matches at this event.",
+    rows.length && "## Teams", rows.length && `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}`,
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
       rows.map(({ team, s: v }) => [`[${team}](${x.site}/team/${team})`, t((names[team] || {}).nickname), `${v.n}${v.n < min ? " (few)" : ""}`, range(v.fuel, v.fuel_lo, v.fuel_hi), dash(v.auto, 1), some(v, "att"), dash(toFt(v.dist_m)), dash(toFt(v.spd_p95), 1),
         ...(ranked ? (rank[team] ? [rank[team].rank, `${rank[team].wins}–${rank[team].losses}–${rank[team].ties}`] : ["–", "–"]) : []), ...(epa ? [dash((v.sb || {}).epa, 1)] : [])])),
@@ -182,14 +214,19 @@ async function event(x, ek) {
 
 // an event that is still in the queue: its place there and its official results, none of our own numbers
 async function soonEvent(x, ek) {
-  const e = (await soonOf(x)).find((q) => q.key === ek);
-  if (!e) return null;
+  const year = ek.slice(0, 4);
+  const entry = GAMES[year] && JSON.parse(await x.read(`lists/season-${year}.json`) || "{}")[ek];
+  const future = entry && daysUntil(entry.start_date) > 0;
+  const e = !future && (await soonOf(x)).find((q) => q.key === ek);
+  if (!e) return entry ? page(`# ${t(officialName(ek, entry))}`, t(eventDetails(ek, entry)),
+    future ? "Not played yet." : "We haven’t tracked these matches yet.",
+    list([`[${year} events](${x.site}/events/${year})`, `[The Blue Alliance](${eventUrl(ek)})`])) : null;
   let ev = null;
   try { ev = JSON.parse(await x.read(`tba/${ek}.json`) || "null"); } catch { /* as if there were none */ }
   const info = { ...infoOf(e), ...((ev && ev.event) || {}) }, names = (ev && ev.teams) || {}, rank = (ev && ev.rankings && ev.rankings.teams) || {}, week = seasonWeek(ek, e.start), official = [...((ev && ev.matches) || [])].sort(order), side = (a) => (a.teams || []).join(", ");
   const list_ = (Object.keys(names).length ? Object.keys(names) : e.teams).sort((a, b) => (rank[a] || { rank: 999 }).rank - (rank[b] || { rank: 999 }).rank || a - b);
-  return page(`# ${t(info.name || e.name)}`, `${[week ? `Week ${week}` : "", fmtDates(info), t(placeOf(info))].filter(Boolean).join(", ")}.`,
-    `${isAside(e) ? STAGE[e.stage].word : "Not processed yet"}. ${stageSay(e)}${e.weak ? ` ${WEAK}` : ""} So there are no numbers from video here.`,
+  return page(`# ${t(officialName(ek, entry || info))}`, entry ? t(eventDetails(ek, entry)) : `${[week ? `Week ${week}` : "", fmtDates(info), t(placeOf(info))].filter(Boolean).join(", ")}.`,
+    `${isAside(e) ? STAGE[e.stage].word : "In the processing queue"}. ${t(stageSay(e))}${e.weak ? ` ${WEAK}` : ""} So there are no numbers from video here.`,
     list([`Page: ${x.site}/event/${ek}`, `The whole queue: ${x.site}/queue`, ev && `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     list_.length > 0 && "## Teams", list_.length > 0 && (Object.keys(names).length ? table(["Team", "Name", "Rank", "Record"], list_.map((n) => [n, t((names[n] || {}).nickname), rank[n] ? rank[n].rank : "–", rank[n] ? `${rank[n].wins}–${rank[n].losses}–${rank[n].ties}` : "–"])) : list_.join(", ")),
     official.length > 0 && "## Matches", official.length > 0 && table(["Match", "Red", "Blue", "Score, red–blue", "Winner"], official.map((o) => [t(o.label), side(o.red), side(o.blue), score(o), played(o) ? WINNER[o.winner] || "Tie" : "–"])),
@@ -304,7 +341,7 @@ async function data(x) {
     "## Season files", list([`Averages of every team, by event and over the season: ${PUBLIC_DATA}season.json`, `Every robot in every match: ${PUBLIC_DATA}season_matches.json`, `The list of matches: ${PUBLIC_DATA}index.json`]),
     "## Use the data", `You are welcome to use the data directly in your own app, API or anything else. These are the files behind this site, as JSON and ZIP, hosted by Cloudflare's CDN at ${PUBLIC_DATA}`,
     table(["File", "What it is", "Kept in the browser", "Kept at Cloudflare"], FILES.map(([path, what, open, ...kept]) => [`[${path}](${PUBLIC_DATA}${open})`, plain(what), ...kept])),
-    list(FILES_SAY.map(plain)), "Event and match names are The Blue Alliance's keys. `index.json` lists all the ones we have.", table(["Name", "What it is"], KEYS.map(([k, what]) => [k, plain(what)])), "Caching:", list(CACHE_SAY.map(plain)), "```js\n" + example + "\n```",
+    list(FILES_SAY.map(plain)), "Event and match names are The Blue Alliance's keys. `index.json` lists the ones we have tracked.", table(["Name", "What it is"], KEYS.map(([k, what]) => [k, plain(what)])), "Caching:", list(CACHE_SAY.map(plain)), "```js\n" + example + "\n```",
     "## Spreadsheets", `The page ${x.site}/data makes two CSV files in the browser, for the season or one event. Distances are in feet.`,
     "Every robot in every match:", columns(ROBOT_COLUMNS), "Team averages:", columns(TEAM_COLUMNS),
     "## Before you use it", list(["Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.", "In real matches some team numbers are wrong. Most were read by software, not by a person.", "The numbers change: matches are being processed again with better software, event by event.", "Passes are not counted for each robot at present, so the spreadsheets have none.", "Official scores and team names come from [The Blue Alliance](https://www.thebluealliance.com/)."]));
@@ -331,7 +368,8 @@ export function pageOf(path) {
   try { p = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { return null; }
   const [name, arg, ...tab] = p;
   if (!name) return (x) => home(x);
-  if (p.length === 1 && path !== "/data/") return { __proto__: null, events, teams, data, queue }[name] || null;
+  if (name === "events" && !tab.length && (!arg || Object.hasOwn(GAMES, arg))) return (x) => calendarPage(x, arg);
+  if (p.length === 1 && path !== "/data/") return { __proto__: null, teams, data, queue }[name] || null;
   const one = { __proto__: null, event, team, match }[name];
   return one && arg && (!tab.length || TABS[name].test(tab.join("/"))) ? (x) => one(x, arg) : null;
 }
@@ -353,9 +391,14 @@ export async function markdownPage(request, env, data) {
     if (r.status !== 200 && r.status !== 404 && r.status !== 503) throw new Error(`${name}: ${r.status}`);
     return r.status === 200 ? r.text() : null;
   };
-  const index = await read("index.json");
+  // A calendar-only visit has no need for the large match index.
+  const [name, arg] = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const seasons = name === "events" || name === "event" ? JSON.parse(await read("lists/seasons.json") || "null") : null;
+  const year = arg?.slice(0, 4) || seasons?.default;
+  const calendarOnly = seasons && !seasons.years[year]?.tracked;
+  const index = calendarOnly ? "{}" : await read("index.json");
   if (!index) return say(503, "The data is not available at the moment.\n", { "Retry-After": "60" });
-  const text = await make({ site: url.origin, index: compact(index), read, asset: async (p) => { const r = await asset(p); return r.ok ? r.text() : null; } });
+  const text = await make({ site: url.origin, index: compact(index), read, seasons, asset: async (p) => { const r = await asset(p); return r.ok ? r.text() : null; } });
   if (text === null) return missing();
   // the headers of the HTML page at the same address (build.py, _headers): policy, referrer, indexing
   const html = await asset(path, { method: "HEAD" }), same = {};

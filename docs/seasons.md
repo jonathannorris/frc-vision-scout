@@ -3,6 +3,42 @@
 The pipeline was built for the 2026 game (REBUILT). Every January there is a new one. This page says which parts of the code are the
 same for any game, which are tied to 2026, how the two are kept apart, and what a person has to do for a new season.
 
+## Event calendars on the website
+
+`/events` and the homepage follow the newest year with a published match. A date on the calendar or an event in the queue
+doesn't change the year. Each season also has a permanent list at `/events/<year>`. Event and match keys already include
+the year, so `/event/<key>` and `/match/<id>` stay the same. Teams and team statistics are still for 2026.
+
+| Season | Game | Official events in the saved list | Events with tracking |
+| --- | --- | ---: | ---: |
+| 2024 | CRESCENDO | 190 | 0 |
+| 2025 | REEFSCAPE | 203 | 0 |
+| 2026 | REBUILT | 215 | 192 |
+| 2027 | | 224 | 0 |
+
+The 2027 list is provisional. Save The Blue Alliance responses for `/events/<year>` and `/districts/<year>` as
+`events_<year>.json` and `districts_<year>.json` in one folder for all four years. With the match export in
+`data/dashboard`, run these from the repository root when the schedule changes.
+
+```sh
+python3 dashboard/seasons.py path/to/saved/answers
+python3 dashboard/landing_bake.py
+```
+
+The first command works offline. It keeps event types 0 through 6, preserves TBA's zero-based week and writes
+`data/lists/season-<year>.json` keyed by event. `lists/seasons.json` gives the default year and each year's game,
+event count and tracked event count. Typing in either event search loads `lists/event-search.json` with names, places
+and dates across seasons. Browsing a year only needs that year's calendar. The second command refreshes the homepage
+and the sitemap. Use `python3 dashboard/sitemap.py` to refresh just the sitemap.
+
+Keep those calendars beside the export on the publishing machine. They are ignored by Git. The local server, packer
+and publisher use `dashboard/site_lists.py` to update the counts, tracking flags and default from the matches they
+actually include. A local download without calendars still lists its tracked events.
+
+`dashboard/js/seasons.js` records which scoring tables, field file and periods the site can use for each game.
+For 2024 and 2025 the calendar works without a field or scores. Before adding tracked matches from another season,
+split team statistics and downloads by year, supply the right field, and check the match views and their Markdown pages.
+
 ## The shape
 
 One folder per season, and one line that picks it:
@@ -88,9 +124,10 @@ Each step is one commit, tested on finished 2026 matches with byte-for-byte equa
 4. **The export in two halves:** tracks, names, distances, headings (shared) and the game's tables (season). The biggest step, since `dashboard_export` and
    `match_window` mix both in one file.
 5. **The score bar:** `overlay` keeps clock and team numbers; the counters, shift and arrows become fields of the season's bar.
-6. **The site:** `field.json` comes from the season already; the pages get the season from the index and show only the tables a season has.
+6. **The site** now lists four seasons. The next step is to use each game's field and periods throughout the match views
+   and keep every team's figures within one season.
 
-Steps 4 to 6 are better done with the 2027 game known, because only then is it clear what the second game needs.
+The remaining work in steps 4 to 6 depends on what the 2027 game needs.
 
 ### What stays where it is
 

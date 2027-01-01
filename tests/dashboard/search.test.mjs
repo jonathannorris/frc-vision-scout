@@ -1,7 +1,7 @@
 // The two search fields: event names with the region first (js/eventnames.js searchEvent, findEvents) and the top bar's results (js/search.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventDates, eventLine, findEvents, placeOf, searchEvent } from "../../dashboard/js/eventnames.js";
+import { eventDates, eventLine, findEvents, placeOf, searchCatalog, searchEvent } from "../../dashboard/js/eventnames.js";
 import { searchResults } from "../../dashboard/js/search.js";
 import { meant } from "../../dashboard/js/teamlist.js";
 
@@ -20,6 +20,7 @@ const name = (k) => events.find((e) => e.key === k).name, find = (q) => findEven
 test("a championship starts with its region", () => {
   assert.deepEqual(["2026oncmp1", "2026oncmp2", "2026oncmp", "2026micmp1", "2026incmp", "2026cancmp", "2026txcmp2", "2026chcmp", "2026mrcmp", "2026iscmp"].map(name),
     ["ONT Provincials, Science", "ONT Provincials, Technology", "ONT Provincials, Finals", "MI State, DTE Energy", "IN State", "CA Northern State", "TX District Champs, Apollo", "FCH District Champs", "FMA District Champs", "ISR District Champs"]);
+  assert.equal(searchEvent("2026oncmp", info("2026oncmp")).full, "Ontario Provincial Championship");
   assert.equal(name("2026onnob"), "North Bay"); assert.equal(name("2026mil"), "Milstein");
   assert.equal(searchEvent("2026oncmp", info("2026oncmp"), ["2026oncmp"]).name, "ONT Provincials"); // no divisions here: not only the finals
 });
@@ -48,6 +49,20 @@ test("dates", () => {
 });
 const teams = [["610", "Crescent Robotics"], ["6100", "Front Line"], ["1114", "Simbotics"], ["9", "Apollo"], ["88", "Apollo Crew"]].map(([num, n]) => ({ num, name: n }));
 const names = (q) => searchResults(q, teams, events).map((r) => r.name);
+test("both searches find all years once, including an event also in the queue", () => {
+  const data = { default: 2026, events: {} };
+  for (const y of [2024, 2025, 2026, 2027]) data.events[y + "onnob"] = { ...info("2026onnob"), start_date: y + "-03-05", end_date: y + "-03-07" };
+  const local = { "2026onnob": data.events["2026onnob"] };
+  const all = searchCatalog(data, local, [{ ...searchEvent("2026onnob", local["2026onnob"]), soon: "In line" }]);
+  assert.equal(all.length, 4);
+  const hits = searchResults("north bay", [], all);
+  assert.deepEqual(hits.map((r) => r.name), ["North Bay", "North Bay · 2024", "North Bay · 2025", "North Bay · 2027"]);
+  assert.equal(hits[0].dates, "In line");
+  assert.deepEqual(findEvents(all, "onnob").map((r) => r.name), hits.map((r) => r.name));
+  for (const q of ["2025onnob", "North Bay 2025"]) assert.deepEqual(searchResults(q, [], all).map((r) => r.href), ["/event/2025onnob"]);
+  assert.deepEqual(find("championship"), ["cmptx", "mil"]);
+  assert.equal(findEvents(searchCatalog({ ...data, default: 2027 }), "north bay")[0].key, "2027onnob");
+});
 test("the top bar: numbers find teams, words find events and teams, each in a sensible order", () => {
   assert.deepEqual(names("61"), ["610", "6100"]); assert.deepEqual(names("simb"), ["1114"]);
   assert.deepEqual(names("ont"), ["North Bay", "ONT Provincials, Science", "ONT Provincials, Technology", "ONT Provincials, Finals", "6100"]); // "Front" last
