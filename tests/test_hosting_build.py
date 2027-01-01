@@ -68,6 +68,16 @@ def test_only_the_review_page_is_kept_out_of_search():
     assert f"  Content-Security-Policy: {server.CSP}\n" in blocks["/*"] + "\n"  # the site's policy, unchanged
 
 
+def test_pictures_may_come_from_the_data_address_and_nothing_else_is_wider():
+    policy = {name: rest for name, *rest in (part.split() for part in server.CSP.split(";"))}
+    icons = (ROOT / "dashboard" / "js" / "teamicons.js").read_text(encoding="utf-8")
+    assert 'ICON_BASE = dataUrl("icons/")' in icons
+    assert policy["img-src"] == ["'self'", "data:", "blob:", "https://data.frcscout.app"]
+    assert policy["connect-src"] == ["'self'", "https://data.frcscout.app"]
+    assert policy["default-src"] == policy["font-src"] == ["'self'"] and policy["media-src"] == ["'self'", "blob:"]
+    assert policy["object-src"] == policy["base-uri"] == policy["form-action"] == ["'none'"]
+
+
 def test_robots_and_sitemap_are_published():
     assert {"robots.txt", "sitemap.xml"} <= set(build.TOP_FILES)
     # the file is public: it must not give the unlisted page's address away
