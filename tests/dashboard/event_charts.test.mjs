@@ -39,8 +39,8 @@ test("playoffs: finals only have no bracket, and a final that is not over has no
   assert.match(C.championHtml(two), /101<\/a>, .*102<\/a> and .*103<\/a><\/b> won the event, beating .* by 2 matches to 0/);
 });
 
-test("team links on an event's page name the event; other links stay", () => {
-  assert.equal(inEvent('<a class="t" href="/team/610">610</a><a href="/match/x">m</a><a href="https://x.org/team/610">s</a>', "2026onnob"), '<a class="t" href="/team/610?event=2026onnob">610</a><a href="/match/x">m</a><a href="https://x.org/team/610">s</a>');
+test("team links on an event's page go to its matches there; other links stay", () => {
+  assert.equal(inEvent('<a class="t" href="/team/610">610</a><a href="/match/x">m</a><a href="https://x.org/team/610">s</a>', "2026onnob"), '<a class="t" href="/team/610/matches?event=2026onnob">610</a><a href="/match/x">m</a><a href="https://x.org/team/610">s</a>');
 });
 test("each robot's chart says the unit of its average, for every choice", () => {
   for (const [id, unit] of [["fuel", "fuel"], ["auto", "fuel"], ["att", "attempts"], ["pass_own", "passes"], ["def_s", "seconds"], ["dist_m", "ft"]])

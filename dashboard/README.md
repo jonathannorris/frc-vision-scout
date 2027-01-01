@@ -136,7 +136,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **Rows that scroll sideways** (`js/scrollcue.js`, 27 Dec 2026): a row of choices (`.ec-seg`) or another scroller fades at the edge that has more.
   Call `cueRows(root)` after drawing rows of choices, and again after a redraw; `cueEdges(el)` for one other scroller. Rows of four choices
   or fewer wrap onto a second line instead (style.css alone).
-- **The event a visitor came from** (27 Dec 2026): team links on an event's page carry `?event=<key>` (`inEvent` in `js/pages.js`). The team page opens
+- **The event a visitor came from** (27 Dec 2026): team links on an event's page go to `/team/<number>/matches?event=<key>` (`inEvent`
+  in `js/pages.js`; to the matches since 1 Jan 2027, the owner's wish), and the tab scrolls to that event's matches. The team page opens
   Scouting and Autos with that event chosen, keeps it in the links of its tabs, and writes another choice into the address without a history entry
   (`setAddress` in `js/route.js`); `?event=all` is the season. Without it, or with an event the team has no tracked match at, the newest is chosen.
 - **Event > Scouting**: *Each robot, match by match* (a dot per match, the average with its unit, a band over the middle half, with a key above; ordered by the average, the highest or lowest match, or either end of the middle half (`SORTS` in
@@ -181,12 +182,17 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     map, added up in the browser from the paths in `meta.json` (own wall left; out of sight for over 2 seconds is left out),
     beside all its autos as paths; *Match by match*, a bar per tracked match in groups by event with each event's average
     (fuel with its auto part and its range, auto fuel, passes, distance, stopped time; touch or point to read a match and
-    open it). *Fuel per match over the season* compares the video with ratings from official scores (below).
+    open it). Under it its matches, one section per event (1 Jan 2027, `eventFolds`): bars of the chosen measure, or with the
+    Bars / Table switch every number per match. The event whose bar is pointed at opens, with that match marked. On a phone the
+    number stands on its bar. The CSV button saves all its tracked matches (`teamMatchesCsv` in `js/datapage.js`: the robots' file and the time stopped). *Fuel per match over the season* compares the video with ratings from official scores (below).
     *Against other robots* shows its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Time in each
     zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match, and *How often it is defended*, the same for `defd_s` (the seconds an opponent is within
-    5 ft of it in its own zone; everything about it stays hidden while the data has no `defd_s`); every number per match, folded.
+    5 ft of it in its own zone; everything about it stays hidden while the data has no `defd_s`).
+    What a chart shows is behind the "?" beside its title (`js/help.js`, the browser's popover), not in a paragraph under it.
+  - **The tabs stay at the top while scrolling**, with the team's icon, number and (on a wide screen) name (`pinHead`). The CSS variable
+    `--pinned` is where that row ends; the page's `scroll-padding-top` uses it, so a jump or the Tab key does not end up under it.
   - **Fuel per match over the season** (`js/teamfuel.js`) covers all the team's events here, whatever event the maps show.
     Each yellow dot is our video estimate with a thin line for its range. The solid line averages the estimates up to that
     match, carrying the average through gaps. The dashed violet line is fuel EPA after each official match, even where
@@ -1002,6 +1008,7 @@ dashboard/team_avatars.py             makes data/dashboard/icons/ (the team icon
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
+dashboard/js/help.js                  the "?" beside a title, with its text in a popover
 dashboard/js/teamfuel.js              the team's fuel estimates, their average over the last 10 matches, fuel EPA and fuel OPR across the season
 dashboard/js/comparepage.js           the Compare page: up to three teams against three
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice

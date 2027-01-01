@@ -121,10 +121,10 @@ export function eventInfo(ek) { return (TBA.events[ek] && TBA.events[ek].event) 
 // Three tabs, one source of numbers each: Scouting (this project's video tracking; the first and default), Matches (official results) and Rankings
 // (official ranking, and ratings worked out from official scores). Until Dec 2026 there were Teams and Numbers tabs too.
 export const ESTIMATES = `Numbers for one robot are estimates. <a href="/data#before-you-use-it">How good are they?</a>`;
-// every team link on an event's page opens the team's page with that event chosen; a team that is no official one has no page to open
-export const inEvent = (html, ek) => html.replace(/ href="(\/team\/(\d+))"/g, (_, href, team) => (unofficialAt(team, ek) ? "" : ` href="${href}?event=${encodeURIComponent(ek)}"`));
+// every team link on an event's page opens the team's matches at that event; a team that is no official one has no page to open
+export const inEvent = (html, ek) => html.replace(/ href="(\/team\/(\d+))"/g, (_, href, team) => (unofficialAt(team, ek) ? "" : ` href="${href}/matches?event=${encodeURIComponent(ek)}"`));
 class EventTable extends RankTable {
-  renderTable() { super.renderTable(); for (const a of this.el.querySelectorAll('a[href^="/team/"]')) a.href = `${a.pathname}?event=${encodeURIComponent(this.ek)}`; }
+  renderTable() { super.renderTable(); for (const a of this.el.querySelectorAll('a[href^="/team/"]')) a.href = `${a.pathname}/matches?event=${encodeURIComponent(this.ek)}`; }
 }
 const OLD_TABS = { teams: "rankings", numbers: "scouting" };
 const SOURCE = { scouting: ["scout", `From our video tracking. ${ESTIMATES}`], rankings: ["rate", "From official results, not from our video."] };

@@ -1,4 +1,5 @@
 // Fuel per match on Scouting. The video belongs to a slot in our export, the rating to a team in an official match.
+import { helpHtml } from "./help.js";
 import { esc } from "./data.js";
 import { fin, fx, official } from "./home.js";
 import { niceMax } from "./eventcharts.js";
@@ -71,7 +72,7 @@ export function fuelHistoryHtml({ points, events, outOfOrder }) {
   const epa = line("epa"), avg = line("avg");
   const key = (k, label) => `<span class="${k}"><span>${label}</span><b data-value="${k}"></b></span>`;
   return `<section class="tf" aria-labelledby="tfTitle">
-    <h2 id="tfTitle">Fuel per match over the season</h2>
+    <div class="h-help"><h2 id="tfTitle">Fuel per match over the season</h2>${helpHtml("fuel per match over the season", `${dots ? `Each dot shows our estimate of fuel scored, with a thin line for its range. The solid line is the average of the last ${LAST} matches we could count. ` : ""}${epa ? "We calculate fuel EPA after each match from official scores using Statbotics’ method. " : ""}${opr ? "The Blue Alliance gives one fuel OPR per event." : ""}${epa ? " EPA starts from earlier seasons and changes slowly, so early gaps can be large." : ""}${epa && outOfOrder ? " Some matches were played out of order. The chart follows play order. EPA follows the schedule." : ""}`)}</div>
     <div class="tf-chart">
       <div class="tf-plot ec-plot" role="slider" tabindex="0" aria-label="Fuel scored by match" aria-valuemin="1" aria-valuemax="${points.length}">
         ${grid}${events.slice(1).map((e) => `<i style="left:${pct(e.left)}%"></i>`).join("")}
@@ -95,9 +96,6 @@ export function fuelHistoryHtml({ points, events, outOfOrder }) {
       </div>
       <div class="tf-key">${dots ? key("fuel", "Video estimate") + key("avg", `Average of last ${LAST}`) : ""}${epa ? key("epa", "Fuel EPA") : ""}${opr ? key("opr", "Fuel OPR") : ""}</div>
     </div>
-    <p class="note small">${dots ? `Each dot shows our estimate of fuel scored, with a thin line for its range. The solid line is the average of the last ${LAST} matches we could count. ` : ""}${epa ? "We calculate fuel EPA after each match from official scores using Statbotics’ method. " : ""}${opr ? "The Blue Alliance gives one fuel OPR per event." : ""}</p>
-    ${epa ? '<p class="note small">EPA starts from earlier seasons and changes slowly, so early gaps can be large.</p>' : ""}
-    ${epa && outOfOrder ? '<p class="note small">Some matches were played out of order. The chart follows play order. EPA follows the schedule.</p>' : ""}
   </section>`;
 }
 
