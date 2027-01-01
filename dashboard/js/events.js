@@ -67,7 +67,7 @@ export class EventsView {
     const here = new Set(keys);
     this.other = calendarLines(calendar).filter((l) => !here.has(l.key));
     const upcoming = this.other.some((l) => !l.past);
-    this.by = upcoming ? "week" : "district";
+    this.by = "week";
     const suffix = year === 2026 ? "" : year;
     this.byKey = "eventsBy" + suffix;
     this.openKey = "eventsOpen" + suffix;
@@ -91,7 +91,7 @@ export class EventsView {
       <div class="evs-top">
         <p>${esc(game)}${lead}</p>
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
-          <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div>
+          <button type="button" data-by="week">By week</button><button type="button" data-by="district">By district</button></div>
       </div>
       ${keys.length && this.other.length ? `<details class="evs-extra"><summary>${plural(this.other.length, "event")} without tracking</summary><div id="evsOther"></div></details>` : ""}
       <div id="evsList"></div>

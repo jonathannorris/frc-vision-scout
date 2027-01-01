@@ -864,7 +864,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #evsList .mid, #evsList .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #evsList .n { text-align: right; }
 /* by week the middle column is the district: wide enough for one word, a longer name ("North Carolina") takes two lines */
-#evsList.week a { grid-template-columns: minmax(0, 1fr) 80px 72px 25px; gap: 10px; }
+#evsList.week a { grid-template-columns: minmax(0, 1fr) 64px 92px 25px; gap: 8px; }
 #evsList.week .mid { white-space: normal; line-height: 1.2; }
 @media (max-width: 700px) { #evsList a { grid-template-columns: minmax(0, 1fr) 66px 44px 24px; gap: 8px; } #evsList b { font-size: 14px; } }
 @media (max-width: 700px) { #evsList.week a { grid-template-columns: minmax(0, 1fr) 60px 70px 24px; gap: 8px; } }

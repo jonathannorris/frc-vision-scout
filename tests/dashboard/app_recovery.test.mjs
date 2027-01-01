@@ -124,10 +124,10 @@ test("coming online retries only missing files once and updates the open event",
   await Promise.all([listeners.online(), listeners.online()]);
   assert.deepEqual(calendars.slice(2), ["/br/lists/seasons.json", "/br/lists/season-2026.json", "/lists/season-2026.json", "/br/lists/season-2026.json"]);
   assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["week", { week: ["Week 2"] }]);
-  localStorage.setItem("eventsBy", "broken");
+  localStorage.setItem("eventsBy", "broken"); // the default, by week
   localStorage.setItem("eventsOpen", '{"district":[1,null],"week":true}');
   await app.route();
-  assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["district", {}]);
+  assert.deepEqual([app.eventsView.by, app.eventsView.opened], ["week", {}]);
   assert.equal(asked.length, 12);
   app.index.events["2026zz"] = { file: "tba/2026zz.json", n: 1 };
   app.index.matches.push({ event_key: "2026zz", id: "2026zz_qm1" });
