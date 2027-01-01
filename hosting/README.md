@@ -232,7 +232,8 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - Only `data/dashboard/**/*.json`, the robot photos `data/dashboard/library/<event>/<team>/*.jpg` and the ZIPs
   `data/dashboard/downloads/<event>.zip` are uploaded.
   The Worker serves a `.jpg` only at that depth under `library/`; a `.jpg` anywhere else is refused (404).
-- **Photos.** Each one must be a plain JPEG with no metadata block (no EXIF, comment or other text); one that is not
+- **Photos.** Each one must be a plain JPEG with no metadata block (no EXIF, comment or other text) and no bytes after the
+  end of the picture, even another end marker. A photo that fails this check
   stops the run like any other privacy hit. Photos go up first, 250 at a time through `wrangler r2 bulk put` (about
   200 a minute: 2,449 photos in 12 minutes), and the bucket's record is saved after every batch, so a run that stops
   can simply be started again. The sync also stops if a library file lists a photo that is missing or whose `?v=`
@@ -246,9 +247,11 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   the entries. With `--changed-only` a ZIP is opened when it or a file in it differs from the last upload.
 - After a review pass on the photos (only library JSON changes, perhaps a few new photos):
   `python3 hosting/sync.py --changed-only --verify`.
-- **Privacy check first.** Every file is scanned for The Blue Alliance key (compared with `.tba_key`, never
-  printed), email addresses, private IP addresses, MAC addresses and home or local paths. One hit stops the run
-  before anything is uploaded. `--check-only` runs just this; `--show-matches` prints what matched.
+- **Privacy check first.** Both publishers need a readable `.tba_key` with at least 16 characters after trimming
+  whitespace, even for a dry run. They stop before contacting the bucket if they cannot check for the key.
+  The check covers the file text and decoded JSON strings, including field names. It looks for The Blue Alliance key,
+  email addresses, private and loopback IP addresses, MAC addresses and local paths. One hit stops the upload.
+  `--check-only` runs just this check. `--show-matches` hides match details for any file that contains the key.
 - `--verify` asks for each file the way the page does (`?v=` taken from the new index) and fails if the site
   serves anything else. To check a match file by hand, add its `?v=<exported_at>` from `index.json`: the same
   address without `?v=` is cached for 5 minutes, so it can show the previous export for that long after a sync.
@@ -342,11 +345,14 @@ everything else:
 python3 hosting/put_queue.py path/to/queue.json      # or set FVS_QUEUE_FILE; --dry-run uploads nothing
 ```
 
-- It uploads that one object, asks nothing, prints one line and takes a few seconds. Exit 0: online (or already the same). 2: refused. 1: Cloudflare or
-  the login failed. It never deletes.
-- Refused: a file that is not valid or fails the privacy check, one older than the copy online, and one with fewer than 100 events in the
+- It compares `queue.json` and the unpacked contents of `br/queue.json` before writing either. It uploads only
+  missing or different copies and never deletes. Exit 0 means online, 2 means refused and 1 means the upload,
+  login or cache purge failed.
+- It refuses a file that is invalid or fails the privacy check, one older than either copy online, and one with fewer than 100 events in the
   queue when the missing ones are not on the site either (a broken run). Events that go live leave the queue, so it may shrink to nothing.
-- The page asks for it without `?v=`. A browser keeps it for 5 minutes, and so does Cloudflare.
+- A browser keeps the file for 5 minutes. Cloudflare can keep it for an hour. With the purge token, every
+  upload run clears both addresses even if both files already match. After an interruption or failed purge,
+  rerun the same command. A dry run writes nothing and leaves the cache alone.
 - `sync.py` passes over it: a `queue.json` in `data/dashboard` is only for the local server, and the one online is never replaced or deleted.
 
 The page of an event in the queue takes its teams, schedule, results and rankings from `/data/tba/<event>.json`, the same file a processed event has:
