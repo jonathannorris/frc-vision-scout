@@ -10,17 +10,17 @@ export const TBA = { events: {}, index: null };
 
 // Event files listed in index.json; a missing or broken file just means no TBA data for that event.
 // keys names the events a page needs (a match or event page needs one); null loads every event (home, teams, team
-// and training pages, and the search box). Each file is requested once however often this is called, so a visitor who
-// opens one match costs one event file, not all of them.
-const tbaLoads = new Map(); // event key -> promise of its file being in TBA.events (or having failed)
+// and training pages, and the search box). Share pending and successful requests. A failure can be tried on the next visit.
+const tbaLoads = new Map();
 export async function loadTba(index, keys = null) {
   TBA.index = index;
   const evs = Object.entries(index.events || {}).filter(([ek, e]) => e.file && (!keys || keys.includes(ek)));
   await Promise.all(evs.map(([ek, e]) => {
     if (!tbaLoads.has(ek)) tbaLoads.set(ek, loadJSON(dataUrl(e.file), index.generated_at)
-      .then((d) => { TBA.events[ek] = d; }, (err) => { console.warn(`TBA data for ${ek}: ${err.message}`); }));
+      .then((d) => { TBA.events[ek] = d; }, (err) => { tbaLoads.delete(ek); console.warn(`TBA data for ${ek}: ${err.message}`); }));
     return tbaLoads.get(ek);
   }));
+  return evs.every(([ek]) => TBA.events[ek]);
 }
 
 export const yearOf = (ek) => { const m = EVENT_RE.exec(ek || ""); return m ? +m[1] : null; };
