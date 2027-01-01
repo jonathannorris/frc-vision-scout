@@ -1,8 +1,9 @@
-"""Chezy Champs' screen (2026cc): a bar of its own over the field picture, read by seasons/y2026/chezy_bar.py."""
+"""Chezy Champs' screen (2026cc): a bar of its own over the field picture, and a results screen of its own, read by seasons/y2026/chezy_bar.py."""
+import cv2
 import numpy as np
 
 from frc_vision_scout import layout as L, overlay as O
-from frc_vision_scout.seasons.y2026 import chezy_bar as C
+from frc_vision_scout.seasons.y2026 import chezy_bar as C, results_screen as RS
 
 SPEC = L.COMPOSITES["chezy_split"]
 
@@ -41,3 +42,66 @@ def test_the_usual_reader_stays_for_every_other_bar(monkeypatch):
     assert type(O.reader("2026onwel_qm1")) is O.GlyphClassifier
     monkeypatch.setattr(L, "match_spec", lambda m: SPEC)
     assert type(O.reader("2026cc_qm1")) is C.Reader
+
+
+# ---------------------------------------------------------------------------- the results screen, drawn with the reader's own digits
+def _write(img, kind, text, x, y0, y1, dark, gap=3):
+    """text into the rows y0..y1 from x on; dark: on white, else white"""
+    X, y = C.Reader().kinds[kind]
+    for c in text:
+        v = X[[str(k) for k in y].index(c)]
+        h = max(3, round(float(v[-2]) * (y1 - y0)))
+        g = cv2.resize(v[:-3].reshape(O.GLYPH_H, O.GLYPH_W), (max(2, round(float(v[-3]) * h)), h), interpolation=cv2.INTER_AREA)
+        top = y0 + round(float(v[-1]) * (y1 - y0) - h / 2)
+        a = img[top:top + h, x:x + g.shape[1]]
+        a[:] = (a * (1 - g[..., None]) + (20 if dark else 255) * g[..., None]).clip(0, 255).astype(np.uint8)
+        x += g.shape[1] + gap
+    return x
+
+
+def _screen(red, blue, letters=15, number="5", down=0):
+    """red, blue: (score, auto fuel, auto tower, teleop fuel, teleop tower, foul)"""
+    f = np.full((1080, 1920, 3), 120, np.uint8)
+    f[240:420, 461:960], f[240:420, 960:1459] = (68, 67, 251), (252, 126, 31)
+    f[420:800, 461:1459], f[800:862, 461:1459] = 254, 68
+    for al, v in (("red", red), ("blue", blue)):
+        x0, y0, _, y1 = C.HEADS[al]
+        _write(f, "score", str(v[0]), x0 + 60, y0, y1, dark=False)
+        for y, n in zip(C.ROW_Y, v[1:]):
+            _write(f, "team", str(n), C.CELLS[al][0] + 12, y + down - C.HALF, y + down + C.HALF, dark=True)
+    x = C.FOOT[2] + 6
+    for _ in range(letters):
+        f[822:842, x:x + 7] = 255
+        x += 10
+    _write(f, "team", number, x + 10, *C.FOOT[:2], dark=False)
+    return f
+
+
+RED, BLUE = (543, 95, 0, 448, 0, 0), (633, 105, 0, 468, 0, 60)
+
+
+def test_the_results_screen_is_read_when_it_adds_up():
+    for down in C.LOWER:
+        r = C.read_screen(_screen(RED, BLUE, down=down), "2026cc_qm5")
+        assert r["named"] and {al: [r[al][k] for k in ("score", *C.ROW_NAMES)] for al in ("red", "blue")} == {"red": list(RED), "blue": list(BLUE)}
+    assert C.read_screen(_screen(RED, (634, *BLUE[1:])), "2026cc_qm5") is None      # does not add up
+    assert C.read_screen(np.full((1080, 1920, 3), 60, np.uint8), "2026cc_qm5") is None
+    dim = (_screen(RED, BLUE) * 0.7).astype(np.uint8)                                 # fading in
+    assert C.sides(dim) is None and RS.sides(_screen(RED, BLUE)) is None
+
+
+def test_the_foot_names_the_match():
+    def named(f, *matches):
+        return [m for m in matches if C.read_screen(f, m)]
+    every = ("2026cc_qm5", "2026cc_qm15", "2026cc_qm6", "2026cc_f1m5", "2026cc_sf5m1")
+    assert named(_screen(RED, BLUE), *every) == ["2026cc_qm5"] and named(_screen(RED, BLUE, number="15"), *every) == ["2026cc_qm15"]
+    assert named(_screen(RED, BLUE, letters=5), *every) == ["2026cc_f1m5"]
+
+
+def test_the_screen_of_another_match_is_not_taken():
+    """The search goes on for minutes: what comes after may be the next match."""
+    frames = [(1000, _screen(RED, BLUE, number="6")), (1030, _screen(RED, BLUE, number="6"))]
+    assert "red" not in RS.find(frames, "2026cc_qm5", sides=C.sides, read=C.read_screen)
+    frames += [(2000, _screen(RED, BLUE)), (2030, _screen(RED, BLUE))]
+    got = RS.find(frames, "2026cc_qm5", sides=C.sides, read=C.read_screen)
+    assert got["red"]["teleop_fuel"] == 448 and got["blue"]["auto_fuel"] == 105 and got["named"]

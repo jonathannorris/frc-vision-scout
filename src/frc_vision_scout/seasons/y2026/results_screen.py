@@ -225,9 +225,9 @@ def tail(total: int, inc: np.ndarray, due: np.ndarray, lost: int, end: int, fps:
     return out, n, ""
 
 
-def find(frames, match_id: str) -> dict:
+def find(frames, match_id: str, sides=sides, read=read) -> dict:
     """The first screen of this match read the same twice; one that names another match (a recording can show the one before or after) only when no other comes.
-    frames: (index, picture as broadcast)"""
+    frames: (index, picture as broadcast); sides, read: of another maker's screen (chezy_bar.py)"""
     before, seen, other = None, 0, None
     for i, f in frames:
         if sides(f) is None:
@@ -245,6 +245,7 @@ def find(frames, match_id: str) -> dict:
 def run(match_id: str, match_end: int | None = None) -> dict:
     """Look through the end of the match's video and write FILE."""
     from ... import config as cfg
+    from ...layout import match_spec
     from ...video import _iter_raw
 
     od = cfg.out_dir(match_id)
@@ -253,7 +254,12 @@ def run(match_id: str, match_end: int | None = None) -> dict:
     if match_end is None:
         out = {"why": "the end of the match was not found"}
     else:
-        out = find(_iter_raw(match_id, max(1, round(STEP_S * cfg.FPS)), int(match_end + FROM_S * cfg.FPS), None, as_broadcast=True), match_id)
+        own = {}
+        if match_spec(match_id).bar == "chezy":
+            from . import chezy_bar
+
+            own = {"sides": chezy_bar.sides, "read": chezy_bar.read_screen}
+        out = find(_iter_raw(match_id, max(1, round(STEP_S * cfg.FPS)), int(match_end + FROM_S * cfg.FPS), None, as_broadcast=True), match_id, **own)
     (od / FILE).write_text(json.dumps(out))
     return out
 
