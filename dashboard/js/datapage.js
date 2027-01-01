@@ -184,6 +184,10 @@ export function teamRows(season, ek = "", name = nickname) {
 // the team averages as a file, for this page and the Teams page
 export const teamsFile = (ek = "") => `frc-vision-scout-teams-${ek || "2026-season"}.csv`;
 export const teamsCsv = (teams) => toCsv(...table(TEAM_COLUMNS, teams));
+// one team's matches as a file, for the team page: the columns of the robots' file and two more the page shows; eks: its events in order
+const MATCH_COLUMNS = [...ROBOT_COLUMNS, ["passes", "Fuel sent towards its own zone", (r) => n(r.f.pass_own)], ["stopped_s", "Seconds standing still for no visible reason", (r) => n(r.f.dead_s, 1)]];
+export const teamMatchesFile = (team) => `frc-vision-scout-team-${team}.csv`;
+export const teamMatchesCsv = (index, figs, team, eks, events) => toCsv(...table(MATCH_COLUMNS, eks.flatMap((ek) => robotRows(index, figs, ek, events)).filter((r) => String(r.team) === String(team))));
 // a row per robot per video frame of one match, from its two files
 export function positionRows(meta, fr) {
   const start = (meta.events || {}).match_start ?? fr.tracks_f0, fps = meta.fps, h = fr.headings, out = [], phase = (fr.overlay || {}).phase || [];

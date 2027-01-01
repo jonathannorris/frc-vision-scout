@@ -15,6 +15,8 @@ import { setAddress } from "./route.js";
 import { cueRows, cueEdges } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
 import { seasonWords, eventWords } from "./teamsummary.js";
+import { helpHtml, bindHelp } from "./help.js";
+import { save, teamMatchesCsv, teamMatchesFile } from "./datapage.js";
 import { fuelHistory, fuelHistoryHtml, bindFuelHistory } from "./teamfuel.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 
@@ -32,10 +34,28 @@ export function teamHeader(app, team, tab) {
   $("teamHead").innerHTML = `${has ? `<a class="cmp-link" href="/compare/${encodeURIComponent(team)}">Compare</a>` : ""}
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
     <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}<p id="tSoon" class="dim" hidden></p></div>
-    ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages")}`;
+    ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages").replace("</nav>", `<a class="stick-name" href="#" tabindex="-1" aria-hidden="true"><span id="tIcon2"></span><b>${esc(team)}</b>${nick ? ` <span>${esc(nick)}</span>` : ""}</a></nav>`)}`;
+  $("teamHead").querySelector(".stick-name").onclick = (e) => { e.preventDefault(); e.stopPropagation(); window.scrollTo({ top: 0, behavior: C.glide() }); };
+  pinHead($("teamHead"));
   // its events that are still in the queue: added when the queue is here, the page does not wait for it
   app.waiting().then((all) => { const el = $("tSoon"), soon = all.filter((e) => e.teams.includes(String(team))); if (el && app.team === team && soon.length) { el.innerHTML = `Not processed yet: ${soonLinks(soon)}.`; el.hidden = false; } });
-  loadIcons().then((I) => { const el = $("tIcon"); if (el && app.team === team) el.outerHTML = iconHtml(I, team); });
+  loadIcons().then((I) => { if (app.team === team) for (const id of ["tIcon", "tIcon2"]) if ($(id)) $(id).outerHTML = iconHtml(I, team); });
+}
+// While scrolling the row of tabs stays at the top, with the team's name beside it: the header sticks with all but that row out of sight
+let pinned = false;
+function pinHead(head) {
+  const nav = () => head.querySelector(".subtabs"), bar = document.querySelector(".topbar");
+  const place = () => {
+    if (!nav() || !head.offsetHeight) return;
+    const top = bar && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0, at = top - (head.offsetHeight - nav().offsetHeight);
+    head.style.top = `${at}px`; document.documentElement.style.setProperty("--pinned", `${top + nav().offsetHeight}px`);
+    head.classList.toggle("stuck", window.scrollY > 0 && head.getBoundingClientRect().top <= at + 1);
+  };
+  place();
+  if (pinned) return;
+  pinned = true;
+  window.addEventListener("scroll", place, { passive: true });
+  new ResizeObserver(place).observe(head);
 }
 
 // ------------------------------------------------------------------ the numbers
@@ -183,10 +203,11 @@ function barsHtml(evs, metric) {
   const fuel = metric === "fuel", top = C.niceMax(Math.max(1, ...list.flatMap((e) => e.games.map(val)))), h = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`;
   let i = 0;
   const games = list.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name })));
-  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span><span class="po">In the playoffs</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
+  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span><span class="po">In the playoffs</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" data-ek="${esc(e.ek)}" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
       <p>${esc(e.name)}<b>${num(mean(e.games.map(val)))}</b></p></div>`).join("")}</div></div><p class="ec-read" id="tpRead" aria-live="polite"></p>` };
 }
-function bindBars(root, B, k) {
+// onPick(game, event key, by touch): a bar was pointed at
+function bindBars(root, B, k, onPick = () => {}) {
   const plot = root.querySelector(".tp-plot"), read = root.querySelector("#tpRead"), cols = [...plot.querySelectorAll(".c")];
   read.innerHTML = `Average <b>${num(mean(B.games.map((g) => g[k.id])))}</b> ${k.unit} a match`;
   const pick = (e) => {
@@ -196,6 +217,7 @@ function bindBars(root, B, k) {
     for (const c of cols) c.classList.toggle("on", c === best);
     const g = B.games[+best.dataset.i];
     read.innerHTML = `<a href="/match/${encodeURIComponent(g.id)}">${esc(g.ev)}, ${esc(g.label)}</a>: <b>${num(g[k.id])}</b> ${k.unit}${k.id === "fuel" && fin(g.lo) ? ` <span class="dim">(${g.lo} to ${g.hi})</span>${fin(g.auto) ? `, ${num(g.auto)} in auto` : ""}` : ""}${g.res ? `, ${g.res} ${g.score}` : ""}`;
+    onPick(g, best.closest(".ev").dataset.ek, e.pointerType === "mouse");
   };
   // many events scroll sideways on a phone: there a touch picks by a tap, as dragging scrolls; the newest event is in view first
   plot.scrollLeft = plot.scrollWidth;
@@ -234,8 +256,7 @@ function defenceHtml(evs, season) {
   if (!all.length || !d) return "";
   const typical = typicalDefence(season);
   return `<p class="ec-say">Played defence in <b>${n} of ${all.length}</b> matches. The average robot does in ${C.oneIn(typical)}.</p>
-    <div class="ec-rows tp-def">${list.map((e) => `<div class="r"><span class="nm">${esc(e.name)}</span><span class="sq">${e.g.map((g) => `<i class="${C.defended(g) ? "on" : ""}${g.playoff ? " po" : ""}" title="${esc(g.label)}: ${Math.round(g.def_s)} seconds"></i>`).join("")}</span><span class="v">${e.g.filter(C.defended).length} of ${e.g.length}</span></div>`).join("")}</div>
-    <p class="note small">A square is one match, filled when it played defence; playoff matches have a white edge. ${C.DEF_NOTE}</p>`;
+    <div class="ec-rows tp-def">${list.map((e) => `<div class="r"><span class="nm">${esc(e.name)}</span><span class="sq">${e.g.map((g) => `<i class="${C.defended(g) ? "on" : ""}${g.playoff ? " po" : ""}" title="${esc(g.label)}: ${Math.round(g.def_s)} seconds"></i>`).join("")}</span><span class="v">${e.g.filter(C.defended).length} of ${e.g.length}</span></div>`).join("")}</div>`;
 }
 // how often it was defended itself: the same squares, filled with ten seconds or more of it
 function defendedHtml(evs, season) {
@@ -243,15 +264,15 @@ function defendedHtml(evs, season) {
   if (!all.length) return "";
   const typical = typicalDefended(season);
   return `<p class="ec-say">Was defended in <b>${n} of ${all.length}</b> matches, ${num(mean(all.map((g) => g.defd_s)))} seconds a match on average.${typical ? ` The average robot is in ${C.oneIn(typical)}.` : ""}</p>
-    <div class="ec-rows tp-def">${list.map((e) => `<div class="r"><span class="nm">${esc(e.name)}</span><span class="sq">${e.g.map((g) => `<i class="${C.wasDefended(g) ? "on" : ""}${g.playoff ? " po" : ""}" title="${esc(g.label)}: ${Math.round(g.defd_s)} seconds"></i>`).join("")}</span><span class="v">${e.g.filter(C.wasDefended).length} of ${e.g.length}</span></div>`).join("")}</div>
-    <p class="note small">Filled with at least ${C.DEF_MIN} seconds in its own zone with an opponent within 5 ft.</p>`;
+    <div class="ec-rows tp-def">${list.map((e) => `<div class="r"><span class="nm">${esc(e.name)}</span><span class="sq">${e.g.map((g) => `<i class="${C.wasDefended(g) ? "on" : ""}${g.playoff ? " po" : ""}" title="${esc(g.label)}: ${Math.round(g.defd_s)} seconds"></i>`).join("")}</span><span class="v">${e.g.filter(C.wasDefended).length} of ${e.g.length}</span></div>`).join("")}</div>`;
 }
 
-function numbersTable(evs) {
+// shape: the events that decide which columns there are, so that the tables of one team are alike; k: the measure that stands out
+export function numbersTable(evs, shape = evs, k = "") {
   const c = (v, d = 0) => (v === null || v === undefined ? `<span class="dim">–</span>` : fx(v, d));
-  const att = evs.some((e) => e.games.some((g) => g.att !== null || g.attMin)), dfd = evs.some((e) => e.games.some((g) => fin(g.defd_s))), pas = evs.some((e) => e.games.some((g) => fin(g.pass_own)));
-  return `<div class="table-wrap"><table class="data"><thead><tr><th>Match</th><th>Result</th><th class="n">Fuel</th><th class="n">Could be</th><th class="n">Auto fuel</th>${att ? `<th class="n">Attempts</th>` : ""}${pas ? `<th class="n">Passes</th>` : ""}<th class="n">Defence s</th>${dfd ? `<th class="n">Defended s</th>` : ""}<th class="n">Distance ft</th><th class="n">Stopped s</th></tr></thead><tbody>
-    ${evs.filter((e) => e.games.length).map((e) => `<tr><th colspan="${8 + !!att + !!dfd + !!pas}">${esc(e.name)}</th></tr>${e.games.map((g) => `<tr><td><a class="mlink" href="/match/${encodeURIComponent(g.id)}">${esc(g.label)}</a></td><td>${g.res ? `${g.res} ${g.score}` : ""}</td><td class="n">${c(g.fuel)}</td><td class="n dim">${fin(g.lo) ? `${g.lo} to ${g.hi}` : ""}</td><td class="n">${c(g.auto)}</td>${att ? `<td class="n">${g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : c(g.att)}</td>` : ""}${pas ? `<td class="n">${c(g.pass_own)}</td>` : ""}<td class="n">${c(g.def_s)}</td>${dfd ? `<td class="n">${c(g.defd_s)}</td>` : ""}<td class="n">${c(g.dist_m)}</td><td class="n">${c(g.dead_s)}</td></tr>`).join("")}`).join("")}</tbody></table></div>`;
+  const some = (is) => shape.some((e) => e.games.some(is)), att = some((g) => g.att !== null || g.attMin), dfd = some((g) => fin(g.defd_s)), pas = some((g) => fin(g.pass_own)), on = (id, cls = "n") => ` class="${cls}${id === k ? " on" : ""}"`;
+  return `<div class="table-wrap"><table class="data"><thead><tr><th>Match</th><th>Result</th><th${on("fuel")}>Fuel</th><th class="n">Could be</th><th${on("auto")}>Auto fuel</th>${att ? `<th${on("att")}>Attempts</th>` : ""}${pas ? `<th${on("pass_own")}>Passes</th>` : ""}<th${on("def_s")}>Defence s</th>${dfd ? `<th${on("defd_s")}>Defended s</th>` : ""}<th${on("dist_m")}>Distance ft</th><th${on("dead_s")}>Stopped s</th></tr></thead><tbody>
+    ${evs.filter((e) => e.games.length).map((e) => `${evs.length > 1 ? `<tr><th colspan="${8 + !!att + !!dfd + !!pas}">${esc(e.name)}</th></tr>` : ""}${e.games.map((g) => `<tr data-id="${esc(g.id)}"${g.playoff ? ` class="po"` : ""}><td><a class="mlink" href="/match/${encodeURIComponent(g.id)}">${esc(g.label)}</a></td><td>${g.res ? `${g.res} ${g.score}` : ""}</td><td${on("fuel")}>${c(g.fuel)}</td><td class="n dim">${fin(g.lo) ? `${g.lo} to ${g.hi}` : ""}</td><td${on("auto")}>${c(g.auto)}</td>${att ? `<td${on("att")}>${g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : c(g.att)}</td>` : ""}${pas ? `<td${on("pass_own")}>${c(g.pass_own)}</td>` : ""}<td${on("def_s")}>${c(g.def_s)}</td>${dfd ? `<td${on("defd_s")}>${c(g.defd_s)}</td>` : ""}<td${on("dist_m")}>${c(g.dist_m)}</td><td${on("dead_s")}>${c(g.dead_s)}</td></tr>`).join("")}`).join("")}</tbody></table></div>`;
 }
 
 // ------------------------------------------------------------------ autos
@@ -269,6 +290,18 @@ export function byStart(autos) {
 // the tracked autos of some matches, with the match's file of each
 // the meta.json of a team's matches; null where it did not load, or is a newer export with another team in the slot
 export const metasOf = (games, team) => Promise.all(games.map((g) => loadMeta(g.id).then((m) => (String(m.robots[g.slot].team) === String(team) ? m : null)).catch(() => null)));
+// under the chart: the matches of each event with their numbers, one event open at a time (ek), in the order of the chart.
+// As bars of the chosen measure, or as a table of all the numbers
+export function eventFolds(evs, k, ek, table = false) {
+  const has = evs.filter((e) => e.games.length), top = C.niceMax(Math.max(1, ...has.flatMap((e) => e.games.map((g) => g[k.id] || 0))));
+  return has.map((e) => { const v = e.games.map((g) => g[k.id]).filter((x) => x !== null);
+    return `<details class="tp-ev" data-ek="${esc(e.ek)}"${e.ek === ek ? " open" : ""}><summary><h3>${esc(e.name)}</h3><span>${e.games.length} ${e.games.length === 1 ? "match" : "matches"}${v.length ? `, average <b>${num(mean(v))}</b>` : ""}</span></summary>${table ? numbersTable([e], has, k.id) : barList(e, k, top)}</details>`; }).join("");
+}
+// one measure as a list: a bar, the number with its range, and the result
+function barList(e, k, top) {
+  const w = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`, fuel = k.id === "fuel";
+  return `<div class="tp-list">${e.games.map((g) => { const v = g[k.id]; return `<a class="r${g.playoff ? " po" : ""}" data-id="${esc(g.id)}" href="/match/${encodeURIComponent(g.id)}"><span class="m">${esc(g.label)}</span><span class="tr">${v === null ? "" : `<i style="width:${w(v)}"></i>${fuel && fin(g.auto) ? `<em style="width:${w(Math.min(v, g.auto))}"></em>` : ""}${fuel && fin(g.lo) ? `<u style="left:${w(g.lo)};width:calc(${w(g.hi)} - ${w(g.lo)})"></u>` : ""}`}</span><span class="v"><b>${v !== null ? num(v) : k.id === "att" && g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : "–"}</b>${fuel && fin(g.lo) ? `<small>${g.lo}–${g.hi}</small>` : ""}</span><span class="res">${g.res ? `<b class="${g.res}">${({ won: "W", lost: "L" })[g.res] || "T"}</b> ${g.score}` : ""}</span></a>`; }).join("")}</div>`;
+}
 export const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
 // { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)
 export function defenceCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
@@ -308,10 +341,11 @@ export class TeamView {
       if (to) to.scrollIntoView({ block: "start" });
     }
     else if (tab === "auto") await this.autos(el, team, evs);
-    else this.scouting(el, team, evs, season, matchNumbers(index, figs));
+    else this.scouting(el, team, evs, season, matchNumbers(index, figs), () => teamMatchesCsv(index, figs, team, evs.map((e) => e.ek)));
   }
 
-  scouting(el, team, evs, season, numbers) {
+  // csv(): the text of the file with its matches
+  scouting(el, team, evs, season, numbers, csv) {
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
     const history = fuelHistory(evs, team);
     if (!games.length || !st) {
@@ -325,27 +359,44 @@ export class TeamView {
     el.innerHTML = `<p class="ec-src scout"><span>From our video tracking, ${int(games.length)} ${games.length === 1 ? "match" : "matches"}. ${ESTIMATES}</span></p>
       <div class="tp-sum"><p>${seasonWords(team, s, standing(season, team), this.defence(evs), typicalDefence(season), this.wasDefended(evs), typicalDefended(season), { n: games.length, missed: s.dnp || 0 })}</p><p id="tpSumEv"></p></div>
       <section id="tpMaps"></section>
-      <h2 id="tpMatch">Match by match</h2>
+      <h2 id="tpMatch">Match by match${helpHtml("match by match", `<span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}${games.some((g) => g.pass_own !== null) ? ` ${PASS_NOTE}` : ""}`)}</h2>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
-      <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}</p>
+      <div class="tp-as"><div class="ec-seg" id="tpAs" role="group" aria-label="Show the matches as"><button type="button" data-as="bars">Bars</button><button type="button" data-as="table">Table</button></div><button type="button" class="dt-get" id="tpCsv" aria-label="Download ${esc(team)}'s matches, CSV"><span>Download </span>CSV</button></div>
+      <div id="tpFolds"></div>
       ${fuelHistoryHtml(history)}
       <div class="ec-grid tp-two">
-        ${groups.length ? `<section id="tpAgainst"><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
-        <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
-      </div>
-      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
+        ${groups.length ? `<section id="tpAgainst"><h2>Against other robots${helpHtml("against other robots", `<span id="tpStandNote"></span>`)}</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
+        <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence${helpHtml("how often it plays defence", `A square is one match, filled when it played defence; playoff matches have a white edge. ${C.DEF_NOTE}`)}</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended${helpHtml("how often it is defended", `A square is one match, filled with at least ${C.DEF_MIN} seconds in its own zone with an opponent within 5 ft.`)}</h2>${defended}` : ""}</section>
+      </div>`;
     // looked up in this page: the event page, hidden before it in the document, has buttons of the same names
     const seg = el.querySelector("#ecMetric"), note = el.querySelector("#ecNote");
+    const folds = el.querySelector("#tpFolds"), has = evs.filter((e) => e.games.length);
+    let at = has.some((e) => e.ek === this.ek) ? this.ek : firstEvent(has), wait = null;
+    const openFold = (ek) => { at = ek; for (const d of folds.children) d.open = d.dataset.ek === ek; };
+    // the event under the pointer opens; a mouse that only passes over one does not open it
+    const picked = (g, ek, mouse) => {
+      const show = () => { if (ek !== at || !folds.querySelector(`details[open][data-ek="${ek}"]`)) openFold(ek); for (const r of folds.querySelectorAll("tr[data-id], .tp-list [data-id]")) r.classList.toggle("on", r.dataset.id === g.id); };
+      clearTimeout(wait);
+      if (mouse && ek !== at) wait = setTimeout(show, 160); else show();
+    };
     const draw = (id) => {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;
       for (const b of seg.children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
       $("tpBars").innerHTML = B.html; note.textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
-      bindBars($("tpBars"), B, k);
+      const open = [...folds.children].filter((d) => d.open).map((d) => d.dataset.ek), drawn = folds.children.length;
+      folds.innerHTML = eventFolds(evs, k, at, this.asTable);
+      if (drawn) for (const d of folds.children) d.open = open.includes(d.dataset.ek); // as the visitor left them
+      bindBars($("tpBars"), B, k, picked);
     };
     seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
+    const as = () => { for (const b of $("tpAs").children) { const on = (b.dataset.as === "table") === !!this.asTable; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
+    $("tpAs").onclick = (e) => { const b = e.target.closest("[data-as]"); if (b) { this.asTable = b.dataset.as === "table"; as(); draw(this.metric); } };
+    as();
+    $("tpCsv").onclick = () => save(teamMatchesFile(team), csv());
+    bindHelp(el);
     bindFuelHistory(el, history);
     this.maps($("tpMaps"), team, evs);
     // the summary's links: to the numbers behind the words, with the measure they are about
@@ -360,7 +411,8 @@ export class TeamView {
     const compare = (id) => {
       const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks, numbers), few = new Set(list.map((m) => m.of)).size > 1;
       if ($("tpGroup")) for (const b of $("tpGroup").children) { b.classList.toggle("on", b.dataset.g === g.id); b.setAttribute("aria-pressed", String(b.dataset.g === g.id)); }
-      $("tpStand").innerHTML = `${standingHtml(list)}<p class="note small">Average per match ${esc(g.where)}, for robots with at least ${season.min_matches || 3} matches${g.eks ? " there" : ""}. Each line is a team, the yellow one is ${esc(team)}.${list.some((m) => m.k === "att") ? " Fuel attempted is all it sent at the hub, in or not." : ""}${list.some((m) => m.less) ? " For time stopped, less is better." : ""}${behindSay(list)}${few ? " Some numbers are not counted at every event yet, so they compare fewer teams." : ""}</p>`;
+      $("tpStand").innerHTML = standingHtml(list);
+      $("tpStandNote").innerHTML = `Average per match ${esc(g.where)}, for robots with at least ${season.min_matches || 3} matches${g.eks ? " there" : ""}. Each line is a team, the yellow one is ${esc(team)}.${list.some((m) => m.k === "att") ? " Fuel attempted is all it sent at the hub, in or not." : ""}${list.some((m) => m.less) ? " For time stopped, less is better." : ""}${behindSay(list)}${few ? " Some numbers are not counted at every event yet, so they compare fewer teams." : ""}`;
     };
     if ($("tpStand")) $("tpStand").onclick = (e) => { const r = e.target.closest(".r"); for (const x of $("tpStand").querySelectorAll(".r")) x.classList.toggle("open", x === r && !x.classList.contains("open")); };
     if ($("tpGroup")) $("tpGroup").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) compare((this.group = b.dataset.g)); };
@@ -397,8 +449,8 @@ export class TeamView {
   // where it plays: teleop as a heat map, the autos as paths, added up over the chosen event's matches
   async maps(box, team, evs) {
     const has = evs.filter((e) => e.games.length), seg = this.eventSeg(has), ek = this.ek, field = this.app.field;
-    box.innerHTML = `<h2>Where it plays</h2>${seg}<div class="tp-maps">${[["teleop", "Teleop"], ["auto", "Auto"]].map(([id, name]) => `<figure><canvas data-map="${id}" role="img" aria-label="${name}: where the robot was, its own wall on the left"></canvas><figcaption><b>${name}</b><span id="tpCap-${id}">Loading.</span></figcaption></figure>`).join("")}</div>
-      <p class="note small">Its own wall is on the left and the outpost at the bottom, whichever alliance it was on. Time out of the camera's sight for more than ${GAP_S} seconds is left out of the teleop map.</p>`;
+    box.innerHTML = `<h2>Where it plays${helpHtml("where it plays", `Its own wall is on the left and the outpost at the bottom, whichever alliance it was on. Time out of the camera's sight for more than ${GAP_S} seconds is left out of the teleop map.`)}</h2>${seg}<div class="tp-maps">${[["teleop", "Teleop"], ["auto", "Auto"]].map(([id, name]) => `<figure><canvas data-map="${id}" role="img" aria-label="${name}: where the robot was, its own wall on the left"></canvas><figcaption><b>${name}</b><span id="tpCap-${id}">Loading.</span></figcaption></figure>`).join("")}</div>`;
+    bindHelp(box);
     if (seg) this.bindEventSeg(() => this.maps(box, team, evs));
     const games = has.filter((e) => ek === "all" || e.ek === ek).flatMap((e) => e.games), metas = await metasOf(games, team);
     if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
