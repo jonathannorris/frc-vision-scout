@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
-from .config import offseason_event
+from .config import after_season, offseason_event
 from .offseason import not_official
 
 FPS = 30
@@ -204,6 +204,8 @@ class Library:
             # only base rows whose `match` is the match being decided are used. The row index stays the embedding row.
             self.G = self.G[self.G["match"].astype(str) == str(as_of)]
         self.allowed = earlier_events(ev, self.G.event.unique())
+        if not after_season(ev):      # an official match never sees a photo of an off-season event, whatever the library holds or the setting names
+            self.allowed = {e for e in self.allowed if not after_season(str(e))}
         self.base_sha = files.get("base_library_sha")
         self.season = season_mode()
         self.sources: dict[int, dict] = {}      # team -> {event: photos} of the other events' photos used

@@ -23,8 +23,9 @@ import json
 import time
 import traceback
 
-from . import config as cfg
+from . import config as cfg, offseason
 from . import timing as TM
+from .config import offseason_match
 
 GPU_PRIO = {"identify": 0, "identify_end": 0, "match": 1, "detect": 2}
 CPU_PRIO = {"track_noreads": -1, "track_matched": -2}
@@ -46,6 +47,7 @@ def task_track_pass(m: str, stage: str) -> dict:
                 from . import track as T
 
             cli.check_inputs("track", m)
+            went_by = {"colours": offseason.colours_now(m)} if offseason_match(m) else {}
             if stage == "track_noreads":
                 rep = T.run(m, sheet=False, auto_identity=False)
             else:
@@ -56,7 +58,7 @@ def task_track_pass(m: str, stage: str) -> dict:
             return {"runtime_s": rep.get("runtime_s"), "peak_rss_mb": rep.get("peak_rss_mb"),
                     "solver_status": pl.get("milp_status"), "tracklets": pl.get("tracklets"),
                     "no_show": {al: (v or {}).get("decision") for al, v in (pl.get("no_show") or {}).items()
-                                if al in ("red", "blue")}}
+                                if al in ("red", "blue")}, **went_by}
         batch.run_stage_fn(stage, fn, res)
     return {"stages": res}
 
@@ -400,12 +402,12 @@ class MatcherFirstMixin:
         return self.mf_after_final_track(m)
 
     def mf_recoloured(self, m: str) -> bool:
-        """An off-season match whose reading found robots in the other alliance's colour (offseason.py) after the matcher had compared the robots by the
-        colours before: the pass without names, the matcher and its decision are made once more. The reading stays."""
+        """An off-season match whose reading found robots in the other alliance's colour (offseason.py) while the matcher had compared the robots by other
+        colours (each pass notes its own, offseason.colours_now): the pass without names, the matcher and its decision are made once more. The reading stays."""
         S = self.st[m]["stages"]
         rec, was = S.get("identify") or {}, S.get("track_noreads") or {}
-        if not ((rec.get("result") or {}).get("colours") or {}).get("changed") or was.get("status") not in ("ok", "adopted") \
-                or not was.get("at") or was["at"] > (rec.get("at") or "") or self.mf_soft_failed(m):
+        col = (rec.get("result") or {}).get("colours")
+        if not col or was.get("status") not in ("ok", "adopted") or (was.get("result") or {}).get("colours") == col.get("now") or self.mf_soft_failed(m):
             return False
         for s in ("track_noreads", "match", "match_decide"):
             S[s] = {"status": "outdated", "at": _now(), "note": "robots in the other alliance's colour were found after it"}

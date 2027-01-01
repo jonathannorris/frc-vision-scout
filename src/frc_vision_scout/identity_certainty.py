@@ -645,6 +645,12 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
     sure = ("a", "b", "h", "c") + (("n", "k") if r2 else ())
     known, row = P.isin(sure).to_numpy(), P.index.get_indexer(fr)
     partners = {s: [j for j, o in enumerate(P.columns) if o[0] == s[0] and o != s] for s in set(sl)}
+    if five:      # an off-season match: the five others are confirmed at this frame, not only probable, and in sight of a camera
+        known = P.isin([k for k, v in (STATE2 if r2 else STATE).items() if v == "C"]).to_numpy()
+        at, col = {f: j for j, f in enumerate(P.index)}, {s: j for j, s in enumerate(P.columns)}
+        for s, f in unseen or long_gaps(T):
+            if f in at and s in col:
+                known[at[f], col[s]] = False
     for i in np.where((cls == "") | (cls == "w"))[0]:
         s = sl[i]
         contested = r2 and fills.get(s) == "z"   # the crops of this robot name another team: elimination does not cure that

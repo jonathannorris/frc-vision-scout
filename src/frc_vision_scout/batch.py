@@ -1067,7 +1067,7 @@ def task_identify(m: str, over: dict | None = None) -> dict:
                                             "peak_vram_gib")}
             out["settings"] = doc.get("settings")
             if "colours" in doc:      # an off-season match
-                out["colours"] = {k: doc["colours"][k] for k in ("boxes", "changed")}
+                out["colours"] = {k: doc["colours"][k] for k in ("boxes", "changed", "now")}
             out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
                                                       "model_load_s", "end_view_s", "pretrack_s") if k in tm}
             try:   # whole process (detector + reader), as the driver sees it
@@ -1116,7 +1116,7 @@ def task_identify_end(m: str) -> dict:
                                             "peak_vram_gib")}
             out["settings"] = doc.get("settings")
             if "colours" in doc:      # an off-season match
-                out["colours"] = {k: doc["colours"][k] for k in ("boxes", "changed")}
+                out["colours"] = {k: doc["colours"][k] for k in ("boxes", "changed", "now")}
             out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
                                                       "model_load_s", "end_view_s", "pretrack_s") if k in tm}
             return out

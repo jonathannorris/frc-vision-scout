@@ -59,7 +59,7 @@ def _scores(*best):
 
 def test_a_number_nobody_has_is_no_read():
     sc = OFF.mark_unlisted(_scores((-40.0, 9999, -1.0), (-5.0, 7, -1.0), (-1.0, 1, -1.0), (-40.0, 67, -1.0), (-3.0, 0, -np.inf)), TEAMS)
-    assert sc.margin.tolist() == [0.0, 20.0, 20.0, 20.0, 20.0] and sc.unlisted.tolist() == [9999, 0, 0, 0, 0]
+    assert sc.margin.tolist() == [0.0, 0.0, 20.0, 20.0, 20.0] and sc.unlisted.tolist() == [9999, 0, 0, 0, 0]
 
 
 def test_a_reader_without_a_floor_is_refused_off_season_only():
@@ -92,25 +92,52 @@ def test_what_is_painted_on_a_bumper():
 F = np.arange(100)
 
 
-def piece(al, frames, own=0, read_own=0, other=0, read_other=0, total=None, top=0.0, agree=1.0, away=0.0, sure_of_it=0.7, home=""):
+def piece(al, frames, own=0, read_own=0, other=0, read_other=0, total=None, top=0.0, agree=1.0, away=0.0, sure_of_it=0.7, home="", when=None):
     total = 15.0 * read_own - 15.0 * read_other if total is None else total
     return dict(alliance=al, frames=np.asarray(frames), sure=len(frames), f0=int(frames[0]), f1=int(frames[-1]), crops=5, own=own, read_own=read_own,
-                read_other=read_other, sum=total, top=top, number=other, agree=agree, away=away, sure_of_it=sure_of_it, home=home)
+                read_other=read_other, sum=total, top=top, number=other, agree=agree, away=away, sure_of_it=sure_of_it, home=home,
+                when=np.asarray(frames)[:read_other] if when is None else np.asarray(when))
 
 
-def turned(*rows, loose=TEAMS):
+def turned(*rows, loose={**TEAMS, "fps": 30.0}):
     G = BC.decide(pd.DataFrame([dict(r, piece=i) for i, r in enumerate(rows)]), loose)
     return {int(r.piece): r.why for r in G.itertuples()}
 
 
 def test_a_team_that_wears_the_other_colour_all_match():
     """The detector is right about the colour (certain), which the usual rule takes as a reason to keep it."""
-    a = piece("red", F, other=67, read_other=2, sure_of_it=1.0)
+    a = piece("red", F, other=67, read_other=2, sure_of_it=1.0, home="blue")
     b = piece("red", F + 200, other=67, read_other=1, total=-12.0, top=6.0, sure_of_it=1.0)
     assert turned(a, b) == {0: "worn", 1: "worn"} and turned(a, b, loose=None) == {}
     assert turned(a) == {}                                                                       # two reads in a match can be misread ones
     assert turned(a, b, piece("blue", F + 400, own=67, read_own=3)) == {}                        # seen in its own colour as well
     assert turned(a, b, *[piece("blue", np.arange(400), own=t, read_own=1) for t in BLUE]) == {}      # its alliance has its three
+
+
+def test_the_same_misread_again_and_again_turns_nobody():
+    """Three misread numbers on a robot of the red alliance: nothing else says that it is a blue one, or its own number was read on it as well."""
+    a, b = piece("red", F, other=67, read_other=2, sure_of_it=1.0), piece("red", F + 200, other=67, read_other=1, sure_of_it=1.0)
+    assert turned(a, b) == {}
+    assert turned(a, {**b, "read_own": 1, "own": 2, "home": "blue"}) == {}                       # its own number, once
+    often = piece("red", F + 200, other=67, read_other=12, read_own=1, own=2, total=-170.0, sure_of_it=1.0, home="blue")
+    assert turned(often) == {0: "worn"} and turned({**often, "read_own": 2}) == {}               # one misread in thirteen does not undo it, two do
+    many = piece("red", np.arange(600), other=67, read_other=8, sure_of_it=1.0, when=np.arange(0, 600, 75))
+    assert turned(many) == {0: "worn"}                                                           # eight reads over 17 s
+    assert turned({**many, "when": np.arange(8)}) == {}                                          # within one look
+    four = [piece("red", F, own=t, read_own=1) for t in RED]
+    assert set(turned(a, b, *four)) == {0, 1}                                         # a fourth red robot
+
+
+def test_one_robot_of_each_alliance_in_the_other_colour():
+    """Three boxes of each colour the whole match: neither alliance is a robot short, and both pieces are turned or neither."""
+    T = np.arange(600)
+    mine = [piece("red", T, own=t, read_own=3, home="red") for t in RED[:2]] + [piece("blue", T, own=t, read_own=3, home="blue") for t in BLUE[:2]]
+    swap = [piece("red", T, other=6002, read_other=4, sure_of_it=1.0, home="blue"), piece("blue", T, other=3, read_other=4, sure_of_it=1.0, home="red")]
+    got = turned(*mine, *swap)
+    assert set(got) == {4, 5} and turned(*mine, *swap, loose=None) == {}
+    blank = [{**x, "number": 0, "read_other": 0, "sum": 0.0, "when": T[:0]} for x in swap]      # no number to read on either: the line-up alone
+    assert turned(*mine, *blank) == {4: "start", 5: "start"}
+    assert turned(*mine, swap[0], {**swap[1], "number": 0, "read_other": 0, "sum": 0.0, "home": "blue", "own": 51, "read_own": 3}) == {}      # then blue would have four
 
 
 def test_the_robot_in_the_line_up_of_the_other_colour():
@@ -141,6 +168,8 @@ def test_pieces_nobody_could_read_go_with_the_robot_they_belong_to():
     assert _same(two, [0]) == []                                                                 # two robots of the colour were there: nobody knows which
     beside = _way(("red", 0, 400, (3, 3), (4, 3), read), ("red", 410, 600, (4, 4), (8, 4), {}), ("red", 610, 900, (8, 4), (9, 4), dict(own=1, read_own=3)))
     assert _same(beside, [0]) == []
+    there = _way(("red", 405, 605, (9, 4), (8, 4), dict(own=1, read_own=3)))                     # the same number on another robot all that time
+    assert _same(pd.concat([beside, there], ignore_index=True), [0]) == [1]
     blues = [("blue", 110, 200, (9, y), (9, y), {}) for y in (1, 3, 5)]
     assert _same(_way(*[tuple(r) for r in (("red", 0, 100, (3, 3), (4, 3), read), ("red", 110, 200, (4, 4), (8, 4), {}))], *blues), [0]) == []      # nobody is missing
 
@@ -161,16 +190,19 @@ def test_side_view_boxes_follow_the_robot():
 
 
 # ---------------------------------------------------------------------------- names
-def _named(monkeypatch, match, read, scores=None):
-    """assign_identities for six robots; read: the slots with a read of their own team."""
+def _named(monkeypatch, match, read, scores=None, doubt=None, hide=(), wrong=None, n_reads=6):
+    """assign_identities for six robots; read: the slots with reads of their own team; hide: slots in sight in the first two frames only;
+    wrong: {slot: (another team, first frame, last frame)} of reads that contradict the slot's name."""
     monkeypatch.setattr(TI, "load_summary", lambda m: {"teams": TEAMS})
-    slots = dict(zip(TI.SLOTS, RED + BLUE))
-    tr = pd.DataFrame([dict(frame=f, t=f / 30, slot=s, team=t, alliance="red" if s[0] == "R" else "blue", status="detected", u_px=100.0 * k, v_px=50.0,
-                            x0=100.0 * k - 20, y0=30.0, x1=100.0 * k + 20, y1=60.0) for f in range(10) for k, (s, t) in enumerate(slots.items())])
-    tracks = [{"frames": list(range(10)), "dets": [k]} for k in range(6)]
-    reads = [dict(frame=f, u=100.0 * k, v=50.0, team=t, margin=20.0) for f in range(6) for k, (s, t) in enumerate(slots.items()) if s in read]
+    slots, at = dict(zip(TI.SLOTS, RED + BLUE)), range(0, 300, 15)
+    tr = pd.DataFrame([dict(frame=f, t=f / 30, slot=s, team=t, alliance="red" if s[0] == "R" else "blue", status="coasted" if s in hide and f > 15 else "detected",
+                            u_px=100.0 * k, v_px=50.0, x0=100.0 * k - 20, y0=30.0, x1=100.0 * k + 20, y1=60.0) for f in at for k, (s, t) in enumerate(slots.items())])
+    tracks = [{"frames": list(at), "dets": [k]} for k in range(6)]
+    reads = [dict(frame=15 * f, u=100.0 * k, v=50.0, team=t, margin=20.0) for f in range(n_reads) for k, (s, t) in enumerate(slots.items()) if s in read]
+    for s, (t, a, b) in (wrong or {}).items():
+        reads += [dict(frame=f, u=100.0 * TI.SLOTS.index(s), v=50.0, team=t, margin=20.0) for f in at if a <= f <= b]
     out = TI.assign_identities(match, tr, slots, {s: [k] for k, s in enumerate(TI.SLOTS)}, {k: slots[s] for k, s in enumerate(TI.SLOTS) if s in read}, [], tracks,
-                               auto={"reads": reads, "scores": scores, "settings": {}, "read_source": {k: "auto" for k in range(6)}})
+                               auto={"reads": reads, "scores": scores, "settings": {}, "read_source": {k: "auto" for k in range(6)}}, doubt=doubt)
     return {s: (out[s]["team"], out[s]["method"]) for s in TI.SLOTS}, out
 
 
@@ -190,8 +222,50 @@ def test_the_last_name_is_given_only_beside_five_certain_ones(monkeypatch):
     assert got["R3"] == (3, "elimination") and got["B3"] == (6002, "elimination") and not any("why_unnamed" in out[s] for s in TI.SLOTS)
 
 
+def test_the_last_name_comes_after_the_doubts_and_the_corrections(monkeypatch):
+    """One of the five is in doubt, renamed, contradicted by other reads, read hardly at all or out of sight: then nothing is left over for certain."""
+    five = [s for s in TI.SLOTS if s != "B3"]
+    none = (None, "unassigned")
+    red = {"red": {"teams": [1], "note": "n", "reason": "r"}}
+    assert _named(monkeypatch, OFF_M, five, doubt=red)[0]["B3"] == none
+    assert _named(monkeypatch, OFF_M, five, doubt={"blue": {"teams": [6002], "note": "n", "reason": "r"}})[0]["B3"] == none      # the robot itself is in doubt
+    assert _named(monkeypatch, OFF_M, five, wrong={"R1": (2, 150, 285)})[0]["B3"] == none
+    assert _named(monkeypatch, OFF_M, five, n_reads=2)[0]["B3"] == none
+    assert _named(monkeypatch, OFF_M, five, hide=("R2",))[0]["B3"] == none
+    p = cfg.out_dir(OFF_M) / "identities_override.json"
+    p.write_text(json.dumps({"B2": None}))
+    assert _named(monkeypatch, OFF_M, five)[0]["B3"] == none                                     # a name taken away
+    p.write_text(json.dumps({"B2": 6002}))
+    got, out = _named(monkeypatch, OFF_M, five)
+    assert got["B2"] == (6002, "override") and got["B3"] == (51, "elimination") and out["_automatic"]["slots"]["B3"]["team"] == 51      # a name corrected
+    p.unlink()
+    assert _named(monkeypatch, OFFICIAL, five, doubt=red, hide=("R2",))[0]["B3"] == (6002, "elimination")      # an official match: as ever
+
+
+def test_a_robot_that_says_another_number_does_not_get_the_listed_one(monkeypatch):
+    """B1 is read as 67 six times, but most of its crops say 9967 by themselves."""
+    def crops(*free):
+        return pd.DataFrame([dict(frame=15 * i, alliance="blue", pred=67, margin=12.0, x0=280.0, y0=30.0, x1=320.0, y1=60.0, free=n, free_score=-0.5) for i, n in enumerate(free)])
+    got, out = _named(monkeypatch, OFF_M, TI.SLOTS, crops(9967, 9967, 9967, 67))
+    assert got["B1"] == (None, "unassigned") and out["B1"]["why_unnamed"] == OFF.WHY["number"]
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, crops(9967, 9967, 9967, 67, 67, 67))[0]["B1"] == (67, "auto_read")
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, crops(9967, 9968, 9969))[0]["B1"] == (67, "auto_read")      # misreads are many different numbers
+    assert _named(monkeypatch, OFFICIAL, TI.SLOTS, crops(9967, 9967, 9967, 67))[0]["B1"] == (67, "auto_read")
+
+
+def test_the_grade_asks_for_five_confirmed_ones_in_sight():
+    from frc_vision_scout import identity_certainty as IC
+
+    T = pd.DataFrame([dict(frame=f, slot=s, team=t, alliance="red" if s[0] == "R" else "blue", x_m=2.5 * k, y_m=4.0, u_px=250.0 * k, v_px=400.0,
+                           status="coasted" if s == "R1" and 100 <= f < 300 else "detected") for f in range(400) for k, (s, t) in enumerate(zip(TI.SLOTS, RED + BLUE))])
+    votes = pd.DataFrame(dict(slot=pd.Series(dtype=object), frame=pd.Series(dtype=int), ev_team=pd.Series(dtype=int), weight=pd.Series(dtype=float)))
+    reads = [dict(frame=f, u=250.0 * k, v=400.0, team=t, margin=20.0) for f in (50, 60, 70, 350, 360, 370) for k, t in enumerate((RED + BLUE)[:5])]
+    c = lambda five: IC.grade(T, reads, None, joins={}, votes=votes, five=five).query("slot == 'B3'").set_index("frame").cls      # noqa: E731
+    assert set(c(False)) == {"d"} and c(True).loc[50] == "d" and c(True).loc[200] != "d" and c(True).loc[380] == "d"
+
+
 def _votes(team, n, k=5):
-    return pd.DataFrame([dict(frame=f % 10, alliance="blue", pred=team, margin=6.0, x0=100.0 * k - 20, y0=30.0, x1=100.0 * k + 20, y1=60.0) for f in range(n)])
+    return pd.DataFrame([dict(frame=f % 10 * 15, alliance="blue", pred=team, margin=6.0, x0=100.0 * k - 20, y0=30.0, x1=100.0 * k + 20, y1=60.0) for f in range(n)])
 
 
 def test_a_vote_counts_only_when_it_is_clear(monkeypatch):
@@ -215,11 +289,43 @@ def test_no_photo_of_another_event_for_a_demo_number():
     assert lib("2026txfor").base(9996, "red")[1] == 1
 
 
+@pytest.mark.parametrize("mode", ["season", "earlier", "2026iri,2026txmca"])
+def test_an_official_match_never_sees_a_photo_of_an_off_season_event(tmp_path, monkeypatch, mode):
+    from frc_vision_scout import identity_library as IL
+
+    monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", mode)
+    monkeypatch.setattr(IL, "_event_dates", lambda e: {"2026txmca": ("2026-03-01", "2026-03-03"), "2026iri": ("2026-03-05", "2026-03-06")}.get(e, ("2026-04-01", "2026-04-03")))
+    (tmp_path / "base").mkdir()
+    pd.DataFrame([("2026txmca", 610), ("2026iri", 610)], columns=["event", "team"]).assign(alliance="red", match="").to_csv(tmp_path / "base" / "library.csv", index=False)
+    np.savez(tmp_path / "base" / "library.npz", e=np.eye(2, dtype=np.float32))
+    lib = lambda ev: IL.Library(ev, {"model_id": "m", "base_library": str(tmp_path / "base")}, store=IL.Store(ev, "m", tmp_path))      # noqa: E731
+    assert lib("2026onwel").allowed == {"2026txmca"} and lib("2026onwel").base(610, "red")[1] == 1
+    assert lib("2026cc").allowed == {"2026txmca", "2026iri"}                                    # an off-season match may look at both
+
+
+def test_robot_sizes_leave_the_event_out_without_the_flag_too(tmp_path):
+    import test_robot_sizes as TS
+
+    for name, ek in (("2026test", "2026test"), ("2026iri", "2026iri"), ("2026cc", None)):
+        d = tmp_path / name
+        d.mkdir()
+        TS.export(d, "10", 2, 3)
+        for p in d.glob("2026test_*"):
+            m = json.loads((p / "meta.json").read_text())
+            (p / "meta.json").write_text(json.dumps({**m, **({"event_key": ek} if ek else {})}))
+            if ek is None:
+                p.rename(d / p.name.replace("2026test", name))
+    assert [TS.S.team_types(tmp_path / n)["teams"].keys() for n in ("2026test", "2026iri", "2026cc")] == [{"10"}, set(), set()]
+
+
 # ---------------------------------------------------------------------------- the batch: colours found after the matcher had looked
-def _runner(result, noreads_at, at="2027-01-01T10:05:00"):
+def _runner(now, went_by, off=True):
+    """A match whose reading ended with the colours `now` (None: no box turned; off False: an official match) and whose matcher pass had gone by `went_by`."""
+    result = {} if not off else {"colours": {"boxes": 9, "changed": False, "now": now}}
+
     class R(BM.MatcherFirstMixin):
         def __init__(self):
-            self.st = {"m": {"stages": {"identify": {"status": "ok", "at": at, "result": result}, "track_noreads": {"status": "ok", "at": noreads_at},
+            self.st = {"m": {"stages": {"identify": {"status": "ok", "result": result}, "track_noreads": {"status": "ok", "result": went_by},
                                         "match": {"status": "ok"}, "match_decide": {"status": "ok"}}}}
             self.ran, self.mf_settled_reading = {"m": {"track_noreads", "match", "match_decide", "identify"}}, set()
             self.mf_failed_now = {}
@@ -230,12 +336,28 @@ def _runner(result, noreads_at, at="2027-01-01T10:05:00"):
 
 
 def test_the_matcher_looks_again_when_colours_changed_after_it():
-    r = _runner({"colours": {"changed": True}}, "2027-01-01T10:00:00")
+    """`changed` is False everywhere here: the second of the reading's two passes finds the file the first one wrote, and says that nothing changed."""
+    r = _runner("abc", {"colours": None})
     assert r.mf_recoloured("m") and r.ran["m"] == {"identify"} and r.st["m"]["stages"]["match"]["status"] == "outdated"
     assert not r.mf_recoloured("m")                                                              # once: nothing is ok before it has run again
-    assert not _runner({"colours": {"changed": True}}, "2027-01-01T10:09:00").mf_recoloured("m")      # the matcher came after the reading (season queue)
-    assert not _runner({"colours": {"changed": False}}, "2027-01-01T10:00:00").mf_recoloured("m")
-    assert not _runner({}, "2027-01-01T10:00:00").mf_recoloured("m")                             # an official match has no such entry
+    assert _runner("abc", {}).mf_recoloured("m") and _runner("abc", {"colours": "old"}).mf_recoloured("m")
+    assert _runner(None, {"colours": "old"}).mf_recoloured("m")                                    # turned back
+    assert not _runner("abc", {"colours": "abc"}).mf_recoloured("m")                             # the matcher came after the reading (season queue)
+    assert not _runner(None, {"colours": None}).mf_recoloured("m") and not _runner(None, {"colours": "x"}, off=False).mf_recoloured("m")
+
+
+def test_both_passes_of_the_reading_tell_the_same_colours(monkeypatch):
+    """colours() twice, as the split reading does: the first call turns boxes, the second finds them turned. Both name the state that counts now."""
+    calls = iter([True, False])
+
+    def apply(m):
+        (cfg.out_dir(m) / BC.FILE).write_text(json.dumps({"rows": {"blue": [3, 4]}}))
+        return {"pieces": [{}], "boxes": 2, "changed": next(calls)}
+    monkeypatch.setattr(BC, "apply", apply)
+    assert OFF.colours_now(OFF_M) is None
+    a, b = OFF.colours(OFF_M), OFF.colours(OFF_M)
+    assert (a["changed"], b["changed"]) == (True, False) and a["now"] == b["now"] == OFF.colours_now(OFF_M) is not None
+    assert _runner(b["now"], {"colours": None}).mf_recoloured("m")
 
 
 def test_the_whole_chain_once_more_and_then_on(tmp_path, monkeypatch):
@@ -244,14 +366,16 @@ def test_the_whole_chain_once_more_and_then_on(tmp_path, monkeypatch):
     import test_read_ahead as RA
     from frc_vision_scout import batch
 
-    real, tick, odd = batch.Runner.finish, [0], ("2099tst_qm2", "2099tst_qm3")
+    real, now, odd = batch.Runner.finish, {}, ("2099tst_qm2", "2099tst_qm3")
 
     def finish(self, kind, m, result):
         for s, rec in (result.get("stages") or {}).items():
-            tick[0] += 1
-            rec["at"] = f"{tick[0]:05d}"
-            if s == "identify" and m in odd and not rec["result"].get("pending_end_view"):
-                rec["result"] = {**rec["result"], "colours": {"boxes": 9, "changed": True}}
+            if s == "track_noreads":
+                rec["result"] = {**(rec.get("result") or {}), "colours": now.get(m)}
+            if s == "identify" and m in odd:
+                now[m] = "abc"
+                if not rec["result"].get("pending_end_view"):
+                    rec["result"] = {**rec["result"], "colours": {"boxes": 9, "changed": False, "now": "abc"}}
         return real(self, kind, m, result)
     monkeypatch.setattr(batch.Runner, "finish", finish)
     x = RA._run(tmp_path, monkeypatch, 0)
@@ -260,6 +384,55 @@ def test_the_whole_chain_once_more_and_then_on(tmp_path, monkeypatch):
         k = 2 if m in odd else 1
         assert (n("trk", m), n("match", m), n("decide", m), n("identify", m), n("identify_end", m), n("track", m), n("library", m)) == (k, k, k, 1, 1, 1, 1), m
     assert x.store == RA.MS and all(x.seen[m] == RA.MS[:i] for i, m in enumerate(RA.MS))
+
+
+# ---------------------------------------------------------------------------- a recording that goes on
+def _bar(teams, fuel, clock):
+    return {"bar": clock is not None, "timer_s": np.nan if clock is None else clock, **{f"{a}_{k}": fuel for a in ("red", "blue") for k in ("fuel", "score")}, "teams": teams}
+
+
+def _long_video(f):
+    """A match (buzzer at 180 s) whose bar leaves at 0:03 and comes back with its final counts at 185 s; from 300 s on the next match, with more fuel."""
+    for t0, teams, base in ((20.0, TEAMS, 0), (300.0, {"red": [7, 8, 9], "blue": [4, 5, 6]}, 400)):
+        t = f / 30 - t0
+        if -5 <= t < 0:
+            return _bar(teams, base, 20)
+        if 0 <= t < 20:
+            return _bar(teams, base + int(t), 20 - int(t) - 1 if t > 0 else 20)
+        if 20 <= t < 23:
+            return _bar(teams, base + 20, 140)
+        if 23 <= t < (163 if base else 160):
+            return _bar(teams, base + 20 + int(t - 20), 140 - int(t - 23) - 1)
+        if 165 <= t < 169:
+            return _bar(teams, base + 200, 0)
+    return _bar(None, np.nan, None)
+
+
+@pytest.mark.parametrize("match, final, team", [(OFF_M, 200, 67), (OFFICIAL, None, None)])
+def test_a_recording_that_goes_on_says_nothing_about_the_first_match(monkeypatch, match, final, team):
+    from frc_vision_scout import overlay as O
+
+    monkeypatch.setattr(cfg, "use_match", lambda m: None)
+    monkeypatch.setattr(cfg, "FPS", 30.0)
+    monkeypatch.setattr(O, "reader", lambda m: None)
+    monkeypatch.setattr(O, "iter_frames", lambda m, step, as_broadcast: ((f, f) for f in range(0, 480 * 30, step)))
+    row = {**{k: np.nan for k in O.VALUE_COLS}, "red_arrow": False, "blue_arrow": False, "red_arrow_score": 0.0, "blue_arrow_score": 0.0}
+    monkeypatch.setattr(O, "read_frame_values", lambda f, c: {**row, **{k: v for k, v in _long_video(f).items() if k != "teams"}})
+    monkeypatch.setattr(O, "read_teams", lambda f, c: _long_video(f)["teams"])
+    monkeypatch.setattr(O, "apply_match_teams", lambda *a: None)
+    seen = []
+    real = O.build_summary
+    monkeypatch.setattr(O, "build_summary", lambda df, ev, reads, *a: seen.append(reads) or real(df, ev, [], *a))
+    df = O.run(match, step=5, verbose=False)
+    ev = json.loads((cfg.out_dir(match) / "overlay_summary_step5.json").read_text())["events"]
+    late = df[df.frame > 195 * 30]
+    if final is None:      # an official match: as ever
+        assert late.timer_s.notna().any() and len(seen[0]) > 50
+        return
+    assert abs(ev["match_start"] - 20 * 30) <= 30 and 183 * 30 <= ev["match_end"] <= 185 * 30
+    assert late.red_fuel.isna().all() and late.timer_s.isna().all() and not late.bar.any()
+    assert df.red_fuel.max() == final
+    assert seen[0] and all(r["blue"][0] == team for r in seen[0])
 
 
 # ---------------------------------------------------------------------------- what the site gets
@@ -330,7 +503,7 @@ def test_a_second_robot_of_a_team_stays_apart():
 # ---------------------------------------------------------------------------- an official match
 def test_an_official_match_asks_for_nothing_of_this(tmp_path, monkeypatch):
     """Every rule of offseason.py fails here, and the files of an official match come out as before."""
-    for name in ("mark_unlisted", "add_free", "colours", "worn", "at_start", "homes", "evidence", "settle_views", "five_certain", "clear_vote", "robot_notes", "free_numbers"):
+    for name in ("mark_unlisted", "add_free", "colours", "worn", "at_start", "homes", "evidence", "settle", "elsewhere_too", "settle_views", "another_number", "not_this_team", "last_names", "colours_now", "clear_vote", "robot_notes", "free_numbers"):
         monkeypatch.setattr(OFF, name, lambda *a, _n=name, **k: pytest.fail(f"offseason.{_n} at an official match"))
     _named(monkeypatch, OFFICIAL, ["R1", "R2", "B1"])
     BC.decide(pd.DataFrame([dict(piece("red", F, other=67, read_other=2), piece=0)]))

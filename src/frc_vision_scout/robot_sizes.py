@@ -26,6 +26,9 @@ import sys
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT / "src"))      # it runs as a plain script
+from frc_vision_scout.config import after_season  # noqa: E402
+
 SRC = Path(os.environ.get("FRC_DASH_DIR") or PROJECT / "data" / "dashboard")     # as dashboard_export.py
 OUT = PROJECT / "data" / "analysis"
 LANE_M = 1.40            # robot centre within this of the guardrail = under the arm (arm span 50.34 in = 1.28 m)
@@ -75,7 +78,7 @@ def team_types(src: Path = SRC) -> dict:
             continue
         fr = json.loads((d / "frames.json").read_text())
         me = json.loads((d / "meta.json").read_text())
-        if me.get("offseason"):      # the types are the season's robots: a demo number, or a robot rebuilt since, is another one
+        if me.get("offseason") or after_season(me.get("event_key") or d.name.split("_")[0]):      # the types are the season's robots: a demo number, or a robot rebuilt since, is another one
             continue
         f0 = fr["tracks_f0"]
         ev = me.get("events") or {}

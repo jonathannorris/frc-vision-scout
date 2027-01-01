@@ -173,6 +173,11 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             if combined:
                 o["read_labelled_tracklets_matcher"] = len(mt)
         out[s] = o
+    if loose:
+        say = offseason.another_number((auto or {}).get("scores"), tr, load_summary(match_id)["teams"])
+        for s in SLOTS:
+            if out[s]["method"] in ("auto_read", "matcher") and offseason.not_this_team(say.get(s), out[s]["team"]):
+                out[s].update(team=None, method="unassigned", why_unnamed=offseason.WHY["number"])
     for s in SLOTS:  # a chain with no read and no elimination carries an arbitrary team label: hide it
         mates = [m for m in SLOTS if m[0] == s[0] and m != s]
         if out[s]["method"] == "unassigned" and not all(out[m]["method"] in named for m in mates):
@@ -183,9 +188,9 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             continue
         if o["method"] == "unassigned":
             mates = [m for m in SLOTS if m[0] == s[0] and m != s]
-            if loose and not offseason.five_certain(out, s, named):
-                o["chain_team"], o["why_unnamed"] = None, offseason.WHY["five"]
-                o["note"] = o["why_unnamed"] + "; team left empty"
+            if loose:      # the name that is left over comes last of all (offseason.last_names)
+                o["chain_team"] = None
+                o["note"] = "no bumper read attributable to this slot; team left empty"
             elif all(out[m]["method"] in named for m in mates):
                 o["team"], o["method"] = int(o["chain_team"]), "elimination"
                 o["note"] = ("no bumper number read on this robot; the other two robots of the alliance "
@@ -208,6 +213,11 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                 out[s]["note"] = f"set by {ov_p.name}"
                 if auto is not None:
                     summary["slots"][s].update(team=out[s]["team"], named_by="override")
+        if loose:      # a name somebody set is not given twice: the vote's goes
+            for s in SLOTS:
+                if out[s]["method"] == "fill" and any(out[x]["method"] == "override" and out[x]["team"] == out[s]["team"] for x in SLOTS):
+                    out[s].update(team=None, method="unassigned", note="its vote's name was set for another robot")
+                    summary["slots"][s].update(team=None, named_by="unassigned")
     for al, dd in (doubt or {}).items():   # after the fill and any override: the final team decides
         teams = {int(t) for t in dd.get("teams") or []}
         for s in SLOTS:
@@ -218,6 +228,8 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             o.update(doubtful=True, doubt_note=own.get("note"), doubt_reason=own.get("reason"))
             if auto is not None and s in summary["slots"]:
                 summary["slots"][s]["doubtful"] = True
+    if loose:
+        offseason.last_names(out, summary if auto is not None else None, tr, load_summary(match_id)["teams"], named, FLAG_CONFLICT_S, FLAG_MIN_READS, cfg.FPS)
     out["_reads_not_attributed"] = unused
     if auto is not None:
         out["_automatic"] = summary
@@ -264,13 +276,10 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                 if s in fixed:
                     continue
                 o = out[s]
-                if loose and not offseason.clear_vote(cv[s], cands[best[1][i]], FLAG_FILL_MARGIN):
-                    o["why_unnamed"] = o.get("why_unnamed") or offseason.WHY["five"]
-                    if sum(cv[s].values()):
+                if loose and (o.get("why_unnamed") or not offseason.clear_vote(cv[s], cands[best[1][i]], FLAG_FILL_MARGIN)):
+                    if sum(cv[s].values()) and not o.get("why_unnamed"):
                         o["why_unnamed"] = offseason.WHY["vote"]
-                    o["note"] = o["why_unnamed"] + "; team left empty"
                     continue
-                o.pop("why_unnamed", None)
                 o["team"], o["method"] = cands[best[1][i]], "fill"
                 o["chain_team"] = None
                 o["note"] = (f"no read on this robot's chain; named by the vote fill (crops with margin >= "

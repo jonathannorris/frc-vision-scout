@@ -78,7 +78,7 @@ def pieces(d: pd.DataFrame, tracks: list, crops: pd.DataFrame, teams: dict) -> p
         num = int(pd.Series(say).mode().iloc[0]) if len(say) else 0
         own = best[al][c][v >= READ]
         rows.append({"piece": k, "alliance": al, "frames": np.unique(fr[i[sure[i]]]), "sure": int(sure[i].sum()), "f0": int(fr[i].min()),
-                     "f1": int(fr[i].max()), "crops": len(c), "read_own": int((v >= READ).sum()), "read_other": int((v <= -READ).sum()),
+                     "f1": int(fr[i].max()), "crops": len(c), "read_own": int((v >= READ).sum()), "read_other": int((v <= -READ).sum()), "when": crops.frame.to_numpy(int)[c][v <= -READ],
                      "own": int(pd.Series(own).mode().iloc[0]) if len(own) else 0, "sum": round(float(v.sum()), 1),
                      "sure_of_it": round(float(np.average(pr[i] if al == "red" else 1 - pr[i], weights=np.maximum(cf[i], 1e-6))), 3),
                      "top": round(float(v.max()), 1) if len(v) else 0.0, "number": num, "agree": float((say == num).mean()) if len(say) else 0.0})
@@ -125,13 +125,15 @@ def decide(P: pd.DataFrame, loose: dict | None = None) -> pd.DataFrame:
     num = Q[(Q.read_other >= 1) & (Q["sum"] <= -SUM_MIN) & (Q.top < OWN_MAX) & (Q.agree >= AGREE)
             & ((Q.read_other >= 2) | (Q.three >= FULL_ONE)) & (Q.short >= SHORT) & ((Q.sure_of_it < CLEAR) | (Q.three >= CLEAR_THREE))].assign(why="number")
     if loose is not None:
-        from .offseason import at_start, same_robot, worn
+        from .offseason import at_start, elsewhere_too, same_robot, settle, worn
 
         A = P[P.sure > 0].copy()
         A["three"] = [round(float((N[r.alliance][r.frames] >= 4).mean()), 2) for r in A.itertuples()]
         A["short"] = [float((N[other(r.alliance)][r.frames] <= 2).mean()) for r in A.itertuples()]
-        num = pd.concat([num, worn(A, loose).assign(why="worn"), at_start(A).assign(why="start")])
+        num = num[np.array([not elsewhere_too(P, i, t) for i, t in zip(num.index, num.number)], bool)]
+        num = pd.concat([num, worn(A, loose, loose["fps"]).assign(why="worn"), at_start(A).assign(why="start")])
         num = num[~num.index.duplicated()]
+        num = num.loc[settle(P, P.alliance, num.index)]
         if "ends" in A:
             num = pd.concat([num, A.loc[same_robot(A, num, loose["fps"])].assign(why="same robot")])
     now = P.copy()
