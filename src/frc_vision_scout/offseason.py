@@ -42,6 +42,7 @@ FOURTH = 0.1               # share of a piece in which three more robots of its 
 ONCE_S, ONCE_M, APART_M = 0.2, 0.5, 1.5      # ... and is that one alone, when it begins so soon and so near, and no other piece ends within APART_M
 NEXT_S, NEXT_M, NEXT_MPS = 2.0, 1.0, 3.5      # a piece that begins this soon after another ends, within this reach (metres, and metres a second), may be the same robot
 START_S, START_MIN = 1.5, 10      # the line-up: pieces in sight this early, on so many sure boxes
+OWN_AGAIN = 2              # reads of a number of its own colour on what follows the line-up piece: it is no robot of the other alliance
 CLEAR_START, DROVE_M = 20, 1.0      # sure boxes of a piece that stands in the other line-up, and how far it got
 DIFFERS = 0.6              # share of a robot's boxes in the other alliance's colour: it wears that colour
 SHOWN, SHOWN_MIN = 0.3, 3      # ... and its pixels have the colour: this share of the best strip of the bumper, the middle one of so many crops at least
@@ -54,6 +55,8 @@ SEEN_GAP_S, TOGETHER = 1.0, 0.5      # the last name: gaps this short do not cou
 NEAR_M, NEAR_FRAMES = 1.0, 2      # a side-view box this near a turned robot, so many frames apart, is that robot
 AGREE_N = 100                     # side-view boxes beside field-camera ones that a camera fit is judged by
 FAINT_READS, FAINT_SHARE = 5, 0.35      # fewer reads than this and seen for less of the match than this (the share of track_noshow.MAX_SHARE): hardly_seen
+# ... and on pieces with its name (from reads in either picture or from photos) for less than this. Robots that were not there had up to 7 % by photos (2026onham2_qm21 R2)
+FAINT_NAMED = 0.15
 WHY = {"five": "no number read; the last number of the alliance is given only when the other five robots of the match are certain",
        "number": "its bumper is read as another number, which is not on the match's list, more often than as the team's",
        "faint": "hardly seen in this match, so nothing says which robot it is",
@@ -192,18 +195,58 @@ def worn(P: pd.DataFrame, teams: dict, fps: float = 30.0) -> pd.DataFrame:
     return P.loc[settle(P, P.alliance, take)]
 
 
-def at_start(P: pd.DataFrame) -> pd.DataFrame:
+def _between(p, q, fps: float) -> tuple[float, float]:
+    """Seconds and metres from the end of one piece to the beginning of the other."""
+    a, b = (p, q) if p.f0 <= q.f0 else (q, p)
+    return (b.f0 - a.f1) / fps, float(np.hypot(*(np.subtract(a.ends[1], b.ends[0]))))
+
+
+def _touch(p, q, fps: float) -> bool:
+    """p and q follow each other in time, close in time and place."""
+    gap, far = _between(p, q, fps)
+    return -0.1 <= gap <= NEXT_S and far < NEXT_M + NEXT_MPS * max(gap, 0)
+
+
+def _nearest(r, side: list, fps: float) -> list:
+    """Where a piece goes on at once at the same place, those further off have no say: the robot did not jump to them."""
+    at = {q.Index: _between(r, q, fps) for q in side}
+    return [q for q in side if at[q.Index][1] <= APART_M] if any(t <= ONCE_S and far <= ONCE_M for t, far in at.values()) else side
+
+
+def _read_elsewhere(q, r, rows: dict) -> bool:
+    """Is q's own number read on another piece of its colour while r is in sight? Then r is not that robot, however near it is where r ends."""
+    return any(p.Index not in (q.Index, r.Index) and p.read_own and p.own == q.own and p.alliance == q.alliance
+               and len(np.intersect1d(p.frames, r.frames)) >= START_MIN for p in rows.values())
+
+
+def goes_on_as_read(P: pd.DataFrame, i, fps: float) -> bool:
+    """Is the robot of piece i read OWN_AGAIN times or more as a robot of its own colour on the piece that goes on where i ends? Pieces nobody could read in between are
+    passed, as long as there is only one way to go on."""
+    rows = {r.Index: r for r in P.itertuples()}
+    r, been = rows[i], {i}
+    while True:
+        on = _nearest(r, [q for j, q in rows.items() if j not in been and q.sure and q.alliance == r.alliance and q.f0 > r.f0 and _touch(r, q, fps)
+                          and not (q.read_own and _read_elsewhere(q, rows[i], rows))], fps)
+        if len(on) != 1:
+            return bool(on) and all(q.read_own >= OWN_AGAIN and q.read_own > q.read_other for q in on)
+        r = on[0]
+        if r.read_own or r.read_other:
+            return r.read_own >= OWN_AGAIN and r.read_own > r.read_other
+        been.add(r.Index)
+
+
+def at_start(P: pd.DataFrame, fps: float = 30.0) -> pd.DataFrame:
     """The pieces that stand in the line-up of one alliance in the colour of the other, one at most on each half: no robot starts on the other alliance's half. P.home
     is the alliance on whose half the piece stood when the match began, "" when it was not in sight then. Not all six have to be in sight (a hub hides one
     in most matches). The piece has to be clear: enough sure boxes, no number of its own colour, and either the other alliance's number on it or a way it drove,
-    which a referee or a post that the detector takes for a robot does not have."""
+    which a referee or a post that the detector takes for a robot does not have. And the robot must not be read as one of its colour right after (goes_on_as_read)."""
     S = P[P.home != ""]
     odd = S[S.home != S.alliance]
     if odd.home.duplicated().any():
         return P.iloc[:0]
     drove = np.array([float(np.hypot(*np.subtract(*e))) >= DROVE_M for e in odd.ends], bool) if "ends" in odd else True
     odd = odd[(odd.read_own == 0) & (odd.sure >= CLEAR_START) & ((odd.read_other > 0) | drove)]
-    return odd[np.array([not (t and elsewhere_too(P, i, t)) for i, t in zip(odd.index, odd.number)], bool)]
+    return odd[np.array([not (t and elsewhere_too(P, i, t)) and not ("ends" in P and goes_on_as_read(P, i, fps)) for i, t in zip(odd.index, odd.number)], bool)]
 
 
 def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
@@ -217,26 +260,6 @@ def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
     teams = {a: {int(x) for x in turned.number[turned.alliance == a] if x} for a in ("red", "blue")}
     known = {a for a, w in zip(turned.alliance, turned.why) if w in ("worn", "start")}
 
-    def touch(p, q) -> bool:
-        """p and q follow each other in time, close in time and place."""
-        gap, far = between(p, q)
-        return -0.1 <= gap <= NEXT_S and far < NEXT_M + NEXT_MPS * max(gap, 0)
-
-    def between(p, q) -> tuple[float, float]:
-        """Seconds and metres from the end of one to the beginning of the other."""
-        a, b = (p, q) if p.f0 <= q.f0 else (q, p)
-        return (b.f0 - a.f1) / fps, float(np.hypot(*(np.subtract(a.ends[1], b.ends[0]))))
-
-    def nearest(r, side: list) -> list:
-        """Where a piece goes on at once at the same place, those further off have no say: the robot did not jump to them."""
-        at = {q.Index: between(r, q) for q in side}
-        return [q for q in side if at[q.Index][1] <= APART_M] if any(t <= ONCE_S and far <= ONCE_M for t, far in at.values()) else side
-
-    def elsewhere(q, r) -> bool:
-        """Is q's own number read on another piece of its colour while r is in sight? Then r is not that robot, however near it is where r ends."""
-        return any(p.Index not in (q.Index, r.Index) and p.read_own and p.own == q.own and p.alliance == q.alliance
-                   and len(np.intersect1d(p.frames, r.frames)) >= START_MIN for p in rows.values())
-
     rows = {r.Index: r for r in P.itertuples()}
     while True:
         got = []
@@ -245,9 +268,9 @@ def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
                 continue
             if r.number and r.number not in teams[r.alliance]:
                 continue
-            mine = [q for j, q in rows.items() if j != i and q.sure and q.alliance == r.alliance and touch(r, q)
-                    and not (q.read_own and elsewhere(q, r))]
-            mine = nearest(r, [q for q in mine if q.f0 < r.f0]) + nearest(r, [q for q in mine if q.f0 >= r.f0])
+            mine = [q for j, q in rows.items() if j != i and q.sure and q.alliance == r.alliance and _touch(r, q, fps)
+                    and not (q.read_own and _read_elsewhere(q, r, rows))]
+            mine = _nearest(r, [q for q in mine if q.f0 < r.f0], fps) + _nearest(r, [q for q in mine if q.f0 >= r.f0], fps)
             before, after = ([al[q.Index] != q.alliance for q in mine if (q.f0 < r.f0) == w] for w in (True, False))
             follows = (before and all(before) or after and all(after)) and not any(q.read_own for q in mine)
             says = r.number != 0 and r.agree >= AGREE and r.sum < 0      # weakly, in crops too poor to count as reads, the number of a robot that is turned
@@ -347,6 +370,16 @@ def turned_away(agreement: dict) -> list[str]:
     return [v for v, a in agreement.items() if a["n"] >= AGREE_N and a["paired"] < BORROW_PAIRED_MIN]
 
 
+def refused_views(match_id: str) -> set[str]:
+    """The side views the tracker left out for that reason, as it noted them in track_report.json: the scoring counter goes by the same answer."""
+    from .config import offseason_match, out_dir
+
+    p = out_dir(match_id) / "track_report.json"
+    if not offseason_match(match_id) or not p.exists():
+        return set()
+    return set(((json.loads(p.read_text()).get("pipeline_log") or {}).get("views_tracker") or {}).get("offseason_fit_refused") or ())
+
+
 # ============================================================================ names
 def another_number(sc: pd.DataFrame | None, tr: pd.DataFrame) -> dict:
     """{slot: {number: crops that say it}}: what the crops on each robot say freely and surely. tr: the tracks' rows."""
@@ -373,18 +406,36 @@ def not_this_team(say: Counter | None, team: int, teams: dict) -> bool:
     return n >= ANOTHER and n > say.get(int(team), 0) and n >= ANOTHER_SHARE * sum(say.values())
 
 
-def hardly_seen(out: dict, summary: dict | None, tr: pd.DataFrame) -> None:
+def near_number(say: Counter | None, team, teams: dict) -> dict | None:
+    """{"number", "crops"}: a number on nobody's list, one digit away from the robot's team, that its crops say again and again and more often than the team's. Mostly the
+    team's, misread; but two demo robots can differ by that digit (9991 on the field for a listed 9992), so it is noted and changes nothing."""
+    six = {int(t) for t in teams["red"] + teams["blue"]}
+    near = [(n, k) for k, n in (say or {}).items() if team is not None and k not in six and len(str(k)) == len(str(team)) and edits(str(k), str(team)) < PAINT_DIGITS]
+    n, k = max(near, default=(0, 0))
+    return {"number": int(k), "crops": int(n)} if n >= ANOTHER and n > say.get(int(team), 0) else None
+
+
+def hardly_seen(out: dict, summary: dict | None, tr: pd.DataFrame, checks: Path | None = None) -> None:
     """A track that is hardly ever on a box and was hardly ever read is no robot's: it is guesses, a referee, pieces of other robots, while the robot stands behind a hub or
     is not there. It gets no name, and its numbers are left out (doubtful, as by the no-show rule, which asks for no read at all and for three robots hardly
-    ever seen together). A name somebody gave stays. Changes out and summary (identity.json) in place."""
+    ever seen together). Seen is seen in any picture: by the field camera or by a side view that the tracker followed it in. What somebody gave or looked up stays: a name, and what
+    the match's no_show_checks.json (checks) says of a team ("doubtful") or of an alliance ("played"). Changes out and summary (identity.json) in place."""
+    from .track_noshow import checked_doubtful, checked_played
+
     if summary is None or not len(tr):
         return
     n = tr.frame.nunique()
+    on = (tr.status == "detected") | (tr.pos_state == "v") if "pos_state" in tr else tr.status == "detected"
+    looked = {al: {int(e["team"]) for e in v} for al, v in checked_doubtful(checks).items()} if checks else {}
+    played = checked_played(checks) if checks else {}
     for s, o in out.items():
         if s.startswith("_") or o["method"] in ("absent", "override", "bumper_read"):
             continue
-        r, share = summary["slots"][s], int(((tr.slot == s) & (tr.status == "detected")).sum()) / n
-        if r.get("confident_reads", 0) >= FAINT_READS or share >= FAINT_SHARE:
+        if o["alliance"] in played or o["team"] is not None and int(o["team"]) in looked.get(o["alliance"], ()):
+            continue
+        r, share = summary["slots"][s], int(((tr.slot == s) & on).sum()) / n
+        with_name = (o.get("frames_on_read_tracklets") or [0])[-1] / n if o["team"] is not None else 0.0
+        if r.get("confident_reads", 0) >= FAINT_READS or share >= FAINT_SHARE or with_name >= FAINT_NAMED:
             continue
         why = f"hardly seen: on a box in {share:.0%} of the match, its number read {r.get('confident_reads', 0)} times; it may have been hidden, or not there"
         o.update(team=None, method="unassigned", chain_team=None, why_unnamed=WHY["faint"], note=why + "; team left empty", doubtful=True,

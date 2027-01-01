@@ -1530,12 +1530,13 @@ def tables(c: Counter, start: int, end: int, teams: dict, stalls=None) -> tuple[
 
 def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = False) -> tuple[list[Picture], int]:
     """(pictures, balls) of the split layout: the two alliance views with a camera fit. field_too: search the field picture
-    in the same pass (view_passes)."""
+    in the same pass (view_passes). A view the tracker left out because its camera was knocked round (offseason.refused_views) is left out here too."""
+    from ...offseason import refused_views
     from ...views import load_cameras
 
-    doc = load_cameras(match_id)
+    doc, out = load_cameras(match_id), refused_views(match_id)
     fits = {} if doc is None or doc.get("layout") != "split" else doc["cameras"]
-    cams = [(v, ViewCamera(fits[n_])) for v, n_ in enumerate(("red", "blue")) if fits.get(n_, {}).get("ok")]
+    cams = [(v, ViewCamera(fits[n_])) for v, n_ in enumerate(("red", "blue")) if n_ not in out and fits.get(n_, {}).get("ok")]
     if not cams:
         return [], 0
     d, masks = VB.search(match_id, start, end, n, field_too=field_too)              # (the same search as in find_balls)

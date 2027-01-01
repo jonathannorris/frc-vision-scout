@@ -163,6 +163,20 @@ def test_the_line_up_says_enough_with_robots_out_of_sight():
     assert turned(*[dict(r, ends=((12, 4), (12, 4))) for r in (*reds, *blues)], dict(piece("red", F[:12], home="blue"), ends=((4, 1), (8, 1)))) == {}      # hardly seen there
 
 
+def test_the_line_up_piece_of_a_robot_read_as_its_own_colour_right_after():
+    """A red robot that starts on the blue half: the piece that goes on where the line-up piece ends says a red number again and again."""
+    T, still = np.arange(600), lambda x: ((x, 4), (x, 4))
+    rest = [dict(piece(a, T, home=a), ends=still(x)) for a, x in (("red", 13), ("red", 14), ("blue", 3), ("blue", 2))]
+    first = dict(piece("red", T[:200], home="blue"), ends=((7.5, 4), (5, 4)))
+    after = lambda a, b, **k: dict(piece("red", T[a:b], **k), ends=((5, 4), (5, 4)))      # noqa: E731
+    assert turned(*rest, first)[4] == "start"
+    assert 4 not in turned(*rest, first, after(202, 600, own=1, read_own=9))
+    assert 4 not in turned(*rest, first, after(202, 300), after(302, 600, own=1, read_own=9))      # with a piece nobody could read in between
+    assert turned(*rest, first, after(202, 600, own=1, read_own=1))[4] == "start"                  # one read can be a misread
+    assert turned(*rest, first, after(400, 600, own=1, read_own=9))[4] == "start"                  # long after
+    assert turned(*rest, first, dict(after(202, 600, own=1, read_own=9), ends=((9, 7), (9, 7))))[4] == "start"      # elsewhere
+
+
 def _way(*rows):
     """Pieces with the places where they begin and end: (colour, first frame, last frame, (x, y), (x, y), what was read ...)."""
     return pd.DataFrame([dict(piece(al, np.arange(a, b + 1), **{"home": "", **k}), ends=((p), (q))) for al, a, b, p, q, k in rows])
@@ -225,19 +239,20 @@ def test_side_view_boxes_follow_the_robot():
 
 
 # ---------------------------------------------------------------------------- names
-def _named(monkeypatch, match, read, scores=None, doubt=None, hide=(), wrong=None, n_reads=6):
+def _named(monkeypatch, match, read, scores=None, doubt=None, hide=(), wrong=None, n_reads=6, view=(), by="auto", combined=False, at_most=None):
     """assign_identities for six robots; read: the slots with reads of their own team; hide: slots in sight in the first two frames only;
     wrong: {slot: (another team, first frame, last frame)} of reads that contradict the slot's name."""
     monkeypatch.setattr(TI, "load_summary", lambda m: {"teams": TEAMS})
     slots, at = dict(zip(TI.SLOTS, RED + BLUE)), range(0, 300, 15)
     tr = pd.DataFrame([dict(frame=f, t=f / 30, slot=s, team=t, alliance="red" if s[0] == "R" else "blue", status="coasted" if s in hide and f > 15 else "detected",
                             u_px=100.0 * k, v_px=50.0, x0=100.0 * k - 20, y0=30.0, x1=100.0 * k + 20, y1=60.0) for f in at for k, (s, t) in enumerate(slots.items())])
-    tracks = [{"frames": list(at), "dets": [k]} for k in range(6)]
+    tr["pos_state"] = ["d" if st == "detected" else "v" if s in view else "c" for st, s in zip(tr.status, tr.slot)]      # view: followed in a side view meanwhile
+    tracks = [{"frames": list(at)[:at_most], "dets": [k]} for k in range(6)]
     reads = [dict(frame=15 * f, u=100.0 * k, v=50.0, team=t, margin=20.0) for f in range(n_reads) for k, (s, t) in enumerate(slots.items()) if s in read]
     for s, (t, a, b) in (wrong or {}).items():
         reads += [dict(frame=f, u=100.0 * TI.SLOTS.index(s), v=50.0, team=t, margin=20.0) for f in at if a <= f <= b]
     out = TI.assign_identities(match, tr, slots, {s: [k] for k, s in enumerate(TI.SLOTS)}, {k: slots[s] for k, s in enumerate(TI.SLOTS) if s in read}, [], tracks,
-                               auto={"reads": reads, "scores": scores, "settings": {}, "read_source": {k: "auto" for k in range(6)}}, doubt=doubt)
+                               auto={"reads": reads, "scores": scores, "settings": {}, "read_source": {k: by for k in range(6)}, **({"source": "combined"} if combined else {})}, doubt=doubt)
     return {s: (out[s]["team"], out[s]["method"]) for s in TI.SLOTS}, out
 
 
@@ -292,7 +307,7 @@ def test_a_robot_that_says_another_number_does_not_get_the_listed_one(monkeypatc
 
 def test_a_track_hardly_on_a_robot_gets_no_name_and_no_numbers(monkeypatch):
     """2026onham2_qm16: 5032 stood behind a hub all match; its track was a referee, guesses and a piece of another robot, named by three reads."""
-    faint = dict(hide=("R2",), n_reads=4)
+    faint = dict(hide=("R2",), n_reads=4, at_most=1)      # its name on one short piece
     got, out = _named(monkeypatch, OFF_M, TI.SLOTS, **faint)
     assert got["R2"] == (None, "unassigned")
     assert out["R2"]["doubtful"] and out["R2"]["doubt_note"] and out["R2"]["why_unnamed"] == OFF.WHY["faint"] and out["_automatic"]["slots"]["R2"]["doubtful"]
@@ -304,6 +319,41 @@ def test_a_track_hardly_on_a_robot_gets_no_name_and_no_numbers(monkeypatch):
     assert got["R2"] == (2, "override") and not out["R2"].get("doubtful")
     got, out = _named(monkeypatch, OFFICIAL, TI.SLOTS, **faint)
     assert got["R2"] == (2, "auto_read") and not out["R2"].get("doubtful")
+
+
+def test_what_somebody_looked_up_stays_on_a_robot_hardly_seen(monkeypatch):
+    """An entry in no_show_checks.json wins over hardly_seen: a robot listed as hidden that also drove keeps its team, and "played" keeps all three."""
+    faint, p = dict(hide=("R2",), n_reads=4, at_most=1), cfg.out_dir(OFF_M) / "no_show_checks.json"
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, **faint)[0]["R2"] == (None, "unassigned")
+    p.write_text(json.dumps({"doubtful": [{"team": 2, "alliance": "red", "hidden": True, "drove": True}]}))
+    said = {"red": {"teams": [2], "note": "looked up", "reason": "checked_doubtful"}}
+    got, out = _named(monkeypatch, OFF_M, TI.SLOTS, doubt=said, **faint)
+    assert got["R2"] == (2, "auto_read") and out["R2"]["doubtful"] and out["R2"]["doubt_note"] == "looked up" and "why_unnamed" not in out["R2"]
+    assert DE.hidden_slots(DE.doubt_slots(out, out["_automatic"]), {s: {"team": got[s][0]} for s in TI.SLOTS}, cfg.out_dir(OFF_M)) == ["R2"]
+    p.write_text(json.dumps({"played": [{"alliance": "red"}]}))
+    got, out = _named(monkeypatch, OFF_M, TI.SLOTS, **faint)
+    assert got["R2"] == (2, "auto_read") and not out["R2"].get("doubtful")
+    p.write_text(json.dumps({"played": [{"alliance": "blue"}]}))
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, **faint)[0]["R2"] == (None, "unassigned")
+
+
+def test_photos_and_side_views_count_for_a_robot_hardly_seen(monkeypatch):
+    photos = dict(hide=("R2",), n_reads=0, by="matcher", combined=True)
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, **photos)[0]["R2"] == (2, "matcher")
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, at_most=2, **photos)[0]["R2"] == (None, "unassigned")      # photos of a tenth of the match: the robots that were not there had as many
+    faint = dict(hide=("R2",), n_reads=4, at_most=1)
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, view=("R2",), **faint)[0]["R2"] == (2, "auto_read")
+    assert _named(monkeypatch, OFF_M, TI.SLOTS, **faint)[0]["R2"] == (None, "unassigned")
+
+
+def test_a_number_one_digit_away_is_noted(monkeypatch):
+    def crops(*free):
+        return pd.DataFrame([dict(frame=15 * i, alliance="blue", pred=6002, margin=12.0, x0=480.0, y0=30.0, x1=520.0, y1=60.0, free=n, free_score=-0.5) for i, n in enumerate(free)])
+    got, out = _named(monkeypatch, OFF_M, TI.SLOTS, crops(6003, 6003, 6003, 6002))
+    assert got["B3"] == (6002, "auto_read") and out["B3"]["also_read"] == {"number": 6003, "crops": 3}
+    for free in ((6003, 6003, 6002), (6003, 6003, 6003, 6002, 6002, 6002), (51, 51, 51)):
+        assert "also_read" not in _named(monkeypatch, OFF_M, TI.SLOTS, crops(*free))[1]["B3"]
+    assert "also_read" not in _named(monkeypatch, OFFICIAL, TI.SLOTS, crops(6003, 6003, 6003))[1]["B3"]
 
 
 def test_the_grade_asks_for_five_confirmed_ones_in_sight():
@@ -575,3 +625,16 @@ def test_an_official_match_asks_for_nothing_of_this(tmp_path, monkeypatch):
 def test_a_side_view_whose_camera_was_knocked_round_is_left_out():
     ag = {"red": {"n": 186, "paired": 0.581}, "blue": {"n": 784, "paired": 0.925}, "few": {"n": 40, "paired": 0.2}}
     assert OFF.turned_away(ag) == ["red"] and OFF.turned_away({}) == []
+
+
+def test_the_scoring_counter_goes_by_the_trackers_answer_about_the_side_views(monkeypatch):
+    from frc_vision_scout import views
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    fit = {"ok": True, "K": [[670, 0, 478], [0, 670, 270], [0, 0, 1]], "dist": [-.37, .1, 0, 0, 0], "rvec": [.42, 1.96, -2.04], "tvec": [11.4, 1.1, 14.1], "camera_xyz_m": [16.1, 8.4, .7]}
+    monkeypatch.setattr(views, "load_cameras", lambda m: {"layout": "split", "cameras": {"red": fit, "blue": fit}})
+    monkeypatch.setattr(VL.VB, "search", lambda *a, **k: (np.zeros((0, 6)), None))
+    monkeypatch.setattr(VL, "Picture", lambda v, *a: v)
+    for m, refused, want in ((OFF_M, ["red"], [1]), (OFF_M, [], [0, 1]), (OFFICIAL, ["red"], [0, 1])):
+        (cfg.out_dir(m) / "track_report.json").write_text(json.dumps({"pipeline_log": {"views_tracker": {"offseason_fit_refused": refused}}}))
+        assert VL._end_views(m, 0, 10, 1)[0] == want, (m, refused)

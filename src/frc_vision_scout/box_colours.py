@@ -131,7 +131,7 @@ def decide(P: pd.DataFrame, loose: dict | None = None) -> pd.DataFrame:
         A["three"] = [round(float((N[r.alliance][r.frames] >= 4).mean()), 2) for r in A.itertuples()]
         A["short"] = [float((N[other(r.alliance)][r.frames] <= 2).mean()) for r in A.itertuples()]
         num = num[np.array([not elsewhere_too(P, i, t) for i, t in zip(num.index, num.number)], bool)]
-        num = pd.concat([worn(A, loose, loose["fps"]).assign(why="worn"), at_start(A).assign(why="start"), num])      # worn and start say more: same_robot goes by them
+        num = pd.concat([worn(A, loose, loose["fps"]).assign(why="worn"), at_start(A, loose["fps"]).assign(why="start"), num])      # worn and start say more: same_robot goes by them
         num = num[~num.index.duplicated()]
         num = num.loc[settle(P, P.alliance, num.index)]
         if "ends" in A:

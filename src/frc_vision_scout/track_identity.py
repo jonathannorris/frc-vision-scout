@@ -27,6 +27,7 @@ import pandas as pd
 from . import config as cfg, offseason
 from .config import out_dir, work_dir
 from .overlay import load_summary
+from .track_noshow import LIST_FILE
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 
@@ -229,8 +230,12 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             if auto is not None and s in summary["slots"]:
                 summary["slots"][s]["doubtful"] = True
     if loose:
-        offseason.hardly_seen(out, summary if auto is not None else None, tr)
+        offseason.hardly_seen(out, summary if auto is not None else None, tr, out_dir(match_id) / LIST_FILE)
         offseason.last_names(out, summary if auto is not None else None, tr, load_summary(match_id)["teams"], named, FLAG_CONFLICT_S, FLAG_MIN_READS, cfg.FPS)
+        for s in SLOTS:
+            if near := offseason.near_number(say.get(s), out[s]["team"], load_summary(match_id)["teams"]):
+                out[s]["also_read"] = near
+                print(f"[offseason] {match_id} {s}: {near['number']}, on nobody's list, read on {out[s]['team']} in {near['crops']} crops", flush=True)
     out["_reads_not_attributed"] = unused
     if auto is not None:
         out["_automatic"] = summary
