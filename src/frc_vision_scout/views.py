@@ -46,7 +46,7 @@ import numpy as np
 import pandas as pd
 
 from . import timing as TM
-from .config import write_atomic
+from .config import offseason_match, write_atomic
 
 ENV = "FRC_ALLIANCE_VIEWS"
 VIEW_STEP = 3            # analysis frames between view detections (10 per second at 30 fps)
@@ -709,6 +709,10 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
     o = pd.concat(out, ignore_index=True)
     o = o[np.isfinite(o[["cxx", "cxy", "cyy"]]).all(axis=1)].reset_index(drop=True)
     log["observations"] = int(len(o))
+    if offseason_match(match_id):      # a robot in the other alliance's colour
+        from .offseason import settle_views
+
+        o = settle_views(match_id, o, log)
     return o
 
 

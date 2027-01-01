@@ -42,6 +42,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from . import offseason
 from . import timing as TM
 from .config import out_dir, work_dir
 
@@ -604,6 +605,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
                      "pose": {v: {k: p.get(k) for k in POSE_META if k in p or k in POSE_META[:4]} for v, p in pose.items()},
                      "timing_s": {"total": round(time.time() - t0, 1), **tm}})
         return [], meta
+    loose = offseason.arm(reader, match_id)
     TM.mark("end views: reading the numbers")
     if tied is not None:   # read only the tied crops; items keep the indices of d (end_crops.csv)
         ik = np.where(tied)[0]
@@ -631,6 +633,11 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     if items:
         sc = I.read_scores(d, S, items, teams, float(s["end_margin"]), s.get("short", ""))
         sc = I.mark_unlikely(sc, teams, getattr(reader, "floor", None))
+        if loose:
+            free = reader.free
+            if free is not None and tied is not None:      # the rows of the crops that were read, as items
+                free = (ik[free[0]], *free[1:])
+            sc = offseason.mark_unlisted(offseason.add_free(sc, free), teams)
         if s.get("small") and s.get("other", 1):
             sc = I.mark_other_alliance(sc, teams)
         sc = I.mark_contradicted(sc)

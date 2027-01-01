@@ -45,6 +45,7 @@ output files are those of the redrawn frame. The names are those of `layout.COMP
 | `large_low_strip` | Wisconsin (not on the site) | large, at the bottom | two side views and a logo above the field, not read |
 | `large_full_top` | Cabarrus; UNC Asheville and Mid-Atlantic with another field window | large, at the top | none |
 | `large_top_short` | Indiana | large, at the top, blue on the left | two side views below the field, not read |
+| `chezy_split` | Chezy Champs (an [off-season event](#off-season-events-since-1-jan-2027)) | its own (`seasons/y2026/chezy_bar.py`): over the field camera's picture, red on the left | the two alliance views below the field, without their upper 107 rows |
 | `large_top_stone` | the divisions of Michigan's state championship (Apollo's screen is close to it) | large, at the top | two low cameras below the field, not read |
 
 - **A field picture of fewer rows** than the window of 540 (`field_rows`) leaves the rest of the window black.
@@ -181,7 +182,7 @@ never overwritten). Keys:
 - `official`: results-screen fuel per alliance and period. Optional; without it the bar-against-official note in
   the fuel report is skipped.
 - `event_key`: the TBA event key. Read by the dashboard export (links, official result, per-period fuel) and by the
-  offseason filter.
+  off-season filter.
 - `youtube_id`, `youtube_offset_s`: optional, dashboard only. By default the dashboard plays the TBA video whose
   YouTube title contains "Full Field"; `youtube_id` overrides that choice, and `youtube_offset_s` (seconds, default
   0) is added when the YouTube upload is not the same cut as the local file.
@@ -345,6 +346,51 @@ All were blue robots in red boxes. What it cannot bring back are the moments in 
 
 `experiments/pc_rematch/colour_check.py <data/out> <event>` is the check that shows such teams: the share of the match each team is seen, in red against in blue, beside the usual difference of
 the event. It belongs to the checks of every event before it goes out.
+
+### Off-season events (since 1 Jan 2027)
+
+`config.OFFSEASON_EVENTS` names the off-season events that are used: Chezy Champs, the Indiana Robotics Invitational, STEMley Cup Championship, Overtime Sunday and the two days of
+Robots@Mary Ward. Every other off-season or preseason event stays out. The list alone decides: no environment variable is needed, and `FRC_INCLUDE_OFFSEASON=1`, which lets in any event, should not
+be used for them. An official match takes the same steps as before; `tests/test_offseason_events.py` holds that, and one finished match was run from the tracker to the export and the season
+files with the code before and after: the same bytes but for times and paths.
+
+At these events a bumper's colour is not always the alliance and its number is not always on the match's list. The rules are in `offseason.py`:
+
+| | At an official event | At an off-season event |
+|---|---|---|
+| A robot in the other alliance's colour | `box_colours.py`, started by hand after a look at the pieces | it runs by itself at the end of the reading, and the matcher's steps run again when the boxes' colours are not the ones they went by (every pass notes which). Three more rules: `worn` (a team's number read three times or more in the match on boxes of the other colour, and in 80 % of all its reads, hardly a number of the box's own colour on them, and one more sign: the line-up, a fourth robot of the colour, or eight reads over 10 s), `start` (it stands in the line-up of the other alliance, one such robot at most on each half, and it drives off or has the other alliance's number; not all six need be in sight), `same robot` (pieces nobody could read that go on where such a robot's piece ends, or whose poor crops lean clearly to its number). All pieces are turned together, so that one robot of each alliance in the other colour is found too; a piece after which its alliance would have a fourth robot in sight stays |
+| Side-view boxes of that colour | as the detector says | they follow the turned robot; while the field camera does not see it, boxes of that colour in the side views are not used |
+| A number that is not on the list | the best of the listed ones, if the small reader's floor allows it | no read, when the number the reader reads freely is 10 clearer than every listed one, or 3 clearer and the reader is sure of it (one read in eight on ten real matches). A robot whose crops mostly say one and the same unlisted number, two digits or more from its team's, gets no name from its reads. The small bumper reader is required: the run stops without it |
+| A robot without a read | the last number of its alliance (`elimination`) | the last number only when the other five robots of the match are certain: named by enough reads or by photos, without a doubt or a longer contradiction, and in sight for half the time this one is. It is given last of all, after the corrections by hand and the doubts; else no name, and the reason is `why_unnamed` in `identities.json` |
+| A track hardly on a robot | the no-show rule: no read at all, seen in under 35 % of the match and its alliance's three robots hardly ever seen together | the same first, and then `hardly_seen`: under 5 reads and seen in under 35 % of the match. No name, and `doubtful`, so that its numbers stay out. After a look at the video, `no_show_checks.json` says more (did not play, or hidden), as at an official event |
+| A vote of weak reads (`fill`) | the best of the numbers left | only when it is 5 votes ahead |
+| Demo numbers (9970 to 9999, "Off-Season Demo Team" in TBA) | as any team | another robot at every event: no photo of another event is used |
+| Photos for the matcher | never from an off-season event | from any other event |
+| A recording that goes on (Chezy Champs' run for up to ten minutes) | the clock and the counters of the whole video are read | only the first match and the 10 s after its buzzer; the results screen is looked for to the end of the video |
+
+**In the site's files:** `offseason: true` in `meta.json`, in the matches and events of `index.json` and in the events of `season.json`; `unofficial_teams` (the demo numbers) in the events of
+`index.json`; and per robot in `meta.json`, only where it holds: `bumper_colour` (the colour it wears, if not its alliance's and the pixels of the bumper show it: black and two-coloured bumpers get no note), `bumper_number` (the number on it, if another one), `not_official`
+and `unnamed` (why it has no name). A wrong name on a robot's page is worse than none, so `bumper_number` takes a lot: 12 clear crops over 10 seconds, 70 % of all that say a number,
+and two digits away from every listed number. On eight real matches the reader's free answers were nearly always a listed number misread, the same way again and again (3045 as 3642).
+
+**In no number of the season:** an off-season match counts for its own event only. `season.json` has official events alone in `season`, and a team without an official match has `"season": null`.
+Robot sizes, the site's counts and the ratings (EPA takes official event types only) leave these matches out as well.
+
+**Camera fits:** the automatic first fit read only the four hub tags at the four Ontario events and was wrong at both end walls although its error was small, and at Chezy Champs it found too few tags to
+begin. With the wall tags' centres in `landmark_picks.json` ([the rule](#the-first-fit-of-a-new-layout-or-camera-position-check-the-walls-rule-since-23-dec-2026)) all five sit right. Chezy's camera is turned a little
+from match to match, so most of its matches need a fit of their own, held to the first one's camera position.
+
+**A team's second robot** (`frc1114B`) keeps its letter in the TBA lists. The pipeline knows robots by whole numbers, so `batch prepare` stops at a match with one; give it a
+number of its own in `match.json`.
+
+**Chezy Champs' results screen** has a layout of its own, comes 37 s to more than 3 minutes after the buzzer and is read by `chezy_bar.read_screen`: both scores, the five rows that add up to them, and the
+match at the foot. On the three matches tried its fuel is the official count (241 and 552, 543 and 573, 753 and 633), 1 to 27 above the bar, which leaves the screen 3 s after the buzzer.
+
+Tried on a real official match whose labels were changed as if robots wore the other colour: one robot, two of the same alliance, and one of each alliance. Where the numbers could be read,
+97 to 100 % of their boxes came back, with the right names and the fuel on the right alliance. With the number made unreadable they stayed without a name.
+**The first trial** (1 Jan 2027, 17 matches of the six events, checked against the video by an agent, not by a person): 9990 at 2026onsca1_qm13 wore red and played blue. It was tracked in 55 % of the
+match without a name, and with the rules above in 88 % by its name; for 2 s another robot's name is still on it. 5032 at 2026onham2_qm16 stood behind the hub all match and now has no numbers.
+A match whose recording shows another camera without a score bar until teleop (2026onham1_qm5) cannot be used: the match's start is read from the clock in auto.
 
 ### Broadcast stalls (`FRC_STALL_CUT`, on by default since 21 Dec 2026)
 
@@ -1976,8 +2022,8 @@ uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by 
 to the NAS; the [season queue](season-queue.md), which runs these stages in the background, stores a compared archive of each
 finished event there.
 Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no
-TBA key. Offseason events (TBA event type) are skipped by `prepare`, `run`, the export and the season totals;
-`FRC_INCLUDE_OFFSEASON=1` includes them again.
+TBA key. Off-season events (TBA event type) are skipped by `prepare`, `run` and the export, but for the ones named in `config.OFFSEASON_EVENTS`
+([below](#off-season-events-since-1-jan-2027)).
 
 How one `batch run` is organised: CPU stages run in a pool of worker processes, and detection (plus identification
 when it is on) runs in one long-lived GPU process that keeps the models loaded. Three switches change this

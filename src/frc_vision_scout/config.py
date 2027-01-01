@@ -205,7 +205,11 @@ def load_match_info(match_id: str) -> dict:
 # files in data/tba (event__<event>.json, else events__<year>__simple.json); nothing is fetched. An event whose type
 # is not cached counts as in-season. FRC_INCLUDE_OFFSEASON=1 includes them again (archived site files and data:
 # data/archive_offseason_20261208/).
+# Since 1 Jan 2027 the events of OFFSEASON_EVENTS are used all the same, by name and no others: they are read with the looser rules of
+# offseason.py. They and anything FRC_INCLUDE_OFFSEASON lets in carry "offseason" in what is written about them and stay out of every season
+# total, ranking and rating (after_season).
 EXCLUDED_EVENT_TYPES = {99: "Offseason", 100: "Preseason"}   # TBA event_type codes
+OFFSEASON_EVENTS = ("2026cc", "2026iri", "2026onham1", "2026onham2", "2026onsca", "2026onsca1")
 
 
 def include_offseason() -> bool:
@@ -233,17 +237,36 @@ def event_type(event_key: str) -> int | None:
 
 
 def event_excluded(event_key: str | None) -> bool:
-    """True for an offseason / preseason event (see EXCLUDED_EVENT_TYPES) unless FRC_INCLUDE_OFFSEASON is set."""
-    return bool(event_key) and not include_offseason() and event_type(event_key) in EXCLUDED_EVENT_TYPES
+    """True for an offseason / preseason event (see EXCLUDED_EVENT_TYPES) that is not one of OFFSEASON_EVENTS, unless FRC_INCLUDE_OFFSEASON is set."""
+    return bool(event_key) and event_key not in OFFSEASON_EVENTS and not include_offseason() and event_type(event_key) in EXCLUDED_EVENT_TYPES
+
+
+def event_of_match(match_id: str) -> str | None:
+    """The TBA key prefix of a match id (2026onsca_qm21), or match.json "event_key" for a short local id (qm27)."""
+    if "_" in match_id:
+        return match_id.split("_", 1)[0] or None
+    try:
+        ek = load_match_info(match_id).get("event_key")
+    except (OSError, ValueError):
+        return None
+    return ek if isinstance(ek, str) else None
 
 
 def match_excluded(match_id: str) -> bool:
-    """event_excluded() for a match id: the event is the TBA key prefix (2026onsca_qm21), or match.json "event_key"
-    for a short local id (qm27)."""
-    ek = match_id.split("_", 1)[0] if "_" in match_id else None
-    if not ek:
-        try:
-            ek = load_match_info(match_id).get("event_key")
-        except (OSError, ValueError):
-            ek = None
-    return event_excluded(ek if isinstance(ek, str) else None)
+    """event_excluded() for a match id."""
+    return event_excluded(event_of_match(match_id))
+
+
+def offseason_event(event_key: str | None) -> bool:
+    """One of the off-season events that are used (OFFSEASON_EVENTS). Goes by the name alone, so that no missing file in the TBA cache turns it off."""
+    return event_key in OFFSEASON_EVENTS
+
+
+def offseason_match(match_id: str) -> bool:
+    """offseason_event() for a match id: the looser rules of offseason.py count for it."""
+    return offseason_event(event_of_match(match_id))
+
+
+def after_season(event_key: str | None) -> bool:
+    """Not one of the season's events: OFFSEASON_EVENTS, and whatever FRC_INCLUDE_OFFSEASON lets in. Such an event is in no total of the season."""
+    return bool(event_key) and (offseason_event(event_key) or event_type(event_key) in EXCLUDED_EVENT_TYPES)

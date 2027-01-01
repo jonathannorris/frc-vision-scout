@@ -173,3 +173,16 @@ def test_every_match_has_its_turn_in_the_daily_check():
     names = [f"2026test_qm{k}" for k in range(500)]
     parts = [S.in_turn(names, day) for day in range(3, 3 + S.PARTS)]
     assert sorted(m for p in parts for m in p) == sorted(names) and all(25 < len(p) < 80 for p in parts)
+
+
+def test_an_off_season_match_is_in_the_store_and_in_no_size(tmp_path, capsys):
+    data = site(tmp_path)
+    for k, mark in (("2026test_qm1", {"offseason": True}), ("2026iri_qm1", {}), ("2026test_qm3", {"event_key": "2026cc"})):
+        (data / k).mkdir(exist_ok=True)
+        shutil.copy(data / "2026test_qm0" / "frames.json", data / k)
+        (data / k / "meta.json").write_text(json.dumps({"robots": {"R1": {"team": "9"}}, **mark}))
+    teams, said = sizes(data, capsys)
+    assert set(teams) == {"0", "2"} and "5 of 5" in said
+    store = S.Store(tmp_path / "other.sqlite")
+    assert teams == S.Sizes(data, store, S.Matches(data, store)).plain.team_types(data)["teams"]
+    assert sizes(data, capsys) == (teams, "robot sizes: 0 of 5 matches opened\n")

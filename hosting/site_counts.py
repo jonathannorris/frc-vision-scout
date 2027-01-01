@@ -53,6 +53,8 @@ def count(root: Path, seen: bool = False) -> tuple[dict, dict[str, Counter]]:
     """(index.json, event -> counts). With `seen` the tracks are read too."""
     idx, n = load(root / "index.json"), defaultdict(Counter)
     for m in idx["matches"]:
+        if m.get("offseason"):      # not one of the season's events
+            continue
         meta, c = load(root / m["id"] / "meta.json"), n[m["event_key"]]
         robots = meta["robots"].values()
         absent, doubt = [r for r in robots if r.get("absent")], sum(bool(r.get("doubtful")) for r in robots)
@@ -112,11 +114,17 @@ def merge(rows: list[dict], n: dict[str, Counter]) -> list[tuple[dict, Counter]]
     return [(r, c) for r, c in out if c["on"]]
 
 
+def season_teams(idx: dict) -> set[str]:
+    """The teams with a match at an official event; off-season matches (index.json "offseason") are none of the season's."""
+    after = {m["id"] for m in idx["matches"] if m.get("offseason")}
+    return {t for t, rows in idx["teams"].items() if not after or any(r["match"] not in after for r in rows)}
+
+
 # ------------------------------------------------------------------------------------------------------- generated text
 def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict[str, str]]:
     """file -> marker name -> the text between the markers."""
     table, t = merge(rows, n), sum(n.values(), Counter())
-    teams, day = len(idx["teams"]), datetime.fromisoformat(idx["generated_at"]).astimezone()
+    teams, day = len(season_teams(idx)), datetime.fromisoformat(idx["generated_at"]).astimezone()
     date = f"{day.day} {day:%b %Y}"
     every = [r["name"] for r, _ in table]
     named = lambda test: which([r["name"] for r, c in table if test(r, c)], every)  # noqa: E731
@@ -225,7 +233,7 @@ def write(idx: dict, n: dict[str, Counter], root: Path = ROOT) -> list[str]:
 def show(idx: dict, n: dict[str, Counter], root: Path) -> None:
     t = sum(n.values(), Counter())
     print(f"index.json of {idx['generated_at']}")
-    print(f"{t['on']:,} matches of {t['official']:,} official, {len(idx['teams']):,} teams, {len(n)} events")
+    print(f"{t['on']:,} matches of {t['official']:,} official, {len(season_teams(idx)):,} teams, {len(n)} events")
     print(f"{t['graded']} matches with name grades: confirmed / probable / unknown {shares(t)} % of named time; "
           f"{t['both']} of them named by reader and matcher together")
     print(f"{t['flagged']} matches flagged for a check; {t['absent']} absent robots in {t['absent_m']} matches; "

@@ -17,6 +17,9 @@ A piece of the detector (tracklet, linked without regard to colour) counts as th
           must say the number. (With the tracks alone 6 of 73 pieces were red robots behind a referee, with a box on either side of them.)
 Either way round, red for blue and blue for red.
 
+Off-season matches (offseason.py) run this step by themselves at the end of the reading, with two more rules: `worn`, a team whose number is read on boxes
+of the other colour all match long wears that colour; and `start`, the robot that stands in the one alliance's line-up in the other one's colour.
+
 A look at the pictures is part of the step. What it finds wrong goes into data/out/<match>/box_colours_not.json (frame ranges as --dry prints them) and is
 left alone. Seen at the Michigan Aptiv division: another robot's number in the crop of a robot standing beside it (4 of 102 pieces looked at).
 
@@ -75,7 +78,7 @@ def pieces(d: pd.DataFrame, tracks: list, crops: pd.DataFrame, teams: dict) -> p
         num = int(pd.Series(say).mode().iloc[0]) if len(say) else 0
         own = best[al][c][v >= READ]
         rows.append({"piece": k, "alliance": al, "frames": np.unique(fr[i[sure[i]]]), "sure": int(sure[i].sum()), "f0": int(fr[i].min()),
-                     "f1": int(fr[i].max()), "crops": len(c), "read_own": int((v >= READ).sum()), "read_other": int((v <= -READ).sum()),
+                     "f1": int(fr[i].max()), "crops": len(c), "read_own": int((v >= READ).sum()), "read_other": int((v <= -READ).sum()), "when": crops.frame.to_numpy(int)[c][v <= -READ],
                      "own": int(pd.Series(own).mode().iloc[0]) if len(own) else 0, "sum": round(float(v.sum()), 1),
                      "sure_of_it": round(float(np.average(pr[i] if al == "red" else 1 - pr[i], weights=np.maximum(cf[i], 1e-6))), 3),
                      "top": round(float(v.max()), 1) if len(v) else 0.0, "number": num, "agree": float((say == num).mean()) if len(say) else 0.0})
@@ -111,9 +114,9 @@ def elsewhere(d: pd.DataFrame, tracks: list, T: pd.DataFrame | None) -> np.ndarr
     return out
 
 
-def decide(P: pd.DataFrame) -> pd.DataFrame:
+def decide(P: pd.DataFrame, loose: dict | None = None) -> pd.DataFrame:
     """The pieces that count as the other colour, with `why` (number or full) and `three` (share of their frames with three more of the box's colour).
-    P.away: elsewhere()."""
+    P.away: elsewhere(). loose: an off-season match's teams; then the rules offseason.worn, at_start and same_robot count as well (`why` worn, start, same robot)."""
     n = int(max((r.max() for r in P.frames if len(r)), default=0)) + 1
     Q = P[(P.read_own == 0) & (P.sure > 0)].copy()
     N = _count(P, n)
@@ -121,6 +124,18 @@ def decide(P: pd.DataFrame) -> pd.DataFrame:
     Q["short"] = [float((N[other(r.alliance)][r.frames] <= 2).mean()) for r in Q.itertuples()]
     num = Q[(Q.read_other >= 1) & (Q["sum"] <= -SUM_MIN) & (Q.top < OWN_MAX) & (Q.agree >= AGREE)
             & ((Q.read_other >= 2) | (Q.three >= FULL_ONE)) & (Q.short >= SHORT) & ((Q.sure_of_it < CLEAR) | (Q.three >= CLEAR_THREE))].assign(why="number")
+    if loose is not None:
+        from .offseason import at_start, elsewhere_too, same_robot, settle, worn
+
+        A = P[P.sure > 0].copy()
+        A["three"] = [round(float((N[r.alliance][r.frames] >= 4).mean()), 2) for r in A.itertuples()]
+        A["short"] = [float((N[other(r.alliance)][r.frames] <= 2).mean()) for r in A.itertuples()]
+        num = num[np.array([not elsewhere_too(P, i, t) for i, t in zip(num.index, num.number)], bool)]
+        num = pd.concat([worn(A, loose, loose["fps"]).assign(why="worn"), at_start(A).assign(why="start"), num])      # worn and start say more: same_robot goes by them
+        num = num[~num.index.duplicated()]
+        num = num.loc[settle(P, P.alliance, num.index)]
+        if "ends" in A:
+            num = pd.concat([num, A.loc[same_robot(A, num, loose["fps"])].assign(why="same robot")])
     now = P.copy()
     now.loc[num.index, "alliance"] = [other(a) for a in num.alliance]
     N = _count(now, n)
@@ -128,14 +143,17 @@ def decide(P: pd.DataFrame) -> pd.DataFrame:
     for r in P[P.read_own > 0].itertuples():
         known[r.alliance].setdefault(r.own, np.zeros(n, bool))[r.frames] = True
     proven = {al: sum((x.astype(int) for x in q.values()), np.zeros(n, int)) for al, q in known.items()}
-    found = {al: set(num.number[num.alliance == al]) for al in ("red", "blue")}      # numbers seen under this wrong colour
+    found = {al: set(num.number[num.alliance == al]) for al in ("red", "blue")}      # numbers seen under this wrong colour (0: a robot without one)
     keep = []
-    for r in Q.drop(num.index).itertuples():
+    for r in Q.drop(num.index, errors="ignore").itertuples():
         if r.sure < FULL_MIN or not found[r.alliance] or r.top >= OWN_MAX or r.sum > 0 or (r.number and r.number not in found[r.alliance]):
             continue
         if max((proven[r.alliance][r.frames] >= 3).mean(), r.away if r.number else 0) >= FULL_SHARE and (N[other(r.alliance)][r.frames] <= 2).mean() >= FULL_SHORT:
             keep.append(r.Index)
-    return pd.concat([num, Q.loc[keep].assign(why="full")]).sort_values("f0")
+    G = pd.concat([num, Q.loc[keep].assign(why="full")])
+    if loose is not None and keep and "ends" in P:      # what goes on where one of those ends
+        G = pd.concat([G, A.loc[same_robot(A, G, loose["fps"])].assign(why="same robot")])
+    return G.sort_values("f0")
 
 
 def refuse(G: pd.DataFrame, od: Path) -> pd.DataFrame:
@@ -239,6 +257,11 @@ def _answers(match_id: str, crops: pd.DataFrame, od: Path, teams: dict) -> int:
         if "other" in sc:      # only where the reading had it (small reader): the same check as for every other crop, now against the alliance the box had before
             T = mark_other_alliance(T.assign(strip=T.strip.where(same)) if "strip" in T else T, teams)
             out.loc[T.index, ["margin", "other"]] = T[["margin", "other"]]
+        if "unlisted" in sc:      # an off-season match
+            from .offseason import mark_unlisted
+
+            T = mark_unlisted(T, teams)
+            out.loc[T.index, ["margin", "unlisted"]] = T[["margin", "unlisted"]]
         gone = {(int(r.frame), round(r.x0, 1), round(r.y0, 1)) for r in T.itertuples()}
         reads = [r for r in doc["reads"] if r.get("source") != "automatic" or "view" in r or (int(r["frame"]), *r["box"][:2]) not in gone]
         reads += reads_from_scores(T, bar)
@@ -259,15 +282,20 @@ def stored_crops(match_id: str) -> pd.DataFrame:
     short = ((json.loads((out_dir(match_id) / READS_FILE).read_text()).get("settings")) or {}).get("short", "")
     c = pd.DataFrame(z["box"], columns=["x0", "y0", "x1", "y1"]).assign(frame=z["frame"], alliance=z["alliance"], read_as=z["alliance"])
     six = [int(t) for t in z["teams"]]      # the order of the scores, whatever order the schedule has now
-    return summarise(c, z["scores"], list(zip(z["crop"].tolist(), z["window"].tolist())), {"red": six[:3], "blue": six[3:]}, short=short)
+    out = summarise(c, z["scores"], list(zip(z["crop"].tolist(), z["window"].tolist())), {"red": six[:3], "blue": six[3:]}, short=short)
+    if "free_crop" in z.files:      # an off-season match: the number each crop says by itself
+        from .offseason import add_free
+
+        out = add_free(out, (z["free_crop"], z["free"], z["free_score"]))
+    return out
 
 
 def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
     """Find the pieces, write the file and the answers. {"pieces": [...], "boxes": n, "answers": n, "changed": did the file change}"""
-    from . import track as TR
+    from . import config as cfg, offseason as OFF, track as TR
     from .config import out_dir, use_match, work_dir
     from .field import load_calibration
-    from .identity import match_teams
+    from .identity import READS_FILE, match_teams
     from .identity_weak import replace
     from .overlay import load_summary
     from .stalls import frame_map
@@ -285,7 +313,15 @@ def apply(match_id: str, dry: bool = False, undo: bool = False) -> dict:
         tracks = TR.split_at_events(TR.build_tracklets(d), d, log)
         tp = od / "tracks.csv"
         T = pd.read_csv(tp, usecols=["frame", "alliance", "status", "x0", "y0", "x1", "y1"]) if tp.exists() else None
-        G = refuse(decide(pieces(d, tracks, crops, teams).assign(away=elsewhere(d, tracks, T))), od)
+        loose = cfg.offseason_match(match_id)
+        say = OFF.evidence(crops, teams, json.loads((od / READS_FILE).read_text()).get("floor")) if loose else crops
+        P = pieces(d, tracks, say, teams).assign(away=elsewhere(d, tracks, T))
+        if loose:
+            from .field import FIELD_LENGTH
+
+            P["ends"] = OFF.ends(d, tracks)
+            P["home"] = OFF.homes(d, tracks, int(ev["match_start"]), cfg.FPS, FIELD_LENGTH / 2)
+        G = refuse(decide(P, {**teams, "fps": cfg.FPS} if loose else None), od)
         turn = rows_of(raw, d, tracks, G)
     found = [] if G is None else [
         {"frames": [r.f0, r.f1], "from": r.alliance, "to": other(r.alliance), "why": r.why, "number": r.number, "sure_boxes": r.sure, "crops": r.crops,

@@ -43,7 +43,7 @@ def test_2026_is_the_default():
     d = season()
     assert (d["name"], d["auto"], d["teleop"], d["size"], d["tags"]) == ("REBUILT", 20, 140, [16.541, 8.069], 32)
     assert d["2026onwat_qm1"] and d["qm31"] and not d["2025oncmp1_qm9"] and not d["2024oncmp1_qm6"]
-    assert len(d["zones"]) == 5 and d["boxes"] == 2 and d["layouts"] == {} and d["walls"][1] == ["red", "blue"]
+    assert len(d["zones"]) == 5 and d["boxes"] == 2 and list(d["layouts"]) == ["chezy_split"] and d["walls"][1] == ["red", "blue"]
     assert d["stages"][1:] == [["track", "shots", "fuel", "figures", "export", "trim"], ["overlay", "detect", "track", "shots", "fuel", "render"]]
 
 

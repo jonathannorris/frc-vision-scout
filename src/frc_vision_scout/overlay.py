@@ -348,7 +348,20 @@ def read_frame_values(frame: np.ndarray, clf: GlyphClassifier) -> dict:
     return row
 
 
+def reader(match_id: str) -> GlyphClassifier:
+    """The bar's reader: a bar of another maker has one of its own (seasons/y2026/chezy_bar.py)."""
+    from .layout import match_spec
+
+    if match_spec(match_id).bar == "chezy":
+        from .seasons.y2026.chezy_bar import Reader
+
+        return Reader()
+    return GlyphClassifier()
+
+
 def read_teams(frame: np.ndarray, clf: GlyphClassifier) -> dict:
+    if own := getattr(clf, "teams", None):
+        return own(frame)
     out = {}
     for side, slots in TEAM_SLOTS.items():
         nums = []
@@ -655,11 +668,41 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return df, ev
 
 
+AFTER_S = 10.0             # so long after the buzzer the bar still says something about its match
+READ_MIN_S = 45.0          # seconds of a teleop countdown that make a match
+
+
+def first_match_until(df: pd.DataFrame) -> int | None:
+    """The frame from which the recording no longer shows its first match (AFTER_S after its buzzer), or None when no match can be told. Every value of the teleop
+    countdown says when its match ended; the first end that READ_MIN_S of readings agree on, within a few seconds, is the one. A single transition
+    that was not read, as 0:00, does not matter then."""
+    t, fr = df["timer_s"].to_numpy(float), df["frame"].to_numpy(float)
+    on = (t > game.AUTO_S) & (t < game.TELEOP_S)      # 0:20 and less is auto as well, and 2:20 stands still before teleop
+    end = np.sort(fr[on] + t[on] * cfg.FPS)
+    step = float(np.median(np.diff(fr))) if len(fr) > 1 else 1.0
+    need, wide = int(READ_MIN_S * cfg.FPS / step), 8 * cfg.FPS
+    for i in range(len(end) - need + 1):
+        if end[i + need - 1] - end[i] <= wide:
+            return int(end[i + need - 1] + AFTER_S * cfg.FPS)
+    return None
+
+
+def without_bar(df: pd.DataFrame, until: int) -> pd.DataFrame:
+    """The readings with no bar from that frame on."""
+    off = df["frame"] >= until
+    if not off.any():
+        return df
+    df = df.copy()
+    df.loc[off, [c for x in VALUE_COLS for c in (x, x + "_raw") if c in df]] = np.nan
+    df.loc[off, "bar"] = False
+    return df
+
+
 # ----------------------------------------------------------------------------- main pipeline
 @TM.part("reading the bar, with its video")
 def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -> pd.DataFrame:
     cfg.use_match(match_id)
-    clf = GlyphClassifier()
+    clf = reader(match_id)
     n_cv, n_prev = cv_threads(), cv2.getNumThreads()
     if n_cv > 0:
         cv2.setNumThreads(n_cv)
@@ -680,7 +723,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
             r.pop("read_ok", None)
             rows.append(r)
             if r["bar"] and i % 150 == 0:
-                team_reads.append(read_teams(frame, clf))
+                team_reads.append((i, read_teams(frame, clf)))
             if verbose and i % 1000 == 0:
                 print(f"frame {i}  {time.time() - t0:.1f}s", flush=True)
         return rows, team_reads
@@ -708,8 +751,13 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     TM.mark("clock, phases and files")
     df = pd.DataFrame(rows)
     df["t"] = df["frame"] / cfg.FPS
-    df = clean(df)
+    one = cfg.offseason_match(match_id)      # the recording may go on with a replay or the next match: only the first match is read
+    until = first_match_until(df) if one else None
+    df = clean(df if until is None else without_bar(df, until))
     df, ev = derive_phases(df)
+    if one and ev.get("match_end") is not None:
+        df = without_bar(df, int(ev["match_end"] + AFTER_S * cfg.FPS))
+    team_reads = [r for i, r in team_reads if not one or ev.get("match_end") is None or i < ev["match_end"] + AFTER_S * cfg.FPS]
     start_note = ev.pop("match_start_note", None)
     end_note = ev.pop("match_end_note", None)
     clock_note = ev.pop("clock_only_note", None)

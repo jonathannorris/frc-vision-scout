@@ -80,7 +80,7 @@ def match_url(mk: str) -> str:
 
 
 def team_url(team: int | str, year: int | None) -> str:
-    return f"{SITE}/team/{int(team)}" + (f"/{year}" if year else "")
+    return f"{SITE}/team/{int(str(team).rstrip('ABCDEFGHIJKLMNOPQRSTUVWXYZ'))}" + (f"/{year}" if year else "")
 
 
 # ============================================================================ client
@@ -267,9 +267,10 @@ HUB_PERIODS = (("auto", "autoCount", "Auto"), ("shift1", "transitionCount", "Tra
 BAR_SHIFT_S = (10.0, 25.0, 25.0, 25.0, 25.0, 30.0)   # expected durations of the bar's shifts 1..6
 
 
-def team_num(team_key: str) -> int | None:
-    m = re.match(r"^frc(\d+)[A-Z]?$", team_key or "")
-    return int(m.group(1)) if m else None
+def team_num(team_key: str) -> int | str | None:
+    """The number of a team key. A team's second robot at an off-season event (frc1114B) stays apart from its first one: "1114B"."""
+    m = re.match(r"^frc(\d+)([A-Z]?)$", team_key or "")
+    return None if not m else m.group(1) + m.group(2) if m.group(2) else int(m.group(1))
 
 
 def short_key(match_key: str) -> str:
@@ -299,6 +300,8 @@ def compact_teams(teams: list | None, year: int | None) -> dict:
     out = {}
     for t in teams or []:
         n = t.get("team_number")
+        if isinstance(x := team_num(t.get("key")), str):      # a second robot has a line of its own
+            n = x
         if n:
             out[str(n)] = {"nickname": t.get("nickname"), "city": t.get("city"), "state_prov": t.get("state_prov"),
                            "country": t.get("country"), "url": team_url(n, year)}
@@ -495,8 +498,12 @@ def dump_match_json(d: dict) -> str:
 
 
 def tba_match_input(m: dict) -> dict:
-    """teams and official fuel of one TBA match, in match.json form."""
+    """teams and official fuel of one TBA match, in match.json form. The pipeline knows robots by whole numbers, so a second robot (1114B) is refused here:
+    as 1114 it would be one robot with the first."""
     out = {"teams": {al: [team_num(k) for k in m["alliances"][al]["team_keys"]] for al in ("red", "blue")}}
+    if two := [t for al in out["teams"].values() for t in al if isinstance(t, str)]:
+        raise ValueError(f"{m.get('key')}: {', '.join(two)}: a team's second robot, which the pipeline cannot tell from the first; give it a number of its own "
+                         "in match.json")
     bd = m.get("score_breakdown") or {}
     if all((bd.get(al) or {}).get("hubScore") for al in ("red", "blue")):
         out["official"] = {al: {"auto": bd[al]["hubScore"].get("autoCount"),

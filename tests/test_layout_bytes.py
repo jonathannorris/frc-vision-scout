@@ -15,12 +15,13 @@ from frc_vision_scout import layout as L
 
 # Layouts added after the first hashes were taken: they have hashes of their own.
 NEWER = ("cmp2026_red_left", "cmp2026_red_left_full")
+OFFSEASON = ("chezy_split",)      # 2026's own screen of an off-season event, with a bar of its own (tests/test_chezy_bar.py)
 
 
 def old_specs():
-    specs = {name: spec for name, spec in L.COMPOSITES.items() if name not in NEWER}
+    specs = {name: spec for name, spec in L.COMPOSITES.items() if name not in (*NEWER, *OFFSEASON)}
     for y in (0, 250):
-        for bar in L.BAR_STYLES:
+        for bar in [b for b in L.BAR_STYLES if b != "chezy"]:
             for swap in (False, True):
                 specs[f"{bar}-{y}-{swap}"] = L.Spec(y, bar, swap, y == 0)
     specs["placed"] = L.Spec(2, "large", False, False, field_rows=(2, 356), side_place=L.SidePlace(376, 825, 650, 650))

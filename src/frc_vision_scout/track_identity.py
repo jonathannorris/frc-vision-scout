@@ -24,7 +24,7 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
-from . import config as cfg
+from . import config as cfg, offseason
 from .config import out_dir, work_dir
 from .overlay import load_summary
 
@@ -137,6 +137,7 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
     auto_method = "matcher" if (auto or {}).get("source") == "matcher" else "auto_read"
     combined = (auto or {}).get("source") == "combined"   # experiment 71: bumper reads plus matcher labels
     absent = absent or {}
+    loose = cfg.offseason_match(match_id)      # off-season: the numbers on the list and the robots on the field may differ (offseason.py)
     named = ("bumper_read", "auto_read", "absent") if absent else ("bumper_read", "auto_read")
     if auto_method == "matcher" or combined:
         named += ("matcher",)
@@ -172,6 +173,11 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             if combined:
                 o["read_labelled_tracklets_matcher"] = len(mt)
         out[s] = o
+    if loose:
+        say = offseason.another_number((auto or {}).get("scores"), tr)
+        for s in SLOTS:
+            if out[s]["method"] in ("auto_read", "matcher") and offseason.not_this_team(say.get(s), out[s]["team"], load_summary(match_id)["teams"]):
+                out[s].update(team=None, method="unassigned", why_unnamed=offseason.WHY["number"])
     for s in SLOTS:  # a chain with no read and no elimination carries an arbitrary team label: hide it
         mates = [m for m in SLOTS if m[0] == s[0] and m != s]
         if out[s]["method"] == "unassigned" and not all(out[m]["method"] in named for m in mates):
@@ -182,7 +188,10 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             continue
         if o["method"] == "unassigned":
             mates = [m for m in SLOTS if m[0] == s[0] and m != s]
-            if all(out[m]["method"] in named for m in mates):
+            if loose:      # the name that is left over comes last of all (offseason.last_names)
+                o["chain_team"] = None
+                o["note"] = "no bumper read attributable to this slot; team left empty"
+            elif all(out[m]["method"] in named for m in mates):
                 o["team"], o["method"] = int(o["chain_team"]), "elimination"
                 o["note"] = ("no bumper number read on this robot; the other two robots of the alliance "
                              "are identified by reads, so this is the remaining team (correct only if "
@@ -204,6 +213,11 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                 out[s]["note"] = f"set by {ov_p.name}"
                 if auto is not None:
                     summary["slots"][s].update(team=out[s]["team"], named_by="override")
+        if loose:      # a name somebody set is not given twice: the vote's goes
+            for s in SLOTS:
+                if out[s]["method"] == "fill" and any(out[x]["method"] == "override" and out[x]["team"] == out[s]["team"] for x in SLOTS):
+                    out[s].update(team=None, method="unassigned", note="its vote's name was set for another robot")
+                    summary["slots"][s].update(team=None, named_by="unassigned")
     for al, dd in (doubt or {}).items():   # after the fill and any override: the final team decides
         teams = {int(t) for t in dd.get("teams") or []}
         for s in SLOTS:
@@ -214,6 +228,9 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             o.update(doubtful=True, doubt_note=own.get("note"), doubt_reason=own.get("reason"))
             if auto is not None and s in summary["slots"]:
                 summary["slots"][s]["doubtful"] = True
+    if loose:
+        offseason.hardly_seen(out, summary if auto is not None else None, tr)
+        offseason.last_names(out, summary if auto is not None else None, tr, load_summary(match_id)["teams"], named, FLAG_CONFLICT_S, FLAG_MIN_READS, cfg.FPS)
     out["_reads_not_attributed"] = unused
     if auto is not None:
         out["_automatic"] = summary
@@ -229,6 +246,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
 
     from .identity import chain_votes
 
+    loose = cfg.offseason_match(match_id)
     st = auto.get("settings") or {}
     fill_margin = float(st.get("fill_margin", 4.0))
     teams = load_summary(match_id)["teams"]
@@ -259,6 +277,10 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                 if s in fixed:
                     continue
                 o = out[s]
+                if loose and (o.get("why_unnamed") or not offseason.clear_vote(cv[s], cands[best[1][i]], FLAG_FILL_MARGIN)):
+                    if sum(cv[s].values()) and not o.get("why_unnamed"):
+                        o["why_unnamed"] = offseason.WHY["vote"]
+                    continue
                 o["team"], o["method"] = cands[best[1][i]], "fill"
                 o["chain_team"] = None
                 o["note"] = (f"no read on this robot's chain; named by the vote fill (crops with margin >= "
@@ -273,6 +295,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         a_bad = [x for x in av[s] if x["team"] != o["team"]]
         slots_out[s] = {"team": o["team"], "named_by": NAMED_BY.get(o["method"], o["method"]),
                         **({"absent": True} if o.get("absent") else {}),
+                        **({"why_unnamed": o["why_unnamed"]} if o.get("why_unnamed") else {}),
                         "hand_reads": hand_ok, "auto_reads_agreeing": len(a_ok), "auto_reads_conflicting": len(a_bad),
                         "auto_conflicting_frames_teams": [[x["frame"], x["team"]] for x in a_bad][:20],
                         "auto_conflict_longest": longest_conflict(av[s], o["team"], times) if a_bad else None,

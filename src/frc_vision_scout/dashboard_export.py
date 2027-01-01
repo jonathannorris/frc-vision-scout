@@ -86,7 +86,7 @@ from . import field_geometry as G
 from .seasons.y2026 import right_play
 from . import tba as TBA
 from . import timing as TM
-from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, event_excluded, load_match_info, match_excluded
+from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, after_season, event_excluded, load_match_info, match_excluded, offseason_match
 from .track_noshow import HIDDEN
 
 DASH_DIR = Path(os.environ.get("FRC_DASH_DIR") or PROJECT_ROOT / "data" / "dashboard")  # FRC_DASH_DIR: opt-in staging
@@ -1238,8 +1238,14 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                                                             tables, team_of, warnings, fm, rep.get("results_screen"))
     youtube = youtube_section(minfo, tba, yt, warnings)
 
+    off = offseason_match(match_id)
+    if off:      # off-season (offseason.py): what may differ from the list, said per robot; only keys that hold
+        from .offseason import robot_notes
+
+        for s, v in robot_notes(match_id, {s: {"team": team_of[s], "alliance": alliance[s]} for s in SLOTS}, OUT_DIR / match_id, fps).items():
+            robots[s].update(v)
     meta = {
-        "id": match_id,
+        "id": match_id, **({"offseason": True} if after_season(minfo.get("event_key") or match_id.split("_")[0]) else {}),
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "fps": fps, "fps_num": fps_frac.numerator, "fps_den": fps_frac.denominator, "fps_source": fps_src,
         "frames": n, "track_frames": [tf0, tf1],
@@ -1806,6 +1812,15 @@ def not_shown(match_id: str, table: dict) -> list[str]:
     return [al for al in ("red", "blue") if (x := table.get(ev, {}).get(al)) and (x["matches"] == "all" or m in x["matches"])]
 
 
+def offseason_keys(ek: str, matches: list[dict]) -> dict:
+    """index.json events[<event>] of an off-season event: "offseason", and "unofficial_teams", the demo numbers among its teams. Nothing for any other event."""
+    from .offseason import not_official
+
+    if not after_season(ek):
+        return {}
+    return {"offseason": True, "unofficial_teams": sorted({int(t) for m in matches if m["event_key"] == ek for t in m["teams"].values() if not_official(t)})}
+
+
 def write_index() -> dict:
     dark = json.loads((Path(__file__).parent / "throws_not_shown.json").read_text())["events"]
     matches, team_index, eks = [], {}, set()
@@ -1821,7 +1836,7 @@ def write_index() -> dict:
             continue
         robots = m.get("robots", {})
         tba = m.get("tba") or {}
-        matches.append({"id": m["id"], **({"partial": m["partial"]["reason"]} if m.get("partial") else {}), "fps": m.get("fps"), "frames": m.get("frames"),
+        matches.append({"id": m["id"], **({"offseason": True} if after_season(m.get("event_key")) else {}), **({"partial": m["partial"]["reason"]} if m.get("partial") else {}), "fps": m.get("fps"), "frames": m.get("frames"),
                         "exported_at": m.get("exported_at"), "has_video": bool(m.get("video")),
                         "youtube_id": (m.get("youtube") or {}).get("id"),
                         "warnings": len(m.get("warnings", [])),
@@ -1844,7 +1859,7 @@ def write_index() -> dict:
         e = v.get("event") or {}
         events[ek] = {"file": f"tba/{ek}.json" if v else None, "ok": bool(v.get("ok")), "status": v.get("status"),
                       "name": e.get("name"), "short_name": e.get("short_name"), "year": e.get("year") or TBA.year_of(ek),
-                      "start_date": e.get("start_date"), "end_date": e.get("end_date")}
+                      "start_date": e.get("start_date"), "end_date": e.get("end_date"), **offseason_keys(ek, matches)}
     idx = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "matches": matches,
            "teams": dict(sorted(team_index.items(), key=lambda kv: (-len(kv[1]), int(kv[0]) if kv[0].isdigit() else 0))),
            "events": events}
@@ -1901,7 +1916,7 @@ def main(argv=None) -> int:
     matches = a.match or discover_matches()
     off = [m for m in matches if match_excluded(m)]   # offseason events (config.event_excluded)
     if off:
-        print(f"skipped {len(off)} matches of offseason events (FRC_INCLUDE_OFFSEASON=1 includes them): "
+        print(f"skipped {len(off)} matches of offseason events (config.OFFSEASON_EVENTS names the ones that are used): "
               + " ".join(off), flush=True)
         matches = [m for m in matches if m not in off]
     if not matches:

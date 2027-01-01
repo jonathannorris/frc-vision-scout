@@ -26,6 +26,9 @@ import sys
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT / "src"))      # it runs as a plain script
+from frc_vision_scout.config import after_season  # noqa: E402
+
 SRC = Path(os.environ.get("FRC_DASH_DIR") or PROJECT / "data" / "dashboard")     # as dashboard_export.py
 OUT = PROJECT / "data" / "analysis"
 LANE_M = 1.40            # robot centre within this of the guardrail = under the arm (arm span 50.34 in = 1.28 m)
@@ -66,8 +69,8 @@ def trench_passes(field: dict, x: list, y: list, st: str, a: int, b: int) -> lis
     return out
 
 
-def match_passes(field: dict, fr: dict, me: dict) -> list[list]:
-    """[team, trench passes] of every robot of one match that played and has a track."""
+def match_passes(field: dict, fr: dict, me: dict) -> dict:
+    """One match: its event, the mark of an off-season match, and "robots": [team, trench passes] of every robot that played and has a track."""
     out = []
     f0 = fr["tracks_f0"]
     ev = me.get("events") or {}
@@ -81,7 +84,7 @@ def match_passes(field: dict, fr: dict, me: dict) -> list[list]:
         xs = [v if v is not None else -99.0 for v in t["x"]]
         ys = [v if v is not None else -99.0 for v in t["y"]]
         out.append([str(team), len(trench_passes(field, xs, ys, t["status"], a, b))])
-    return out
+    return {"event": me.get("event_key"), "offseason": bool(me.get("offseason")), "robots": out}
 
 
 def folders(src: Path) -> list[Path]:
@@ -99,8 +102,10 @@ def team_types(src: Path = SRC) -> dict:
 def classify(matches) -> dict:
     """team_types.json from (match, match_passes()) of every match, in the order of their names."""
     per: dict = {}
-    for name, rows in matches:
-        for team, passes in rows:
+    for name, m in matches:
+        if m["offseason"] or after_season(m["event"] or name.split("_")[0]):      # the types are the season's robots: a demo number, or a robot rebuilt since, is another one
+            continue
+        for team, passes in m["robots"]:
             q = per.setdefault(team, {"matches": 0, "matches_with_pass": 0, "passes": 0, "pass_matches": []})
             q["matches"] += 1
             q["passes"] += passes

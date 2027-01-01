@@ -39,6 +39,8 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from .config import after_season, offseason_event
+from .offseason import not_official
 
 FPS = 30
 STORE_ENV = "FRC_MATCHER_LIBRARY"
@@ -202,6 +204,8 @@ class Library:
             # only base rows whose `match` is the match being decided are used. The row index stays the embedding row.
             self.G = self.G[self.G["match"].astype(str) == str(as_of)]
         self.allowed = earlier_events(ev, self.G.event.unique())
+        if not after_season(ev):      # an official match never sees a photo of an off-season event, whatever the library holds or the setting names
+            self.allowed = {e for e in self.allowed if not after_season(str(e))}
         self.base_sha = files.get("base_library_sha")
         self.season = season_mode()
         self.sources: dict[int, dict] = {}      # team -> {event: photos} of the other events' photos used
@@ -223,6 +227,8 @@ class Library:
         return abs((date.fromisoformat(a) - date.fromisoformat(b)).days) if a and b else 9999
 
     def base(self, team, alliance):
+        if offseason_event(self.ev) and not_official(team):      # a demo number: another robot at every event
+            return None, 0
         g = self.G[(self.G.team == team) & self.G.event.isin(self.allowed)]
         if not len(g):
             return None, 0
