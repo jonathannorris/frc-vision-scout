@@ -67,7 +67,7 @@ def main() -> None:
     else:
         index = json.loads(Path(src).read_text(encoding="utf-8"))
     root = seasons.DATA if src.startswith("http") else Path(src).parent.parent
-    print("wrote", write(index, seasons.saved(root)), "pages into", OUT.name)
+    print("wrote", write(index, seasons.needed(root)), "pages into", OUT.name)
 
 
 if __name__ == "__main__":

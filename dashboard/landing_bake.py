@@ -280,7 +280,7 @@ def main() -> None:
     # ---- the events
     full = load(f"{args.data}/index.json")
     index = latest(full)
-    calendars = seasons.saved(seasons.DATA if args.data.startswith("http") else Path(args.data).parent)
+    calendars = seasons.needed(seasons.DATA if args.data.startswith("http") else Path(args.data).parent)
     calendar = calendars.get(int(index["matches"][0]["event_key"][:4]))
     names, tba = {}, {key: load(f"{args.data}/tba/{key}.json") for key in index["events"]}
     for t in tba.values():

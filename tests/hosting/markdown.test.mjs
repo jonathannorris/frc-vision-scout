@@ -248,3 +248,12 @@ test("official events have an event page with a place, status, date and TBA link
   assert.match(await (await S.ask("/event/2026bb")).text(), /Bb Regional[\s\S]*processing queue[\s\S]*first in line/);
   assert.match(await (await S.ask("/event/2026aa/matches")).text(), /Qual 1/);
 });
+
+test("a partial match carries its warning into Markdown", async () => {
+  const data = structuredClone(small);
+  const note = "Some robot paths have gaps.";
+  data["2026aa_qm1/meta.json"] = { ...data["index.json"].matches[0], partial: {reason:"view", note},
+    robots: Object.fromEntries(SLOTS.map((s,i)=>[s,{team:String(i+1),alliance:i<3?"red":"blue"}])), tables:{} };
+  const r = await site(k => data[k] && JSON.stringify(data[k])).ask("/match/2026aa_qm1");
+  assert.ok((await r.text()).includes(note));
+});

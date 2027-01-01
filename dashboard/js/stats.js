@@ -133,7 +133,7 @@ export function robotDetail(meta, s, mode) {
   }
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {};
   const at = attemptsOf(meta, s), tries = !at ? "" : at.few ? `At least <b>${at.n}</b> scoring attempts were seen.` : `It took about <b>${at.n} scoring attempts</b>${fin(at.lo) ? `, between ${at.lo} and ${at.hi}` : ""}.`;
-  const say = [sc.fuel_not_known ? `Its fuel is not known: the scoreboard in the video broke.${fin(sc.auto_fuel_est) ? ` In auto it scored ${sc.auto_fuel_est > 0 ? `about <b>${sc.auto_fuel_est}</b>` : "none"}.` : ""}` : fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "", tries,
+  const say = [meta.partial && sc.fuel_not_known ? "The fuel count could not be verified." : sc.fuel_not_known ? `Its fuel is not known: the scoreboard in the video broke.${fin(sc.auto_fuel_est) ? ` In auto it scored ${sc.auto_fuel_est > 0 ? `about <b>${sc.auto_fuel_est}</b>` : "none"}.` : ""}` : fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "", tries,
     fin(sm.distance_m) ? `Drove <b>${ftNum(sm.distance_m)} ft</b>, ${ftNum(sm.mean_speed_mps, 1)} ft/s on average.` : "", sureText(meta, s)].filter(Boolean);
   return `${head}<p class="ec-lead">${say.join(" ")}</p>
     <div class="ec-grid rb-two">
@@ -141,7 +141,7 @@ export function robotDetail(meta, s, mode) {
         <p class="note small">The thin line shows how far off an estimate could be. A greyed shift is one in which its hub was not counting.</p></section>
       <section><div class="rb-t"><h3>Where it was</h3><div class="ec-seg" id="mapModeSeg" role="group" aria-label="Field view"><button type="button" data-mode="heat" class="${mode === "heat" ? "on" : ""}">Time spent</button><button type="button" data-mode="path" class="${mode === "path" ? "on" : ""}">Path</button></div></div>
         <canvas class="rb-map" id="rbMap" aria-label="${mode === "heat" ? "Where the robot spent the match" : "The robot's path"} on the field, red end on the left"></canvas>
-        <p class="note small">${mapNote(mode)}</p>
+        <p class="note small">${meta.partial ? "Only the parts we could see clearly are shown." : mapNote(mode)}</p>
         ${zoneBar(meta, s)}
         <button type="button" class="ec-more" data-play="${esc(meta.id)}" data-slot="${s}">Watch it in the replay</button></section>
     </div>`;
@@ -153,9 +153,9 @@ export function drawRobotMap(canvas, field, meta, s, mode) {
   if (!(w > 0 && h > 0)) return;
   const T = fieldTransform(field, w, h, 0.1, 0), rob = meta.robots[s];
   darkField(g, field, T, true);
-  if (mode === "heat") drawHeat(g, T, rob.heat); else drawPath(g, T, rob);
+  if (mode === "heat") drawHeat(g, T, rob.heat); else drawPath(g, T, rob, !meta.partial);
 }
-function drawPath(g, T, rob) {
+function drawPath(g, T, rob, endpoints) {
   const p = rob.path, n = p.x.length;
   let first = null, last = null;
   g.save(); g.lineCap = g.lineJoin = "round"; g.strokeStyle = "#fff"; g.lineWidth = 1.5;
@@ -167,7 +167,7 @@ function drawPath(g, T, rob) {
     g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
   }
   g.globalAlpha = 1; g.setLineDash([]);
-  for (const [at, c] of [[first, "#63c98b"], [last, "#ffd83a"]]) if (at) { g.fillStyle = c; g.beginPath(); g.arc(...at, 5, 0, Math.PI * 2); g.fill(); }
+  if (endpoints) for (const [at, c] of [[first, "#63c98b"], [last, "#ffd83a"]]) if (at) { g.fillStyle = c; g.beginPath(); g.arc(...at, 5, 0, Math.PI * 2); g.fill(); }
   g.restore();
 }
 const mapNote = (mode) => (mode === "heat" ? "Yellow is where it spent the most time." : "It starts at the green dot and ends at the yellow one. Dotted where the camera lost it.");

@@ -117,3 +117,8 @@ def test_bad_keys_and_incomplete_snapshots_stop_the_build(answers):
     file.write_text("[]")
     with pytest.raises(ValueError, match="No official"):
         seasons.build(answers, {"matches": []})
+
+
+def test_a_release_without_the_calendars_stops(tmp_path):
+    with pytest.raises(SystemExit, match="run dashboard/seasons.py"):
+        seasons.needed(tmp_path)

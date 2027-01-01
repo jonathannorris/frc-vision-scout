@@ -159,6 +159,11 @@ export class Playback {
 
   // ------------------------------------------------------------------ match
   setMatch(m, startFrame = null) {
+    const note = $("partialNote");
+    if (note) {
+      note.textContent = m.meta.partial?.note || "";
+      note.classList.toggle("hidden", !note.textContent);
+    }
     this.m = m; this.tlStatic = null;
     this.frame = startFrame ?? Math.max(0, (m.meta.events.match_start ?? m.f0) - Math.round(m.fps));
     this.player.setMatch(m, this.frame);
@@ -371,7 +376,7 @@ export class Playback {
     if (sel && this.visible(sel)) {
       const pts = [];
       const start = Math.max(m.f0, m.meta.events.match_start ?? m.f0);
-      for (let k = start; k <= f; k += 2) { const t = trackAt(m, sel, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+      for (let k = start; k <= f; k += (m.meta.partial ? 1 : 2)) { const t = trackAt(m, sel, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
       ctx.save(); ctx.globalAlpha = 0.55; ctx.strokeStyle = slotColor(sel); ctx.lineWidth = 1.5;
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i]; if (!p || !q) continue;

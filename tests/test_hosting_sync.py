@@ -39,6 +39,7 @@ def site(tmp_path, monkeypatch):
     assert ez.main(["--data", str(data)]) == 0
     (tmp_path / "key").write_text(SECRET)
     monkeypatch.setattr(sync, "DATA_DIR", data)
+    monkeypatch.setattr(sync.seasons, "needed", lambda root: {})  # its own test is in test_site_seasons.py
     monkeypatch.setattr(sync.pack, "packed", lambda b, out: b"BR" + b)
     monkeypatch.setattr(sync, "unpacked", lambda b: b[2:])
     monkeypatch.setattr(sync, "KEY_FILE", tmp_path / "key")

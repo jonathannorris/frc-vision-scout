@@ -76,6 +76,14 @@ def saved(root: Path) -> dict:
     return {y: json.loads((root / filename(y)).read_bytes()) for y in GAMES}
 
 
+def needed(root: Path) -> dict:
+    """For everything that is published: without the calendars the seasons would quietly go from the homepage and the sitemap."""
+    calendars = saved(root)
+    if not calendars:
+        raise SystemExit(f"error: no season calendars in {root / 'lists'}: run dashboard/seasons.py <folder of saved answers> first")
+    return calendars
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("folder", type=Path)

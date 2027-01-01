@@ -61,6 +61,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.append(str(ROOT / "dashboard"))
 import pack  # noqa: E402  dashboard/pack.py
+import seasons  # noqa: E402  dashboard/seasons.py
 import site_lists  # noqa: E402  dashboard/site_lists.py
 DATA_DIR = ROOT / "data" / "dashboard"
 KEY_FILE = ROOT / ".tba_key"
@@ -815,6 +816,7 @@ def main(argv=None) -> int:
         ap.error("--prune does not go with --hold-unchecked: what is held back (its matches, every photo, ZIP and season file) would count as gone and be deleted")
 
     files, held = collect(a.hold_unchecked)
+    seasons.needed(DATA_DIR.parent)
     add_site_files(files)
     total = sum(files.size(k) for k in files)
     print(f"{len(files)} files, {total / 1e6:.2f} MB to publish from {DATA_DIR}")
