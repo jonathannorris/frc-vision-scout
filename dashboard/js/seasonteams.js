@@ -67,7 +67,7 @@ export class SeasonTeamsView extends TeamListView {
     if (!spots.some((p) => p.id === this.place)) this.place = "all";
     this.layout($("view-teamlist"), spots, { measures: this.measures, top: `${head}
       <p class="ec-src rate"><span>${esc(game)}${plural(this.teams.length, "team")}, from official results. We haven’t tracked these matches.</span></p>
-      <p class="note small">EPA is the points a team adds to its alliance’s score, at the end of the season. Teams open on The Blue Alliance, in a new tab.</p>`,
+      <p class="note small">EPA is the points a team adds to its alliance’s score, at the end of the season, worked out by us the way <a class="tba" href="https://www.statbotics.io" target="_blank" rel="noopener">Statbotics</a> does it. Teams open on The Blue Alliance, in a new tab.</p>`,
     note: "A dot is one team; tap one to see who it is. A district shows its own teams, Championship those that played in Houston.", table: "" });
     await this.start(spots);
   }

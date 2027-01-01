@@ -35,7 +35,7 @@ def picture(code: str) -> Image.Image | None:
     if im.size != (SIZE, SIZE):
         im = im.resize((SIZE, SIZE))
     im = Image.frombytes("RGBA", im.size, im.tobytes())         # the pixels alone: Pillow would save a colour profile again
-    return im if len(set(pixels(im))) >= 3 else None
+    return im if len(set(pixels(im))) >= 2 else None
 
 
 def newest(raw: dict) -> dict[str, tuple[str, Image.Image]]:
@@ -75,7 +75,11 @@ def make(raw: dict, out: Path) -> dict[str, str]:
     """Write the icons that are new or changed, and the list; take away those of teams that no longer have one. {team: year of its picture}"""
     out.mkdir(parents=True, exist_ok=True)
     icons, light, years = {}, [], {}
-    for team, (year, im) in newest(raw).items():
+    pictures = newest(raw)
+    gone = [f for f in out.glob("*.png") if f.stem not in pictures]
+    if len(gone) > 10:                                          # an incomplete file of saved answers, not teams that took theirs back
+        raise SystemExit(f"{len(gone)} icons would disappear, such as {gone[0].stem}: is the file of saved answers complete? Nothing changed")
+    for team, (year, im) in pictures.items():
         body, file = png(im), out / f"{team}.png"
         if not file.is_file() or file.read_bytes() != body:
             file.write_bytes(body)
@@ -84,9 +88,8 @@ def make(raw: dict, out: Path) -> dict[str, str]:
             light.append(int(team))
     if not icons:
         raise SystemExit("no icons in the saved answers: nothing changed")
-    for file in out.glob("*.png"):
-        if file.stem not in icons:
-            file.unlink()
+    for file in gone:
+        file.unlink()
     (out / "index.json").write_text(json.dumps({"icons": icons, "light": light}, separators=(",", ":")))
     return years
 
@@ -113,7 +116,9 @@ def main() -> None:
     ap.add_argument("--tba-key", type=Path)
     ap.add_argument("--cache", type=Path)
     a = ap.parse_args()
-    raw = json.loads(a.raw.read_bytes()) if a.raw.is_file() or not a.fetch else {}
+    if not a.raw.is_file():
+        raise SystemExit(f"{a.raw} is missing: new answers are added to it, never started without it")
+    raw = json.loads(a.raw.read_bytes())
     if a.fetch:
         fetch(a.fetch, raw, a.tba_key, a.cache)
         tmp = a.raw.with_name(f".{a.raw.name}.tmp")

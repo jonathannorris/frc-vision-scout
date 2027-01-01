@@ -17,8 +17,8 @@ def team(n, **more):
     return {"team_number": n, "nickname": f"T{n}", "city": "Toronto", "state_prov": "Ontario", "country": "Canada", "rookie_year": 2000, "address": "Private", **more}
 
 
-def match(red, blue, r, b):
-    return {"red": {"teams": red, "score": r}, "blue": {"teams": blue, "score": b}}
+def match(red, blue, r, b, key="2025ona_qm1", elim=False):
+    return {"key": key, "elim": elim, "red": {"teams": red, "score": r}, "blue": {"teams": blue, "score": b}}
 
 
 @pytest.fixture
@@ -33,6 +33,7 @@ def saved(tmp_path, monkeypatch):
     (tmp_path / "events_2025.json").write_text(json.dumps([{"key": k, "event_type": v} for k, v in kinds.items()]))
     (tmp_path / "teams_2025.json").write_text(json.dumps([team(n) for n in (*range(1, 12), 9970)]))
     (tmp_path / "teams_2027.json").write_text(json.dumps([team(7, rookie_year=2027), team(3, country="Israel", city="Haifa", state_prov="HA"), team(5, city=None), team(9985)]))
+    (tmp_path / "playoff_winners.json").write_text("{}")
     ratings = {"teams": {n: [n + 0.25, 0] for n in (*range(1, 12), 9970)}}
     monkeypatch.setattr(epa, "rate", lambda year, results: (ratings, events))
     return tmp_path
@@ -45,6 +46,14 @@ def test_record_events_district_and_houston(saved):
     assert rows[1] == {"team": 1, "name": "T1", "place": "Toronto, Ontario", "epa": 1.2, "wins": 2, "losses": 2, "ties": 1, "events": 4, "district": "ont", "houston": 1}
     assert [rows[5][k] for k in ("wins", "losses", "ties", "events", "district", "houston")] == [1, 2, 1, 3, "ont", 0]
     assert rows[8]["district"] is None and rows[8]["houston"] == 1
+
+
+def test_a_playoff_match_with_equal_scores_goes_to_the_winner_of_the_tiebreak():
+    tied = [match([1], [2], 9, 9, k, True) for k in ("sf", "f")]
+    assert [season_teams.sides(m, {"sf": "blue", "f": ""}) for m in tied] == [{"red": "losses", "blue": "wins"}, {"red": "ties", "blue": "ties"}]
+    assert season_teams.sides(match([1], [2], 9, 9), {}) == {"red": "ties", "blue": "ties"}
+    with pytest.raises(KeyError):                # a new tied playoff match whose winner was not asked for
+        season_teams.sides(tied[0], {})
 
 
 def test_registered_teams_only_with_public_fields(saved):

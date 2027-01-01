@@ -624,6 +624,10 @@ def test_an_icon_is_a_small_plain_png_and_nothing_else():
                      (good[:-12] + text + good[-12:], "not picture data"), (good.replace(zlib.compress(rows), b"nonsense"), "well-formed"), (good + b"\0" * 9000, "larger than")):
         assert why in (sync.png_problem(bad, [SECRET]) or ""), why
     assert "key" in sync.png_problem(good + SECRET.encode(), [SECRET])
+    one, table = (b"\0" + b"\0" * 40) * 40, chunk(b"PLTE", b"\1\2\3" * 2)
+    assert sync.png_problem(png(colour=3, rows=one, extra=table + chunk(b"tRNS", b"\0")), []) is None
+    for extra, how in ((chunk(b"PLTE", b"hidden" * 200), {"colour": 3, "rows": one}), (b"", {"colour": 3, "rows": one}), (table, {}), (chunk(b"tRNS", b"hidden"), {}), (table + chunk(b"tRNS", b"abc"), {"colour": 3, "rows": one})):
+        assert "colour table" in sync.png_problem(png(extra=extra, **how), [])
 
 
 def add_icons(data, teams, **more):

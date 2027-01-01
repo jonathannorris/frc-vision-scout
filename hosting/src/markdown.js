@@ -258,7 +258,7 @@ async function teamsOf(x, year) {
   }
   const all = placed(d.teams, "world"), TOP = 50;
   for (const code of new Set(all.map((r) => r.district).filter(Boolean))) placed(all.filter((r) => r.district === code), "inDistrict");
-  return page(...top, `${n}, from official results. We haven’t tracked these matches.`, "EPA is a rating from official results: the points a team adds to its alliance's score, at the end of the season. The record counts every official match, playoffs too.", file,
+  return page(...top, `${n}, from official results. We haven’t tracked these matches.`, "EPA is a rating from official results: the points a team adds to its alliance's score, at the end of the season, worked out by us the way [Statbotics](https://www.statbotics.io) does it. The record counts every official match, playoffs too.", file,
     `## Top ${Math.min(TOP, all.length)} by EPA`, table(["Place", "Team", "Name", "From", "EPA", "Place in its district", "Record", "Events"],
       all.slice(0, TOP).map((r) => [r.world, ...name(r), fx(r.epa, 1), r.district ? `${r.inDistrict} (${t(districtName(r.district))})` : "–", `${r.wins}–${r.losses}–${r.ties}`, r.events])),
     ...numbers, TBA_SOURCE);

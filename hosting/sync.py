@@ -259,6 +259,9 @@ def png_problem(data: bytes, secrets: list[str]) -> str | None:
     wide, high, bits, colour = int.from_bytes(head[:4], "big"), int.from_bytes(head[4:8], "big"), head[8], head[9]
     if (wide, high) != (ICON_SIZE, ICON_SIZE) or head[10:] != b"\0\0\0" or colour not in (2, 3, 6):
         return f"not a plain {ICON_SIZE} x {ICON_SIZE} picture"
+    colours, clear = len(parts.get(b"PLTE", b"")), len(parts.get(b"tRNS", b""))     # both could hide text
+    if bits > 8 or (colour == 3) != (b"PLTE" in parts) or colours % 3 or colours > 3 << bits or clear * 3 > colours:
+        return "has a colour table that does not fit the picture"
     d = zlib.decompressobj()
     rows = high * (1 + (wide * bits * {2: 3, 3: 1, 6: 4}[colour] + 7) // 8)
     try:

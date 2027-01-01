@@ -59,6 +59,22 @@ def test_only_what_changed_is_written_and_a_lost_icon_goes(tmp_path):
     assert (tmp_path / "1.png").exists()
 
 
+def test_a_logo_of_two_colours_counts(tmp_path):
+    clear = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    clear.paste((255, 0, 0, 255), (5, 5, 20, 20))
+    assert ta.make({"2025": {"148": code(im(1))}, "2026": {"148": code(im(2, colours=2)), "135": code(clear)}}, tmp_path) == {"135": "2026", "148": "2026"}
+
+
+def test_a_short_file_of_answers_does_not_empty_the_folder(tmp_path, monkeypatch):
+    ta.make({"2026": {str(n): code(im(n)) for n in range(1, 21)}}, tmp_path / "icons")
+    with pytest.raises(SystemExit, match="would disappear"):
+        ta.make({"2026": {"1": code(im(1))}}, tmp_path / "icons")
+    monkeypatch.setattr(sys, "argv", ["team_avatars.py", "--raw", str(tmp_path / "none.json"), "--out", str(tmp_path / "icons"), "--fetch", "2027aaa"])
+    with pytest.raises(SystemExit, match="is missing"):
+        ta.main()
+    assert len(list((tmp_path / "icons").glob("*.png"))) == 20
+
+
 def test_a_dark_drawing_on_a_see_through_ground_is_marked(tmp_path):
     ink = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
     ink.paste((20, 20, 20, 255), (10, 10, 30, 30))

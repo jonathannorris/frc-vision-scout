@@ -4,6 +4,7 @@
 
 path/to/answers holds The Blue Alliance's answers for /teams/<year> as teams_<year>.json, beside the calendars' files (seasons.py).
 A season that was played: every team with an official match, its record, events and EPA, from the saved results as epa.py rates them.
+playoff_winners.json there names the winners of playoff matches with equal scores ({match: "red", "blue" or ""}), which the results lack.
 A season to come: the teams registered so far, with their rookie years. The newest tracked season needs no such file.
 """
 
@@ -39,8 +40,17 @@ def registered(folder: Path, year: int) -> dict:
             "teams": [[n, t["nickname"], place(t), t["rookie_year"]] for n, t in official(folder, year).items()]}
 
 
+def sides(m: dict, winners: dict[str, str]) -> dict[str, str]:
+    """{"red": "wins", ...}; a playoff match with equal scores goes to the side the tiebreak gave it, if there was one"""
+    red, blue = m["red"]["score"], m["blue"]["score"]
+    won = "red" if red > blue else "blue" if blue > red else winners[m["key"]] if m["elim"] else ""
+    return {s: "ties" if not won else "wins" if s == won else "losses" for s in ("red", "blue")}
+
+
 def played(folder: Path, year: int, results: Path) -> dict:
     from frc_vision_scout import epa
+
+    winners = json.loads((folder / "playoff_winners.json").read_bytes())
 
     rated, events = epa.rate(year, results)
     known = official(folder, year)
@@ -51,11 +61,10 @@ def played(folder: Path, year: int, results: Path) -> dict:
     for e in events:
         here = set()
         for m in e["matches"]:
-            red, blue = m["red"]["score"], m["blue"]["score"]
-            for side, diff in (("red", red - blue), ("blue", blue - red)):
+            for side, how in sides(m, winners).items():
                 for t in m[side]["teams"]:
                     here.add(t)
-                    record[t]["wins" if diff > 0 else "losses" if diff < 0 else "ties"] += 1
+                    record[t][how] += 1
         for t in here:
             record[t]["events"] += 1
             record[t]["houston"] |= kind[e["key"]] in HOUSTON
