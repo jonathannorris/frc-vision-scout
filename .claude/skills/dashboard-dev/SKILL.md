@@ -83,4 +83,4 @@ Season robot types for the 3D view are an export, never edited by hand:
 - The front door still works: `/` shows the landing page and its clip plays with the boxes on the robots; an old link such as `/#/team/610` lands on `/team/610`; the app's name link returns to `/`.
   See "Two pages: the front door and the app" in `dashboard/README.md`. After an event is published or re-run:
   `python3 dashboard/landing_bake.py`.
-- To put it live, use the `publish-site` skill (`wrangler deploy` runs `hosting/build.py`).
+- To put it live, use the `deploy` skill. New data goes live with `publish-site`.

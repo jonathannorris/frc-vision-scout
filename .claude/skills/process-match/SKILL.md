@@ -10,6 +10,7 @@ does). Commands below were checked against `src/frc_vision_scout/cli.py` and `sr
 
 ## Before you start
 
+- An off-season event or match: read [`add-event/off-season.md`](../add-event/off-season.md) first. Six events are approved; they need code that is not in every version yet.
 - Heavy work (detection, bumper reading, whole events) runs on the GPU PC, not on a 16 GB laptop. On the laptop do
   not decode whole videos or load models; use `--until calibration` or single stages that read existing outputs.
 - The GPU PC is shared. Check the GPU is idle (no other job using it) and ask before long or heavy jobs.
@@ -154,6 +155,8 @@ The older identity settings ("version C") are explained in `docs/pipeline.md#aut
    with the official fuel in `match.json`.
 7. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
    at a bad camera fit (wrong fits at Waterloo gave false top speeds near 29 ft/s).
+
+The skills for the looks that need judgement: `fit-camera` (2), `check-robot-names` (3 to 5), `check-event` (a whole event, 4 to 7), `partial-matches` (a hidden part of the field). All stages: `add-event`.
 
 ## Time budget
 
