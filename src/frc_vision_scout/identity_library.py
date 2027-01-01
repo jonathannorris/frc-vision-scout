@@ -39,6 +39,8 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from .config import offseason_event
+from .offseason import not_official
 
 FPS = 30
 STORE_ENV = "FRC_MATCHER_LIBRARY"
@@ -223,6 +225,8 @@ class Library:
         return abs((date.fromisoformat(a) - date.fromisoformat(b)).days) if a and b else 9999
 
     def base(self, team, alliance):
+        if offseason_event(self.ev) and not_official(team):      # a demo number: another robot at every event
+            return None, 0
         g = self.G[(self.G.team == team) & self.G.event.isin(self.allowed)]
         if not len(g):
             return None, 0

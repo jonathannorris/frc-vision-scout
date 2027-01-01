@@ -583,8 +583,8 @@ def lone_conflicts(r: pd.DataFrame, t: int, seen: np.ndarray) -> tuple[set, list
 def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.DataFrame | None = None,
           joins: dict | None = None, fills: dict | None = None, mode: str = "segment",
           tau: float = TAU, votes: pd.DataFrame | None = None, doubt: set | None = None,
-          pics: pd.DataFrame | None = None) -> pd.DataFrame:
-    """votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
+          pics: pd.DataFrame | None = None, five: bool = False) -> pd.DataFrame:
+    """five: an off-season match (offseason.py), where a robot is the last one of its alliance only beside five certain ones. votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
     Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
     graded alone). pics: attach_pictures' rows = weigh lone reads of other teams (rules 3, FRC_IDENTITY_LONE_READ). fills: slot -> "v" or "z" for slots named by the vote fill."""
     unseen = long_gaps(T[T.x_m.notna()]) if votes is not None and rules() == 3 else set()
@@ -648,7 +648,7 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
     for i in np.where((cls == "") | (cls == "w"))[0]:
         s = sl[i]
         contested = r2 and fills.get(s) == "z"   # the crops of this robot name another team: elimination does not cure that
-        if len(partners[s]) == 2 and not contested and row[i] >= 0 and all(known[row[i], j] for j in partners[s]):
+        if len(partners[s]) == 2 and (not five or row[i] >= 0 and known[row[i]].sum() - known[row[i], P.columns.get_loc(s)] == 5) and not contested and row[i] >= 0 and all(known[row[i], j] for j in partners[s]):
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
@@ -744,7 +744,7 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         cp = md / "crops.csv.gz"
         pics = attach_pictures(T, D, pd.read_csv(cp) if C is not None else None, cfg.load_match_info(match_id).get("teams"))
     return {"T": T, "reads": reads, "pics": pics, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V,
-            "doubt": other_colour(T, _detections(od)) if rules() == 3 else None}
+            "five": cfg.offseason_match(match_id), "doubt": other_colour(T, _detections(od)) if rules() == 3 else None}
 
 
 def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
@@ -754,7 +754,7 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
     name. And the meta summary per robot."""
     I = load_inputs(match_id, od)
     G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"],
-              doubt=I["doubt"], pics=I["pics"])
+              doubt=I["doubt"], pics=I["pics"], five=I["five"])
     b = set(bar())
     state = STATE2 if I["votes"] is not None else STATE
     tracks, summ = {}, {}

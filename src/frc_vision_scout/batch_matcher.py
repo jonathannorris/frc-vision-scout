@@ -121,6 +121,7 @@ class MatcherFirstMixin:
         self.mf_track: dict[str, str] = {}
         self.mf_rule_new: dict[str, bool] = {}
         self.ahead: dict[str, str] = {}           # match -> "reading" | "read" (main view) | "whole" (a layout without alliance views: everything), before its decision (read_ahead)
+        self.mf_settled_reading: set = set()      # off-season: read, and the matcher's steps made again with the robots' right alliances (mf_recoloured)
         self.ahead_tried: set = set()             # one early try a match; a failed one is read again after the decision, as usual
         self.balls: dict[str, tuple] = {}         # match -> () while its balls are looked for early, or the post task that waits for them
         self.mf_failed_now: dict[str, set] = {}   # matcher steps that failed in THIS invocation (an earlier failure
@@ -280,7 +281,7 @@ class MatcherFirstMixin:
             self.log(f"{m}: main view was read ahead; tracker pass queued (CPU)")
             self.push(-3, "pretrack", (m,))
             return self.read_ahead()
-        if (rec.get("status") not in ("ok", "adopted") or self.forced(m, "identify")
+        if m not in self.mf_settled_reading and (rec.get("status") not in ("ok", "adopted") or self.forced(m, "identify")
                 or (not self.cb and not (rec.get("result") or {}).get("matcher_first"))
                 or any(d in self.ran[m] for d in ("overlay", "detect"))):
             self.balls_start(m)
@@ -384,6 +385,8 @@ class MatcherFirstMixin:
             rec["result"]["matcher_first"] = True
         if not self.wanted("track"):
             return self.mf_stop(m, "done")
+        if self.mf_recoloured(m):
+            return self.mf_advance(m)
         tr = S.get("track") or {}
         # a matcher step of this run: its tracker pass has overwritten the final tracks, and the answers the names came from are others
         if (tr.get("status") not in ("ok", "adopted") or self.forced(m, "track")
@@ -395,6 +398,21 @@ class MatcherFirstMixin:
             self.push(FINAL_TRACK_PRIO, "post", (m, ["track"], self.a.trim, not self.a.no_export, True))
             return self.read_ahead()
         return self.mf_after_final_track(m)
+
+    def mf_recoloured(self, m: str) -> bool:
+        """An off-season match whose reading found robots in the other alliance's colour (offseason.py) after the matcher had compared the robots by the
+        colours before: the pass without names, the matcher and its decision are made once more. The reading stays."""
+        S = self.st[m]["stages"]
+        rec, was = S.get("identify") or {}, S.get("track_noreads") or {}
+        if not ((rec.get("result") or {}).get("colours") or {}).get("changed") or was.get("status") not in ("ok", "adopted") \
+                or not was.get("at") or was["at"] > (rec.get("at") or "") or self.mf_soft_failed(m):
+            return False
+        for s in ("track_noreads", "match", "match_decide"):
+            S[s] = {"status": "outdated", "at": _now(), "note": "robots in the other alliance's colour were found after it"}
+            self.ran[m].discard(s)
+        self.mf_settled_reading.add(m)
+        self.log(f"{m}: robots in the other alliance's colour: the matcher's steps again")
+        return True
 
     def mf_after_final_track(self, m: str) -> None:
         S = self.st[m]["stages"]

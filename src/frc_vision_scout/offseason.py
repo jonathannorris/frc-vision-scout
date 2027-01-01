@@ -1,0 +1,346 @@
+"""Off-season events (1 Jan 2027): the looser rules for the events named in config.OFFSEASON_EVENTS, and what is said about their robots.
+
+At an official event the colour of a bumper is the alliance and the number on it is on the match's list. At an off-season event neither is certain: a
+robot keeps the bumpers it came with, a second robot of a team drives under a demo number, somebody fills in for somebody else. Everything here is asked
+for only where config.offseason_match() says yes, so that an official match takes the same steps as before, byte for byte.
+
+  numbers   The reader compares a crop with the six numbers of the match only. Here it also says which number it would read freely (free_numbers). Where
+            that number is on nobody's list and as clear against the listed ones as a read has to be, the crop is no read of a listed team (mark_unlisted).
+            The small bumper reader with its floor is required: the big text model gives the least bad of the six for every picture.
+  colours   box_colours.py turns boxes to the other alliance. Here it runs by itself at the end of the reading (colours), with three more rules (worn,
+            at_start, same_robot), and the side views' boxes follow (settle_views).
+  names     A robot without a read gets the last number of its alliance only when the other five robots of the match are named by reads or photos
+            (five_certain); a vote of the crops counts only when it is clear (clear_vote). Otherwise it stays without a name, with the reason (WHY).
+  photos    A demo number (NOT_OFFICIAL) is another robot at every event: no photo of another event is used for it (identity_library.Library.base).
+  notes     For the site: which robots wear the other alliance's colour, carry another number, or are no official team (robot_notes).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .config import offseason_match
+
+NOT_OFFICIAL = range(9970, 10000)      # The Blue Alliance's "Off-Season Demo Team" numbers; official events use them for stand-ins as well
+CLEAR = 10.0               # the freely read number leads every listed one by this (a read's margin): the bumper says something else
+WORN_READS = 3             # reads of a team on boxes of the other colour, over the whole match, before the team counts as wearing it
+WORN_SHARE = 0.8           # ... and this share of all its reads
+WORN_SHORT = 0.5           # the team's alliance has at most two boxes of its own colour in sight this share of the piece
+NEXT_S, NEXT_M, NEXT_MPS = 2.0, 1.0, 3.5      # a piece that begins this soon after another ends, within this reach (metres, and metres a second), may be the same robot
+START_S, START_MIN = 1.5, 10      # the line-up: pieces in sight this early, on so many sure boxes
+DIFFERS = 0.6              # share of a robot's boxes in the other alliance's colour: it wears that colour
+SEEN_MIN = 300             # boxes (10 s) before anything is said about the colour
+# another number on the bumper is a sentence on a page, so it takes much: so many crops, sure of themselves (free_score), over so many seconds, this share of all crops
+# that say a number, and two digits or more away from every listed one. On eight real matches (1 Jan 2027) what the reader reads freely and is on nobody's list is
+# nearly always a listed number misread, the same way again and again: 3045 as 3642 in two matches, 8229 as 1729.
+PAINT_READS, PAINT_SURE, PAINT_S, PAINT_SHARE, PAINT_DIGITS = 12, -2.0, 10.0, 0.7, 2
+NEAR_M, NEAR_FRAMES = 1.0, 2      # a side-view box this near a turned robot, so many frames apart, is that robot
+WHY = {"five": "no number read; the last number of the alliance is given only when the other five robots of the match are certain",
+       "vote": "no number read, and the weak reads along its path do not agree on one of the alliance's numbers"}
+
+
+def not_official(team) -> bool:
+    try:
+        return int(team) in NOT_OFFICIAL
+    except (TypeError, ValueError):
+        return False
+
+
+# ============================================================================ numbers
+def free_numbers(lp: np.ndarray, digits: int, blank: int) -> np.ndarray:
+    """The number each strip says by itself, 0 for none: lp (strips, places, 11) of identity_small. Look-and-read network: the digits up to the first end;
+    CTC: repeated places count once, blanks fall out."""
+    best, out = lp.argmax(2), np.zeros(len(lp), int)
+    for i, row in enumerate(best):
+        if lp.shape[1] == digits:
+            end = np.flatnonzero(row == blank)
+            s = row[:end[0]] if len(end) else row
+        else:
+            s = row[np.r_[True, row[1:] != row[:-1]] & (row != blank)]
+        if 0 < len(s) <= digits and s[0] != 0:
+            out[i] = int("".join(map(str, s)))
+    return out
+
+
+def free_scores(lp: np.ndarray, numbers: np.ndarray, score) -> np.ndarray:
+    """score(lp, [number]) of every strip's own free number, -inf without one."""
+    out = np.full(len(lp), -np.inf)
+    for n in np.unique(numbers[numbers > 0]):
+        i = np.flatnonzero(numbers == n)
+        out[i] = score(lp[i], [int(n)])[:, 0]
+    return out
+
+
+def arm(reader, match_id: str) -> bool:
+    """Is this an off-season match? Then the reader has to say what it reads freely as well; for any other match it does as ever."""
+    loose = offseason_match(match_id)
+    if loose:
+        need_floor(reader, match_id)
+    if hasattr(reader, "want_free"):
+        reader.want_free = loose
+    return loose
+
+
+def need_floor(reader, match_id: str) -> None:
+    if getattr(reader, "floor", None) is None or not hasattr(reader, "want_free"):
+        raise RuntimeError(f"{match_id}: an off-season match needs the small bumper reader of the look-and-read kind (FRC_IDENTITY_SMALL); this reader "
+                           "would put one of the listed numbers on every robot")
+
+
+def add_free(sc: pd.DataFrame, free: tuple | None) -> pd.DataFrame:
+    """Columns free (the number read freely, 0: none) and free_score on the rows of read_scores; free: SmallReader.free, (crop rows, numbers, scores)."""
+    if free is None or not len(sc):
+        return sc.assign(free=0, free_score=np.nan)
+    num, val = pd.Series(free[1], index=free[0]), pd.Series(free[2], index=free[0])
+    return sc.assign(free=num.reindex(sc.index).fillna(0).astype(int), free_score=val.reindex(sc.index).round(3))
+
+
+def unlisted(sc: pd.DataFrame, teams: dict) -> np.ndarray:
+    """Which crops clearly carry a number that is not on the match's list."""
+    six = [int(t) for t in teams["red"] + teams["blue"]]
+    lead = sc.free_score.fillna(-np.inf).to_numpy(float) - sc[[f"s{t}" for t in six]].max(axis=1).to_numpy(float)
+    return (sc.free > 0).to_numpy() & ~sc.free.isin(six).to_numpy() & (lead >= CLEAR)
+
+
+def mark_unlisted(sc: pd.DataFrame, teams: dict) -> pd.DataFrame:
+    """No read (margin 0, unlisted = the number) where the bumper clearly says a number that is not on the list."""
+    if "free" not in sc or not len(sc):
+        return sc
+    hit, sc = unlisted(sc, teams), sc.copy()
+    sc["unlisted"] = np.where(hit, sc.free, 0)
+    sc.loc[hit, "margin"] = 0.0
+    return sc
+
+
+def evidence(crops: pd.DataFrame, teams: dict, floor: float | None) -> pd.DataFrame:
+    """The crops that may speak for a colour: not those that say a number nobody has here, nor those no listed number is likely for."""
+    low = crops[[f"s{t}" for t in teams["red"] + teams["blue"]]].max(axis=1).to_numpy(float) < (-np.inf if floor is None else floor)
+    return crops[~low & ~(unlisted(crops, teams) if "free" in crops else False)]
+
+
+# ============================================================================ colours
+def _other(al: str) -> str:
+    return "blue" if al == "red" else "red"
+
+
+def worn(P: pd.DataFrame, teams: dict) -> pd.DataFrame:
+    """box_colours.decide's pieces of a team that wears the other alliance's colour all match: its number was read on boxes of that colour WORN_READS times
+    or more, and hardly ever on boxes of its own. Then every piece of that colour that says the number belongs to it, also where the detector is certain of
+    its colour. P: box_colours.pieces."""
+    take = []
+    for al in ("red", "blue"):
+        for t in teams[al]:
+            on = P[(P.alliance == _other(al)) & (P.number == t) & (P.agree >= 0.8) & (P.read_other > P.read_own)]
+            away, home = int(on.read_other.sum()), int(P.read_own[(P.alliance == al) & (P.own == t)].sum())
+            if away < WORN_READS or away < WORN_SHARE * (away + home):
+                continue
+            take += list(on.index[(on["sum"] < 0) & (on.short >= WORN_SHORT) & (on.sure > 0)])
+    return P.loc[take]
+
+
+def at_start(P: pd.DataFrame) -> pd.DataFrame:
+    """The piece that stands in the line-up of one alliance in the colour of the other. Only where the six robots stand three on either half and the
+    colours are four and two: P.home is the alliance on whose half the piece stood when the match began, "" when it was not in sight then."""
+    S = P[P.home != ""]
+    if len(S) != 6 or sorted(S.home.value_counts()) != [3, 3] or sorted(S.alliance.value_counts()) != [2, 4]:
+        return P.iloc[:0]
+    return S[(S.home != S.alliance) & (S.read_own == 0)]
+
+
+def same_robot(P: pd.DataFrame, turned: pd.DataFrame, fps: float) -> list:
+    """The pieces nobody could read of a robot that wears the other colour: where worn or at_start has found one (turned: all pieces turned so far), a piece of
+    that colour with nothing said for it is the same robot when it stood on the own half at the start, or goes on where a turned piece ends, with no other
+    piece of the colour there and none beside it that was read as a robot of the colour. Only while the alliance has at most two boxes of its own colour in sight. P.ends: ends()."""
+    from .box_colours import OWN_MAX, _count
+
+    n, al, new = int(max((r.max() for r in P.frames if len(r)), default=0)) + 1, P.alliance.copy(), []
+    al[turned.index] = [_other(a) for a in turned.alliance]
+    teams = {a: {int(x) for x in turned.number[turned.alliance == a] if x} for a in ("red", "blue")}
+    known = {a for a, w in zip(turned.alliance, turned.why) if w in ("worn", "start")}
+
+    def touch(p, q) -> bool:
+        """p and q follow each other in time, close in time and place."""
+        a, b = (p, q) if p.f0 <= q.f0 else (q, p)
+        gap = (b.f0 - a.f1) / fps
+        return -0.1 <= gap <= NEXT_S and float(np.hypot(*(np.subtract(a.ends[1], b.ends[0])))) < NEXT_M + NEXT_MPS * max(gap, 0)
+
+    rows = {r.Index: r for r in P.itertuples()}
+    while True:
+        N, got = _count(P.assign(alliance=al), n), []
+        for i, r in rows.items():
+            if al[i] != r.alliance or r.alliance not in known or r.read_own or not r.sure or i in new:
+                continue
+            if r.number and r.number not in teams[r.alliance]:
+                continue
+            if (N[_other(r.alliance)][r.frames] <= 2).mean() < WORN_SHORT:
+                continue
+            mine = [q for j, q in rows.items() if j != i and q.sure and q.alliance == r.alliance and touch(r, q)]
+            before, after = ([al[q.Index] != q.alliance for q in mine if (q.f0 < r.f0) == w] for w in (True, False))
+            follows = (before and all(before) or after and all(after)) and not any(q.read_own for q in mine)
+            if r.home == _other(r.alliance) or (follows and r.home == "" and r.top < OWN_MAX and r.sum <= OWN_MAX):
+                got.append(i)
+        if not got:
+            return new
+        # one at a time, the longest first: each one turned changes who is missing
+        i = max(got, key=lambda k: rows[k].sure)
+        al[i] = _other(al[i])
+        new.append(i)
+
+
+def ends(d: pd.DataFrame, tracks: list) -> list[tuple]:
+    """Where every piece begins and ends on the field: ((x, y), (x, y))."""
+    fr, xy = d.frame.to_numpy(int), d[["fx", "fy"]].to_numpy(float)
+    out = []
+    for t in tracks:
+        i = np.asarray(t["dets"])
+        out.append(tuple(tuple(np.median(xy[i[np.abs(fr[i] - f) <= 3]], axis=0)) for f in (fr[i].min(), fr[i].max())))
+    return out
+
+
+def homes(d: pd.DataFrame, tracks: list, start: int, fps: float, mid: float) -> list[str]:
+    """P.home of every piece: the half of the field (red beyond mid) where it stood in the first START_S seconds of the match."""
+    fr, x, cf, out = d.frame.to_numpy(int), d.fx.to_numpy(float), d.conf.to_numpy(float), []
+    for t in tracks:
+        i = np.asarray(t["dets"])
+        i = i[(fr[i] < start + START_S * fps) & (cf[i] >= 0.5)]
+        out.append("" if len(i) < START_MIN else "red" if np.median(x[i]) > mid else "blue")
+    return out
+
+
+def colours(match_id: str) -> dict:
+    """box_colours.apply at the end of the reading of an off-season match: {"pieces", "boxes", "changed"}."""
+    from . import box_colours as BC
+
+    r = BC.apply(match_id)
+    print(f"[offseason] {match_id}: {len(r.get('pieces') or [])} pieces of robots in the other alliance's colour, {r.get('boxes', 0)} boxes", flush=True)
+    return {"pieces": r.get("pieces") or [], "boxes": r.get("boxes", 0), "changed": bool(r.get("changed"))}
+
+
+def settle_views(match_id: str, o: pd.DataFrame, log: dict) -> pd.DataFrame:
+    """views.observations of an off-season match with a robot in the other alliance's colour: a side view's box of that colour beside the turned robot is
+    the robot and gets its alliance. While the field camera does not see that robot, no box of that colour can say whose it is, and none is used."""
+    from .box_colours import FILE, correct
+    from .config import out_dir
+    from .headings import Z_POINT, Cam
+
+    od = out_dir(match_id)
+    if not (od / FILE).exists() or not len(o):
+        return o
+    raw = pd.read_csv(od / "detections.csv")
+    now = correct(raw, od)
+    r = raw[now.alliance != raw.alliance]
+    if not len(r):
+        return o
+    P = Cam(json.loads((od / "calibration.json").read_text())["camera"]).to_plane(r[["bx", "by"]].to_numpy(float), Z_POINT).reshape(-1, 2)
+    return turn_views(o, r.frame.to_numpy(int), r.alliance.to_numpy(str), P, log)
+
+
+def turn_views(o: pd.DataFrame, frame: np.ndarray, colour: np.ndarray, xy: np.ndarray, log: dict) -> pd.DataFrame:
+    """settle_views on plain arrays: the turned boxes' frames, the colour the detector gave them, and where they stand."""
+    at: dict = {}
+    for f, a, p in zip(frame, colour, xy):
+        for k in range(-NEAR_FRAMES, NEAR_FRAMES + 1):
+            at.setdefault((int(f) + k, a), []).append(p)
+    odd, al, keep = set(colour), o.alliance.to_numpy(object).copy(), np.ones(len(o), bool)
+    for i, (f, a, x, y) in enumerate(zip(o.frame, o.alliance, o.fx, o.fy)):
+        if a not in odd:
+            continue
+        q = at.get((int(f), a))
+        if q is None:
+            keep[i] = False
+        elif min(np.hypot(p[0] - x, p[1] - y) for p in q) < NEAR_M:
+            al[i] = _other(a)
+    log["offseason_colour"] = {"turned": int((al != o.alliance.to_numpy(object)).sum()), "left_out": int((~keep).sum())}
+    return o.assign(alliance=al)[keep].reset_index(drop=True)
+
+
+# ============================================================================ names
+def five_certain(out: dict, slot: str, named: tuple) -> bool:
+    """Are all other robots of the match named by reads or photos (or known to be absent)? out: track_identity's slots."""
+    return all(o["method"] in named for s, o in out.items() if s != slot and not s.startswith("_"))
+
+
+def clear_vote(votes: dict, team: int, need: int) -> bool:
+    """Do the weak reads along a robot's path name this team, `need` times or more and ahead of every other by as much?"""
+    return votes.get(team, 0) - max([n for t, n in votes.items() if t != team] or [0]) >= need
+
+
+# ============================================================================ notes
+def edits(a: str, b: str) -> int:
+    """Digits to change, add or leave out to make one number of the other."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def painted(free: pd.DataFrame, slot_of: list, teams: dict, fps: float) -> dict[str, dict]:
+    """{slot: {"number", "crops"}}: the number that is on a robot's bumper when it is none of the listed ones. free: the scored crops with unlisted, free_score
+    and margin; slot_of: each crop's robot or None. A piece of a listed number (610 seen as 10) is the listed number, half hidden."""
+    out, six = {}, [str(t) for t in teams["red"] + teams["blue"]]
+    for s, g in free.assign(slot=slot_of).dropna(subset=["slot"]).groupby("slot"):
+        n = g.unlisted[(g.unlisted > 0) & (g.free_score >= PAINT_SURE)]
+        n = n[[not any(str(k) in t or edits(str(k), t) < PAINT_DIGITS for t in six) for k in n]]
+        if not len(n):
+            continue
+        k = int(n.mode().iloc[0])
+        fr = g.frame.loc[n.index[n == k]]
+        clear = int((g.unlisted > 0).sum() + (g.margin >= CLEAR).sum())
+        if len(fr) >= PAINT_READS and (fr.max() - fr.min()) >= PAINT_S * fps and len(fr) >= PAINT_SHARE * clear:
+            out[s] = {"number": k, "crops": int(len(fr))}
+    return out
+
+
+def robot_notes(match_id: str, slots: dict, od: Path | None = None, fps: float | None = None) -> dict[str, dict]:
+    """What the site can say about the robots of an off-season match, {slot: notes}, only keys that hold:
+      not_official   True: a demo number, no official team
+      bumper_colour  "red" or "blue": the colour it wears, where that is not its alliance's
+      bumper_number  the number on its bumper, where that is another one than the listed number (or the robot has no name)
+      unnamed        why it has no name
+    slots: {slot: {"team", "alliance"}}."""
+    from . import config as cfg
+    from .box_colours import correct
+
+    od = Path(od) if od is not None else cfg.out_dir(match_id)
+    out: dict[str, dict] = {s: {} for s in slots}
+    for s, r in slots.items():
+        if not_official(r.get("team")):
+            out[s]["not_official"] = True
+    ids = json.loads((od / "identities.json").read_text()) if (od / "identities.json").exists() else {}
+    for s, r in slots.items():
+        if r.get("team") in (None, "") and (ids.get(s) or {}).get("why_unnamed"):
+            out[s]["unnamed"] = ids[s]["why_unnamed"]
+    tp, dp = od / "tracks.csv", od / "detections.csv"
+    if not tp.exists() or not dp.exists():
+        return {s: v for s, v in out.items() if v}
+    T = pd.read_csv(tp, usecols=["frame", "slot", "alliance", "status", "x0", "y0", "x1", "y1"], low_memory=False)
+    T = T[(T.status == "detected") & T.x0.notna()]
+    raw = pd.read_csv(dp, usecols=["frame", "x0", "y0", "alliance"])
+    key = lambda q: zip(q.frame.astype(int), q.x0.round(1), q.y0.round(1))  # noqa: E731
+    wore = dict(zip(key(raw), raw.alliance))
+    now = correct(raw, od)
+    turned = set(key(raw[now.alliance != raw.alliance]))
+    for s, g in T.groupby("slot"):
+        c = [wore.get(k) for k in key(g)]
+        odd = [a is not None and a != al for a, al in zip(c, g.alliance)]
+        # the detector mistakes dark bumpers now and then: only a robot that had to be turned wears the wrong colour
+        if s in out and len(c) >= SEEN_MIN and np.mean(odd) >= DIFFERS and any(k in turned for k in key(g)):
+            out[s]["bumper_colour"] = _other(g.alliance.iloc[0])
+    sp = od / "auto_read_scores.csv"
+    if sp.exists():
+        sc = pd.read_csv(sp)
+        if "unlisted" in sc:
+            box = {(int(f), round(x), round(y)): k for f, x, y, k in zip(T.frame, T.x0, T.y0, T.slot)}
+            of = [next((box[q] for a in (0, 1, -1) for b in (0, 1, -1) if (q := (int(f), round(x) + a, round(y) + b)) in box), None)
+                  for f, x, y in zip(sc.frame, sc.x0, sc.y0)]
+            from .identity import match_teams
+
+            for s, v in painted(sc, of, match_teams(match_id), fps or cfg.FPS).items():
+                if s in out and str(v["number"]) != str(slots[s].get("team") or ""):
+                    out[s]["bumper_number"] = v["number"]
+    return {s: v for s, v in out.items() if v}

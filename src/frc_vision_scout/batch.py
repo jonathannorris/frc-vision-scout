@@ -6,8 +6,8 @@
     uv run python -m frc_vision_scout.batch status 2026onham                   # verdicts and timings
     uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 # a person looked at a new camera position
     (same as: uv run frc-vision-scout batch ...)
-Offseason events (TBA event type in the cache data/tba) are skipped by prepare and run: config.event_excluded;
-FRC_INCLUDE_OFFSEASON=1 includes them again.
+Offseason events (TBA event type in the cache data/tba) are skipped by prepare and run, but for those named in config.OFFSEASON_EVENTS, which run with
+the looser rules of offseason.py.
 
 Videos are read in place from the NAS archive (--nas, FRC_NAS_DIR, or "FRC <year> Match Videos" in FRC_SHARE_DIR):
 <nas>/<event_key> - <name>/<tba_match_key>.<ext>, listed with its TBA match key and YouTube id in
@@ -536,11 +536,12 @@ def layout_check(m: str, n: int = 10) -> dict:
     spec = LAYOUT.spec_from(given) if given else LAYOUT.STANDARD
     cap = open_video(vp)
     fps, nfr = cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    look = min(nfr, int(OWN_SCREEN_S * fps)) if LAYOUT.event_layout(event_of(m)) else nfr
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     seams, bars, raw = [], [], []
     if (w, h) == (1920, 1080) and nfr > 0:
         for frac in np.linspace(0.2, 0.8, n):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(nfr * frac))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(look * frac))
             ok, f = cap.read()
             if not ok:
                 continue
@@ -581,6 +582,7 @@ def layout_check(m: str, n: int = 10) -> dict:
     return info
 
 
+OWN_SCREEN_S = 150.0        # an event with a screen of its own (layout.event_layout): looked at in the video's first seconds, for Chezy Champs' go on for minutes after the match
 FIELD_NCC_MIN = 0.45        # full-frame camera: median frame's field window against an event reference_field.png
 FIELD_FRAME_NCC_MIN = 0.35  # ... and each sampled frame's window (lower: robots and balls differ from the reference)
 FIELD_FRAME_SHARE_MIN = 0.8 # share of sampled frames that must show the field camera (the feed may cut to end cameras)
@@ -592,6 +594,8 @@ def recognise_layout(m: str, raw: list, split_ok: bool):
     did not place, the fixed composites of layout.COMPOSITES (recognise_composite: the 2026 Championship layout). The
     composites are recognised by their score bar alone, so the first match of such an event needs no calibrated
     match to place its field window."""
+    if own := event_screen(m, raw):
+        return own
     spec, ev = recognise_window_layout(m, raw, split_ok)
     if spec is not None and not split_ok:      # the window search knows no "field_rows": a fixed layout with the same bar that shows its strip wins
         comp, cev = recognise_composite(raw)
@@ -614,6 +618,20 @@ def recognise_layout(m: str, raw: list, split_ok: bool):
     return comp, ev
 
 
+def event_screen(m: str, raw: list):
+    """(spec, evidence) of the screen only this match's event shows (layout.event_layout), or None."""
+    import numpy as np
+
+    from . import layout as LAYOUT
+    from .overlay import bar_visible
+
+    name = LAYOUT.event_layout(event_of(m))
+    if name is None:
+        return None
+    sh = float(np.mean([bar_visible(LAYOUT.normalise(f, LAYOUT.COMPOSITES[name])) for f in raw]))
+    return (LAYOUT.COMPOSITES[name], {name: round(sh, 2), "chosen": name}) if sh >= BAR_SHARE_MIN else None
+
+
 def recognise_composite(raw: list):
     """(spec, evidence): the first layout.COMPOSITES entry whose score bar shows on at least BAR_SHARE_MIN of the
     sampled raw frames once normalised, or None."""
@@ -624,6 +642,8 @@ def recognise_composite(raw: list):
 
     ev: dict = {}
     for name, spec in LAYOUT.COMPOSITES.items():
+        if name in getattr(LAYOUT.game, "EVENT_LAYOUTS", {}).values():      # one event's own screen (event_screen)
+            continue
         if name.startswith("cmp2026") and name.endswith("_full"):            # the bar of the one before it; told apart below
             continue
         sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
@@ -1046,6 +1066,8 @@ def task_identify(m: str, over: dict | None = None) -> dict:
             out = {k: doc.get(k) for k in ("crops", "windows_scored", "n_reads", "reads_per_team", "device", "dtype",
                                             "peak_vram_gib")}
             out["settings"] = doc.get("settings")
+            if "colours" in doc:      # an off-season match
+                out["colours"] = {k: doc["colours"][k] for k in ("boxes", "changed")}
             out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
                                                       "model_load_s", "end_view_s", "pretrack_s") if k in tm}
             try:   # whole process (detector + reader), as the driver sees it
@@ -1093,6 +1115,8 @@ def task_identify_end(m: str) -> dict:
             out = {k: doc.get(k) for k in ("crops", "windows_scored", "n_reads", "reads_per_team", "device", "dtype",
                                             "peak_vram_gib")}
             out["settings"] = doc.get("settings")
+            if "colours" in doc:      # an off-season match
+                out["colours"] = {k: doc["colours"][k] for k in ("boxes", "changed")}
             out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
                                                       "model_load_s", "end_view_s", "pretrack_s") if k in tm}
             return out
@@ -3028,7 +3052,7 @@ def main(argv=None) -> int:
             return 2
         evs = [a.event_key] if a.event_key else sorted({event_of(m) for m in a.matches})
         for ek in [e for e in evs if cfg.event_excluded(e)]:
-            print(f"{ek}: skipped, offseason event (config.event_excluded; FRC_INCLUDE_OFFSEASON=1 includes it)")
+            print(f"{ek}: skipped, offseason event (config.OFFSEASON_EVENTS names the ones that are used)")
         for ek in [e for e in evs if not cfg.event_excluded(e)]:
             prepare(ek, root, a.quals_only, a.matches)
         return 0
@@ -3044,7 +3068,7 @@ def main(argv=None) -> int:
         matches = [r["match_key"] for r in event_rows(root, a.event_key, a.quals_only)]
     off = [m for m in matches if cfg.match_excluded(m)]   # offseason events (config.event_excluded)
     if off:
-        print(f"skipped {len(off)} matches of offseason events (FRC_INCLUDE_OFFSEASON=1 includes them)")
+        print(f"skipped {len(off)} matches of offseason events (config.OFFSEASON_EVENTS names the ones that are used)")
         matches = [m for m in matches if m not in off]
     missing = [m for m in matches if not (OUT_DIR / m / "match.json").exists()]
     if missing and root is not None and (root / "manifest_all.csv").exists():

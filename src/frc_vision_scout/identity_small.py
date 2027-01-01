@@ -160,6 +160,7 @@ class SmallReader:
     """Stands where identity.Reader does: get_reader() gives it out, score_windows() hands it the crops."""
 
     fast, merged, adapter, splits = False, False, "", "own"
+    want_free, free = False, None      # off-season matches (offseason.py): also the number each strip says by itself
 
     def __init__(self, path: str, device: str = "auto"):
         import torch
@@ -201,6 +202,12 @@ class SmallReader:
         lp = [self.digits(np.stack(X[i:i + BATCH])) for i in range(0, len(X), BATCH)]
         t2 = time.time()
         S = number_scores(np.concatenate(lp), self.candidates) * (10 / self.cut) if lp else np.zeros((0, len(self.candidates)))
+        self.free = None
+        if self.want_free and lp:
+            from .offseason import free_numbers, free_scores
+
+            n = free_numbers(np.concatenate(lp), DIGITS, BLANK)
+            self.free = (np.array([j for j, _ in items], int), n, free_scores(np.concatenate(lp), n, number_scores) * (10 / self.cut))
         return S, items, {"score_wall_s": round(time.time() - t0, 1), "model_calls_s": round(t2 - t1, 1), "preprocess_cpu_s": round(t1 - t0, 1)}
 
 

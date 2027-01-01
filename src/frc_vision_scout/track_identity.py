@@ -24,7 +24,7 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
-from . import config as cfg
+from . import config as cfg, offseason
 from .config import out_dir, work_dir
 from .overlay import load_summary
 
@@ -137,6 +137,7 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
     auto_method = "matcher" if (auto or {}).get("source") == "matcher" else "auto_read"
     combined = (auto or {}).get("source") == "combined"   # experiment 71: bumper reads plus matcher labels
     absent = absent or {}
+    loose = cfg.offseason_match(match_id)      # off-season: the numbers on the list and the robots on the field may differ (offseason.py)
     named = ("bumper_read", "auto_read", "absent") if absent else ("bumper_read", "auto_read")
     if auto_method == "matcher" or combined:
         named += ("matcher",)
@@ -182,7 +183,10 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             continue
         if o["method"] == "unassigned":
             mates = [m for m in SLOTS if m[0] == s[0] and m != s]
-            if all(out[m]["method"] in named for m in mates):
+            if loose and not offseason.five_certain(out, s, named):
+                o["chain_team"], o["why_unnamed"] = None, offseason.WHY["five"]
+                o["note"] = o["why_unnamed"] + "; team left empty"
+            elif all(out[m]["method"] in named for m in mates):
                 o["team"], o["method"] = int(o["chain_team"]), "elimination"
                 o["note"] = ("no bumper number read on this robot; the other two robots of the alliance "
                              "are identified by reads, so this is the remaining team (correct only if "
@@ -229,6 +233,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
 
     from .identity import chain_votes
 
+    loose = cfg.offseason_match(match_id)
     st = auto.get("settings") or {}
     fill_margin = float(st.get("fill_margin", 4.0))
     teams = load_summary(match_id)["teams"]
@@ -259,6 +264,13 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                 if s in fixed:
                     continue
                 o = out[s]
+                if loose and not offseason.clear_vote(cv[s], cands[best[1][i]], FLAG_FILL_MARGIN):
+                    o["why_unnamed"] = o.get("why_unnamed") or offseason.WHY["five"]
+                    if sum(cv[s].values()):
+                        o["why_unnamed"] = offseason.WHY["vote"]
+                    o["note"] = o["why_unnamed"] + "; team left empty"
+                    continue
+                o.pop("why_unnamed", None)
                 o["team"], o["method"] = cands[best[1][i]], "fill"
                 o["chain_team"] = None
                 o["note"] = (f"no read on this robot's chain; named by the vote fill (crops with margin >= "
@@ -273,6 +285,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         a_bad = [x for x in av[s] if x["team"] != o["team"]]
         slots_out[s] = {"team": o["team"], "named_by": NAMED_BY.get(o["method"], o["method"]),
                         **({"absent": True} if o.get("absent") else {}),
+                        **({"why_unnamed": o["why_unnamed"]} if o.get("why_unnamed") else {}),
                         "hand_reads": hand_ok, "auto_reads_agreeing": len(a_ok), "auto_reads_conflicting": len(a_bad),
                         "auto_conflicting_frames_teams": [[x["frame"], x["team"]] for x in a_bad][:20],
                         "auto_conflict_longest": longest_conflict(av[s], o["team"], times) if a_bad else None,

@@ -109,6 +109,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from . import offseason
 from . import timing as TM
 from .config import out_dir, work_dir
 
@@ -935,7 +936,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
-    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "unlikely", "by_splits") if c in sc] \
+    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "unlikely", "by_splits", "free", "free_score", "unlisted") if c in sc] \
         + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
     (od / READS_FILE).unlink(missing_ok=True)      # written last: both files there = both of this reading
     replace(od / SCORES_FILE, lambda p: sc[cols].to_csv(p, index=False))
@@ -1015,6 +1016,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     t_crop = time.time() - t
     TM.mark("reading the numbers")
     reader.set_candidates(teams["red"] + teams["blue"], s.get("splits", "own"))
+    loose = offseason.arm(reader, match_id)
     wset = WINDOW_SETS[s["windows"]]
     casc = None
     if s["cascade"]:   # pass 1 on every P-th frame, pass 2 only next to promising pass-1 crops (cascade_select)
@@ -1041,7 +1043,9 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     else:
         S, items, timing = score_windows(reader, d, crops, wset, int(s["batch"]))
     TM.mark("weighing the reads")
+    free = reader.free if loose else None      # off-season only: the number each crop says by itself
     np.savez_compressed(work_dir(match_id, "identity") / "window_scores.npz", **score_arrays(S),
+                        **(dict(zip(("free_crop", "free", "free_score"), free)) if free is not None else {}),
                         crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
                         teams=np.array(teams["red"] + teams["blue"]), frame=d.frame.to_numpy(),
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
@@ -1050,6 +1054,8 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
         else d.iloc[:0].reindex(columns=[*d.columns, *(c for c in SCORE_COLS if c not in d)])      # no crop to read: every column, no row
     if len(items):
         sc = mark_unlikely(sc, teams, getattr(reader, "floor", None))
+    if loose and len(items):
+        sc = offseason.mark_unlisted(offseason.add_free(sc, free), teams)
     if s["doubt"] and len(items):
         sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])), s["short"])
     if s["small"] and s["other"] and len(items):
@@ -1103,7 +1109,10 @@ def _finish(match_id, reader, sc, teams, s, sel, casc, timing, t_crop, load_s, n
     print(f"[identify] {match_id}: {n_crops} crops{nread}, {n_items} windows, {doc['n_reads']} reads >= margin "
           f"{s['read_margin']:g} {doc['reads_per_team']} ({meta['timing_s']['total']:.0f} s, model "
           f"{timing['model_calls_s']:.0f} s)", flush=True)
-    return {k: v for k, v in doc.items() if k != "reads"}
+    out = {k: v for k, v in doc.items() if k != "reads"}
+    if cfg.offseason_match(match_id):      # robots in the other alliance's colour: every later step goes by the team
+        out["colours"] = offseason.colours(match_id)
+    return out
 
 
 # ============================================================================ tracker pass off the GPU process
@@ -1150,6 +1159,8 @@ def pretrack_cpu(match_id: str) -> dict:
     t = time.time()
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
+        if cfg.offseason_match(match_id):
+            offseason.colours(match_id)
         track.run(match_id, sheet=False, auto_identity=True)
     tr = pd.read_csv(out_dir(match_id) / "tracks.csv")
     meta = {"seconds": round(time.time() - t, 1), "source": "tracker run inside identify on this run's "
@@ -1205,6 +1216,8 @@ def pretrack(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, sel: dict) -
                                             "pretrack_interim": "main-view reads only; end views follow"})
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
+        if cfg.offseason_match(match_id):
+            offseason.colours(match_id)
         track.run(match_id, sheet=False, auto_identity=True)
     tr = pd.read_csv(out_dir(match_id) / "tracks.csv")
     return tr, {"seconds": round(time.time() - t, 1), "source": "tracker run inside identify on this run's "
