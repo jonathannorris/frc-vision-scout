@@ -21,7 +21,7 @@ test("one address for each page, and the app knows it", () => {
   assert.deepEqual(paths.slice(0, 6), ["/", "/events", "/teams", "/compare", "/data", "/queue"]);
   for (const p of paths.slice(6)) {
     assert.ok(isAppPath(p), p);
-    assert.match(p, /^\/(events\/202[4-7]|event\/\d{4}[a-z0-9]+|team\/\d{1,5}[A-Z]?|match\/\d{4}[a-z0-9]+_(qm\d+|(sf|f)\d+m\d+))$/);
+    assert.match(p, /^\/(events\/202[4-7]|teams\/202[457]|event\/\d{4}[a-z0-9]+|team\/\d{1,5}[A-Z]?|match\/\d{4}[a-z0-9]+_(qm\d+|(sf|f)\d+m\d+))$/);
   }
 });
 
