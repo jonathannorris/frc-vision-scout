@@ -1,4 +1,4 @@
-"""Opt-in Mac photo matcher. Convert the two DINOv2 networks separately and keep PyTorch for checks and retries."""
+"""Mac photo matcher. Convert the two DINOv2 networks separately and keep PyTorch for checks and retries."""
 from __future__ import annotations
 
 import hashlib

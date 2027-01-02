@@ -10,7 +10,7 @@ from frc_vision_scout import identity_match as IM, identity_match_model as MM, i
 
 
 @pytest.mark.parametrize("system,device,value,want", [
-    ("darwin", "mps", None, False), ("darwin", "mps", "", False), ("darwin", "mps", "0", False),
+    ("darwin", "mps", None, True), ("darwin", "mps", "", True), ("linux", "auto", None, False), ("darwin", "cpu", None, False), ("darwin", "mps", "0", False),
     ("darwin", "mps", "off", False), ("darwin", "mps", "finder", False), ("darwin", "mps", "1", True),
     ("darwin", "mps", " ON ", True), ("darwin", "auto", "True", True), ("darwin", "mps", "yes", True),
     ("darwin", "cpu", "1", False), ("darwin", "cuda", "1", False), ("linux", "mps", "1", False),
@@ -21,16 +21,20 @@ def test_switch(monkeypatch, system, device, value, want):
     monkeypatch.delenv("FRC_NEURAL_MATCHER", raising=False)
     if value is not None:
         monkeypatch.setenv("FRC_NEURAL_MATCHER", value)
+    monkeypatch.delenv("FRC_NEURAL_ENGINE", raising=False)
     assert IM.neural_requested(device) is want
+    monkeypatch.setenv("FRC_NEURAL_ENGINE", "off")       # the switch of both, unless the matcher has its own word
+    assert IM.neural_requested(device) is (want and bool(value))
 
 
 def test_auto(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
-    monkeypatch.delenv("FRC_NEURAL_MATCHER", raising=False)
+    monkeypatch.setenv("FRC_NEURAL_MATCHER", "0")
     assert MM.pick_device() == "cpu"
-    monkeypatch.setenv("FRC_NEURAL_MATCHER", "1")
+    monkeypatch.delenv("FRC_NEURAL_MATCHER")
+    monkeypatch.delenv("FRC_NEURAL_ENGINE", raising=False)
     assert MM.pick_device() == "mps"
     assert MM.pick_device("cpu") == "cpu"
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)

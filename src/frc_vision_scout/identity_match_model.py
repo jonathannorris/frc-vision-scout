@@ -316,7 +316,7 @@ def _cudnn_scope():
 
 
 def pick_device(setting: str = "auto") -> str:
-    """Auto prefers CUDA, then MPS for the opt-in Mac matcher, else CPU."""
+    """Auto prefers CUDA, then MPS for the Mac matcher (identity_match.neural_requested), else CPU."""
     s = (setting or "auto").strip().lower()
     if s == "auto":
         if torch.cuda.is_available():

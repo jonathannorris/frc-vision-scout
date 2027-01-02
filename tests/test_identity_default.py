@@ -336,7 +336,7 @@ def test_match_step_refuses_the_cpu_in_combined(tmp_path, monkeypatch):
     """No GPU (a Mac, a PC without its card): the match step fails softly with MatcherNoGPU instead of running the
     matcher on the CPU; FRC_MATCHER_DEVICE=cpu still allows it. No model is loaded either way here."""
     _dirs(tmp_path, monkeypatch)
-    fake = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
+    fake = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False), backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False)))
     real_torch = sys.modules.get("torch")
     sys.modules["torch"] = fake
     try:

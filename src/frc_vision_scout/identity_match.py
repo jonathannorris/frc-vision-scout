@@ -38,7 +38,7 @@ Settings (environment; defaults = experiment 28):
                              dates in the TBA cache, data/tba), "earlier" (events that ended before this one began), or a comma list
   FRC_MATCHER_LIBRARY        store root (default data/work/library_match)
   FRC_MATCHER_DEVICE         auto (default) | cuda | cpu | mps
-  FRC_NEURAL_MATCHER         1 tries Core ML on a Mac with MPS (off by default)
+  FRC_NEURAL_MATCHER         on a Mac with MPS the matcher uses Core ML, checked against PyTorch first (default). 0 or off: PyTorch on MPS
   FRC_MATCHER_SEED 10, FRC_MATCHER_TAU 0.10, FRC_MATCHER_COVER_MIN 0.50, FRC_MATCHER_DISAGREE_S 5,
   FRC_MATCHER_DISAGREE_SHARE 0.10, FRC_MATCHER_RATE 2 (crops per second), FRC_MATCHER_PER_MATCH 10,
   FRC_MATCHER_SELF_MAX 40
@@ -81,8 +81,9 @@ RISKY_CUT_ENV = "FRC_MATCHER_RISKY_CUT"
 
 
 def neural_requested(device: str) -> bool:
-    return (sys.platform == "darwin" and device in ("auto", "mps")
-            and os.environ.get("FRC_NEURAL_MATCHER", "").strip().lower() in ("1", "on", "true", "yes"))
+    """Core ML for the matcher: on by default on a Mac, like the finder's. FRC_NEURAL_MATCHER=0 or off is the way back; unset, FRC_NEURAL_ENGINE=0 or off turns both off."""
+    own, both = (os.environ.get(k, "").strip().lower() for k in ("FRC_NEURAL_MATCHER", "FRC_NEURAL_ENGINE"))
+    return sys.platform == "darwin" and device in ("auto", "mps") and (own in ("1", "on", "true", "yes") if own else both not in ("0", "off", "false", "no"))
 
 
 def identity_mode() -> str:

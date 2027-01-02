@@ -2449,7 +2449,8 @@ These are model files outside the repository, [on Hugging Face](models.md) with 
 `FRC_MATCHER_BASE_LIBRARY` and `FRC_MATCHER_LIBRARY` point elsewhere. The DINOv2 base weights must be in the
 local Hugging Face cache (`HF_HOME`); nothing is downloaded.
 
-**Mac photo matcher (opt in).** Set `FRC_NEURAL_MATCHER=1` with `FRC_MATCHER_DEVICE=mps` or `auto`. On a Mac with MPS,
+**The photo matcher on a Mac** uses Core ML by default since 2 Jan 2027 (with `FRC_MATCHER_DEVICE=mps` or `auto`; `FRC_NEURAL_MATCHER=0` or `off` is the way
+back to PyTorch on MPS, and `FRC_NEURAL_ENGINE=0` turns this and the finder's program off). On a Mac with MPS,
 the 196 px matcher and the gate's frozen DINOv2 each get a separate Core ML program. Each takes one picture at a time
 in half precision with all compute units allowed. Normalisation, averaging the picture with its mirror and the gate's
 classifier stay in full precision. The finder's cache directory and file checks apply here too. The key includes the
@@ -2469,6 +2470,16 @@ Before using Core ML results, the matcher embeds the sample on MPS too and measu
 scores after float16 storage, against available team references and the sample photos themselves. The sample stands
 in for future event photos even with an empty library. Above one tenth of the smaller naming margin (0.010 at
 the default 0.10 and 0.25 margins) it falls back to MPS. This is a sample check. A close decision can still change.
+
+Measured on a base M4 Mac mini, 2 Jan 2027, three whole matches, finder on the Neural Engine both times:
+
+| Match | Matcher step | Whole match |
+|---|---|---|
+| `2026micmp2_qm10` (one field camera) | 102 -> 54 s | 286 -> 245 s |
+| `2026cancmp_qm31` (side views) | 98 -> 52 s | 325 -> 278 s |
+| `2026onwat_qm22` (end views) | 85 -> 47 s | 275 -> 240 s |
+
+Names, tracks, attempts and fuel of all 18 robots were the same. The smallest cosine in the matches' checks was 0.9998, the largest change of a score 0.004.
 
 **When the matcher's files are missing, the batch stops before any work** and says which one (since 23 Dec 2026). Before, it went on with the bumper
 reader alone and ended with `ok`: a finished match repeated "from the tracker on", on a machine without the DINOv2 files, lost the matcher's names. Two ways to go on on purpose:
@@ -2611,8 +2622,8 @@ Settings (environment):
 | `FRC_MATCHER_COVER_MIN`, `_DISAGREE_S`, `_DISAGREE_SHARE` | 0.50, 5, 0.10 | rule thresholds |
 | `FRC_MATCHER_RATE` | 2 | crops per second |
 | `FRC_MATCHER_PER_MATCH`, `_SELF_MAX` | 10, 40 | own photos per team per match, newest used per team |
-| `FRC_MATCHER_DEVICE` | `auto` | the graphics card if there is one, else the processor; in combined mode no card means the reader alone (`no_gpu`), unless this is `cpu` |
-| `FRC_NEURAL_MATCHER` | off | `1`, `on`, `true` or `yes` tries Core ML for matching on a Mac with MPS. With `auto`, CUDA still takes precedence |
+| `FRC_MATCHER_DEVICE` | `auto` | the graphics card if there is one, else on a Mac Core ML and MPS, else the processor; in combined mode no card means the reader alone (`no_gpu`), unless this is `cpu` |
+| `FRC_NEURAL_MATCHER` | on, on a Mac with MPS, unless `FRC_NEURAL_ENGINE` is `0` or `off` | `0` or `off`: PyTorch on MPS. `1`: on whatever `FRC_NEURAL_ENGINE` says. With `auto`, CUDA still takes precedence |
 
 Model and library: no shared matcher has been checked on events it did not train on. The runs so far used one of
 experiment 19's two trained runs (`r4d_base_onwin`, which left Windsor out of training, or `r4d_base_onbar`, which
