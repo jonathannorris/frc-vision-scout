@@ -16,9 +16,9 @@ from pathlib import Path
 
 BUCKET = "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/"
 FT = 0.3048
-MATCHES = {"2025cmptx_f1m1": "dec27", "2025oncmp_f1m1": "dec27", "2025oncmp_f1m2": "dec27",
+MATCHES = {"2025cmptx_f1m1": "dec27", "2025oncmp_f1m1": "jan1b", "2025oncmp_f1m2": "dec27",
            "2024cmptx_f1m1": "dec25", "2024oncmp_f1m1": "jan1", "2024oncmp_f1m2": "dec27"}
-REDRAWN = {"2024oncmp_f1m1"}   # drawn again with other movement: the ZIP carries the video's tag
+REDRAWN = {"2024oncmp_f1m1", "2025oncmp_f1m1"}   # drawn again with other movement: the ZIP carries the video's tag
 # rows between the top of the screen and the top of the field picture (y2025/build25.py): the job's boxes count from the latter
 TOP = {"2025oncmp_f1m1": 90, "2025oncmp_f1m2": 90}
 README = """FRC Vision Scout: exact data of the simulated match {match}

@@ -41,7 +41,7 @@ and the scoreboard in these videos repeats the real match's. Made by `past_seaso
 | Match | Video | Data | MB |
 |---|---|---|---:|
 | 2025 Championship, Einstein, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_data.zip) | 0.8 |
-| 2025 Ontario provincials, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_data.zip) | 0.7 |
+| 2025 Ontario provincials, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_jan1b_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_jan1b_data.zip) | 0.8 |
 | 2025 Ontario provincials, final 2 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_dec27_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_data.zip) | 0.7 |
 | 2024 Championship, Einstein, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_data.zip) | 0.8 |
 | 2024 Ontario provincials, final 1 | [watch](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_jan1_broadcast_1080p.mp4) | [ZIP](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_jan1_data.zip) | 0.7 |
