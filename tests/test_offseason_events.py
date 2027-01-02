@@ -86,6 +86,20 @@ def test_another_number_that_a_listed_robot_carries(tmp_path, monkeypatch):
             OFF.also_worn(OFF_M)
 
 
+def test_a_carried_number_like_a_listed_one_is_refused():
+    """752 may be the listed 7520 with its last digit hidden."""
+    teams = {"red": [7520, 2, 3], "blue": [9990, 51, 6002]}
+
+    def entry(number):
+        (cfg.out_dir(OFF_M) / "match.json").write_text(json.dumps({"teams": teams, "also_worn": [{"team": 9990, "number": number, "why": "x", "checked_by": "a test"}]}))
+        return OFF.also_worn(OFF_M)
+
+    for number in (752, 75, 7521, 7420, 600, 9980, 75201):
+        with pytest.raises(ValueError, match="also_worn"):
+            entry(number)
+    assert entry(8044) == {8044: 9990} and entry(7205) == {7205: 9990}
+
+
 def test_the_colour_step_counts_the_carried_number_too():
     wd = cfg.work_dir(OFF_M, "identity")
     wd.mkdir(parents=True, exist_ok=True)

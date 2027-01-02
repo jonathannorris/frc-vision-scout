@@ -143,6 +143,8 @@ def also_worn(match_id: str) -> dict[int, int]:
         team, number = int(e["team"]), int(e["number"])
         if team not in six or number in six or number in out:
             raise ValueError(f"also_worn: a listed team and one number that is on nobody's list: {e}")
+        if like := [t for t in sorted(six) if str(number) in str(t) or edits(str(number), str(t)) < 2]:      # 752 is also a 7520 that is half hidden
+            raise ValueError(f"also_worn: {number} is a part of a listed number or one digit from it ({like}), a crop that says it may mean that robot: {e}")
         out[number] = team
     return out
 
