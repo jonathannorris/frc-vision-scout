@@ -279,6 +279,7 @@ class Finder:
             x = picture(crop)
             got = predict(model, x)
             self.compare(state, x, got, decode(got, h, w, self.conf, self.iou), h, w)
+        state.update(with_robots=0, recent=[])      # most of these pictures come once more in run(): each counts there, not twice
         worst = state["worst_median"]
         self.status[f"{h}x{w}"] = state
         print(f"detector: Core ML CPU_AND_NE {h}x{w} batch 1 checked on {len(examples)} pictures, worst median {worst:.4f}", flush=True)
@@ -302,7 +303,7 @@ class Finder:
     def due(self, state, rows):
         """The first pictures of a video often show no robot, so the check at the load may have compared no box at all."""
         n = state["pictures"]
-        if state.get("recent", [0])[-1]:       # boxes had moved in the last one: compare on until one agrees
+        if any(state.get("recent", [])[-1:]):       # boxes had moved in the last one: compare on until one agrees
             return True
         if state["with_robots"] < CHECK:
             return bool((rows[:, 4] >= .3).any()) or n % LOOK_FOR == 0
@@ -312,7 +313,6 @@ class Finder:
         h, w = size = crops[0].shape[:2]
         if w % 32 or any(c.shape != (h, w, 3) or c.dtype != np.uint8 for c in crops):
             raise ValueError("expected equal-sized uint8 BGR pictures at native width")
-        known = ()          # pictures of this batch that were compared at the load
         if size not in self.models:
             samples = self.samples.setdefault(size, [])
             for c in crops:
@@ -322,15 +322,14 @@ class Finder:
                     break
             if len(samples) < CHECK:
                 return None  # use PyTorch until there are enough real pictures, even for single-picture callers
-            known = self.samples.pop(size)
-            self.models[size] = self.load(h, w, known)
+            self.models[size] = self.load(h, w, self.samples.pop(size))
         state, out = self.status[f"{h}x{w}"], []
         for c in crops:
             x = picture(c)
             got = predict(self.models[size], x)
             rows = decode(got, h, w, self.conf, self.iou)
             state["pictures"] += 1
-            if self.due(state, rows) and not any(np.array_equal(c, k) for k in known):
+            if self.due(state, rows):
                 self.compare(state, x, got, rows, h, w)
             out.append(rows)
         return out

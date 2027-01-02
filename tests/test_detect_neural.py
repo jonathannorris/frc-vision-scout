@@ -331,18 +331,26 @@ def test_two_boxes_never_share_one_partner():
         N.check(heads, heads, np.r_[SHIFT, BOX], np.r_[BOX, BOX + np.float32([21, 0, 10, 0, 0, 0, 0, 0])])
 
 
-def test_pictures_of_the_load_are_compared_once(monkeypatch):
+def test_a_picture_of_the_load_counts_once(monkeypatch, tmp_path, capsys):
+    """Moved, good, moved at the load, and the same three again in the first batch: two strikes, not four."""
     f = N.Finder.__new__(N.Finder)
-    f.net, f.samples, f.models, f.status, f.conf, f.iou, compared = None, {}, {}, {}, .01, .5, []
+    f.net, f.samples, f.models, f.status, f.conf, f.iou, f.sha, f.versions, f.root = None, {}, {}, {}, .01, .5, "", {}, tmp_path
+    f.ct = SimpleNamespace(models=SimpleNamespace(CompiledMLModel=lambda *a, **k: None), ComputeUnit=SimpleNamespace(CPU_AND_NE=0))
+    monkeypatch.setattr(N, "cached", lambda *a: tmp_path / "key" / "finder.mlmodelc")
+    heads = [np.zeros((2, 2, 2), np.float32)] * 9
+    monkeypatch.setattr(N, "picture", lambda c: int(c[1, 1, 0]))
     monkeypatch.setattr(N, "predict", lambda model, x: x)
-    monkeypatch.setattr(N, "decode", lambda *a: BOX)
-    monkeypatch.setattr(f, "load", lambda h, w, known: f.status.update({f"{h}x{w}": dict(checked=3, with_robots=0, moved=0, worst_median=0., pictures=0)}))
-    monkeypatch.setattr(f, "compare", lambda state, x, *a: compared.append(int(x.max() * 255 + .5) if x.max() <= 1 else int(x.max())))
-    crops = [np.full((32, 64, 3), k, np.uint8) for k in range(1, 6)]
-    for k, c in enumerate(crops):
+    monkeypatch.setattr(N, "decode", lambda x, *a: SHIFT if x in (1, 3) else BOX)
+    monkeypatch.setattr(N, "reference", lambda net, x, *a: (heads, BOX))
+    check = N.check
+    monkeypatch.setattr(N, "check", lambda ref, got, *a: check(ref, heads, *a))
+    crops = [np.full((32, 64, 3), k, np.uint8) for k in (1, 2, 3, 4, 5, 6)]
+    for c in crops:
         c[0, 0] = 0
     f.run(crops)
-    assert compared == [4, 5]
+    state = f.status["32x64"]
+    assert state["moved"] == 4 and sum(state["recent"]) == 2 and state["with_robots"] == 3
+    capsys.readouterr()
 
 
 @pytest.mark.parametrize("wrong", [NONE, BOX - np.float32([0, 0, 0, 0, 0, 1, 0, 0]), SHIFT + np.float32([12, 0, 12, 0, 0, 0, 12, 0]), BOX + np.float32([0, 0, 0, 0, 0, 0, 20, 0]),
