@@ -224,6 +224,7 @@ records, ranks, EPA, the Teams page, Compare, the season charts and the "All" do
 off-season events under their own heading. A number that is not an official team (9970 to 9999, a second robot such as `610B`, or one in
 the event's list) says "Not an official team" and has no page and no link to The Blue Alliance. When a robot's bumpers showed another
 colour or number than the match list, the match page says so in a sentence; its alliance stays the one of the match list.
+On the Events page they are the last group; the words "Also N off-season events" at the top open it and go there.
 
 `js/offseason.js` is the one place that knows the names of these facts in the data (`FIELDS`), and `offseason.py` has the same names for
 the scripts. Any page that adds up events or teams must ask it: `isOffseason(event)`, `offseasonAt(key)` (`js/tba.js`), `inSeason(index,

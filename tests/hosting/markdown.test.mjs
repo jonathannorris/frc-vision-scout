@@ -174,8 +174,8 @@ test("a match with parts that were not shown says so, and has no 0 for what is n
 });
 
 test("the homepage, the lists and the data page", { skip }, async () => {
-  const h = await text("/"), a = season.season;
-  assert.ok(h.includes(`${int(a.matches)} matches, ${int(a.teams)} teams and ${int(a.events)} events`));
+  const h = await text("/"), a = season.season, n = Object.values(season.teams).filter((t) => t.season).length; // a team with withheld numbers counts too
+  assert.ok(h.includes(`${int(a.matches)} matches, ${int(n)} teams and ${int(a.events)} events`));
   const e = await text("/events"); for (const ek of Object.keys(season.events)) assert.ok(rowsOf(e, `/event/${ek})`)[0][2] === int(season.events[ek].matches), ek);
   assert.match(e, /\[Ontario Provincial Championship\]\(https:\/\/frcscout\.app\/event\/2026oncmp\)/);
   const t = await text("/teams"); assert.deepEqual(t.split("## All teams by number")[1].trim().split(", ").sort(), pageTeams().sort());

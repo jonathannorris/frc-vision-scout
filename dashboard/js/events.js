@@ -2,6 +2,8 @@
 import { esc } from "./data.js";
 import { loadScores } from "./tba.js";
 import { eventLine, groupLines, isHouston, isOff, whenOf } from "./eventnames.js";
+import { officialTeams } from "./datapage.js";
+import { OFFSEASON } from "./offseason.js";
 import { loadSeason, int, plural } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
 import { GAMES, calendarLines, calendarGroups, yearLinks } from "./seasons.js";
@@ -45,6 +47,9 @@ export function calendarRow(l) {
 
 const BY_KEY = "eventsGroup", OPEN_KEY = "eventsGroupOpen"; // one choice for all seasons
 
+// the off-season events are the last group on the page: the lead's words lead there
+export const offsLink = (n) => (n ? ` Also <button type="button" id="evsOff">${plural(n, "off-season event")}</button>.` : "");
+
 export class EventsView {
   constructor(app) { this.app = app; }
 
@@ -83,7 +88,7 @@ export class EventsView {
     const all = season && season.season.matches === n && Object.keys(season.events).every((k) => k.startsWith(year)) && season.season;
     const game = meta.game ? `${meta.game[0]}${meta.game.slice(1).toLowerCase()} · ` : "";
     const lead = inSeason.length
-      ? `${int(n)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(inSeason.length, "event")}${all ? `, with ${int(all.teams)} teams` : ""}.${offs ? ` Also ${plural(offs, "off-season event")}.` : ""} <a href="/queue">Which events come next?</a>`
+      ? `${int(n)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked at ${plural(inSeason.length, "event")}${all ? `, with ${int(officialTeams(season))} teams` : ""}.${offsLink(offs)} <a href="/queue">Which events come next?</a>`
       : `${plural(this.other.length, "event")}. ${upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`;
     app.setView("events");
     document.title = `${year} events · FRC Vision Scout`;
@@ -98,6 +103,13 @@ export class EventsView {
       <div id="evsList"></div>
       ${all ? seasonFigures(all) : ""}`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem(BY_KEY, this.by); } catch { /* no storage */ } this.list(); };
+    if ($("evsOff")) $("evsOff").onclick = () => {
+      const at = [...$("evsList").children].find((d) => d.querySelector("h2").textContent === OFFSEASON), head = at?.querySelector("summary");
+      if (!head) return;
+      if (!at.open) head.click();
+      at.scrollIntoView({ block: "start" });
+      head.focus({ preventScroll: true });
+    };
     this.list();
   }
 
