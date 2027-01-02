@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import zipfile
 import zlib
 from pathlib import Path
@@ -596,13 +597,32 @@ def test_a_purge_clears_every_websites_copy_and_never_prints_the_token(tmp_path,
     assert [len(x["prefixes"]) for x in sent] == [100, 51]
     assert {"data.frcscout.app/2026aa_qm0", "data.frcscout.app/downloads/2026aa.zip"} <= {p for x in sent for p in x["prefixes"]}
     sent.clear()
-    assert sync.purge([f"2026aa_qm{n}/meta.json" for n in range(2001)]) and sent == [{"hosts": ["data.frcscout.app"]}]
+    assert sync.purge([f"2026aa_qm{n}/meta.json" for n in range(2001)])
+    assert sent == [{"hosts": ["data.frcscout.app"]}, {"prefixes": ["frcscout.app/data/v2"]}]
 
     def refused(req, timeout):
         raise sync.urllib.error.HTTPError(req.full_url, 403, "no", {}, None)
     monkeypatch.setattr(sync.urllib.request, "urlopen", refused)
     assert not sync.purge(["index.json"])
     assert "SECRETTOKEN" not in capsys.readouterr().out
+
+
+def test_a_purge_also_clears_the_workers_own_copies(tmp_path, monkeypatch):
+    """/data/queue.json kept the old file for 5 minutes after every upload: only data.frcscout.app was cleared"""
+    (tmp_path / "token").write_text("T")
+    monkeypatch.setattr(sync, "PURGE_TOKEN_FILE", tmp_path / "token")
+    sent = []
+    monkeypatch.setattr(sync.urllib.request, "urlopen", lambda req, timeout: sent.append(json.loads(req.data)) or io.BytesIO(b'{"success": true}'))
+    served = ["downloads/index.json", "field.json", "index.json", "lists/season-2026.json", "lists/seasons.json", "lists/teams-2025.json",
+              "queue.json", "replay3d/team_types.json", "season.json", "season_matches.json", "tba/2026aa.json"]
+    other = ["br/index.json", "lists/start.json", "2026aa_qm1/meta.json", "icons/610.png"]   # not served by the Worker, or left to expire
+    assert sync.purge(served + other)
+    names = [p for x in sent for p in x["prefixes"]]
+    assert [p for p in names if not p.startswith("data.frcscout.app/")] == ["frcscout.app/data/v2/" + k for k in served]
+    worker = (Path(sync.__file__).parent / "src" / "worker.js").read_text(encoding="utf-8")
+    assert "${url.origin}${PREFIX}v2/${key}" in worker and 'const PREFIX = "/data/";' in worker   # the Worker's address for them
+    key_re = re.compile(re.search(r"^const KEY_RE = /(.+)/;$", worker, re.M).group(1))
+    assert all(key_re.match(k) for k in served)
 
 
 # ---- the team icons

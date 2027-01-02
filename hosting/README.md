@@ -65,7 +65,7 @@ An R2 custom domain on the public bucket, so Cloudflare's cache answers without 
   this zone only) `sync.py` clears what it uploaded, then uploads `index.json` and clears that; `put_queue.py` clears the queue. **If the token is ever removed, turn off the Cache Rules
   `data_day` and `data_month` first:** nothing would be cleared, and old copies would stay for a day or a month.
 - Cloudflare keeps one copy per asking website (the `Origin` header is part of its key), so files are cleared by prefix (one per match),
-  which takes every copy; a purge by address would leave other websites' copies. More than 2,000 prefixes: the whole host at once.
+  which takes every copy; a purge by address would leave other websites' copies. More than 2,000 prefixes: the whole host at once, and all of the Worker's copies.
   A Cache Rule's own lifetime is 2 hours at least on the free plan.
 - A Configuration Rule, `data_scripts`, turns the zone's Browser Integrity Check off for this host only (owner's choice, 29 Dec 2026), so
   scripts with a default `User-Agent` such as `Python-urllib/...` can read it. The site itself keeps the check.
@@ -144,6 +144,13 @@ brace so a nested value cannot qualify. If the layout changes and the check cann
 cache write and gives the browser 5 minutes. It never parses frames to check a version. A wrong or unverifiable
 cached export gets one direct bucket read. Only a verified replacement goes back under that key.
 
+The purge in `sync.py` and `put_queue.py` names these copies too (`frcscout.app/data/v2/<file>`), because a purge of
+data.frcscout.app does not reach them: the index, lists, season files, queue and event files are new on both addresses
+right after an upload. A browser still keeps its own copy for the time in the table, and a request that is under way during the
+purge can put the old file back for that time. A match's files under `/data/` are cleared only by a very large release (the whole
+host at once). Otherwise frames and addresses without a version expire after 5 minutes, and `meta.json?v=` is checked.
+The pages do not read them there.
+
 Page, styles and scripts are re-checked by the browser on every load (Cloudflare's default for static assets), so a
 deploy shows up at once.
 
@@ -157,7 +164,7 @@ deploy shows up at once.
    variants, then clear `index.json`, `lists/start.json` and their `br/` copies after uploading them. If in doubt,
    purge that whole host after all uploads. Its versioned URLs still get a year without a Worker check.
 3. For an immediate cutover after the last upload, purge the **frcscout.app/data/** prefix zone-wide too.
-   This covers both generations of Worker keys, including any index and short-lived copies filled during the
+   Unless it cleared the whole host, the publisher clears only the Worker's copies of the index, lists, season, queue and event files. This covers both generations of Worker keys, including any index and short-lived copies filled during the
    upload. A purge by URL or prefix on one host cannot clear the other. A Worker's `cache.delete` clears
    only its own data centre. The old site address redirects before reaching this Worker.
 4. Markdown itself has no Cache API entry. Allow 60 seconds for a previously served page or index to expire.
@@ -404,7 +411,7 @@ python3 hosting/put_queue.py path/to/queue.json      # or set FVS_QUEUE_FILE; --
 - It refuses a file that is invalid or fails the privacy check, one older than either copy online, and one with fewer than 100 events in the
   queue when the missing ones are not on the site either (a broken run). Events that go live leave the queue, so it may shrink to nothing.
 - A browser keeps the file for 5 minutes. Cloudflare can keep it for an hour. With the purge token, every
-  upload run clears both addresses even if both files already match. After an interruption or failed purge,
+  upload run clears both files, and the Worker's own copy for `/data/queue.json`, even if both files already match. After an interruption or failed purge,
   rerun the same command. A dry run writes nothing and leaves the cache alone.
 - `sync.py` passes over it: a `queue.json` in `data/dashboard` is only for the local server, and the one online is never replaced or deleted.
 

@@ -75,7 +75,11 @@ PUBLIC_ORIGIN = "https://data.frcscout.app"
 ZONE = "657227bc47560aaa3d0682271321220b"  # frcscout.app
 PURGE_TOKEN_FILE = ROOT / ".cf_purge_token"  # an API token that may only purge this zone's cache; made and stored by the owner
 PURGE_PREFIXES = 100                    # in one purge request; 5 requests a minute, 25 at once (free plan)
-PURGE_REQUESTS = 20                     # more than this many: clear the whole host with one request
+PURGE_REQUESTS = 20                     # more than this many: clear the whole host, and all of the Worker's copies, with two requests
+WORKER_COPIES = "frcscout.app/data/v2/"  # where src/worker.js keeps its own copies of what it answers under /data/ (its cacheUrl)
+# the files it serves that are cleared there too (KEY_RE in worker.js). Not a match's files: a release has thousands of them, and they
+# expire after 5 minutes, or are asked for with a version that is checked
+WORKER_COPY_RE = re.compile(r"^(?:(?:index|field|season|season_matches|queue|downloads/index|replay3d/team_types)|tba/\d{4}[a-z0-9]{2,12}|lists/(?:seasons|season-202[4-7]|teams-202[457]))\.json$")
 # index.json keys naming a file by its content hash: {file, version}. All four are built from every match, so
 # --hold-unchecked leaves them out.
 HASHED = ("season", "season_matches", "library", "team_types")
@@ -594,16 +598,21 @@ def cache_control(bucket: str, key: str) -> str | None:
 
 def purge(keys: list[str]) -> bool:
     """Clears Cloudflare's copies of these files. True when done, or when there is no token (they expire in 5 minutes). By prefix,
-    not by address: Cloudflare keeps a copy per asking website (Origin), and only a prefix clears them all. A match is one prefix."""
+    not by address: Cloudflare keeps a copy per asking website (Origin), and only a prefix clears them all. A match is one prefix.
+    The Worker's copies (/data/ on the site's own address) lie under another host, so they are named as well."""
     if not keys or not PURGE_TOKEN_FILE.is_file():
         return True
     token = PURGE_TOKEN_FILE.read_text(encoding="utf-8").strip()
     host = PUBLIC_ORIGIN.split("//")[1]
     many = sum(bool(ICON_RE.match(k)) for k in keys) > PURGE_PREFIXES    # the first upload of all icons: one prefix
     prefixes = sorted({f"{host}/{k.rsplit('/', 1)[0] if MATCH_FILE_RE.match(plain(k)) or (many and ICON_RE.match(k)) else k}" for k in keys})
-    bodies = [{"prefixes": prefixes[n:n + PURGE_PREFIXES]} for n in range(0, len(prefixes), PURGE_PREFIXES)]
+    worker = sorted({WORKER_COPIES + k for k in keys if WORKER_COPY_RE.match(k)})
+
+    def parts(names: list[str]) -> list[dict]:
+        return [{"prefixes": names[n:n + PURGE_PREFIXES]} for n in range(0, len(names), PURGE_PREFIXES)]
+    bodies = parts(prefixes + worker)
     if len(bodies) > PURGE_REQUESTS:
-        bodies = [{"hosts": [host]}]
+        bodies = [{"hosts": [host]}, *parts([WORKER_COPIES.rstrip("/")])]
     for body in bodies:
         req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/zones/{ZONE}/purge_cache", method="POST",
                                      data=json.dumps(body).encode(),
