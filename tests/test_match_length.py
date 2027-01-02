@@ -194,7 +194,7 @@ def test_the_start_follows_the_whole_countdown_of_auto():
 
 def test_a_clock_that_ran_slowly_does_not_move_the_start():
     """2026miche_qm48: the seconds of auto grow longer, and the median of its changes lies within autonomous"""
-    n = [30] * 5 + [32] * 15
+    n = [30] + [31] * 19
     t = [20.0] * 60 + [20.0] * 30 + [float(v) for v, k in zip(range(19, 0, -1), n[1:]) for _ in range(k)] + [0.0] * 30 + [140.0] * 90 + [float(v) for v in range(139, 0, -1) for _ in range(30)] + [0.0] * 60
     fr = np.arange(len(t))
     assert OV.start_by_countdown(np.array(t), fr, t.index(140.0)) > 60 + OV.START_OFF_S * FPS
