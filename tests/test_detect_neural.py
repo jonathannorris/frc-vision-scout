@@ -257,7 +257,7 @@ def test_robots_are_checked_after_an_empty_start(monkeypatch, capsys):
     f = d.neural = N.Finder.__new__(N.Finder)
     f.net, f.samples, f.conf, f.iou = None, {}, .01, .5
     f.models, f.status = {(32, 64): None}, d.settings["neural_engine"]
-    f.status["32x64"] = dict(checked=3, with_robots=0, worst_median=0., pictures=0)
+    f.status["32x64"] = dict(checked=3, with_robots=0, disagreed=0, worst_median=0., pictures=0)
     state = f.status["32x64"]
     empty, robot = np.empty((0, 8), np.float32), np.array([[2, 2, 12, 14, .8, 1, 8, 7]], np.float32)
     rows, truth = [empty], [empty]
@@ -279,4 +279,38 @@ def test_robots_are_checked_after_an_empty_start(monkeypatch, capsys):
     rows[0], state["with_robots"] = empty, 2
     d.detect_crops([crop] * 30, 0)
     assert "strong finder boxes" in d.settings["neural_engine"]["refused"] and d.neural is None
+    capsys.readouterr()
+
+
+def scripted(monkeypatch, pictures):
+    """A detector whose Neural Engine and PyTorch give the boxes of pictures = [(Neural Engine, PyTorch), ...], one pair per picture."""
+    d = detector()
+    f = d.neural = N.Finder.__new__(N.Finder)
+    f.net, f.samples, f.conf, f.iou = None, {}, .01, .5
+    f.models, f.status = {(32, 64): None}, d.settings["neural_engine"]
+    state = f.status["32x64"] = dict(checked=3, with_robots=0, disagreed=0, worst_median=0., pictures=0)
+    heads = [np.zeros((2, 2, 2), np.float32)] * 9
+    monkeypatch.setattr(N, "predict", lambda *a: heads)
+    monkeypatch.setattr(N, "decode", lambda *a: pictures[state["pictures"]][0])
+    monkeypatch.setattr(N, "reference", lambda *a: (heads, pictures[state["pictures"] - 1][1]))
+    d.detect_crops([np.zeros((32, 64, 3), np.uint8)] * len(pictures), 0)
+    return d, state
+
+
+BOX = np.array([[2, 2, 12, 14, .8, 1, 8, 7]], np.float32)
+MOVED, WEAK, NONE = BOX + np.float32([12, 0, 0, 0, 0, 0, 0, 0]), BOX * np.float32([1, 1, 1, 1, .4, 1, 1, 1]), np.empty((0, 8), np.float32)
+
+
+def test_one_moved_box_does_not_turn_the_option_off(monkeypatch):
+    d, state = scripted(monkeypatch, [(MOVED, BOX)] + [(BOX, BOX)] * 999)
+    assert "refused" not in d.settings["neural_engine"] and d.neural is not None
+    assert (state["disagreed"], state["with_robots"], state["checked"]) == (1, 4, 8)     # 3 at the load, the moved one, three with robots right after it, and the 1,000th
+    d, state = scripted(monkeypatch, [(NONE, NONE)] * 29 + [(NONE, WEAK)] + [(BOX, BOX)] * 9)       # a box hardly strong may fall under the limit
+    assert "refused" not in d.settings["neural_engine"] and state["disagreed"] == 1
+
+
+def test_wrong_boxes_turn_it_off_within_three_pictures(monkeypatch, capsys):
+    for pictures, compared in (([(MOVED, BOX)] * 9, 6), ([(NONE, BOX)] * 90, 4), ([(BOX, NONE)] * 9, 6)):
+        d, state = scripted(monkeypatch, pictures)
+        assert "strong finder boxes" in d.settings["neural_engine"]["refused"] and d.neural is None and state["checked"] == compared
     capsys.readouterr()

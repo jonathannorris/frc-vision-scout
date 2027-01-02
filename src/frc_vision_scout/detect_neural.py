@@ -22,6 +22,12 @@ FORMAT = 1
 CHECK = 3          # pictures compared at the load, and then pictures with robots
 LOOK_FOR = 30      # until those are found: every picture with a strong box, and every 30th without one
 LATER = 1000       # afterwards every 1,000th picture
+GIVE_UP = 3        # pictures whose strong boxes disagree, and over a tenth of those compared: then the program is not trusted. Half precision
+#                    moves one box in some 200 pictures (one edge by 9 to 12 pixels), a wrong program nearly every one
+
+
+class BoxesDisagree(ValueError):
+    """The numbers agree, one picture's strong boxes do not."""
 
 
 def digest(path):
@@ -223,7 +229,7 @@ def check(ref, got, expected, rows):
             near &= np.max(abs(right[:, [0, 1, 2, 3, 6, 7]] - r[[0, 1, 2, 3, 6, 7]]), axis=1) <= 8
             candidates = set(np.flatnonzero(near)) - used
             if not candidates:
-                raise ValueError("strong finder boxes or bumper points disagree with PyTorch")
+                raise BoxesDisagree("strong finder boxes or bumper points disagree with PyTorch")
             used.add(min(candidates, key=lambda j: abs(right[j, 4] - r[4])))
     return worst
 
@@ -250,7 +256,7 @@ class Finder:
         spec = specification(self.sha, h + (-h % 32), w, self.versions)
         path = cached(self.root, spec, lambda dest: export(self.ct, self.net, spec["input"], dest))
         model = self.ct.models.CompiledMLModel(str(path), compute_units=self.ct.ComputeUnit.CPU_AND_NE)
-        state = dict(key=path.parent.name, checked=0, with_robots=0, worst_median=0., pictures=0)
+        state = dict(key=path.parent.name, checked=0, with_robots=0, disagreed=0, worst_median=0., pictures=0)
         for crop in examples:
             x = picture(crop)
             got = predict(model, x)
@@ -261,15 +267,26 @@ class Finder:
         return model
 
     def compare(self, state, x, got, rows, h, w):
-        """One picture against PyTorch on the processor; raises when they disagree."""
+        """One picture against PyTorch on the processor. Raises when the numbers differ, a sure robot has no box at all, or boxes disagree too often."""
         ref, expected = reference(self.net, x, h, w, self.conf, self.iou)
-        state["worst_median"] = max(state["worst_median"], check(ref, got, expected, rows))
         state["checked"] += 1
+        try:
+            state["worst_median"] = max(state["worst_median"], check(ref, got, expected, rows))
+        except BoxesDisagree:
+            state["disagreed"] += 1
+            state["again"] = True
+            lost = (expected[:, 4] >= .6).any() and not (rows[:, 4] >= .3).any()
+            if lost or state["disagreed"] >= GIVE_UP and state["disagreed"] > .1 * state["checked"]:
+                raise
+            return
+        state.pop("again", None)
         state["with_robots"] += bool((expected[:, 4] >= .3).any())
 
     def due(self, state, rows):
         """The first pictures of a video often show no robot, so the check at the load may have compared no box at all."""
         n = state["pictures"]
+        if state.get("again"):           # the last one disagreed: compare on until one agrees
+            return True
         if state["with_robots"] < CHECK:
             return bool((rows[:, 4] >= .3).any()) or n % LOOK_FOR == 0
         return n % LATER == 0
