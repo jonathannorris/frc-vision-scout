@@ -149,8 +149,9 @@ def also_worn(match_id: str) -> dict[int, int]:
     return out
 
 
-def count_worn(sc: pd.DataFrame, teams: dict, worn_by: dict[int, int]) -> pd.DataFrame:
-    """A crop that says a number of also_worn speaks for that team, as surely as it says the number: every later rule goes by the team. Column worn_number: what it said."""
+def count_worn(sc: pd.DataFrame, teams: dict, worn_by: dict[int, int], floor: float | None = None) -> pd.DataFrame:
+    """A crop that says a number of also_worn speaks for that team, as surely as it says the number: every later rule goes by the team. Column worn_number: what it said.
+    floor: the reader's (identity.mark_unlikely); a number said less surely is no read here either."""
     hit = sc.free.isin(list(worn_by)).to_numpy() if worn_by and "free" in sc else np.zeros(len(sc), bool)
     if not hit.any():
         return sc
@@ -167,8 +168,11 @@ def count_worn(sc: pd.DataFrame, teams: dict, worn_by: dict[int, int]) -> pd.Dat
             for k, t in enumerate(three):
                 if f"cand{k + 1}_score" in sc:
                     sc.at[i, f"cand{k + 1}_score"] = float(sc.at[i, f"s{t}"])
+            low = floor is not None and float(sc.at[i, f"s{by[0]}"]) < floor
+            if low:
+                sc.at[i, "margin"] = 0.0
             if "unlikely" in sc:
-                sc.at[i, "unlikely"] = 0
+                sc.at[i, "unlikely"] = int(low)
     return sc
 
 

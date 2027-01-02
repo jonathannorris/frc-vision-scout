@@ -86,6 +86,17 @@ def test_another_number_that_a_listed_robot_carries(tmp_path, monkeypatch):
             OFF.also_worn(OFF_M)
 
 
+def test_a_carried_number_keeps_the_readers_floor():
+    sc = _scores((-40.0, 7520, -14.0), (-40.0, 7520, -0.2), (-40.0, 7520, -14.0)).assign(alliance=["blue", "blue", "red"])
+    sc = I.mark_unlikely(sc, TEAMS, -9.0)
+    assert sc.unlikely.tolist() == [1, 1, 1]
+    got = OFF.count_worn(sc, TEAMS, {7520: 67}, -9.0)
+    assert got.unlikely.tolist() == [1, 0, 1] and got.margin.tolist() == [0.0, 59.8, 0.0]      # -14 is no read, as for a number on the list
+    assert got.worn_number.tolist() == [7520] * 3
+    again = I.mark_unlikely(OFF.count_worn(sc, TEAMS, {7520: 67}), TEAMS, -9.0)                   # the colour step puts the floor on afterwards
+    assert again.margin.tolist() == [0.0, 59.8, 0.0]
+
+
 def test_a_carried_number_like_a_listed_one_is_refused():
     """752 may be the listed 7520 with its last digit hidden."""
     teams = {"red": [7520, 2, 3], "blue": [9990, 51, 6002]}

@@ -1055,7 +1055,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     if len(items):
         sc = mark_unlikely(sc, teams, getattr(reader, "floor", None))
     if loose and len(items):
-        sc = offseason.mark_unlisted(offseason.count_worn(offseason.add_free(sc, free), teams, offseason.also_worn(match_id)), teams)
+        sc = offseason.mark_unlisted(offseason.count_worn(offseason.add_free(sc, free), teams, offseason.also_worn(match_id), getattr(reader, "floor", None)), teams)
     if s["doubt"] and len(items):
         sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])), s["short"])
     if s["small"] and s["other"] and len(items):
