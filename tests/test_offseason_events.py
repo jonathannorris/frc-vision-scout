@@ -680,6 +680,7 @@ def test_a_camera_that_stood_still_is_known_without_reading_a_tag(tmp_path, monk
     monkeypatch.setattr(FD, "composite_camera_limits", lambda m: {})
     root = "2026iri_qm9"
     cv2.imwrite(str(cfg.out_dir(root) / "reference_field.png"), a)
+    FD.calibration_path(root).write_text("{}")      # a fit by hand
 
     def check(med, match=OFF_M, tags=None):
         return FD.reuse_check(dict(match_id=match, step=30, frames_sampled=40, tag_centres=tags or {}, early_median=med), root)
@@ -697,6 +698,35 @@ def test_a_camera_that_stood_still_is_known_without_reading_a_tag(tmp_path, monk
     assert not c["passed"] and "without_tags" not in c                                                 # official matches: no tag, no reuse, as before
     t = {tid: np.array([_Flat().project(FD.G.tag_corners(tid)["c"][None])[0] + 9] * 5) for tid in sorted(FD.G.TAGS)[:3]}
     assert not check(a, tags=t)["passed"]                                                              # tags that were read have the last word
+
+
+def test_without_tags_only_a_fit_somebody_looked_at_goes_to_other_matches(tmp_path, monkeypatch):
+    """Two pictures alike say that the camera stood still, not that the fit is right: a 2026cc fit made 5 % too long was taken over all the same."""
+    rng = np.random.default_rng(4)
+    a = cv2.GaussianBlur(cv2.resize(rng.integers(0, 256, (135, 480, 3), np.uint8), (1920, 540), interpolation=cv2.INTER_NEAREST), (0, 0), 1.5)
+    monkeypatch.setattr(FD, "load_calibration", lambda m: type("C", (), {"camera": _Flat()}))
+    monkeypatch.setattr(FD, "check_camera", lambda *a, **k: ([], {}))
+    monkeypatch.setattr(FD, "composite_camera_limits", lambda m: {})
+    root, copy, live = "2026onham1_qm2", "2026onham1_qm3", "2026onham1_qm9"      # the same for an event that is already on the site, when a match is calibrated again
+    assert cfg.offseason_match(live)
+    for m in (root, copy):
+        cfg.out_dir(m).mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(cfg.out_dir(m) / "reference_field.png"), a)
+    FD.calibration_path(root).write_text("{}")
+    FD.calibration_path(copy).write_text(json.dumps({"reused_from": root}))
+
+    def passed(source, **rec):
+        p = cfg.out_dir(root) / "calibration_batch.json"
+        p.write_text(json.dumps(rec)) if rec else p.unlink(missing_ok=True)
+        c = FD.reuse_check(dict(match_id=live, step=30, frames_sampled=40, tag_centres={}, early_median=a), source)
+        assert c["without_tags"]["source_looked_at"] == c["passed"] and c["without_tags"]["worst_moved_px"] < 0.1
+        return c["passed"]
+
+    for source in (root, copy):                                                                       # a copy is as good as the fit it comes from
+        assert passed(source)                                                                         # by hand
+        assert passed(source, needs_review=False, approved=True, approved_by="a Claude agent")
+        assert not passed(source, needs_review=True)                                                  # automatic, nobody has looked
+        assert not passed(source, needs_review=False, approved=True, approved_by_rule=True)
 
 
 def test_a_side_view_whose_camera_was_knocked_round_is_left_out():

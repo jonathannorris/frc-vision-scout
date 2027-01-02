@@ -1369,6 +1369,20 @@ def reuse_measure(match_id: str, step: int = 30) -> dict:
                 shift_frames=src)
 
 
+def looked_at(match_id: str) -> bool:
+    """Has somebody looked at this match's camera fit (of its source, when it is a copy)? A fit by hand, or an automatic one that was approved; not one
+    that only the fit rule passed, nor one that waits for its review."""
+    p = calibration_path(match_id)
+    if not p.exists():
+        return False
+    root = json.loads(p.read_text()).get("reused_from") or match_id
+    b = out_dir(root) / "calibration_batch.json"
+    if not b.exists():
+        return True
+    d = json.loads(b.read_text()) or {}
+    return not d.get("needs_review") and not d.get("approved_by_rule")
+
+
 def reuse_check(meas: dict, from_match: str) -> dict:
     """Check one measurement (reuse_measure) against another match's calibration: hub tag centres (median per tag)
     against the model's projection, and the global image shift of the match-time median frame (reuse_measure)
@@ -1400,8 +1414,9 @@ def reuse_check(meas: dict, from_match: str) -> dict:
     if not judged and ref is not None and offseason_match(meas.get("match_id") or ""):      # a broadcast whose tags are too small to be read (2026cc): the same limits on the places of the tags
         places = plates(cam, ref, med)
         far = plates_moved(places)
-        ok = far is not None and far <= REUSE_MAX_TAG_PX and np.hypot(shift["dx_px"], shift["dy_px"]) <= REUSE_MAX_SHIFT_PX
-        extra["without_tags"] = {"why": "no hub tag was read; the surroundings of the tags in both median pictures are compared instead", "worst_moved_px": None if far is None else round(far, 2),
+        seen = looked_at(from_match)      # two pictures alike say that the camera stood still, nothing of the fit: a wrong one would go from match to match
+        ok = seen and far is not None and far <= REUSE_MAX_TAG_PX and np.hypot(shift["dx_px"], shift["dy_px"]) <= REUSE_MAX_SHIFT_PX
+        extra["without_tags"] = {"source_looked_at": seen, "why": "no hub tag was read; the surroundings of the tags in both median pictures are compared instead", "worst_moved_px": None if far is None else round(far, 2),
                                  "places": places}
     hard = check_camera(cam, limits=composite_camera_limits(from_match))[1].get("hard") or []
     if hard:   # a source camera that cannot map the field is never copied (2026onwat_qm52 -> qm53-57)
