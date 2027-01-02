@@ -668,7 +668,8 @@ class LiveTap(Tap):
         F = T[T.cam == 0]
         L = pd.concat([d[0] for d in self.done], ignore_index=True) if self.done else F.iloc[:0]
         cols = ["frame", "bu", "bv", "ppm"]
-        if len(L) != len(F) or not np.array_equal(L[cols].to_numpy(float), F[cols].to_numpy(float)):
+        # not bit for bit: ppm depends in its last digits on how many rows are computed at once (seen on a Mac, 2e-13)
+        if len(L) != len(F) or not np.allclose(L[cols].to_numpy(float), F[cols].to_numpy(float), rtol=0, atol=1e-6):
             raise RuntimeError("the robots cut in the pass are not those of detections.csv")
         return np.concatenate([d[1] for d in self.done]) if self.done else np.zeros((0, TILE_H, TILE_W, 3), np.uint8)
 
