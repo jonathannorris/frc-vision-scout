@@ -42,10 +42,11 @@ test("the order of the events, without off-season ones and those with few robots
 
 test("the list: dashes, how much of an event we saw, a district, and no OPR before it is published", () => inIndex(() => {
   const S = strengths(season), html = strengthList(S, lines, pick);
-  assert.ok(!/OPR<\/button>|by our count from the video, EPA and OPR/.test(html)); assert.match(html, /by our count from the video and EPA\./);
+  assert.ok(!/OPR<\/button>|by our count from the video, EPA and OPR/.test(html)); assert.match(html, /by our count from the video and <span class="sr-last">EPA\./);
   assert.match(html, /B&lt;b&gt;/); assert.doesNotMatch(html, /undefined|NaN|null/);
   assert.match(html, /10 of 80 matches/); assert.doesNotMatch(strengthList(S, lines, { ...pick, measure: "epa" }), /10 of 80 matches/);
   assert.match(html, /1 event without enough robots in our count is at the end\. 1 event with numbers for fewer than 24 robots is not listed\. EPA here is for fuel alone/);
+  assert.match(html, /EPA\.<button[^>]*class="help"[^>]*>\?<\/button><span class="help-box" popover[^>]*>The grey bar runs/);
   const ont = strengthList(S, lines, { ...pick, district: "Ontario" }); assert.equal(ont.match(/<li>/g).length, 1); assert.match(ont, /<option selected>Ontario/);
   assert.doesNotMatch(strengthList(S, lines, { ...pick, measure: "epa", district: "Ontario" }), /at the end|not listed/); // the note is about the district
   assert.equal(strengthList(S, lines, { ...pick, district: "Gone" }).match(/<li>/g).length, 3);

@@ -534,7 +534,7 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
 `js/home.js`, pages in `js/pages.js`)
 - Event list: one card per event (name, dates, matches tracked of official with quals / playoffs, teams), by start
   date; each opens `/event/<event>`.
-- Totals for the season (Events page) or one event (its Scouting tab), as text (`seasonFigures` in `js/seasonnumbers.js`):
+- Totals for one event (its Scouting tab), as text (`seasonFigures` in `js/seasonnumbers.js`):
   matches, robot fuel (estimate) and the fuel on the score bars, shots at the hub, passes to the own zone, dead time, and
   how many team names were worked out by software or are flagged for a check.
 - Team rankings, season-wide on the Teams page (an event selector there opens that event's Rankings tab) or per
@@ -1000,7 +1000,7 @@ dashboard/js/app.js                   routing (and old-link redirects), selectio
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
 dashboard/js/strength.js              how strong the robots of an event were: the list and the chart
-dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text under the event index
+dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text on an event's Scouting tab
 dashboard/js/eventnames.js            event names, districts and weeks (Events page), and the names both searches find
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
 dashboard/js/pages.js                 event page, match header

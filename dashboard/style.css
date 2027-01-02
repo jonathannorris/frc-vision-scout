@@ -881,7 +881,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .calendar-event .sn-box a { margin-right: 16px; }
 @media (max-width: 700px), (pointer: coarse) { #evsList a { min-height: 44px; } #evsList summary { min-height: 44px; align-items: center; padding: 0; } }
 
-/* the season's other figures as text (js/seasonnumbers.js) */
+/* an event's other figures as text (js/seasonnumbers.js) */
 .sn-small { margin: 16px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid var(--border); display: grid; gap: 8px 40px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 @media (min-width: 700px) { .sn-small { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 960px) { .sn-small { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -1381,10 +1381,11 @@ html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 /* ------------------------------------------------ how strong an event's robots were (js/strength.js): the Events page, a Rankings tab */
 #view-events { --scout: #ffd83a; --bar: #6d7b91; --rate: #a996e6; }
 #view-events, #ecField { --opr: #65d7df; }
+#evsStrong .ec-lead { max-width: 100ch; } .sr-last { white-space: nowrap; } .sr-last .help-box { white-space: normal; } /* the ? never alone on a line */
 .sr-by { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 8px; }
 .sr-by .ec-seg { margin: 0; }
 .sr-by select { min-height: 44px; max-width: 100%; padding: 0 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
-.sr-list, #evsStrong .note { max-width: 1000px; }
+.sr-list { max-width: 1000px; }
 .sr-list ul { margin: 0; padding: 0; list-style: none; }
 .sr-row { display: grid; grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1fr) repeat(var(--ms), 56px); column-gap: 12px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; }
 a.sr-row:hover { background: var(--surface); }

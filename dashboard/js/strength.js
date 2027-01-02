@@ -5,6 +5,7 @@
 import { esc } from "./data.js";
 import { fin, plural } from "./home.js";
 import { eventLine, isOff, whenOf } from "./eventnames.js";
+import { helpHtml } from "./help.js";
 import { offseasonAt, unofficialAt } from "./tba.js";
 
 export const FEWEST = 24; // robots with a number: a last final of six, or an event with few counted robots, is not comparable
@@ -60,12 +61,12 @@ export function strengthList(S, lines, o) {
     return `<li><a class="sr-row" href="/event/${encodeURIComponent(ek)}/rankings"><span class="p">${pos ?? ""}</span><span class="nm"><b>${esc(l.name)}</b> <small>${esc(sub.join(", "))}</small></span><span class="tr" aria-hidden="true">${v ? `<i class="w" style="left:${at(v[2])};width:${at(v[0] - v[2])}"></i><i class="m" style="left:${at(v[r])}"></i>` : ""}</span>${ms.map((x) => `<span class="v ${x.id}${x === m ? " on" : ""}"><span class="sr">${x.label} </span>${shown(s[x.id]?.[r])}</span>`).join("")}</a></li>`;
   };
   const cut = o.all ? rows : rows.slice(0, SHOWN), none = rows.filter((e) => e.pos === null).length, left = [...lines.values()].filter((l) => !district || l.district === district).length - rows.length, rated = ms.filter((x) => x.id !== "fuel").map((x) => x.label), names = ms.map((x) => (x.id === "fuel" ? "our count from the video" : x.label));
-  return `<p class="ec-lead">Fuel per match of <b>${rank.say}</b> at each event, by ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}.</p>
+  const note = `The grey bar runs from the 24th best robot to the best, the yellow mark is ${rank.say}.${none ? ` ${plural(none, "event")} without enough robots ${m.id === "fuel" ? "in our count" : `with ${m.label}`} ${none === 1 ? "is" : "are"} at the end.` : ""}${left > 0 ? ` ${plural(left, "event")} with numbers for fewer than ${FEWEST} robots ${left === 1 ? "is" : "are"} not listed.` : ""}${rated.length ? ` ${rated.join(" and ")} here ${rated.length > 1 ? "are" : "is"} for fuel alone, from official scores.` : ""}`;
+  return `<p class="ec-lead">Fuel per match of <b>${rank.say}</b> at each event, by ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ` : ""}<span class="sr-last">${names.at(-1)}.${helpHtml("this list", note)}</span></p>
     <div class="sr-by">${seg("rank", RANKS, rank.id, "Which robot")}<select id="srDistrict" aria-label="District"><option value="">All districts</option>${districts.map((d) => `<option${d === district ? " selected" : ""}>${esc(d)}</option>`).join("")}</select></div>
     <div class="sr-list" style="--ms:${ms.length}"><div class="sr-row head"><span></span><span>Event</span><span class="tr"></span>${ms.map((x) => `<button type="button" data-measure="${x.id}" class="${x.id}${x === m ? " on" : ""}" aria-pressed="${x === m}" aria-label="Sort by ${x.label}">${x.head}${x === m ? " ↓" : ""}</button>`).join("")}</div>
     <ul>${cut.map(row).join("")}</ul></div>
-    ${rows.length > cut.length ? `<button type="button" class="ec-more" data-all>Show all ${rows.length} events</button>` : ""}
-    <p class="note small">The grey bar runs from the 24th best robot to the best, the yellow mark is ${rank.say}.${none ? ` ${plural(none, "event")} without enough robots ${m.id === "fuel" ? "in our count" : `with ${m.label}`} ${none === 1 ? "is" : "are"} at the end.` : ""}${left > 0 ? ` ${plural(left, "event")} with numbers for fewer than ${FEWEST} robots ${left === 1 ? "is" : "are"} not listed.` : ""}${rated.length ? ` ${rated.join(" and ")} here ${rated.length > 1 ? "are" : "is"} for fuel alone, from official scores.` : ""}</p>`;
+    ${rows.length > cut.length ? `<button type="button" class="ec-more" data-all>Show all ${rows.length} events</button>` : ""}`;
 }
 
 // ------------------------------------------------------------------ an event's Rankings tab

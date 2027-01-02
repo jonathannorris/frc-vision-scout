@@ -5,8 +5,8 @@ import { eventLine, groupLines, isHouston, isOff, whenOf } from "./eventnames.js
 import { measuresOf, strengthList, strengths } from "./strength.js";
 import { officialTeams } from "./datapage.js";
 import { OFFSEASON } from "./offseason.js";
+import { bindHelp } from "./help.js";
 import { loadSeason, int, plural } from "./home.js";
-import { seasonFigures } from "./seasonnumbers.js";
 import { GAMES, calendarLines, calendarGroups, yearLinks } from "./seasons.js";
 
 const $ = (id) => document.getElementById(id);
@@ -104,8 +104,7 @@ export class EventsView {
           <button type="button" data-by="week">By week</button><button type="button" data-by="district">By district</button>${strong ? '<button type="button" data-by="strength">By strength</button>' : ""}</div>
       </div>
       <div id="evsList"></div>
-      <div id="evsStrong"></div>
-      ${all ? seasonFigures(all) : ""}`;
+      <div id="evsStrong"></div>`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem(BY_KEY, this.by); } catch { /* no storage */ } this.list(); };
     if ($("evsOff")) $("evsOff").onclick = () => {
       if (this.by === "strength") { this.by = "week"; this.list(); } // they have no place in that list
@@ -145,6 +144,7 @@ export class EventsView {
   strength(focus) {
     const el = $("evsStrong"), set = (v, back) => { Object.assign(this.pick, v); this.strength(back); };
     el.innerHTML = strengthList(this.strong.S, this.strong.lines, this.pick);
+    bindHelp(el);
     el.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
