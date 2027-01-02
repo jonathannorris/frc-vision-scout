@@ -22,7 +22,7 @@ Writes data/dashboard/:
                           "auto": per robot facts about its autonomous routine (10 Hz auto path, detected share and
                           estimated stretches, start lane, own-relative zones in order, shooting bursts, launches,
                           auto fuel from robot_fuel.csv); auto window = the overlay's 'auto' phase frames.
-                          "made_with": {"tracks", "fuel"} (version.py: the version of the results each was made with; not in matches from before 2 Jan 2027),
+                          "made_with": {"detections", "tracks", "fuel", "export"} (version.py: the version of the results each was made with; a step from before 2 Jan 2027 is left out),
                           "fuel_method": {"range", "grade"} (only when the fuel files name their methods, i.e.
                           made since 2026-12-14: fuel.py RANGE_METHOD / GRADE_METHOD; matches made before have no
                           such key, and the page words their ranges and grades the old way)
@@ -89,6 +89,7 @@ from . import tba as TBA
 from . import timing as TM
 from . import track_gaps as TG
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, after_season, event_excluded, load_match_info, match_excluded, offseason_match
+from .version import RESULTS
 from .track_noshow import HIDDEN
 
 DASH_DIR = Path(os.environ.get("FRC_DASH_DIR") or PROJECT_ROOT / "data" / "dashboard")  # FRC_DASH_DIR: opt-in staging
@@ -124,6 +125,16 @@ HEAT_CELL_M = 0.25
 PATH_HZ = 10.0
 STD_FPS = (Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001), Fraction(30),
            Fraction(50), Fraction(60000, 1001), Fraction(60))
+
+
+def made_with(od: Path) -> dict:
+    """Step -> version of the results (version.py) it was made with; a step that recorded none is left out."""
+    def doc(name):
+        return json.loads((od / name).read_text()) if (od / name).exists() else {}
+
+    by = {"detections": ((doc("status.json").get("stages") or {}).get("detect") or {}).get("version"),
+          "tracks": doc("track_report.json").get("version"), "fuel": doc("fuel_report.json").get("version"), "export": RESULTS}
+    return {k: v for k, v in by.items() if v}
 
 
 class Unstable(Exception):
@@ -1309,7 +1320,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "estimate_config": rep.get("estimate_config"),
         "launches_false_slots": false_slots,
         **({"fuel_method": fuel_method} if fuel_method else {}),
-        **({"made_with": made} if (made := {k: v for k, f in (("tracks", "track_report.json"), ("fuel", "fuel_report.json")) if (v := (src.get(f) or {}).get("version"))}) else {}),
+        "made_with": made_with(OUT_DIR / match_id),
         # which launches the fuel split and tables.robot_launches rest on (not with FRC_FUEL_FROM_VIEWS=0)
         **({"launch_source": rep["launch_source"]} if rep.get("launch_source") else {}),
         "auto": auto,

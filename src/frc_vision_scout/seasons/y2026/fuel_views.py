@@ -65,15 +65,21 @@ def enabled() -> bool:
 def count_launches(match_id: str) -> bool:
     """The launch counter before the fuel stage (batch). A failure is printed and leaves no files, so the match is split
     from the field camera's launches as without the switch. Not when the video is gone and the kept sightings do not fit: a
-    match counted before would get other fuel, and look finished."""
+    match counted before would get other fuel, and look finished. Its earlier count then stays, with its old times."""
     from . import view_launches as VL
     from .shots_detect import NoPicture
 
+    had = []
     for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):   # never the files of an earlier run on other tracks
-        (out_dir(match_id) / f).unlink(missing_ok=True)
+        if (p := out_dir(match_id) / f).exists():
+            had.append((p, p.read_bytes(), p.stat()))
+            p.unlink()
     try:
         return VL.run(match_id) is not None
     except NoPicture:
+        for p, data, st in had:      # the old times too: counts_current() goes by them
+            p.write_bytes(data)
+            os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
         raise
     except Exception as e:  # noqa: BLE001 - the fuel stage has its fallback
         print(f"  view launches: skipped, fuel from the field camera's launches ({type(e).__name__}: {e})", flush=True)

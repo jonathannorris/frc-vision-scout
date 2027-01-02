@@ -119,6 +119,7 @@ otherwise. All switches are in `docs/pipeline.md`.
 
 | Switch | Effect |
 |---|---|
+| `FRC_THROWS_BOTH` | Unset: people's throws of both counters on the one screen it was tested on (large bar at the top, field from row 256). `1` = wherever the field camera is counted, `0` = nowhere. In the season queue it must stand in the queue's `env` |
 | `FRC_RESULTS_SCREEN` | On: the official fuel count from the results screen after the match |
 | `FRC_BAR_STANDSTILL` | On: the fuel of a score bar that hung and then jumped goes to the attempts made meanwhile |
 | `FRC_CLOCK_GAP` | On: fuel scored in seconds missing from the recording goes to no robot |

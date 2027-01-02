@@ -387,8 +387,12 @@ def test_a_missing_video_stops_the_count(match, monkeypatch):
         raise SD.no_picture(mid, "view_ball_sightings.npz")
 
     monkeypatch.setattr(VL, "run", run)
+    ps = [cfg.out_dir(m) / f for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE)]
+    ps[2].write_text("{}")
+    before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in ps]
     with pytest.raises(SD.NoPicture, match="no video"):
         FV.count_launches(m)
+    assert [(p.read_bytes(), p.stat().st_mtime_ns) for p in ps] == before      # the earlier count is not lost, and as old as it was
 
 
 def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and_a_wider_high(match, monkeypatch):

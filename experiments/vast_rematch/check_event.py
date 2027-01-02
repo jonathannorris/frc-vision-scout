@@ -317,9 +317,7 @@ def main() -> int:
     made, events = {}, {m.split("_")[0] for m in ms}
     for d in [a.new / m for m in ms] + sorted(d for e in events for d in a.site.glob(f"{e}_*") if d.name not in ms and (d / "meta.json").exists()):
         has = json.loads((d / "meta.json").read_text()).get("made_with") or {}
-        made.update({(d.name, step): has.get(step) for step in ("tracks", "fuel")})
-        if a.data and d.name in ms and (p := a.data / d.name / "status.json").exists():
-            made[d.name, "detections"] = (json.loads(p.read_text())["stages"].get("detect") or {}).get("version")
+        made.update({(d.name, step): has.get(step) for step in ("detections", "tracks", "fuel", "export")})
     notes["event"] += versions_mixed(made)
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")

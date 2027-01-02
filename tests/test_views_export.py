@@ -254,3 +254,15 @@ def test_tall_marker_and_launch_return_to_video_pixels(tmp_path, monkeypatch):
     shot = dict(zip(launches["fields"], launches["rows"][0]))
     assert [shot[k] for k in ("u0", "v0", "u1", "v1")] == [400, 320, 480, 400]
     assert (shot["launch_x"], shot["launch_y"]) == (5, 4)
+
+
+def test_the_export_says_which_version_made_each_step(tmp_path):
+    import json
+
+    from frc_vision_scout.version import RESULTS
+
+    assert E.made_with(tmp_path) == {"export": RESULTS}      # nothing recorded: only the export itself
+    (tmp_path / "status.json").write_text(json.dumps({"stages": {"detect": {"status": "ok", "version": "1"}}}))
+    (tmp_path / "track_report.json").write_text(json.dumps({"version": "2"}))
+    (tmp_path / "fuel_report.json").write_text("{}")
+    assert E.made_with(tmp_path) == {"detections": "1", "tracks": "2", "export": RESULTS}

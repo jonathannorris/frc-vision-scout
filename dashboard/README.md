@@ -652,7 +652,7 @@ totals of a season or event with at least one such match have `fuel_range_new_ma
 both kinds the same way ("could be 54 to 212"); the "who scored it" table shows a range for the human player and the
 balls nobody could be named for only without the key. The A to D grades are no longer shown on the match page.
 
-`made_with` in `meta.json` (`tracks`, `fuel`): the version of the results the match was made with (`src/frc_vision_scout/version.py`), since 2 Jan 2027. The page does not show it.
+`made_with` in `meta.json` (`detections`, `tracks`, `fuel`, `export`): the version of the results the match was made with (`src/frc_vision_scout/version.py`), since 2 Jan 2027. The page does not show it.
 
 **Team links**: every team number or nickname shown anywhere (detail panel, tables,
 official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="/team/N">`,
