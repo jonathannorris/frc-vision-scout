@@ -40,9 +40,11 @@
   // things that are not the site's. Never make it public.
   // PUBLIC holds the match data, readable by anyone at https://data.frcscout.app/<key>; the Worker answers /data/* from it.
   // Keep DATA first and "binding" before "bucket_name": sync.py reads both names here.
+  // VIDEOS is the public clip bucket (r2.dev address): only the simulated matches' videos are served from it, as downloads.
   "r2_buckets": [
     { "binding": "DATA", "bucket_name": "frc-match-tracker-data" },
-    { "binding": "PUBLIC", "bucket_name": "frc-public-data" }
+    { "binding": "PUBLIC", "bucket_name": "frc-public-data" },
+    { "binding": "VIDEOS", "bucket_name": "frc-share-clips" }
   ],
 
   // Comments and verdicts from the unlisted review page (/review/): src/review_api.js, schema in ./migrations.

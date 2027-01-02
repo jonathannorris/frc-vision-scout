@@ -28,7 +28,7 @@ globalThis.fetch = async (url) => {
 };
 
 test("Data shows the sample and sizes without loading a spreadsheet, then asks only for the chosen inputs", async (t) => {
-  const elements = { dtEvent: { value: "" }, dtEvent2: { value: "2026aa", selectedOptions: [{ textContent: "A" }] }, dtMatch: { value: "2026aa_qm1" } };
+  const elements = { "view-data": { addEventListener() {} }, dtEvent: { value: "" }, dtEvent2: { value: "2026aa", selectedOptions: [{ textContent: "A" }] }, dtMatch: { value: "2026aa_qm1" } };
   globalThis.location = { hostname: "localhost", hash: "", search: "" };
   const get = (id) => id ? elements[id] ||= {} : null;
   let saved;

@@ -1330,9 +1330,15 @@ html:has(:is(#teamHead, #matchHead.pin-head, #view-event:not(.hidden) #eventHead
 .dt-title { scroll-margin-top: calc(var(--topbar, 50px) + 16px); } #view-data .dt-title a { color: inherit; text-decoration: none; } #view-data .dt-title a::after { content: "#"; content: "#" / ""; margin-left: 8px; font-weight: 400; color: var(--text-2); } #view-data .dt-title a:hover { text-decoration: underline; }
 .dt .dt-sub { margin: 26px 0 6px; font-size: 16px; } .dt .dt-more { margin-top: 14px; }
 .dt-simgroup summary { font-weight: 650; } .dt-simgroup summary span { font-weight: 400; color: var(--text-2); }
-.dt-list .dt-sim { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px 12px; align-items: start; } .dt-sim img { width: 100%; height: auto; border-radius: 6px; } .dt-sim h3 { font-size: 15px; line-height: 1.3; } .dt-sim h3 span { font-weight: 400; color: var(--text-2); white-space: nowrap; }
+.dt-list .dt-sim { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px 12px; align-items: start; align-content: start; } .dt-sim img { display: block; width: 100%; height: auto; border-radius: 6px; } .dt-sim h3 { font-size: 15px; line-height: 1.3; } .dt-sim h3 span { font-weight: 400; color: var(--text-2); white-space: nowrap; }
 .dt-sim p { font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; } .dt-sim p b { margin-left: 4px; color: var(--text); } .dt-sim .red { color: #ff8a8a; } .dt-sim .blue { color: #8db8ff; }
 .dt-sim .dt-simget { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; } .dt-simget .dt-get { flex: 1; min-width: 0; min-height: 40px; } .dt-simget .dt-simreal { flex: 1; padding: 10px 0; font-size: 14px; text-align: center; }
+.dt-simget .dt-simvideo { flex: 1.9; padding: 0 8px; } .dt-simvideo small { margin-left: 4px; font-size: 13px; font-weight: 400; color: var(--text-2); }
+/* a press on the picture puts YouTube's player there, as wide as the card (js/film.js films) */
+@media (max-width: 520px) { .dt-simget .dt-get { min-height: 48px; } .dt-simget .dt-simvideo { flex-direction: column; } .dt-simvideo small { margin: 0; font-size: 12px; line-height: 1.2; } .dt-simget .dt-simreal { white-space: nowrap; } }
+.dt-simfilm { position: relative; display: block; } .dt-simfilm i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #ffd83a; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); } .dt-simfilm i::after { content: ""; position: absolute; left: 15px; top: 11px; border: solid transparent; border-width: 9px 0 9px 14px; border-left-color: #14161a; }
+@media (hover: hover) { .dt-simfilm:hover i { background: #fff; } }
+.dt-sim.playing > * { grid-column: 1 / -1; } .dt-simplayer iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; background: #000; } .dt-sim .dt-simplayer p { margin-top: 6px; }
 @media (max-width: 520px) { .dt-get { min-width: 76px; } .dt-get span { display: none; } .dt-cols dl > div { grid-template-columns: 1fr; } .dt-code:not(.dt-plain) pre { padding-top: 58px; } }
 
 /* fuel, the official count beside ours (js/fuelcount.js) */

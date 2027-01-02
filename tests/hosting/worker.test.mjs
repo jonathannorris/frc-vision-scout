@@ -207,3 +207,19 @@ test("verification reads a bounded prefix across chunks and leaves the stream in
   writer.close();
   assert.equal(await r.text(), text);
 });
+
+test("a simulated match's video is saved, whole or from where it broke off, and nothing else of that bucket is served", async () => {
+  const name = "sim_2026oncmp_f1m2_dec28_broadcast_1080p.mp4", body = "0123456789", got = [];
+  const file = { size: 10, httpEtag: '"v"', uploaded: new Date(0) };
+  const VIDEOS = { head: async (k) => (got.push(k), k === name ? file : null), get: async (k, o) => ({ ...file, body: new Response(o.range ? body.slice(o.range.offset, o.range.offset + o.range.length) : body).body }) };
+  const get = (p, headers = {}, method = "GET") => worker.fetch(new Request(`${SITE}/data/videos/${p}`, { headers, method }), { ...env, VIDEOS }, { waitUntil() {} });
+  const r = await get(name);
+  assert.deepEqual([r.status, r.headers.get("content-disposition"), r.headers.get("content-length"), await r.text()], [200, `attachment; filename="${name}"`, "10", body]);
+  const part = await get(name, { Range: "bytes=4-" }); assert.deepEqual([part.status, part.headers.get("content-range"), await part.text()], [206, "bytes 4-9/10", "456789"]);
+  assert.equal((await get(name, { Range: "bytes=4-", "If-Range": '"old"' })).status, 200); assert.equal((await get(name, { Range: "bytes=10-" })).status, 416);
+  assert.deepEqual([(await get(name, {}, "HEAD")).headers.get("content-length"), (await get(name, { "If-None-Match": '"v"' })).status], ["10", 304]);
+  assert.equal((await get(name, { Referer: "https://example.com/" })).status, 403);
+  assert.equal((await get("sim_2026oncmp_f1m3_dec28_broadcast_1080p.mp4")).status, 404); got.length = 0;
+  for (const p of ["clip.mp4", "sim_2026oncmp_f1m2_data.zip", `x/${name}`, `${name}.txt`, `..%2f${name}`, "training/x.tar"]) assert.equal((await get(p)).status, 404, p);
+  assert.deepEqual([got, cached], [[], []]);
+});

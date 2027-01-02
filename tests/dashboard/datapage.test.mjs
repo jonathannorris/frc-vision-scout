@@ -67,10 +67,10 @@ test("the simulated matches: each has its still, video, data and score, and one 
   for (const r of rows) {
     assert.ok(readFileSync(new URL(`sim_${r.match}.jpg`, dir)).length > 1000, r.match);
     assert.match(r.video, new RegExp(`^https://[^/]+/sim_${r.match}_[a-z0-9]+_broadcast_1080p\\.mp4$`)); assert.match(r.data, new RegExp(`/sim_${r.match}_data\\.zip$`));
-    assert.equal(r.teams.length, 6); assert.ok(r.score.every(Number.isInteger));
+    assert.match(r.youtube, /^[\w-]{11}$/); assert.equal(r.teams.length, 6); assert.ok(r.score.every(Number.isInteger));
   }
   const html = simItem(rows[0], "Niagara <College>", "Playoff 11");
-  assert.ok(html.includes(rows[0].video) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
+  assert.ok(html.includes(`href="/data/videos/sim_${rows[0].match}_`) && html.includes(`href="https://youtu.be/${rows[0].youtube}"`) && / download /.test(html) && html.includes(rows[0].data) && html.includes(`/match/${rows[0].match}`) && html.includes("Niagara &lt;College&gt;"));
 });
 test("the simulated matches fold in three groups that hold each match once", () => {
   const rows = JSON.parse(readFileSync(new URL("../../dashboard/img/landing/sim.json", import.meta.url), "utf8")), groups = simGroups(rows);

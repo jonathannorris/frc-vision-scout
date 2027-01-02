@@ -10,12 +10,12 @@ test("the site reads from the public address, other servers from their own /data
   assert.equal(dataUrl("index.json", null, "frcscout.app"), "https://data.frcscout.app/index.json");
   for (const h of ["localhost", "127.0.0.1", ""]) assert.equal(dataUrl("index.json", null, h), "/data/index.json");
 });
-test("the site's policy lets the pages read from it, and no page asks for /data/ by itself but for the photos", () => {
+test("the site's policy lets the pages read from it, and no page asks for /data/ by itself but for the photos and the video downloads", () => {
   const read = (f) => readFileSync(new URL(`../../dashboard/${f}`, import.meta.url), "utf8");
   assert.match(read("server.py"), /DATA_HOST = "https:\/\/data\.frcscout\.app"/); assert.match(read("server.py"), /connect-src 'self' \{DATA_HOST\};/);
   assert.equal(PUBLIC_DATA, "https://data.frcscout.app/");
   for (const f of readdirSync(new URL("../../dashboard/js/", import.meta.url)).filter((f) => f.endsWith(".js") && !["datahome.js", "training.js"].includes(f)))
-    assert.ok(!/["'`]\/?data\/[\w$.]/.test(read(`js/${f}`).replace(/^\s*\/\/.*$/gm, "")), f);
+    assert.ok(!/["'`]\/?data\/[\w$.]/.test(read(`js/${f}`).replace(/^\s*\/\/.*$/gm, "").replace("`/data/videos/", "")), f);
   assert.match(script("2026onnob"), /"https:\/\/data\.frcscout\.app\/downloads\/"/);
 });
 test("the files named for other apps are files the site has", () => {

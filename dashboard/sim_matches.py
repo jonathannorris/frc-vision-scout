@@ -32,6 +32,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SITE = HERE / "img" / "landing"
+YOUTUBE = json.loads((HERE / "sim_youtube.json").read_text())   # match: its video on YouTube; a match drawn again gets a new one
 BUCKET = "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/"
 FT = 0.3048
 WHEN = (2026, 1, 1, 0, 0, 0)
@@ -143,6 +144,9 @@ def fetch(name, method="GET"):
 
 
 def write(name, rows):
+    if missing := [r["match"] for r in rows if r["match"] not in YOUTUBE]:
+        raise SystemExit(f"error: no YouTube id in sim_youtube.json: {', '.join(missing)}")
+    rows = [{**r, "youtube": YOUTUBE[r["match"]]} for r in rows]
     (SITE / name).write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n")
 
 

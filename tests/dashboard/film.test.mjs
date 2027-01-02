@@ -24,3 +24,15 @@ test("the simulated match is linked under the video and says that it is simulate
   assert.match(p, /href="https:\/\/youtu\.be\/[\w-]{11}"/); assert.match(p, /simulated/); assert.match(p, /made up/);
   assert.ok(html.indexOf(p) > html.indexOf('id="filmBox"'), "after the player: above it, the line reads as if it described that video");
 });
+
+test("in a list one video plays at a time, and its picture comes back", async () => {
+  const { films } = await import("../../dashboard/js/film.js"), on = {}, el = () => ({ focus() {}, prepend(x) { this.player = x; }, replaceWith(x) { this.now = x; } });
+  globalThis.window = { scrollBy() {} };
+  const root = { ownerDocument: { createElement: el }, addEventListener: (k, f) => { on[k] = f; } };
+  const make = (id) => { const set = new Set(), card = { set, classList: { add: (c) => set.add(c), remove: (c) => set.delete(c) }, getBoundingClientRect: () => ({ top: 0 }) }, link = { ...el(), href: `https://youtu.be/${id}`, dataset: { film: id, title: id }, card, closest: (s) => (s === "li" ? card : link) }; return link; };
+  const a = make("aaa"), b = make("bbb"), stop = films(root), press = (l, more = {}) => on.click({ target: l, preventDefault() {}, ...more });
+  press(a, { ctrlKey: true }); assert.equal(a.now, undefined);
+  press(a); assert.ok(a.card.set.has("playing")); assert.equal(a.now.player.src, filmUrl("aaa")); assert.match(a.now.innerHTML, /youtu\.be\/aaa/);
+  press(b); assert.ok(!a.card.set.has("playing") && b.card.set.has("playing")); assert.equal(a.now.now, a);
+  on.toggle({ target: { open: false, contains: (c) => c === b.card } }); assert.ok(!b.card.set.has("playing")); stop();
+});

@@ -1,6 +1,6 @@
 // Serves the dashboard's match data, /data/*, from two R2 buckets on the site's own hostname: JSON files, and
 // the robot photos of the "Training data" page (JPEGs, only under library/<event>/<team>/), and the Data page's ZIP of
-// each event (only downloads/<event>.zip).
+// each event (only downloads/<event>.zip). Also the simulated matches' videos as downloads (/data/videos/), from the public clip bucket.
 //
 // Everything else on the site is a static asset and never reaches this code (wrangler.jsonc: assets.run_worker_first
 // lists only /data/*, /review/api/* and /_md/*). The match data is also public at https://data.frcscout.app/; the photos are only here.
@@ -24,6 +24,8 @@ const KEY_RE = /^(?:(?:index|field|season|season_matches|queue)\.json|\d{4}[a-z0
 const PHOTO_RE = /^library\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$/;
 // the Data page's downloads: downloads/<event>.zip, at that depth only (downloads/index.json lists them)
 const ZIP_RE = /^downloads\/\d{4}[a-z0-9]{2,12}\.zip$/;
+// the simulated matches' videos, /data/videos/<file>: on the public clip bucket, where a browser plays them; from here it saves them
+const VIDEO_RE = /^videos\/(sim_\d{4}[a-z0-9]{2,12}_[a-z0-9]+_[a-z0-9]+_broadcast_1080p\.mp4)$/;
 const VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9:.+_-]{0,63}$/; // an export time, e.g. 2026-12-04T21:08:51+00:00
 const PREFIX = "/data/";
 // Only in the private bucket (DATA). Everything else is in the public one, https://data.frcscout.app/<key>; DATA still has
@@ -134,6 +136,28 @@ async function sendZip(request, env, key) {
   return finish(request, new Response(head ? null : object.body, { status: 200, headers }), "r2", CC_OTHER);
 }
 
+// Whole, or from where a download was broken off (Range). Like a ZIP never through the Cache API.
+async function sendVideo(request, env, name) {
+  const head = request.method === "HEAD", found = await env.VIDEOS.head(name);
+  if (!found) return finish(request, plain(404, "Not found"), "r2", CC_MISSING);
+  const size = found.size, same = request.headers.get("If-Range"), asked = !head && (!same || same === found.httpEtag) && /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("Range") || "");
+  const from = asked ? +asked[1] : 0, to = asked && asked[2] ? Math.min(+asked[2], size - 1) : size - 1;
+  if (asked && from > to) return plain(416, "No such part", { "Content-Range": `bytes */${size}` });
+  const headers = new Headers({
+    "Content-Type": "video/mp4",
+    "Content-Disposition": `attachment; filename="${name}"`,
+    "Content-Length": String(to - from + 1),
+    "Accept-Ranges": "bytes",
+    "ETag": found.httpEtag,
+    "Last-Modified": found.uploaded.toUTCString(),
+  });
+  if (asked) headers.set("Content-Range", `bytes ${from}-${to}/${size}`);
+  if (head || notModified(request, found.httpEtag)) return finish(request, new Response(null, { status: 200, headers }), "r2", CC_OTHER);
+  const object = await env.VIDEOS.get(name, asked ? { range: { offset: from, length: to - from + 1 } } : {});
+  if (!object) return finish(request, plain(404, "Not found"), "r2", CC_MISSING);
+  return finish(request, new Response(object.body, { status: asked ? 206 : 200, headers }), "r2", CC_OTHER);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -149,6 +173,8 @@ export default {
     try { key = decodeURIComponent(url.pathname.slice(PREFIX.length)); } catch { return plain(400, "Bad path"); }
     const photo = PHOTO_RE.test(key);
     const zip = ZIP_RE.test(key);
+    const video = VIDEO_RE.exec(key);
+    if (video) return sendVideo(request, env, video[1]);
     if (!(KEY_RE.test(key) || photo || zip) || key.includes("..")) return plain(404, "Not found");
 
     const version = url.searchParams.get("v");

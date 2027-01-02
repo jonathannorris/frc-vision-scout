@@ -225,6 +225,7 @@ export class App {
     for (const s of new Set(Object.values(SECTION))) $(`view-${s}`).classList.toggle("hidden", s !== section);
     for (const h of ["matchHead", "teamHead"]) $(h).classList.toggle("hidden", HEAD[v] !== h);
     for (const a of document.querySelectorAll(".tabs a[data-nav]")) { const on = a.dataset.nav === NAV[v]; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+    if (v !== "data") this.dataView.stopFilm?.();
     if (v !== "play") { this.pb.pause(); this.field3d.leave(); }
     if (v !== "auto") { this.av.pause(); this.av.fv.leave(); } // the Auto page's 3D view too
   }
