@@ -50,7 +50,7 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
 
 Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
-(LAYOUT_WEIGHTS, weights_for(): the 2026 Championship's "cmp2026" uses robot_pose_cmp2026.pt when that file exists).
+(LAYOUT_WEIGHTS, weights_for(): the 2026 Championship's "cmp2026" uses robot_pose_cmp2026.pt).
 """
 from __future__ import annotations
 
@@ -170,8 +170,8 @@ def detect_band(match_id: str, from_calibration: bool | None = None) -> tuple[in
 # robot_pose.pt. Experiment 49: "cmp2026" (2026 Championship, Houston) uses weights fine-tuned on Houston frames
 # labelled by a Claude agent. Every other match (the standard layout, the Ontario variants) keeps robot_pose.pt.
 # "cmp2026_full" is the same broadcast and field camera with the two side views switched off, "cmp2026_red_left" the same screen with red on the left.
-# FRC_DETECT_LAYOUT_WEIGHTS=off turns this off (every match uses robot_pose.pt / --weights); =require makes a missing
-# file an error instead of a printed note (the season queue sets it, so an event is never detected with the wrong one).
+# A missing file is an error: the ordinary weights find fewer robots on such a screen (recall 0.77 against 0.93 in experiment 49), and nobody reads a note
+# in a log. FRC_DETECT_LAYOUT_WEIGHTS=off is the way to use robot_pose.pt / --weights for every match on purpose.
 LAYOUT_WEIGHTS_ENV = "FRC_DETECT_LAYOUT_WEIGHTS"
 
 
@@ -183,21 +183,18 @@ def layout_name(match_id: str) -> str | None:
 
 
 def weights_for(match_id: str, default: Path | None = None) -> Path:
-    """Detector weights for a match: LAYOUT_WEIGHTS of its composite layout when that file exists (and
-    FRC_DETECT_LAYOUT_WEIGHTS is not off), else `default` (DEFAULT_WEIGHTS)."""
+    """Detector weights for a match: LAYOUT_WEIGHTS of its composite layout (an error when that file is missing; not with
+    FRC_DETECT_LAYOUT_WEIGHTS=off), else `default` (DEFAULT_WEIGHTS)."""
     default = Path(default) if default is not None else DEFAULT_WEIGHTS
-    require = os.environ.get(LAYOUT_WEIGHTS_ENV, "").strip().lower() == "require"
-    if not require and _env_flag(LAYOUT_WEIGHTS_ENV) is False:
+    if os.environ.get(LAYOUT_WEIGHTS_ENV, "").strip().lower() != "require" and _env_flag(LAYOUT_WEIGHTS_ENV) is False:
         return default
     f = LAYOUT_WEIGHTS.get(layout_name(match_id) or "")
     if f is None:
         return default
     p = DEFAULT_WEIGHTS.parent / f
     if not p.exists():
-        if require:
-            raise FileNotFoundError(f"layout weights required but missing: {p.name} ({match_id})")
-        print(f"{match_id}: layout weights {p} missing; using {default}", flush=True)
-        return default
+        raise FileNotFoundError(f"layout weights required but missing: {p} ({match_id}: the screen {layout_name(match_id)} has a robot finder of its own; docs/models.md "
+                                f"says where to get it, {LAYOUT_WEIGHTS_ENV}=off uses {default.name} on purpose)")      # season_queue.NO_WEIGHTS_RE reads this
     return p
 
 

@@ -105,7 +105,7 @@ otherwise. All switches are in `docs/pipeline.md`.
 | `FRC_KEEP_SIGHTINGS=1` | Keep what the search for fuel saw, so that scoring can be counted again without the video |
 | `FRC_KEEP_CROPS=1` | **Off**; needs `FRC_ONE_PASS=1`: the pass keeps the bumper crops for the reader |
 | `FRC_DEINTERLACE` | On: pictures woven from two moments are taken apart |
-| `FRC_DETECT_LAYOUT_WEIGHTS` | Unset: weights per broadcast layout, with a printed note if the file is missing. `require` makes that an error |
+| `FRC_DETECT_LAYOUT_WEIGHTS` | Unset: weights per broadcast layout; a missing file is an error. `off`: `robot_pose.pt` for every match, on purpose |
 | `FRC_DETECT_TWICE` | Batches a match that go through the network twice, to catch a card that miscalculates: 10 on the fast path |
 | `FRC_DETECT_COMPILED=<folder>` | Off unless a folder is named, as the season queue does: the detector as a compiled program (AMD cards) |
 | `FRC_STALL_CUT` | On: broadcast freezes and replays are cut out of match time |

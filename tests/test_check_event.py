@@ -108,3 +108,13 @@ def test_an_event_made_with_two_versions_is_a_fault():
     assert C.versions_mixed({}) == C.versions_mixed(old) == C.versions_mixed({("a", "tracks"): "1", ("a", "fuel"): "1", ("b", "tracks"): "1", ("b", "fuel"): "1"}) == []
     assert C.versions_mixed({**old, ("a", "fuel"): "1", ("b", "fuel"): "1"}) == ["look the steps are of different versions: fuel 1, tracks no mark"]
     assert C.versions_mixed({**old, ("a", "fuel"): "1", ("b", "fuel"): None}) == ["FAULT fuel made with more than one version: 1 in 1 matches (a); no mark in 1 matches (b)"]
+
+
+def test_the_finder_of_another_screen_is_a_fault():
+    from frc_vision_scout import layout as L
+
+    houston = L.COMPOSITES["cmp2026"].as_dict()
+    assert C.wrong_finder(houston, "models/robot_pose_cmp2026.pt") is None
+    assert C.wrong_finder(houston, None).startswith("look its screen needs the finder robot_pose_cmp2026.pt, and the record does not say")
+    assert C.wrong_finder(houston, "models/robot_pose.pt") == "FAULT its screen needs the finder robot_pose_cmp2026.pt, it was made with robot_pose.pt"
+    assert C.wrong_finder(None, "models/robot_pose.pt") is None and C.wrong_finder(None, None) is None

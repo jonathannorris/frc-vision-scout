@@ -311,9 +311,10 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
   `robot_pose.pt` and re-run `detect` and later stages with `--force`.
 - **Weights per broadcast layout** (`detect.LAYOUT_WEIGHTS`; experiment 49). A 2026 Championship (`cmp2026`
-  composite, with either alliance on the left) match loads `data/work/models/robot_pose_cmp2026.pt` when that file exists; every other match, Ontario
-  included, keeps `robot_pose.pt`. If the file is missing, the match falls back to `robot_pose.pt` with a printed
-  note. `FRC_DETECT_LAYOUT_WEIGHTS=off` turns the per-layout choice off. `batch` keeps one loaded detector per
+  composite, with either alliance on the left) match loads `data/work/models/robot_pose_cmp2026.pt`; every other match, Ontario
+  included, keeps `robot_pose.pt`. If the file is missing, the match's `detect` stage fails and says so (since 2 Jan 2027; before, it went on with
+  `robot_pose.pt` and a printed note). `FRC_DETECT_LAYOUT_WEIGHTS=off` turns the per-layout choice off, on purpose. `check_event.py` calls a match
+  whose finder is not its layout's a fault. `batch` keeps one loaded detector per
   weights file. The exp49 weights were trained from the COCO weights on the v3 tiles plus 3,120 Houston tiles
   (labels by a Claude agent, not a person). On 22 held-out Houston matches, recall at confidence 0.3 rose from 0.77 to
   0.93. They are slightly below v3 on Ontario validation (box mAP50 0.942 vs 0.947), so they are for the
@@ -1657,7 +1658,7 @@ Known limits:
   versions. They wait for a whole new run.
 - Four live events have the screen with red on the left but were made before the count, so they have no counted attempts: St. Louis (`2026mosl`), Haliç (`2026tuhc`), Ankara (`2026tuak`) and
   Avrasya (`2026tuis5`). Do not run only their fuel step again with this code. At St. Louis it would now count, so the event would be made with two versions; the three in Turkey
-  are stored as `cmp2026_red_left_full` in `match.json`, which is counted only since 2 Jan 2027. They need a whole new run.
+  are stored as `cmp2026_red_left_full` in `match.json`, which is counted only since 2 Jan 2027. They need a whole new run, from the robot finder on: their 295 matches were found with `robot_pose.pt`, since this screen has had Houston's finder only since 29 Dec 2026.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 

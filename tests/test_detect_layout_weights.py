@@ -1,8 +1,10 @@
 """Detector weights per broadcast layout (experiment 49): a 2026 Championship ("cmp2026") match uses
-robot_pose_cmp2026.pt when that file exists; every other match (standard layout, the Ontario full-frame and large-bar
+robot_pose_cmp2026.pt, and stops when that file is missing; every other match (standard layout, the Ontario full-frame and large-bar
 variants) keeps robot_pose.pt. No model is loaded and no video is read.
 Run: python -m pytest tests (or the repository's no-pytest runner)."""
 from pathlib import Path
+
+import pytest
 
 from frc_vision_scout import config, detect, layout as L
 
@@ -48,20 +50,16 @@ def test_other_layouts_keep_robot_pose(monkeypatch, tmp_path):
         assert detect.weights_for(m) == models / "robot_pose.pt", m
 
 
-def test_missing_layout_weights_fall_back(monkeypatch, tmp_path):
-    models = _setup(monkeypatch, tmp_path, {"2026hop_qm5": CMP}, files=("robot_pose.pt",))
-    assert detect.weights_for("2026hop_qm5") == models / "robot_pose.pt"
-
-
-def test_missing_layout_weights_can_be_an_error(monkeypatch, tmp_path):
+@pytest.mark.parametrize("value", [None, "", "on", "require"])
+def test_missing_layout_weights_are_an_error(monkeypatch, tmp_path, value):
     models = _setup(monkeypatch, tmp_path, {"2026hop_qm5": CMP, "2026onham_qm1": None}, files=("robot_pose.pt",))
-    monkeypatch.setenv(detect.LAYOUT_WEIGHTS_ENV, "require")
-    try:
+    if value is not None:
+        monkeypatch.setenv(detect.LAYOUT_WEIGHTS_ENV, value)
+    with pytest.raises(FileNotFoundError, match="missing: .*robot_pose_cmp2026.pt .2026hop_qm5: the screen cmp2026 has") as e:
         detect.weights_for("2026hop_qm5")
-    except FileNotFoundError as e:
-        assert "layout weights required but missing: robot_pose_cmp2026.pt" in str(e)
-    else:
-        raise AssertionError("no error")
+    from frc_vision_scout import season_queue
+
+    assert season_queue.NO_WEIGHTS_RE.search(f"FileNotFoundError: {e.value}")       # the queue stops the event on it
     assert detect.weights_for("2026onham_qm1") == models / "robot_pose.pt"
     (models / "robot_pose_cmp2026.pt").write_bytes(b"x")
     assert detect.weights_for("2026hop_qm5") == models / "robot_pose_cmp2026.pt"
@@ -70,6 +68,12 @@ def test_missing_layout_weights_can_be_an_error(monkeypatch, tmp_path):
 def test_the_layout_without_side_views_uses_the_same_weights(monkeypatch, tmp_path):
     models = _setup(monkeypatch, tmp_path, {"2026cahal_qm40": L.COMPOSITES["cmp2026_full"].as_dict()})
     assert detect.weights_for("2026cahal_qm40") == models / "robot_pose_cmp2026.pt"
+
+
+def test_switched_off_a_missing_file_does_not_matter(monkeypatch, tmp_path):
+    models = _setup(monkeypatch, tmp_path, {"2026hop_qm5": CMP}, files=("robot_pose.pt",))
+    monkeypatch.setenv(detect.LAYOUT_WEIGHTS_ENV, "off")
+    assert detect.weights_for("2026hop_qm5") == models / "robot_pose.pt"
 
 
 def test_switch_off_and_explicit_default(monkeypatch, tmp_path):

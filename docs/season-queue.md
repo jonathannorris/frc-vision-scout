@@ -278,7 +278,7 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 - The bumper reader's adapter and end views are opt-in in the code (`FRC_IDENTITY_ADAPTER`, `FRC_IDENTITY_ENDVIEW`); they are
   set in `queue.json`.
 - A layout with detector weights of its own (`detect.LAYOUT_WEIGHTS`, today Houston's and Half Moon Bay's) needs that file in
-  `data/work/models/`. The queue sets `FRC_DETECT_LAYOUT_WEIGHTS=require`, so a missing file stops it with an error.
+  `data/work/models/`. A missing file is an error, in the queue as in any run.
 - `"FRC_READ_AHEAD": 2` under `env`, with `"overlap": true`: the card reads the next matches' main view while a match is in its tracker passes. For one lane
   alone on a card (the PC): 100 s from match to match instead of 143 (2026oncmp1, 23 Dec 2026), same results (two matches with and without). Several lanes on one card fill those gaps
   already. Only the reading runs ahead: decisions and the photo store keep the schedule order (`tests/test_read_ahead.py`).

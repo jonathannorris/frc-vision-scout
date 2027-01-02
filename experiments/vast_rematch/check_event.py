@@ -166,6 +166,16 @@ def mac_way(use: dict | None, refused: list[str], device) -> str | None:
     return ("graphics" if refused else "neural") if use else "graphics" if str(device) == "mps" else None
 
 
+def wrong_finder(broadcast: dict | None, weights: str | None) -> str | None:
+    """Some screens have a robot finder of their own (layout.LAYOUT_WEIGHTS). weights: the file the match was made with, None when not recorded."""
+    from frc_vision_scout import layout as L
+
+    want = L.LAYOUT_WEIGHTS.get(L.composite_name(L.spec_from(broadcast)) or "")
+    if want and not weights:
+        return f"look its screen needs the finder {want}, and the record does not say which one made it"
+    return f"FAULT its screen needs the finder {want}, it was made with {Path(weights).name}" if want and Path(weights).name != want else None
+
+
 def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
     """A Mac's finder and photo matcher give slightly other numbers on the Neural Engine than on the graphics part: one event, one way."""
     n = Counter(r[what] for r in rows if r.get(what))
@@ -237,11 +247,13 @@ def main() -> int:
         r = {"match": m, "match_s": q["match_s"], "seen": q["seen"], "confirmed": q.get("confirmed"), "unknown": q.get("unknown"), "balls": q["balls"],
              "attempts": sum(x.get("shots") or 0 for x in meta["tables"].get("robot_launches") or [] if x["period"] == "total")}
         if a.data and (a.data / m / "status.json").exists():
-            st = json.loads((a.data / m / "status.json").read_text())["stages"]
+            status = json.loads((a.data / m / "status.json").read_text())
+            st, det = status["stages"], (status.get("info") or {}).get("detector") or {}       # the detect stage's settings; none where the detections were there before the batch
+            n += [x] if (x := wrong_finder(meta.get("broadcast"), det.get("weights"))) else []
             n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
             Q.measure_data(q, a.data / m, meta["events"])
             done = {k: (st.get(k) or {}).get("result") or {} for k in ("detect", "match")}
-            for what, use, parts, device in (("finder", done["detect"].get("neural_engine"), [done["detect"].get("neural_engine") or {}], (done["detect"].get("settings") or {}).get("device")),
+            for what, use, parts, device in (("finder", done["detect"].get("neural_engine"), [done["detect"].get("neural_engine") or {}], det.get("device")),
                                              ("matcher", done["match"].get("neural_matcher"), (done["match"].get("neural_matcher") or {}).values(), done["match"].get("gpu"))):
                 why = [v["refused"] for v in parts if v.get("refused")]
                 if way := mac_way(use, why, device):
