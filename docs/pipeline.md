@@ -271,19 +271,31 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   used, unless `--band-from-calibration` (or `FRC_DETECT_BAND=calibration`, the batch runner's default) derives the
   rows from the match's calibration (`detect.band_rows`).
 - Device and speed options (`--device`, `--fast`, `--cudnn`, `--half`, `--batch`, `--prefetch`, or the
-  `FRC_DETECT_*` variables; see `detect.py`) only change behaviour on a CUDA/ROCm GPU; on the Mac the defaults are
-  unchanged (MPS, batch 8, FP32).
-- **Experimental Mac finder**. Set `FRC_NEURAL_ENGINE=finder` (or `1`) with MPS selected and the optional
-  `coremltools` package available. Unset it to turn it off. Linux and an explicit CPU choice ignore it.
-  Each field band or combined pair of views, including the reduced view, goes to Core ML one picture at a time.
-  Larger batches have silently given wrong answers. Core ML may also use the CPU. Decoding and suppression use
-  full precision on the CPU. The first use builds a fixed-size program under `FRC_NEURAL_CACHE` (default
-  `WORK_DIR/neural_engine`) from the selected weights. The cache key includes their checksum, shape, software
-  versions and export format. Each load checks the bundle and compares the raw outputs, strong boxes and bumper
-  points with PyTorch on three input pictures. Until enough pictures arrive the regular predictor runs. Any
-  refusal disables the option for that detector and redoes the current batch with PyTorch. See the log and
-  `detect` result's `settings.neural_engine` for shapes, picture counts and refusals. Remove a damaged cache
-  entry before retrying. Roundoff can change weak boxes and their tracks. Agent checks of match quality are pending.
+  `FRC_DETECT_*` variables; see `detect.py`) only change behaviour on a CUDA/ROCm GPU; on a Mac the
+  finder runs as in the next point, or with MPS, batch 8 and FP32.
+- **On a Mac the finder runs on the Neural Engine** (default since 2 Jan 2027; `FRC_NEURAL_ENGINE=0` or `off` is the way back to PyTorch on
+  the graphics part). It needs `coremltools`, which `uv sync` installs on a Mac; without it one line in the log says so and PyTorch runs. Linux and
+  `--device cpu` are not touched. The other networks (matcher, angles, number reader) stay on the graphics part.
+  Each field band or pair of alliance views goes to Core ML one picture at a time: larger batches have silently given wrong answers. Decoding and
+  suppression run in full precision on the processor. The first use builds a program for each picture size (a few seconds) under `FRC_NEURAL_CACHE`
+  (default `WORK_DIR/neural_engine`) from the selected weights; the cache key holds their checksum, the size, software versions and export format.
+  Each load checks the files and compares the outputs, strong boxes and bumper points with PyTorch on three pictures of the match. Any refusal turns
+  the option off for that detector and redoes the batch with PyTorch; see `settings.neural_engine` in the `detect` result for sizes, picture counts
+  and refusals. Remove a damaged cache entry before trying again.
+
+  Measured on a base M4 Mac mini, 1 Jan 2027, whole matches, one after the other on a quiet machine, small batches for the other networks
+  (agent checks, no person):
+
+  | Match (layout) | Finder step | Whole match | Scoring attempts, all robots | Fuel of one robot, largest change |
+  |---|---|---|---|---|
+  | `2026micmp2_qm10` (one field camera), two runs each | 221 -> 104 s | 400 -> 289 s | 1,014 -> 1,010 | 2 |
+  | `2026cancmp_qm31` (side views) | 250 -> 133 s | 482 -> 342 s | 1,203 -> 1,203 | 2 |
+  | `2026onwat_qm22` (end views) | 308 -> 131 s | 478 -> 292 s | 319 -> 306 | 1 |
+
+  All 18 names were the same. Robots in sight stood at the same place (median difference under 0.01 ft). Differences are in moments
+  without a sighting: one path of 1.5 s was filled in differently (417 ft driven in place of 400), and a robot that was seen for less than a second of
+  the match got another guessed path. Every robot's attempts stayed inside the range it is shown with; the largest change was 32 -> 25.
+  The same run repeated gives the same numbers. The results are not those of PyTorch to the last digit, so do not make half an event each way.
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.
 - Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
