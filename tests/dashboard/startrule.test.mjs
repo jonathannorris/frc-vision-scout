@@ -49,7 +49,8 @@ test("moved onto the line, then out of view before it drove off: held faint wher
   const st = { kind: "line", end: n, at: (f) => ({ x: f, y: 2 }) };
   assert.equal(fillFor(m, "B1", st, 50).hidden, false);
   const q = fillFor(m, "B1", st, 150); assert.deepEqual([q.hidden, q.until, q.x], [true, 99, 99]);
-  assert.equal(fillFor(m, "B1", st, 250).hidden, false); assert.equal(fillFor(m, "B1", undefined, 150), null);
+  assert.equal(fillFor(m, "B1", st, 250).hidden, false);
+  const ends = { ...st, end: 130 }; assert.deepEqual([fillFor(m, "B1", ends, 120).x, fillFor(m, "B1", ends, 150).x, fillFor(m, "B1", ends, 199).hidden, fillFor(m, "B1", ends, 200)], [99, 99, true, null]); assert.equal(fillFor(m, "B1", undefined, 150), null);
 });
 test("a start the export does not know, or a robot not seen once in auto, stays not known", () => {
   for (const s of [{ not_shown_s: 5.6 }, { other_half: true }, { status: "-" }]) { const r = { ...late, start: { ...late.start, ...s } }; assert.equal(noStart(r), true); assert.deepEqual(startsOfMeta(meta(r), field), {}); }
@@ -73,7 +74,7 @@ test("a team's start figures count the estimated starts, and the page says how m
   const moved = autos.map((a, i) => (i ? a : { ...a, r: { ...a.r, start: { ...a.r.start, lane: "hub" } } }));
   assert.match(startsSay(moved), /1 of them is counted at another place than where the robot was first seen\./);
   assert.match(startsSay(autos), /1 auto is left out of these counts: the robot was first seen 2 seconds or more after the start/);
-  assert.match(startsSay([autos[1], autos[1]]), /^2 autos are left out/); assert.deepEqual(byStart([autos[1]]), []);
+  assert.match(startsSay([autos[1], autos[1]]), /^In 2 autos the start is not counted: the robot was first seen 2 seconds or more/); assert.deepEqual(byStart([autos[1]]), []);
   for (const [s, on] of [[0, true], [1.99, true], [2, false], [null, false], [undefined, true]]) assert.equal(startCounts({ has_track: true, start: { lane: "hub" }, first_detected_s: s }), on);
   assert.equal(seenLate({ has_track: true, start: { other_half: true }, first_detected_s: 5 }), false, "not known is said once");
   const words = (list) => eventWords("610", "Here", field, { starts: byStart(list), autos: list.filter((a) => startCounts(a.r)).length, left: list.filter((a) => !startCounts(a.r)).length, heat: { matches: 0 } });

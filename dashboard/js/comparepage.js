@@ -6,7 +6,7 @@ import { nickname, loadTeamEvents } from "./tba.js";
 import { loadSeason, loadFigures, fin, plural } from "./home.js";
 import { niceMax } from "./eventcharts.js";
 import { teamEvents, seasonOf, defenceCount, defendedCount, firstEvent, autosOf, metasOf, byStart, num } from "./teampage.js";
-import { loadStartRule, startCounts } from "./startrule.js";
+import { startRuleSoon, startCounts } from "./startrule.js";
 import { eventWords } from "./teamsummary.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { go } from "./route.js";
@@ -196,7 +196,7 @@ export class CompareView {
       const el = [...document.querySelectorAll("#cpStarts [data-start]")].find((x) => x.dataset.start === f.team), has = f.evs.filter((e) => e.games.length);
       if (!el) return;
       if (!has.length) { el.textContent = "Not known: no tracked autos."; continue; }
-      const ek = firstEvent(has), ev = has.find((e) => e.ek === ek), [metas] = await Promise.all([metasOf(ev.games, f.team), loadStartRule(this.app.index)]);
+      const ek = firstEvent(has), ev = has.find((e) => e.ek === ek), [metas] = await Promise.all([metasOf(ev.games, f.team), startRuleSoon(this.app.index)]);
       if (!el.isConnected) return; // another page, or other teams
       const autos = autosOf(ev.games, metas, this.app.field);
       el.innerHTML = eventWords(f.team, `At ${esc(ev.name)}`, this.app.field, { starts: byStart(autos), autos: autos.filter((a) => startCounts(a.r)).length, left: autos.filter((a) => !startCounts(a.r)).length, heat: { matches: 0 } }) || `Not known: too few starts seen at ${esc(ev.name)}.`;

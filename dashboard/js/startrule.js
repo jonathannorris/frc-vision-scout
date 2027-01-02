@@ -14,6 +14,8 @@ export function loadStartRule(index, get = { code: () => import("./replay3d/star
     .catch((e) => { loading = null; console.warn("start rule not loaded, starts are drawn as measured:", e.message); return false; }));
 }
 export const startRuleReady = () => !!rule;
+// the same, waited for at most a few seconds: false when it is not there by then
+export const startRuleSoon = (index, ms = 3000) => (rule ? Promise.resolve(true) : Promise.race([loadStartRule(index), new Promise((r) => setTimeout(r, ms, false))]));
 
 // the lane of a place in the own-alliance frame: dashboard_export.py lane_of
 const TRENCH_Y = 1.583, HUB_HALF = 0.597;
@@ -120,8 +122,9 @@ export function filledAt(st, f) {
 // the same for the maps of a loaded match: a robot moved onto its line can go out of view before it has driven off. It is then held, faint, where it was
 // last seen, as anywhere else in the match; until: the frame its trail ends at
 export function fillFor(m, s, st, f) {
-  const q = filledAt(st, f), t = q && !q.hidden ? trackAt(m, s, f) : null;
-  if (!t || !t.notSeen) return q;
-  const ns = notSeenAt(m, s, f);
-  return ns && ns.last ? { ...q, ...st.at(ns.lastFrame), hidden: true, until: ns.lastFrame } : q;
+  const q = filledAt(st, f);
+  if (!st || st.kind !== "line") return q;
+  const t = trackAt(m, s, f), ns = t && t.notSeen ? notSeenAt(m, s, f) : null;
+  // also where the shift ends within the gap: the place does not jump while nobody sees the robot
+  return ns && ns.last && ns.lastFrame < st.end ? { ...filledAt(st, ns.lastFrame), hidden: true, until: ns.lastFrame } : q;
 }

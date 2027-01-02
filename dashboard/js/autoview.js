@@ -15,7 +15,7 @@ import { bindTimelinePointer } from "./touch.js";
 import { barHtml } from "./stats.js";
 import { partlyShown, isReplayed, REPLAYED } from "./fuelcount.js";
 import { FieldView, AUTO_STORE_KEY } from "./field3d.js";
-import { loadStartRule, startRuleReady, startsOfMatch, startLane, noStart, filledAt, fillFor } from "./startrule.js";
+import { loadStartRule, startRuleReady, startRuleSoon, startsOfMatch, startLane, noStart, filledAt, fillFor } from "./startrule.js";
 
 const $ = (id) => document.getElementById(id);
 const SRC_W = 1920;
@@ -315,7 +315,7 @@ export class AutoView {
   async showMatch(id, startFrame = null) {
     const asked = this.asked = {}, view = this.app.view, m = await loadMatch(id), rule = loadStartRule(this.app.index);
     if (!startRuleReady()) { // a few seconds for the start rule; if it comes later, what it fills in is drawn then
-      if (!(await Promise.race([rule, new Promise((r) => setTimeout(r, 3000))]))) rule.then((ok) => { if (ok && this.m === m && this.active()) { this.renderCards(); this.layout(); } });
+      if (!(await startRuleSoon(this.app.index))) rule.then((ok) => { if (ok && this.m === m && this.active()) { this.renderCards(); this.layout(); } });
       if (this.app.view !== view || this.asked !== asked) return; // the visitor moved on
     }
     const same = this.m === m;
@@ -473,15 +473,16 @@ export class AutoView {
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this.mapStatic.c, 0, 0); ctx.restore();
     // driven so far: bold; current positions (full frame rate) with shooting rays and labels
     const f = this.frame, marks = [];
+    const unseen = (s) => (m.notSeenRuns[s].length ? (k) => { const t = trackAt(m, s, k); return !!(t && t.notSeen); } : null);
     for (const s of SLOTS) {
       if (!this.visible(s) || !this.pts[s] || !this.pts[s].length) continue;
       const dim = sel && sel !== s;
       // not seen (data.js notSeenAt): the bold path stops at the last seen spot and leaves the not-seen stretches
       // out; a faint hollow marker stays there
       const fill = startUnknown(A.robots[s]) ? null : fillFor(m, s, this.starts[s], f); // the start as the start rule has it: an estimate, faint while the robot is not seen
-      if (fill) { const [x, y] = T.px(fill.x, fill.y); marks.push({ s, x, y, coasted: true, ns: fill.hidden, from: fill.from }); if (fill.hidden) continue; }
+      if (fill) { const [x, y] = T.px(fill.x, fill.y); marks.push({ s, x, y, coasted: true, ns: fill.hidden, from: fill.from }); if (fill.hidden) { if (fill.until !== undefined) strokePath(ctx, T, this.pts[s], slotColor(s), { lw: sel === s ? 3.4 : 2.8, alpha: dim ? 0.35 : 1, upto: fill.until, skip: unseen(s) }); continue; } }
       const cur = trackAt(m, s, f), ns = cur && cur.notSeen ? notSeenAt(m, s, f) : null;
-      const skip = m.notSeenRuns[s].length ? (k) => { const t = trackAt(m, s, k); return !!(t && t.notSeen); } : null;
+      const skip = unseen(s);
       strokePath(ctx, T, this.pts[s], slotColor(s), { lw: sel === s ? 3.4 : 2.8, alpha: dim ? 0.35 : 1, upto: ns ? ns.lastFrame : f, skip });
       if (fill) continue;
       if (ns) { if (ns.last && Number.isFinite(ns.last.x)) { const [x, y] = T.px(ns.last.x, ns.last.y); marks.push({ s, x, y, coasted: true, ns: true }); } }

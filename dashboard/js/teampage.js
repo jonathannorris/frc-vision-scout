@@ -11,7 +11,7 @@ import { OFFSEASON, offTagHtml } from "./offseason.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, startUnknown, quality } from "./autoview.js";
-import { loadStartRule, startsOfMeta, startLane, startCounts, seenLate, SEEN_BY_S } from "./startrule.js";
+import { startRuleSoon, startsOfMeta, startLane, startCounts, seenLate, SEEN_BY_S } from "./startrule.js";
 import { teleopHeat, drawTeamHeat, GAP_S } from "./heat.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE, ESTIMATES } from "./pages.js";
 import { setAddress } from "./route.js";
@@ -294,7 +294,7 @@ export function startsSay(autos) {
   const known = autos.filter((a) => startCounts(a.r)), est = known.filter((a) => a.st), moved = est.filter((a) => a.st.lane !== ((a.r.start && a.r.start.lane) || "hub")).length;
   const late = autos.filter((a) => seenLate(a.r)).length, no = autos.length - known.length - late, n = (k) => `${k} ${k === 1 ? "auto" : "autos"}`;
   return [est.length ? `${est.length} of ${known.length} starts ${est.length === 1 ? "is an estimate" : "are estimates"} (open ring): the recorded path began a moment late, or the robot was hidden or stood a little off its line. It is then put at its starting line, where the rules have every robot start.${moved ? ` ${moved} of them ${moved === 1 ? "is" : "are"} counted at another place than where the robot was first seen.` : ""}` : "",
-    late ? `${n(late)} ${late === 1 ? "is" : "are"} left out of these counts: the robot was first seen ${SEEN_BY_S} seconds or more after the start, too late to tell well enough where it began.` : "",
+    late ? `${known.length ? `${n(late)} ${late === 1 ? "is" : "are"} left out of these counts` : `In ${n(late)} the start is not counted`}: the robot was first seen ${SEEN_BY_S} seconds or more after the start, too late to tell well enough where it began.` : "",
     no ? `In ${n(no)} the start is not known.` : ""].filter(Boolean).join(" ");
 }
 // the tracked autos of some matches, with the match's file of each
@@ -317,7 +317,7 @@ function barList(e, k, top) {
   const w = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`, fuel = k.id === "fuel";
   return `<div class="tp-list">${e.games.map((g) => { const v = g[k.id], said = v !== null ? num(v) : k.id === "att" && g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : "–"; return `<a class="r${g.playoff ? " po" : ""}" data-id="${esc(g.id)}" href="/match/${encodeURIComponent(g.id)}"><span class="m">${esc(g.label)}</span><span class="tr">${v === null ? `<span class="ov out">${said}</span>` : `<i style="width:${w(v)}"></i>${fuel && fin(g.auto) ? `<em style="width:${w(Math.min(v, g.auto))}"></em>` : ""}${fuel && fin(g.lo) ? `<u style="left:${w(g.lo)};width:calc(${w(g.hi)} - ${w(g.lo)})"></u>` : ""}<span class="ov${onBar(v, fuel && fin(g.auto) ? Math.min(v, g.auto) : 0, top)}" style="left:${w(v)}">${num(v)}</span>`}</span><span class="v"><b>${said}</b>${fuel && fin(g.lo) ? `<small>${g.lo}–${g.hi}</small>` : ""}</span><span class="res">${g.res ? `<b class="${g.res}">${({ won: "W", lost: "L" })[g.res] || "T"}</b> ${g.score}` : ""}</span></a>`; }).join("")}</div>`;
 }
-// st: the start as the start rule fills it in, where it does (the rule loaded: loadStartRule)
+// st: the start as the start rule fills it in, where it does (the rule loaded: startRuleSoon)
 export const autosOf = (games, metas, field = null) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, st: (field && startsOfMeta(metas[i], field)[g.slot]) || null, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
 // { d, n }: matches in which it played defence, or was defended, of those it was counted in (also on the Compare page)
 export function defenceCount(evs) { const g = evs.flatMap((e) => e.games).filter((x) => x.def_s !== null); return { d: g.filter(C.defended).length, n: g.length }; }
@@ -494,7 +494,7 @@ export class TeamView {
     box.innerHTML = `<div class="h-help"><h2>Where it plays</h2>${helpHtml("where it plays", `Its own wall is on the left and the outpost at the bottom, whichever alliance it was on. Time out of the camera's sight for more than ${GAP_S} seconds is left out of the teleop map.`)}</div>${seg}<div class="tp-maps">${[["teleop", "Teleop"], ["auto", "Auto"]].map(([id, name]) => `<figure><canvas data-map="${id}" role="img" aria-label="${name}: where the robot was, its own wall on the left"></canvas><figcaption><b>${name}</b><span id="tpCap-${id}">Loading.</span></figcaption></figure>`).join("")}</div>`;
     bindHelp(box);
     if ($("tpEv")) this.bindEventSeg(() => this.maps(box, team, evs));
-    const games = shownAt(has, ek).flatMap((e) => e.games), [metas] = await Promise.all([metasOf(games, team), loadStartRule(this.app.index)]);
+    const games = shownAt(has, ek).flatMap((e) => e.games), [metas] = await Promise.all([metasOf(games, team), startRuleSoon(this.app.index)]);
     if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas, field), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
@@ -511,7 +511,7 @@ export class TeamView {
     el.innerHTML = `<p class="ec-src scout">From our video tracking. Fuel for one robot is an estimate.</p>${seg}<div id="tpAutos"><p class="dim">Loading the autos.</p></div>`;
     if ($("tpEv")) this.bindEventSeg(() => { this.open = false; this.autos(el, team, evs); });
     const ek = this.ek, shown = shownAt(has, ek);
-    const games = shown.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name }))), [metas] = await Promise.all([metasOf(games, team), loadStartRule(this.app.index)]);
+    const games = shown.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name }))), [metas] = await Promise.all([metasOf(games, team), startRuleSoon(this.app.index)]);
     if (this.app.view !== "team" || this.app.team !== team || this.ek !== ek || !$("tpAutos")) return; // the visitor moved on while loading
     const autos = autosOf(games, metas, this.app.field);
     if (!autos.length) { $("tpAutos").innerHTML = `<p class="dim">No tracked autos here.</p>`; return; }
