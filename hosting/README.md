@@ -260,7 +260,7 @@ site `frcscout.app` ([direct link](https://dash.cloudflare.com/?to=/:account/web
 - **Page changes inside the app are counted**, also where the browser loads nothing anew (tried on 2 January 2027 with a click, a tab and the Queue page, in
   Chrome and with the two older ways the script falls back to). Two things to know: in Chrome each letter typed into the Queue page's search is one
   more view of `/queue` (the letters themselves are not sent), and going back may not be counted there.
-- **Not counted:** visitors from the EU (the setting of this site in Web Analytics), browsers that block the script, the markdown pages, downloads and
+- **Not counted:** visitors from the EU, the EEA, the UK and Switzerland (this site's setting in Web Analytics), browsers that block the script, the markdown pages, downloads and
   everything on `data.frcscout.app`, and the unlisted review page, whose policy leaves the script out (`review_csp()` in `build.py`).
 - **Cookies:** none. [Cloudflare's documentation](https://developers.cloudflare.com/use-cases/performance/monitoring/) says that it measures without cookies
   and [does not collect or use visitors' personal data](https://developers.cloudflare.com/web-analytics/about/). The script of that day has no code for cookies or browser storage.
