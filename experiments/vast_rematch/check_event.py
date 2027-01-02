@@ -179,9 +179,17 @@ def places_mixed(metas: dict) -> str | None:
     return f"places of robots out of sight made in two ways: {len(with_)} matches with hidden_places, {len(without)} without ({', '.join(few[:5])})" if few else None
 
 
+def versions_mixed(made: dict) -> str | None:
+    """One event, one version of the results (version.py). made: (match, step) -> version, None for a step without a mark; nothing to say when no step has one."""
+    by = {}
+    for (m, step), v in sorted(made.items()):
+        by.setdefault(v or "no mark", []).append(f"{m} {step}")
+    return "made with more than one version: " + "; ".join(f"{v} in {len(x)} steps ({', '.join(x[:3])}{', ...' if len(x) > 3 else ''})" for v, x in sorted(by.items())) if len(by) > 1 else None
+
+
 def throws_mixed(reports: dict) -> str | None:
-    """People's throws come from the newer counter alone or from both counters (FRC_THROWS_BOTH): one event, one way. reports: match -> its view_launches_report.json; matches not
-    counted in the field camera say nothing."""
+    """People's throws come from the newer counter alone or from both counters (FRC_THROWS_BOTH; by default it goes by the screen): one screen of an event, one way.
+    reports: match -> its view_launches_report.json; matches not counted in the field camera say nothing."""
     kinds = {m: any(t.get("counts") == "both_counters" for t in (x.get("throws") or {}).values()) for m, x in reports.items() if x.get("source") == "field_camera_v3"}
     both, one = (sorted(m for m, x in kinds.items() if x is y) for y in (True, False))
     few = min(both, one, key=len)
@@ -295,7 +303,19 @@ def main() -> int:
     if mixed := places_mixed({m: "hidden_places" in json.loads((a.new / m / "meta.json").read_text()) for m in ms}):
         notes["event"].append(f"FAULT {mixed}")
     counted = {m: a.data / m / "view_launches_report.json" for m in ms} if a.data else {}
-    if mixed := throws_mixed({m: json.loads(p.read_text()) for m, p in counted.items() if p.exists()}):
+    screens = {}
+    for m, p in counted.items():
+        if p.exists():
+            b = json.loads((a.new / m / "meta.json").read_text()).get("broadcast") or {}
+            screens.setdefault((b.get("bar"), b.get("field_y0")), {})[m] = json.loads(p.read_text())
+    notes["event"] += [f"FAULT {mixed}" for reports in screens.values() if (mixed := throws_mixed(reports))]
+    made, events = {}, {m.split("_")[0] for m in ms}
+    for d in [a.new / m for m in ms] + sorted(d for e in events for d in a.site.glob(f"{e}_*") if d.name not in ms and (d / "meta.json").exists()):
+        has = json.loads((d / "meta.json").read_text()).get("made_with") or {}
+        made.update({(d.name, step): has.get(step) for step in ("tracks", "fuel")})
+        if a.data and d.name in ms and (p := a.data / d.name / "status.json").exists():
+            made[d.name, "detections"] = (json.loads(p.read_text())["stages"].get("detect") or {}).get("version")
+    if mixed := versions_mixed(made):
         notes["event"].append(f"FAULT {mixed}")
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")

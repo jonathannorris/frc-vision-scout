@@ -108,6 +108,7 @@ from . import track_gaps as TG
 from .detect import load_detections, other_camera_frames
 from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
 from .overlay import load_summary
+from .version import RESULTS
 
 BUMPER_H = 0.10
 # The detector's bumper point is not the robot's centre: it sits toward the camera (it was taught from labels placed
@@ -1879,6 +1880,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             rep["identity"]["read_holdout"]["note_automatic"] = ("hand reads only; automatic reads are not held out "
                                                                  "(see identity.json)")
             rep["identity"]["automatic"] = auto_summary
+        rep["version"] = RESULTS
         rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None,
                                                  setting=" ".join(x for x in (f"position_offset_m={position_offset:g}" if position_offset else "", TG.mark()) if x),
                                                  source=(auto or {}).get("source") or "reader")

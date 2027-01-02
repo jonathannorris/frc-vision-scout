@@ -38,6 +38,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | Change | Update |
 |---|---|
 | **A default** | pipeline.md, with the setting that brings the old behaviour back; the switch table in `process-match`; identity.md if it is about names; a `RUNS` entry |
+| **Anything that gives a match other numbers** | raise `RESULTS` in `src/frc_vision_scout/version.py`, in the same commit |
 | **A model** | pipeline.md ("Detector", or identity.md for the reader and matcher); page: `MODELS`, the pipeline diagram ("YOLO pose, v4") and the stage cards; the table in architecture.md; README, "How it works"; [models.md](models.md) and the Hugging Face page. Say what the site's matches were made with: they stay old until they are run again |
 | **A check, a limit or a release step** | the skill of that step (`check-event/limits.md` for the event check), the script with the same number, and the table in [README.md](README.md#skills-for-agents) when a skill is new or renamed |
 | **A screen layout** | pipeline.md, "The broadcast frame"; the layout table in architecture.md; `teach-screen-layout`; the page's score-bar card |

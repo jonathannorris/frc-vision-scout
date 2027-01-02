@@ -84,7 +84,7 @@ def count_launches(match_id: str) -> bool:
 
 def counts_current(match_id: str) -> bool:
     """The counter's files are there and not older than the tracks and the field camera's launches they were counted with, and a count from the field camera has
-    people's throws as FRC_THROWS_BOTH says now."""
+    people's throws as this screen has them now (view_launches.both_wanted)."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
@@ -92,7 +92,7 @@ def counts_current(match_id: str) -> bool:
     if not all(p.exists() for p in ps) or min(p.stat().st_mtime for p in ps) < max((od / f).stat().st_mtime for f in ("tracks.csv", "launches.csv")):
         return False
     both = VL.throws_joined(json.loads(ps[2].read_text()))
-    return both is None or both == VL.enabled(VL.BOTH_ENV)
+    return both is None or both == VL.both_wanted(match_id)
 
 
 def _al(slot: str) -> str:

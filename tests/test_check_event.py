@@ -101,3 +101,11 @@ def test_peoples_throws_counted_two_ways_in_one_event_are_a_fault():
     both, one, view = rep(VL.BOTH), rep("field_camera"), rep("alliance_view", VL.SOURCE)
     assert C.throws_mixed({}) is C.throws_mixed({"a": both, "b": both, "c": view}) is C.throws_mixed({"a": one, "c": view}) is None
     assert C.throws_mixed({"a": both, "b": one, "c": both, "d": {"source": VL.SOURCE_FIELD}}) == "people's throws counted in two ways: 2 matches with both counters, 2 without (a, c)"
+
+
+def test_an_event_made_with_two_versions_is_a_fault():
+    from frc_vision_scout.version import RESULTS
+
+    assert C.versions_mixed({}) is C.versions_mixed({("a", "tracks"): None, ("b", "fuel"): None}) is C.versions_mixed({("a", "tracks"): RESULTS, ("b", "fuel"): RESULTS}) is None
+    assert C.versions_mixed({("a", "tracks"): "1", ("a", "fuel"): "1", ("b", "tracks"): None, ("b", "fuel"): "1"}) == \
+        "made with more than one version: 1 in 3 steps (a fuel, a tracks, b fuel); no mark in 1 steps (b tracks)"

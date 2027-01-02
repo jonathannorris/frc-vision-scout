@@ -1350,7 +1350,7 @@ split and in the export is the default, without this switch (next section).
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
 must have run, and the split layout (Ontario). It decodes the video once more. In two processes
 (`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 45 to 65 seconds a match, longer with the passes, on two
-cores of the batch PC. `FRC_THROWS_BOTH=1` adds the older counter's throws by people where the field camera is counted (off by default, see below).
+cores of the batch PC. The older counter's throws by people are added on the large bar's screen with the field from row 256 (`FRC_THROWS_BOTH`: unset = there only, `1` = wherever the field camera is counted, `0` = nowhere; see below).
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
    unless it differs from its own average colour, because the lit wall at provincials is yellowish.
@@ -1613,12 +1613,12 @@ Known limits:
   One match each of four pictures of the small bar that were not in the first draw: `2026brsp` (rows 160 to 666) is as good as the tested ones (18 of 19). The three that begin at row 210 or 225 are worse: `2026ctwat` 10 of 14 and 0.51 attempts
   a fuel for red, `2026cacac` 8 of 13 with two shares off by 24 and 42 points, `2026caasv` 7 of 15 because throws by people are missed. With the small bar the picture must therefore begin at the window's first row
   (`view_launches.FROM_FIRST_ROW`).
-- **People's throws of both counters** (`FRC_THROWS_BOTH=1`, off by default; 2 Jan 2027; only where the field camera is counted). The newer counter misses throws that begin past the edge of the picture, and it gives some of them to robots; the older
-  one (`launches.csv`) finds more of them. With the switch the two lists are joined (`view_launches.both_counters`): a throw of the older counter is added unless the newer one already has that ball (the two paths within 15 px at the older throw's first or last frame; the frames between are not compared) or a throw by
+- **People's throws of both counters** (2 Jan 2027; on by default on the one screen it was tested on, the large bar at the top with the field from row 256, and off on every other: `view_launches.BOTH_SCREENS`. `FRC_THROWS_BOTH=1` or `0` says it for all screens counted in the field camera). The newer counter misses throws that begin past the edge of the picture, and it gives some of them to robots; the older
+  one (`launches.csv`) finds more of them. Where it is on the two lists are joined (`view_launches.both_counters`): a throw of the older counter is added unless the newer one already has that ball (the two paths within 15 px at the older throw's first or last frame; the frames between are not compared) or a throw by
   the same alliance's people at most 4 frames away (the nearest first, each of them once; an older throw left over may share one and is then not added). A ball the newer counter gave to a robot or to the hub's outflow is not added. Every throw and who saw it is in
   `view_human_throws.csv`, and the fuel split uses this list. Only `view_robot_launches.csv` and the robots' rows of `view_launches.csv` stay byte for byte the same. The exported attempts can change a little: `shots_added` raises them to the fuel, and `attempts_low` counts people's throws too.
   Where the newer count is not believed (`too_many`, `too_few`) the older launches split the fuel, with the older counter's own throws, as without the switch. A count made with the other setting of the switch is made again before a fuel stage run alone (`fuel_views.counts_current`), and
-  `check_event.py --data` calls an event with both kinds a fault. The rematch tools take the switch from the queue's `env`, not from the shell.
+  `check_event.py --data` calls an event with both kinds on one screen a fault. A setting of the switch must stand in the queue's `env`: the rematch tools drop it from the shell.
 
   Twelve fresh row-256 matches from twelve events not used before, limits set beforehand, each against the count without the switch. An AI agent named the sources from pictures without seeing any count; no person has looked. **All limits held, the first one narrowly.**
 
@@ -1640,7 +1640,9 @@ Known limits:
   |---|---|---|---|---|---|
   | As sealed | 13 | 5 | 0 | 4.3 | held |
   | Cured rule, same scoring | 13 | 5 | 0 | 4.3 | held |
-  | Cured rule, the older counter in both columns where it splits the fuel (`2026inmis_sf9m1`) | 9 | 3 | 0 | 3 | held, nothing to spare |
+  | Cured rule, the older counter in both columns where it splits the fuel (`2026inmis_sf9m1`) | 9 | 3 | 0 | 3 | held, margin nil |
+
+  The last two lines are no second test: they score the same twelve matches and the same labels again.
 
   The other limits hold in both ways. On the twelve matches the cures change 6 of 72 robots by 1 fuel each, and people's fuel given to robots goes from 2.4% to 2.5%; the first fault had changed no fuel in any of the 30 matches looked at, the second had counted 11 throws twice.
 - **Pale balls are not seen** (2 Jan 2027). In `2026inmis_sf9m1`, one of the twelve, the camera shows the balls almost white. The newer counter found 1 attempt for 417 fuel, because it takes only yellow of a saturation of 70 or more (`view_balls.LOW`): in this match 76% of the moving balls' yellow is below that, in the other eleven 1 to 13%.
@@ -2189,6 +2191,10 @@ uv run python -m frc_vision_scout.batch status 2026onham                  # verd
 uv run python -m frc_vision_scout.timing 2026onham                        # where the time went
 uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by "<who checked the fit>"
 ```
+
+**One event, one version.** `src/frc_vision_scout/version.py` holds the version of the results (`RESULTS`). Raise it with every change that gives a match other numbers. Every stage of the batch records it (`status.json`,
+`stages.<stage>.version`), so do `track_report.json` and `fuel_report.json`, and the export puts both into `meta.json` (`made_with`: `tracks`, `fuel`). `check_event.py` calls an event with two versions a fault, the event's other matches on the site included,
+and with `--data` the detections too: a fuel step run alone on older tracks shows. Matches from before 2 Jan 2027 have no mark, which counts as a version of its own beside marked ones.
 
 (`uv run frc-vision-scout batch ...` is the same.) Videos are read in place from the NAS archive
 (`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`, else

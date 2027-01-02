@@ -77,6 +77,7 @@ from . import timing as TM
 from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
 from .seasons import AFTER_TRACK, YEAR
+from .version import RESULTS
 
 # the NAS share: FRC_SHARE_DIR, else ~/nas/Backup
 NAS_CANDIDATES = (Path(os.environ.get("FRC_SHARE_DIR") or Path.home() / "nas/Backup") / f"FRC {YEAR} Match Videos",)
@@ -468,7 +469,7 @@ def stage_done(st: dict, stage: str) -> bool:
 
 def stage_rec(status: str, t0: float, clock: TM.Clock | None = None, **kw) -> dict:
     """clock: the stage's own; its record then says where the time went ("timing", timing.py)."""
-    return {"status": status, "seconds": round(time.time() - t0, 1), "at": now(), **kw, **({"timing": clock.doc()} if clock else {})}
+    return {"status": status, "seconds": round(time.time() - t0, 1), "at": now(), "version": RESULTS, **kw, **({"timing": clock.doc()} if clock else {})}
 
 
 def failure_rec(t0: float, e: BaseException, clock: TM.Clock | None = None) -> dict:

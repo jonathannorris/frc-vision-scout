@@ -860,3 +860,22 @@ def test_a_robot_nobody_saw_all_match_is_no_source(monkeypatch):
     assert np.isnan(xy[:, 2]).all() and not seen[:, 2].any() and np.isfinite(xy[:, [0, 3, 4, 5]]).all()
     p, sd, cost = VL.Sources(xy, 0, seen).starts(np.array([0, 2]), np.array([60., 60.]))
     assert p[0, 0] == 12.0 and p[1, 0] == 1e3                               # too far away for any flight
+
+
+def test_peoples_throws_of_both_counters_go_by_the_screen_unless_the_switch_says(monkeypatch):
+    from frc_vision_scout import layout as L
+
+    now = {}
+    monkeypatch.setattr(L, "match_spec", lambda m: now["spec"])
+    spec = lambda bar, y0, **kw: L.spec_from({"field_y0": y0, "bar": bar, "bar_swap": False, "end_views": False, **kw})      # noqa: E731
+    screens = [spec("large_full_top", 256), spec("large_full_top", 420), spec("small_top", 160), L.COMPOSITES["cmp2026"]]
+
+    def wanted(switch):
+        monkeypatch.setenv(VL.BOTH_ENV, switch) if switch is not None else monkeypatch.delenv(VL.BOTH_ENV, raising=False)
+        out = []
+        for s in screens:
+            now["spec"] = s
+            out.append(VL.both_wanted("2026xx_qm1"))
+        return out
+
+    assert wanted(None) == wanted("") == [True, False, False, False] and wanted("1") == [True] * 4 and wanted("0") == [False] * 4

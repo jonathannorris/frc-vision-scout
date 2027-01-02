@@ -22,6 +22,7 @@ Writes data/dashboard/:
                           "auto": per robot facts about its autonomous routine (10 Hz auto path, detected share and
                           estimated stretches, start lane, own-relative zones in order, shooting bursts, launches,
                           auto fuel from robot_fuel.csv); auto window = the overlay's 'auto' phase frames.
+                          "made_with": {"tracks", "fuel"} (version.py: the version of the results each was made with; not in matches from before 2 Jan 2027),
                           "fuel_method": {"range", "grade"} (only when the fuel files name their methods, i.e.
                           made since 2026-12-14: fuel.py RANGE_METHOD / GRADE_METHOD; matches made before have no
                           such key, and the page words their ranges and grades the old way)
@@ -1308,6 +1309,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "estimate_config": rep.get("estimate_config"),
         "launches_false_slots": false_slots,
         **({"fuel_method": fuel_method} if fuel_method else {}),
+        **({"made_with": made} if (made := {k: v for k, f in (("tracks", "track_report.json"), ("fuel", "fuel_report.json")) if (v := (src.get(f) or {}).get("version"))}) else {}),
         # which launches the fuel split and tables.robot_launches rest on (not with FRC_FUEL_FROM_VIEWS=0)
         **({"launch_source": rep["launch_source"]} if rep.get("launch_source") else {}),
         "auto": auto,

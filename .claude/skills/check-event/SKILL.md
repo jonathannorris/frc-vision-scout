@@ -50,6 +50,7 @@ S=<new empty folder>; for m in "$(cd data/dashboard && pwd)/${E}"_*; do ln -s "$
 - A fault in a live match: `publish-site`, [corrections.md](../publish-site/corrections.md).
 
 FAULT = that match does not go out until you can explain it. LOOK = step 2. Everything else: one line in the log.
+"Made with more than one version": the event was made partly with other code (`docs/pipeline.md`, "One event, one version"); do the rest of it again, do not explain it away.
 `check_event.py` calls it a fault when the live version has a field that the new one lacks; `partial` is such a field and comes only later, from `hosting/partial.py`.
 **Two counts of attempts.** `scan.py`'s "attempts per fuel" takes the attempts that the fuel split gave to robots (`robot_fuel`, `hub_launches_detected`), which every match has. `check_event.py`'s "attempts not counted (source none)" means the
 scoring counter did not run on this screen (`robot_launches`; `docs/pipeline.md`, "Houston and California"). Both can be true of one match; the second is no fault.

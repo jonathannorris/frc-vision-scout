@@ -128,6 +128,7 @@ from . import clock_gap as CG
 from . import standstill as SS
 from . import fuel_views as FV
 from ...units import ft
+from ...version import RESULTS
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 AL_SLOTS = {"red": ["R1", "R2", "R3"], "blue": ["B1", "B2", "B3"]}
@@ -1930,6 +1931,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     (od / "scouting_summary.md").write_text(summary_md(ss, af, rep))
     rep["runtime_s"] = round(time.time() - t0, 1)
     rep["peak_rss_mb"] = _peak_rss_mb()
+    rep["version"] = RESULTS
     (od / "fuel_report.json").write_text(json.dumps(rep, indent=1, default=_jd))
     print(f"fuel: {rep['runtime_s']}s, peak RSS {rep['peak_rss_mb']} MB; est = {est.label()}", flush=True)
     for _, r in ss.iterrows():

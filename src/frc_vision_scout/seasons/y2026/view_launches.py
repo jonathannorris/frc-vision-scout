@@ -72,7 +72,7 @@ from ...parallel import fork_map
 from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
-BOTH_ENV = "FRC_THROWS_BOTH"                       # people's throws of both counters where the field camera is counted (both_counters)
+BOTH_ENV = "FRC_THROWS_BOTH"                       # people's throws of both counters where the field camera is counted (both_counters): unset = on BOTH_SCREENS only, 1 = all, 0 = none
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
 THROWS_FILE = "view_human_throws.csv"             # human players' throws at the own hub, seen by the alliance views, or of both counters
 BOTH = "both_counters"                             # report: throws.<alliance>.counts with FRC_THROWS_BOTH
@@ -142,7 +142,7 @@ HIGH_FIELD = (4.0, 0.40)                          # the high in the field camera
 
 
 def enabled(env: str = ENV) -> bool:
-    """FRC_VIEW_LAUNCHES (and FRC_THROWS_BOTH): 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
+    """FRC_VIEW_LAUNCHES: 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
     v = os.environ.get(env, "").strip().lower()
     if v in ("", "0", "off", "false", "no"):
         return False
@@ -1745,6 +1745,21 @@ def one_camera(spec) -> bool:
     return not spec.end_views and any(spec.bar == bar and spec.field_y0 == y0 and b - a >= rows for bar, y0, rows in COUNTED_SCREENS)
 
 
+# Screens where people's throws are taken from both counters: the one the rule was tested on (docs/pipeline.md, "People's throws of both counters")
+BOTH_SCREENS = COUNTED_SCREENS[:1]
+
+
+def both_wanted(match_id: str) -> bool:
+    """People's throws of both counters for this match, should it be counted in the field camera? FRC_THROWS_BOTH decides where it is set (1 = every screen, 0 = none), else the screen."""
+    from ...layout import FIELD_ROWS, is_cmp2026, match_spec
+
+    if os.environ.get(BOTH_ENV, "").strip():
+        return enabled(BOTH_ENV)
+    spec = match_spec(match_id)
+    a, b = spec.field_rows or (spec.field_y0, spec.field_y0 + FIELD_ROWS)
+    return spec.field_tall is None and not spec.end_views and not is_cmp2026(spec) and any((spec.bar, spec.field_y0) == (bar, y0) and b - a >= rows for bar, y0, rows in BOTH_SCREENS)
+
+
 def leave_out_unseen(xy: np.ndarray, seen: np.ndarray, a: int, b: int) -> list[str]:
     """Takes the place of every robot away that the tracker found for less than NEVER_SEEN seconds of the match (frames a..b-1). Its path is a guess all
     match, and a guessed place fits nearly every flight around it: it took its partners' and even the other alliance's launches."""
@@ -1874,7 +1889,7 @@ def run(match_id: str) -> dict | None:
     if passes:
         flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
     both = None
-    if m.field and enabled(BOTH_ENV):
+    if m.field and both_wanted(match_id):
         flights_, both = _both(match_id, od, m, c, flights_)
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
