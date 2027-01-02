@@ -102,11 +102,11 @@ def open_balls(inp, est, rb: dict, al: str) -> np.ndarray | None:
 
 def by_period(inp, rb: dict, al: str, extra: np.ndarray) -> list[dict]:
     """[robot j's {period, "teleop", "total": (up, down)}] of open_balls(), by the balls' expected launch frame."""
-    from .fuel import period_of_frame
+    from .fuel import period_of_ball
 
     out = []
     for j in range(3):
-        per = period_of_frame(inp, np.round(inp.frames - rb[al]["lag"][j]).astype(int))
+        per = period_of_ball(inp, al, np.round(inp.frames - rb[al]["lag"][j]).astype(int), np.arange(inp.n))
         q = {p[0]: extra[:, j, per == p[0]].sum(1) for p in inp.periods}
         q["teleop"] = sum(v for n, v in q.items() if n not in ("auto", "post"))
         q["total"] = extra[:, j].sum(1)
@@ -169,7 +169,7 @@ def about(inp, est) -> dict:
 def widths(inp, est, rb: dict, al: str, j: int, more: dict) -> tuple[dict, np.ndarray]:
     """({period, "teleop" or "total": half width}, half width of the running total at every counter frame) of robot j.
     more: fuel.limits() of its slot."""
-    from .fuel import period_of_frame
+    from .fuel import cells_of_ball, period_of_ball, period_of_frame
 
     names = [p[0] for p in inp.periods]
     y = CG.told(inp, al).astype(float)
@@ -178,17 +178,21 @@ def widths(inp, est, rb: dict, al: str, j: int, more: dict) -> tuple[dict, np.nd
     p = np.divide(W[j], Ws, out=np.zeros(inp.n), where=Ws > 1e-12)
     w = est.cells[al][j]
     rest = w.sum(0) <= 1e-12          # no attempt of its own explains the ball: the expected launch frame's period
-    per = period_of_frame(inp, np.round(inp.frames - rb[al]["lag"][j]).astype(int))
-    part = np.where(rest, np.array([per == n for n in names]), w / np.where(rest, 1.0, w.sum(0)))
-    S = y * p * (1 - p) * part
+    launch = np.round(inp.frames - rb[al]["lag"][j]).astype(int)
+
+    def share(per, w):
+        return np.where(rest, np.array([per == n for n in names]), w / np.where(rest, 1.0, w.sum(0)))
+
+    part = share(period_of_ball(inp, al, launch, np.arange(inp.n)), cells_of_ball(inp, al, w))
+    S, whole = (y * p * (1 - p) * x for x in (part, share(period_of_frame(inp, launch), w)))      # whole: by the launches alone, for the match
     U = y * (1 - rb[al]["seen"]) * rb[al]["reach"][j]
     add = [more[n][0] if n in more else 0 for n in names]
     out = {n: float(half(S[[q]].sum(1), (U * part[q]).sum(), add[q], PERIOD)) for q, n in enumerate(names)}
     late = [q for q, n in enumerate(names) if n not in ("auto", "post")]
     out["teleop"] = float(half(S[late].sum(1), (U * part[late].sum(0)).sum(), sum(add[q] for q in late), MATCH))
-    out["total"] = float(half(S.sum(1), U.sum(), more["total"][0], MATCH))
+    out["total"] = float(half(whole.sum(1), U.sum(), more["total"][0], MATCH))
     e = est.cum[al][j]
-    run = half(np.cumsum(S, axis=1), np.cumsum(U), more["total"][0] * e / max(int(e[-1]), 1), MATCH)
+    run = half(np.cumsum(whole, axis=1), np.cumsum(U), more["total"][0] * e / max(int(e[-1]), 1), MATCH)
     return out, run
 
 
@@ -207,7 +211,7 @@ def around(est: dict, wide: dict, most: dict, counted: int, extra: dict | None =
 def published(inp, est, rb: dict, limits: dict) -> tuple[dict, dict]:
     """The ranges of the robots this method is for: ({(slot, period, "teleop" or "total"): (low, high)}, {slot: (running low,
     running high)} per counter frame, in balls counted so far). Others are not in them."""
-    from .fuel import AL_SLOTS, ALLIANCES, period_of_frame
+    from .fuel import AL_SLOTS, ALLIANCES, period_of_ball
 
     names = [p[0] for p in inp.periods]
     table, run = {}, {}
@@ -221,7 +225,7 @@ def published(inp, est, rb: dict, limits: dict) -> tuple[dict, dict]:
         extra = open_balls(inp, est, rb, al)
         add = {s: q for s, q in zip(slots, by_period(inp, rb, al, extra))} if extra is not None else None
         B = est.balls[al]
-        per = period_of_frame(inp, B.launch_est.to_numpy())
+        per = period_of_ball(inp, al, B.launch_est.to_numpy(), B.c.to_numpy() - inp.f0)
         for n in names + ["teleop", "total"]:
             m = np.ones(len(B), bool) if n == "total" else ~np.isin(per, ["auto", "post"]) if n == "teleop" else per == n
             have = {s: int(((B.src == s).to_numpy() & m).sum()) for s in slots}

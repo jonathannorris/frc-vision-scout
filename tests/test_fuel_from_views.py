@@ -146,7 +146,7 @@ def test_the_bar_decides_when_it_has_more_balls_than_launches(match, monkeypatch
 def _both(m, monkeypatch):
     """fuel and launches per robot and period, as the fuel stage writes them"""
     inp, est, rf, af = split(m)
-    rows = FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est),
+    rows = FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), moved=fuel.late_auto(inp, est),
                              fuel={k: r.fuel_low for k, r in rf.iterrows()})
     return rf, {(r["slot"], r["period"]): r for r in rows}, inp, af
 
@@ -164,8 +164,8 @@ def test_fuel_and_launches_mean_the_same_period_and_add_up(match, monkeypatch):
         assert sum(rf.loc[(s, p)].fuel_est for p in names) == rf.loc[(s, "total")].fuel_est
         assert sum(n[s, p]["shots"] for p in names) == n[s, "total"]["shots"]
         assert sum(n[s, p]["shots"] for p in names if p != "auto") == n[s, "teleop"]["shots"]
-    # R1 fires from frame 100 to 334, the bar counts 78 frames later: balls of auto stay in auto (up to frame 299)
-    assert abs(rf.loc[("R1", "auto")].fuel_est - 34) <= 1 and abs(rf.loc[("R1", "shift1")].fuel_est - 6) <= 1
+    # R1 fires from frame 100 to 334, the bar counts 78 frames later: autonomous has what it counted before teleop began at frame 300
+    assert abs(rf.loc[("R1", "auto")].fuel_est - 21) <= 1 and abs(rf.loc[("R1", "shift1")].fuel_est - 19) <= 1
 
 
 def test_teleop_fuel_never_promises_more_than_the_teleop_attempts(match, monkeypatch):
@@ -177,12 +177,12 @@ def test_teleop_fuel_never_promises_more_than_the_teleop_attempts(match, monkeyp
     caps = fuel._limits_split(inp, est)
     at = {s: fuel.teleop_range(inp, rf, s, caps) for s in fuel.SLOTS}
     low = {(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {(s, "teleop"): v[1] for s, v in at.items()}
-    n = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), fuel=low)
+    n = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), moved=fuel.late_auto(inp, est), fuel=low)
          if r["period"] == "teleop"}
     for s, (e, lo, hi) in at.items():
         if s in caps:
             assert lo <= e <= hi <= n[s]["shots_high"] and lo <= n[s]["shots_low"] <= n[s]["shots"]
-            assert n[s]["shots_high"] == FV.teleop_high(inp.extra["views"], s, inp.periods, {k: v[0] for k, v in caps[s].items()})
+            assert n[s]["shots_high"] == FV.teleop_high(inp.extra["views"], s, inp.periods, {k: v[0] for k, v in caps[s].items()}) + fuel.late_auto(inp, est)[s]
     # a range far too wide is cut at the high of the attempts
     wide = rf.assign(_range_teleop=[(0, 9999)] * len(rf))
     s = next(iter(caps))
@@ -210,7 +210,7 @@ def test_an_alliance_with_far_fewer_launches_than_balls_is_split_as_without_a_vi
     views(r1[:39] + b1)
     inp, est, rf, af = split(m)
     rows = {(r["slot"], r["period"]): r for r in FV.robot_launches(
-        inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), fuel={k: r.fuel_low for k, r in rf.iterrows()},
+        inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), moved=fuel.late_auto(inp, est), fuel={k: r.fuel_low for k, r in rf.iterrows()},
         bar={k: r.counter_balls for k, r in af.iterrows()})}
     for p in ("auto", "shift1", "teleop", "total"):
         r = rows["R1", p]
@@ -236,7 +236,7 @@ def test_a_robot_hidden_for_a_while_has_a_higher_high_and_its_partner_a_lower_lo
     rb = fuel.range_bounds(inp, est)
     assert set(FR.bare(inp, est)) == {"red"} and rf.loc[("R1", "total")].fuel_high >= 40 and rf.loc[("R2", "total")].fuel_low <= 10
     more = FR.beyond(inp, est, rb)
-    a = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est),
+    a = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), moved=fuel.late_auto(inp, est),
                                                               fuel={k: r.fuel_low for k, r in rf.iterrows()}, unseen=more)}
     for (s, p), r in rf.iterrows():
         assert r.fuel_low <= r.fuel_est <= r.fuel_high

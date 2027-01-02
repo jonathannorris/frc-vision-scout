@@ -106,10 +106,11 @@ def test_supply_split(match, tmp_path, monkeypatch, counted):
         tmp_path / m / "robot_summary.csv", index=False)
     inp, est, rf, af = split(m)
     for s in ("R1", "B1"):
-        r = rf.loc[s, "auto"]
-        assert r.fuel_low <= r.fuel_est == r.fuel_high == 8
+        r, late = rf.loc[s, "auto"], rf.loc[s, "shift1"].fuel_est      # late: of the eight, what the bar counted in teleop
+        assert r.fuel_low <= r.fuel_est == r.fuel_high == 8 - late and late == fuel.late_auto(inp, est)[s] <= 1
     assert rf.loc[("R2", "auto"), "fuel_est"] > old.loc[("R2", "auto"), "fuel_est"]
-    assert af.loc[("blue", "auto"), "unattributed"] == totals.loc[("blue", "auto"), "counter_balls"] - 8 > 0
+    assert af.loc[("blue", "auto"), "unattributed"] == totals.loc[("blue", "auto"), "counter_balls"] - rf.loc[("B1", "auto"), "fuel_est"]
+    assert af.loc[("blue", "total"), "unattributed"] == totals.loc[("blue", "total"), "counter_balls"] - 8 > 0
     assert af.counter_balls.equals(totals.counter_balls)
     assert af.human_player.equals(totals.human_player)
     assert rf.loc[("R1", "total"), "fuel_high"] == 8

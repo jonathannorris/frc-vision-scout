@@ -43,7 +43,8 @@ Model (per alliance a; frames f; all launches are rows of launches.csv with targ
   p_j(c) > 0) whose fractional running total most exceeds its integer running total, so per alliance and at
   every frame robots + HP + unattributed == counter exactly, and every period sums exactly too.
   Period of a ball: its expected launch frame c - E[tau | j, c] (unattributed: c - median lag); periods are auto
-  (match start .. teleop start, incl. the disabled transition, like the official auto fuel), shift 1..6, post.
+  (match start .. teleop start, incl. the disabled transition, like the official auto fuel), shift 1..6, post. What the bar counts from
+  the start of teleop on is never auto, even if it was launched there (period_of_ball): the first teleop period has it.
   Before the first possible supply each robot can score at most eight fuel across all periods. Excess
   goes to partners explaining the same counter increase in that period, otherwise to unattributed.
   beta_j ('eff=robot'): maximum a-posteriori Poisson mixture fit on the counter (EM), on frames where the hub
@@ -167,6 +168,7 @@ RANGE_REACH_M = 5.5      # m: a robot this close to its own hub could have launc
 
 
 # ============================================================================ inputs
+UNREAD_S = 0.2             # a score bar not read for longer around the start of teleop: when its fuel was counted is not known
 START_FUEL = 8             # G303-I
 STILL_M = 1.5            # autonomous distance and spread
 ACCEL_MPS2 = 16.0         # assumed upper bound for travel while unseen
@@ -527,6 +529,9 @@ def load_inputs(match_id: str) -> Inputs:
             s["last"] = max([s["to"] - 1, *ends])
         inp.extra["bar"] = dict(ov=ov, changes=summ["shift_changes"], stretches=stood, moved=moved)
     seen = {c: shown[c].reindex(frames).to_numpy(float) for c in ("timer_s", "red_fuel", "blue_fuel") if c in shown}
+    if tele is not None:
+        inp.extra["teleop"] = {al: counted_in_teleop(shown[c if (c := f"{al}_fuel_raw") in shown else f"{al}_fuel"].reindex(frames).to_numpy(float), tele - f0, over.get(al),
+                                                     [] if fits else [(s["from"] - f0, s["last"] - f0) for s in stood]) for al in ALLIANCES}
     fell = {al: k for al in ALLIANCES if (k := RS.fell_back(seen[f"{al}_fuel"], end, cfg.FPS)) is not None}
     if fits:
         for al in ALLIANCES:
@@ -541,6 +546,25 @@ def load_inputs(match_id: str) -> Inputs:
     if fell:                      # what was scored from there on is not known, and nothing else in the video says it
         inp.extra["bar_fell"] = {al: dict(frame=f0 + k, had=int(np.nanmax(seen[f"{al}_fuel"][:k])), auto_ok=tele is not None and f0 + k > tele) for al, k in fell.items()}
     return inp
+
+
+def counted_in_teleop(shown: np.ndarray, tele: int, jumped: np.ndarray | None = None, stood: list = ()) -> np.ndarray:
+    """Per match frame: what the bar counts here was scored in teleop, whenever it was launched. From frame tele on, but not where nobody knows
+    when it was counted: a bar that could not be read for over UNREAD_S around the start of teleop (shown: its readings, NaN without one), fuel that
+    came in over a gap of the recording (jumped), a bar that stood still since autonomous (stood: first and last frame). There the launch time says it, as before."""
+    out = np.arange(len(shown)) >= tele
+    read = np.flatnonzero(~np.isnan(shown))
+    k = read.searchsorted(tele)
+    before, after = read[k - 1] if k else -1, read[k] if k < len(read) else len(shown)
+    settle = int(round(UNREAD_S * cfg.FPS))
+    if after - before > settle:
+        out[:after + settle] = False
+    if jumped is not None:
+        out &= ~jumped
+    for a, b in stood:
+        if a < tele:
+            out[:b + 1] = False
+    return out
 
 
 def alliance_of(src: str) -> str:
@@ -1071,6 +1095,9 @@ def limits(inp: Inputs, est: Result) -> dict:
         more = {n: max(int(per.get(n, 0)) - c[n][0], 0) for n in c if n != "total"}
         more["total"] = sum(more.values())
         out[s] = {n: (more[n], c[n][1] + more[n]) for n in c}
+        if k := moved(inp, B[B.src == s]):      # launched in autonomous, counted in teleop: its room goes with it
+            for n, d in ((inp.periods[0][0], -k), (inp.periods[1][0], k)):
+                out[s][n] = (more[n], out[s][n][1] + d)
     return out
 
 
@@ -1154,12 +1181,48 @@ def period_of_frame(inp: Inputs, f) -> np.ndarray:
     return out
 
 
+def period_of_ball(inp: Inputs, al: str, launch, i) -> np.ndarray:
+    """The period of fuel launched at frame launch and counted at index i of inp.frames: that of its launch, but what the bar counts from the start
+    of teleop on is never autonomous (counted_in_teleop). The first teleop period has it then ("" when the bar showed none)."""
+    out = period_of_frame(inp, launch)
+    late = (getattr(inp, "extra", None) or {}).get("teleop", {}).get(al)
+    if late is not None:
+        n = inp.periods[1][0]
+        out[(out == inp.periods[0][0]) & late[np.asarray(i, int)]] = n if n != "post" else ""
+    return out
+
+
+def cells_of_ball(inp: Inputs, al: str, w: np.ndarray) -> np.ndarray:
+    """One robot's est.cells (periods, n), by the launches, with what explains a ball in the period period_of_ball() gives it."""
+    late = (getattr(inp, "extra", None) or {}).get("teleop", {}).get(al)
+    if late is None:
+        return w
+    w = w.copy()
+    w[1, late] += w[0, late]
+    w[0, late] = 0
+    return w
+
+
+def moved(inp: Inputs, B: pd.DataFrame) -> int:
+    """Balls of one source that were launched in autonomous and counted in teleop."""
+    if not len(B):
+        return 0
+    auto = inp.periods[0][0]
+    return int(((period_of_frame(inp, B.launch_est.to_numpy()) == auto) &
+                (period_of_ball(inp, alliance_of(B.src.iloc[0]), B.launch_est.to_numpy(), B.c.to_numpy() - inp.f0) != auto)).sum())
+
+
+def late_auto(inp: Inputs, est: Result) -> dict:
+    """{robot: moved()}"""
+    return {s: moved(inp, B[B.src == s]) for al in ALLIANCES for B in [est.balls[al]] for s in AL_SLOTS[al]}
+
+
 def per_period(inp: Inputs, res: Result) -> pd.DataFrame:
-    """Integer balls per alliance x source x period (by estimated launch frame)."""
+    """Integer balls per alliance x source x period (by estimated launch frame and the frame counted, period_of_ball)."""
     out = []
     names = [p[0] for p in inp.periods]
     for al in ALLIANCES:
-        B = res.balls[al].assign(period=lambda d: period_of_frame(inp, d.launch_est.to_numpy()))
+        B = res.balls[al].assign(period=lambda d: period_of_ball(inp, al, d.launch_est.to_numpy(), d.c.to_numpy() - inp.f0))
         for src in sources(al) + ["unattributed"]:
             x = B[B.src == src]
             for pn in names:
@@ -1243,16 +1306,16 @@ def range_periods(inp: Inputs, rb: dict, est: Result | None = None) -> dict:
         for j, s in enumerate(AL_SLOTS[al]):
             lo, hi, lag = rb[al]["lo"][j], rb[al]["hi"][j], rb[al]["lag"][j]
             if est is not None and al in est.cells:
-                w = est.cells[al][j]
+                w = cells_of_ball(inp, al, est.cells[al][j])
                 rest = w.sum(0) <= 1e-12                              # no launch of its own explains the ball: the expected one
-                per = period_of_frame(inp, np.round(inp.frames - lag).astype(int))
+                per = period_of_ball(inp, al, np.round(inp.frames - lag).astype(int), np.arange(inp.n))
                 part = np.where(rest, np.array([per == n for n in names]), w / np.where(rest, 1.0, w.sum(0)))
                 for q, pn in enumerate(names):
                     out[(s, pn)] = (float((lo * part[q]).sum()), float((hi * part[q]).sum()))
                 out[(s, "total")] = (float(lo.sum()), float(hi.sum()))
                 continue
             idx = np.flatnonzero(inp.inc[al] > 0)
-            per = period_of_frame(inp, np.round(inp.frames[idx] - lag[idx]).astype(int))
+            per = period_of_ball(inp, al, np.round(inp.frames[idx] - lag[idx]).astype(int), idx)
             for pn in names:
                 m = per == pn
                 out[(s, pn)] = (float(lo[idx][m].sum()), float(hi[idx][m].sum()))
@@ -1427,7 +1490,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     continue
                 L = W[(W.slot == src) & (W.launch_frame >= a) & (W.launch_frame < b)]
                 Bp = Best[Best.src == src]
-                Bp = Bp[np.isin(period_of_frame(inp, Bp.launch_est.to_numpy()), [pn] if pn != "total" else names)]
+                Bp = Bp[np.isin(period_of_ball(inp, al, Bp.launch_est.to_numpy(), Bp.c.to_numpy() - inp.f0), [pn] if pn != "total" else names)]
                 solo = float((Bp.p >= 0.9).mean()) if len(Bp) else 0.0
                 # partner sharing: the partner with most posterior mass on this robot's balls
                 Pm = est.frac[al]
@@ -1448,6 +1511,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 if a < end:
                     # Earlier periods have already spent part of the eight. A period may straddle resupply.
                     spent = int(((Best.src == src) & (Best.launch_est < a)).sum()) if pn != "total" else 0
+                    spent -= moved(inp, Best[Best.src == src]) if pn == inp.periods[1][0] else 0
                     later = int(((Best.launch_est >= end) & (Best.launch_est < b)).sum()) if end < b else 0
                     rhi = max(e, min(rhi, START_FUEL - spent + later))
                     rlo = min(rlo, rhi)
@@ -1489,7 +1553,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     confidence=g, confidence_reason=why, range_method=FR.METHOD if (src, pn) in shared else RANGE_METHOD,
                     grade_method=GRADE_METHOD,
                     **({"launch_source": views.get("source", "alliance_view") if al in seen_als else "field_camera"} if views else {}),
-                    **{"_range_lo": flo, "_range_hi": fhi, "_range_teleop": shared.get((src, "teleop")), "_lost_teleop": lost.get((src, "teleop"))}, **{f"sc_{k}": v for k, v in vals.items()}))
+                    **{"_moved": moved(inp, Best[Best.src == src]), "_range_lo": flo, "_range_hi": fhi, "_range_teleop": shared.get((src, "teleop")), "_lost_teleop": lost.get((src, "teleop"))}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
                   for k, v in pp.items()}
@@ -1588,7 +1652,7 @@ def teleop_range(inp: Inputs, rf: pd.DataFrame, s: str, caps: dict | None = None
     if isinstance(best, tuple):      # fuel_range.py
         lo, hi = best
     if caps and s in caps:
-        top = FV.teleop_high(inp.extra["views"], s, inp.periods, {n: c[0] for n, c in caps[s].items()})
+        top = FV.teleop_high(inp.extra["views"], s, inp.periods, {n: c[0] for n, c in caps[s].items()}) + int(x.loc["total"].get("_moved", 0))
         hi = max(e, min(hi, caps[s]["total"][1], top))
     lo, hi = LOST.widen(e, lo, hi, x.loc["total", "_lost_teleop"], int(te.alliance_counted.sum()))
     if inp.extra.get("start_limits", {}).get(s, 0) >= inp.events["match_end"]:
@@ -1826,7 +1890,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
                 (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
             bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb),
-            lost=LOST.attempts(inp), absent=LOST.absent(inp))
+            lost=LOST.attempts(inp), absent=LOST.absent(inp), moved=late_auto(inp, results["est"]))
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     (od / SS.FILE).unlink(missing_ok=True)      # never the bar of an earlier run
     if bar := inp.extra.get("bar"):
