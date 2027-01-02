@@ -26,8 +26,8 @@ test("the simulated match is linked under the video and says that it is simulate
 });
 
 test("in a list one video plays at a time, and its picture comes back", async () => {
-  const { films } = await import("../../dashboard/js/film.js"), on = {}, el = () => ({ focus() {}, prepend(x) { this.player = x; }, replaceWith(x) { this.now = x; } });
-  globalThis.window = { scrollBy() {} };
+  const { films } = await import("../../dashboard/js/film.js"), on = {}, el = () => ({ focus() {}, getBoundingClientRect: () => ({ top: 0, bottom: 400 }), prepend(x) { this.player = x; }, replaceWith(x) { this.now = x; } });
+  globalThis.window = { scrollBy() {}, innerHeight: 800 };
   const root = { ownerDocument: { createElement: el }, addEventListener: (k, f) => { on[k] = f; } };
   const make = (id) => { const set = new Set(), card = { set, classList: { add: (c) => set.add(c), remove: (c) => set.delete(c) }, getBoundingClientRect: () => ({ top: 0 }) }, link = { ...el(), href: `https://youtu.be/${id}`, dataset: { film: id, title: id }, card, closest: (s) => (s === "li" ? card : link) }; return link; };
   const a = make("aaa"), b = make("bbb"), stop = films(root), press = (l, more = {}) => on.click({ target: l, preventDefault() {}, ...more });

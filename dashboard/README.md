@@ -511,7 +511,7 @@ or a page using the whole index can still show video estimates and OPR without a
 real match it follows, in three groups that fold (`simGroups`): Ontario provincials (open), Houston, Ontario district events. The list is `img/landing/sim.json`; the list, the stills and one ZIP per match come from `python3 dashboard/sim_matches.py
 --from FOLDER --out FOLDER [--stills]` (FOLDER needs only the new matches: the others keep their line). The ZIPs and videos are on the public clip bucket (`experiments/synthetic/VIDEOS.md`), not on the
 site: upload a new match's ZIP before the page that links to it goes live. A press on a match's picture plays it in YouTube's player (`films` in `js/film.js`); its id comes from
-`dashboard/sim_youtube.json`, so add a new match there first. "Download video" goes through the Worker (`/data/videos/<file>`), which the local server does not have.
+`dashboard/sim_youtube.json`, so add a new match there first. Its "Video" button saves the file through the Worker (`/data/videos/<file>`), which the local server does not have.
 Below them the finals of 2025 and 2024 (`img/landing/sim_past.json`, from `python3 dashboard/sim_matches.py --past [--stills]`): no score, because the video repeats the real
 match's, and "Real match" goes to The Blue Alliance. The bigger downloads (training packages, bumper pictures) are one link to the simulated matches' public page; the full list is
 [experiments/synthetic/DATA.md](../experiments/synthetic/DATA.md).

@@ -42,6 +42,8 @@ export function films(root) {
     link.replaceWith(box); card.classList.add("playing");
     now = { card, box, link };
     window.scrollBy(0, card.getBoundingClientRect().top - top); // a player closed above it must not move the card away
+    const at = f.getBoundingClientRect(), below = at.bottom + 12 - window.innerHeight; // and the whole player in sight, if it fits under the top bar
+    if (below > 0) window.scrollBy(0, Math.max(0, Math.min(below, at.top - 100)));
     f.focus({ preventScroll: true });
   });
   root.addEventListener("toggle", (e) => { if (now && !e.target.open && e.target.contains(now.card)) stop(); }, true); // its group was folded

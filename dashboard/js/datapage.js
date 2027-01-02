@@ -286,12 +286,13 @@ export const SIM_PLAYLIST = "https://www.youtube.com/playlist?list=PLYYrXBvykxxo
 // a match of an earlier season (sim_past.json) has no score and no page here: its real match is on The Blue Alliance
 // the file on the public clip bucket, by way of the Worker (hosting/src/worker.js), which has the browser save it instead of playing it
 export const videoFile = (url) => `/data/videos/${url.split("/").pop()}`;
+const DOWN = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 export function simItem(r, event, label) {
   const name = `${event}, ${label}`, side = (a, b) => r.teams.slice(a, b).join(", "), score = (i) => (r.score ? ` <b>${r.score[i]}</b>` : "");
   const real = r.score ? `href="/match/${encodeURIComponent(r.match)}"` : `href="https://www.thebluealliance.com/match/${encodeURIComponent(r.match)}" target="_blank" rel="noopener"`;
   return `<li class="dt-sim"><a class="dt-simfilm" href="https://youtu.be/${esc(r.youtube)}" target="_blank" rel="noopener" data-film="${esc(r.youtube)}" data-title="Simulated ${esc(name)}" aria-label="Play the simulated ${esc(name)}"><img src="/img/landing/sim_${esc(r.match)}.jpg" alt="" width="320" height="180" loading="lazy"><i></i></a>
     <div><h3>${esc(event)} <span>${esc(label)}</span></h3><p><span class="red">${esc(side(0, 3))}</span>${score(0)}<br><span class="blue">${esc(side(3, 6))}</span>${score(1)}</p></div>
-    <p class="dt-simget"><a class="dt-get dt-simvideo" href="${esc(videoFile(r.video))}" download aria-label="Download the full video of the simulated ${esc(name)}, ${sizeOf(r.video_bytes)}">Download video<small>${Math.round(r.video_bytes / 1e6)} MB</small></a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP">Data</a><a class="dt-simreal" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
+    <p class="dt-simget"><a class="dt-get" href="${esc(videoFile(r.video))}" download aria-label="Download the full video of the simulated ${esc(name)}, ${sizeOf(r.video_bytes)}">${DOWN}Video<small>${Math.round(r.video_bytes / 1e6)} MB</small></a><a class="dt-get" href="${esc(r.data)}" aria-label="Download the data of the simulated ${esc(name)}, ZIP, ${sizeOf(r.data_bytes)}">${DOWN}Data<small>${sizeOf(r.data_bytes)}</small></a><a class="dt-get" ${real} aria-label="See the real ${esc(name)}">Real match</a></p></li>`;
 }
 // the matches of this season in three groups that fold, the first one open: [name, its items]; a group keeps the order of sim.json
 export function simGroups(rows) {
