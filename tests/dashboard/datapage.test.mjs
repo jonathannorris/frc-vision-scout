@@ -94,7 +94,8 @@ test("the finals of earlier seasons: no score, and the real match is on The Blue
   for (const r of rows) {
     assert.ok(readFileSync(new URL(`sim_${r.match}.jpg`, dir)).length > 1000, r.match);
     assert.ok(r.event.endsWith(r.match.slice(0, 4)) && r.label === `Final ${r.match.slice(-1)}` && r.teams.length === 6, r.match);
-    assert.match(r.video, new RegExp(`/sim_${r.match}_dec\\d+_broadcast_1080p\\.mp4$`)); assert.match(r.data, new RegExp(`/sim_${r.match}_data\\.zip$`));
+    assert.match(r.video, new RegExp(`/sim_${r.match}_(?:dec|jan)\\d+_broadcast_1080p\\.mp4$`));
+    assert.ok([`sim_${r.match}_data.zip`, r.video.split("/").pop().replace("broadcast_1080p.mp4", "data.zip")].includes(r.data.split("/").pop()), r.data); // a match that was drawn again has the video's tag
     const html = simItem(r, r.event, r.label);
     assert.ok(html.includes(`https://www.thebluealliance.com/match/${r.match}"`) && !html.includes('href="/match/') && !/undefined|<b>/.test(html));
   }
