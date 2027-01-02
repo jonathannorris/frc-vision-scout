@@ -1,6 +1,8 @@
 """refuel.py: the fuel stage (and the counter) once more for finished matches. The stages themselves are replaced by a small stand-in."""
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -95,3 +97,72 @@ def test_only_matches_whose_results_screen_adds_fuel(root, tmp_path):
     assert json.loads((out / "results_screen.json").read_text())["named"]
     (scr / f"{M}.json").write_text(json.dumps({"red": side(20, 81), "blue": side(5, 35), "named": False}))
     assert R.screen_adds(scr, M, out) is None
+
+
+def test_a_game_ends_the_match_and_it_begins_anew_afterwards(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(R, "POLL_S", 0.05)
+    game, began = [], tmp_path / "began"
+    g = R.Guard(tmp_path, lambda: bool(game), lambda: 9.0)
+    job = [sys.executable, "-c", f"import time; f = open({str(began)!r}, 'a'); f.write('x'); f.close(); time.sleep(30 if len(open({str(began)!r}).read()) < 2 else 0)"]
+    got = []
+    t = threading.Thread(target=lambda: got.append(R.giving_way(g, lambda run: run(job))))
+    t.start()
+    for _ in range(200):
+        if began.exists():
+            break
+        time.sleep(0.05)
+    game.append(1)
+    for _ in range(200):
+        if "waiting: a game" in capsys.readouterr().out:
+            break
+        time.sleep(0.05)
+    assert began.read_text() == "x" and not got and g.busy == 0      # ended, and nothing starts while the game runs
+    game.clear()
+    t.join(20)
+    assert got == [0] and began.read_text() == "xx" and g.busy == 0
+
+
+def test_little_memory_holds_the_next_match_but_never_the_only_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "POLL_S", 0.02)
+    g = R.Guard(tmp_path, lambda: False, lambda: 1.0)
+    g.enter()
+    t = threading.Thread(target=g.enter)
+    t.start()
+    time.sleep(0.2)
+    assert t.is_alive() and g.busy == 1
+    g.leave()
+    t.join(5)
+    assert not t.is_alive() and g.busy == 1
+
+
+def test_videos_are_used_only_when_they_are_the_ones_the_match_was_made_from(root, tmp_path):
+    p, ran = root
+    v = tmp_path / "videos"
+    v.mkdir()
+    (v / f"{M}.mp4").write_bytes(b"12345")
+    (p / "data/out" / M / "status.json").write_text(json.dumps({"info": {"video": {"bytes": 4}}}))
+    go = lambda: R.again(p, {"python": "py"}, {"event": "2026onxyz"}, M, True, R.models_of(p, p / "x/src", None), None, v)      # noqa: E731
+    assert "KEPT AS IT WAS, its video" in go() and not ran
+    (p / "data/out" / M / "status.json").write_text(json.dumps({"info": {"video": {"bytes": 5}}}))
+    assert ": ok" in go() and ran[0][-2:] == ["--from", "fuel"]      # no kept sightings needed
+
+
+def test_a_finished_match_is_noted_at_once_and_skipped_the_next_time(root, monkeypatch, capsys):
+    p, ran = root
+    (p / "queue.json").write_text(json.dumps({"python": "py", "env": {}, "events": [{"event": "2026onxyz"}]}))
+    (p / "data/out" / M / "fuel_report.json").write_text(json.dumps({"kernel": {"fit": {"shape": 4.0, "scale_frames": 10.0}}}))
+    monkeypatch.setattr(R.Guard, "run", lambda self, cmd, **k: R.plain_run(cmd, **k))
+    monkeypatch.setattr(R.Guard, "blocked", lambda self: None)
+    monkeypatch.setattr(sys, "argv", ["refuel.py", str(p), "--code", str(Path(__file__).parents[1] / "src"), "--all"])
+    assert R.main() == 0 and (p / "refuel/done.txt").read_text().split() == [M]
+    n = len(ran)
+    assert R.main() == 0 and len(ran) == n and "0 matches to do" in capsys.readouterr().out
+
+
+def test_a_match_named_by_the_reader_alone_keeps_its_tracks(root):
+    """2026cahal and 2026new: without this the batch wants the matcher's steps, and tracks the match again"""
+    p, ran = root
+    (p / "data/work" / M / "shots/view_ball_sightings.npz").write_text("x")
+    for stages, mode in (({"track": {}, "identify": {}}, ["--identity-mode", "reader", "--from", "fuel"]), ({"track": {}, "match_decide": {}}, [M, "--from", "fuel"])):
+        (p / "data/out" / M / "status.json").write_text(json.dumps({"stages": stages}))
+        assert ": ok" in _again(p, count=True) and ran[-1][-len(mode):] == mode
