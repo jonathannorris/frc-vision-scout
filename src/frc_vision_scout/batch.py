@@ -1756,14 +1756,21 @@ class Runner(MatcherFirstMixin):
             self.phase[m] = "stopped"   # layout_unsupported / no_bar found earlier
             self.refresh(m)
             return
-        if not self.needs(m, "overlay") and (self.needs(m, "track") or not stage_done(st, "track")):
-            # a score bar stored before the rule: the match's end is brought to it before anything is tracked. A finished match stays as it is
-            from .overlay import recheck_end
+        if not self.needs(m, "overlay") and (self.needs(m, "detect") or self.needs(m, "track") or not stage_done(st, "track")):
+            # a score bar stored before the rules: the match's start and end are brought to them before anything is detected or tracked. A finished match, also one
+            # that only gets its fuel again, stays as it is
+            from .overlay import recheck_end, recheck_start
 
             c = recheck_end(OUT_DIR / m)
             if c:
                 self.log(f"{m}: match end {c['from']} -> {c['to']}: {c['note']}")
                 collect_info(m, st)
+            c = recheck_start(OUT_DIR / m) if cfg.video_path(m).exists() else None      # a moved start needs the detector's pass again
+            if c:
+                self.log(f"{m}: match start {c['from']} -> {c['to']}: {c['note']}")
+                collect_info(m, st)
+                if (st["stages"].get("detect") or {}).get("status") in DONE:
+                    st["stages"]["detect"] = {"status": OUTDATED, "at": now(), "note": f"made with the match start {c['from']}, it is {c['to']}"}
         ov = (st.get("info") or {}).get("overlay") or {}
         ev = ov.get("events") or {}
         if ov and not self.needs(m, "overlay") and (ev.get("match_start") is None or ev.get("match_end") is None):

@@ -525,6 +525,15 @@ Windsor ran 3 to 6 s too long). The frozen frames before the buzzer are match ti
 clock rule keeps auto from ending after teleop has begun (2026onham_qm37). Score bars stored before 23 Dec 2026 need no new reading: a batch run brings
 `overlay.csv` and `overlay_summary.json` to these rules before it tracks a match (`overlay.recheck_end`); finished matches stay as they are.
 
+**The start of the match** is one second before the clock first shows 0:19. Where that reading came in late or early, the whole countdown says so
+(`overlay.start_by_countdown`, 2 Jan 2027): every change of the auto clock gives a start, and their median is taken when it is more than 0.2 s away. In 2026cc
+qualification 34 nothing could be read until 0:19 was partly over (0.4 s late); nine recordings of 2026ontor begin 0.9 to 1.9 s into the match. Not when fewer than 6
+changes were read or they disagree by more than 0.5 s (seconds missing in auto, a clock that ran unevenly): there the first change stands. Of 5,582 stored
+score bars 197 move (47 earlier, 150 later, those mostly by 0.2 to 0.3 s). Never from a fixed time before teleop: the bar takes 24.0 to 24.5 s from the start of auto to that of teleop at
+the season's events and 23.0 s at the off-season ones. A batch run brings a stored score bar to the rule (`overlay.recheck_start`) before it detects or tracks the
+match, and then runs the detector again, whose alliance views and headings are counted from the start. Without the video, and when a match only gets its fuel again, the
+stored start stays; `match_start_note` in `overlay_summary.json` says where the rule set it.
+
 **Records that stay short or long, rightly.** Where the recording skips the last seconds (0:13, then the field after the match; 52 matches of Windsor, 8 to
 13 s) they are not on the video and the record is that much shorter. The first 63 or so
 Newton matches of Houston 2026 last up to 174 s instead of 166 s, because the field's own clock ran unevenly there: single seconds of it took up to 1.5 s, others 0.7 s.
