@@ -161,10 +161,10 @@ def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: floa
     return right, wrong
 
 
-def finders_mixed(rows: list[dict]) -> str | None:
-    """A Mac's finder gives slightly other boxes on the Neural Engine than on the graphics part: one event, one way."""
-    n = Counter(r["finder"] for r in rows if r.get("finder"))
-    return f"the finder ran on {' and '.join(f'{k} in {v} matches' for k, v in sorted(n.items()))}" if len(n) > 1 else None
+def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
+    """A Mac's finder and photo matcher give slightly other numbers on the Neural Engine than on the graphics part: one event, one way."""
+    n = Counter(r[what] for r in rows if r.get(what))
+    return f"the {what} ran on {' and '.join(f'{k} in {v} matches' for k, v in sorted(n.items()))}" if len(n) > 1 else None
 
 
 def main() -> int:
@@ -209,6 +209,10 @@ def main() -> int:
             if use := ((st.get("detect") or {}).get("result") or {}).get("neural_engine"):
                 r["finder"] = "graphics" if use.get("refused") else "neural"
                 n += [f"look the Neural Engine was refused: {use['refused'][:100]}"] if use.get("refused") else []
+            if use := ((st.get("match") or {}).get("result") or {}).get("neural_matcher"):
+                why = [v["refused"] for v in use.values() if v.get("refused")]
+                r["matcher"] = "graphics" if why else "neural"
+                n += [f"look the matcher's Neural Engine was refused: {w[:100]}" for w in why]
             r["seconds"] = round(sum(v.get("seconds") or 0 for k, v in st.items() if k != "calibration"))
             if (a.data / m / "auto_reads.json").exists():
                 r["reads_right"], r["reads_wrong"] = reads_against_names(json.loads((a.data / m / "auto_reads.json").read_text())["reads"], meta, fr)
@@ -264,8 +268,9 @@ def main() -> int:
             if om["final"] != meta["final"]:
                 n.append(f"look the final score bar reads otherwise than {other}")
         rows.append(r)
-    if mixed := finders_mixed(rows):
-        notes["event"].append(f"FAULT {mixed}")
+    for what in ("finder", "matcher"):
+        if mixed := finders_mixed(rows, what):
+            notes["event"].append(f"FAULT {mixed}")
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")
     cols = list(dict.fromkeys(k for r in rows for k in r))

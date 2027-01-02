@@ -31,8 +31,8 @@ def test_auto(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
-    monkeypatch.setenv("FRC_NEURAL_MATCHER", "0")
-    assert MM.pick_device() == "cpu"
+    monkeypatch.setenv("FRC_NEURAL_MATCHER", "0")       # PyTorch, but not on the processor
+    assert MM.pick_device() == "mps"
     monkeypatch.delenv("FRC_NEURAL_MATCHER")
     monkeypatch.delenv("FRC_NEURAL_ENGINE", raising=False)
     assert MM.pick_device() == "mps"
@@ -228,3 +228,23 @@ def test_match_status_and_flip_average(tmp_path, monkeypatch):
     assert status["matcher"]["coreml"] == 6 and status["gate"]["mps"] == 6
     assert "refused" in status["gate"] and pd.read_csv(tmp_path / "crops.csv.gz").gate_pass.all()
     np.testing.assert_allclose(np.load(tmp_path / "emb.npz")["e"], 2 ** -.5, atol=.001)
+
+
+def test_small_batches_on_a_mac(monkeypatch):
+    """The graphics part shares the Mac's memory; other devices keep the size asked for."""
+    sizes = []
+
+    class Net:
+        def __call__(self, x):
+            sizes.append(len(x))
+            return torch.ones(len(x), 2)
+
+    model = MM.Models.__new__(MM.Models)
+    monkeypatch.setattr(torch.Tensor, "to", lambda self, *a, **k: self)
+    monkeypatch.setattr(torch, "autocast", lambda *a, **k: __import__("contextlib").nullcontext())
+    imgs = [np.zeros((8, 8, 3), np.uint8)] * 70
+    for dev, want in (("mps", [64, 64, 12]), ("cpu", [140])):
+        model.dev = dev
+        sizes.clear()
+        assert model.emb(Net(), imgs, 28).shape == (70, 2)
+        assert sizes == want

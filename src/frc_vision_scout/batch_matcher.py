@@ -84,7 +84,7 @@ def task_match(m: str) -> dict:
             if IM.combined_mode() and os.environ.get("FRC_MATCHER_DEVICE", "auto").strip().lower() in ("", "auto"):
                 import torch
 
-                if not torch.cuda.is_available() and not (IM.neural_requested("auto") and torch.backends.mps.is_available()):
+                if not torch.cuda.is_available() and not torch.backends.mps.is_available():
                     from .identity_combine import MatcherNoGPU
 
                     raise MatcherNoGPU("no GPU for the matcher (FRC_MATCHER_DEVICE=cpu would run it on the CPU)")
@@ -96,8 +96,12 @@ def task_match(m: str) -> dict:
                     _MODELS[files["model_id"]] = MM.Models(files, os.environ.get("FRC_MATCHER_DEVICE", "auto"))
                 load_s = round(time.time() - t, 2)
             ev = IM.events_of(m)
-            T = MM.one_match(_MODELS[files["model_id"]], m, IM.pass_tracks_path(m, "track_noreads"),
-                             cfg.out_dir(m) / "detections.csv", ev, str(IM.match_dir(m)), rate=IM.settings().rate)
+            for _ in range(3):      # the matcher and the gate can each refuse Core ML once
+                T = MM.one_match(_MODELS[files["model_id"]], m, IM.pass_tracks_path(m, "track_noreads"),
+                                 cfg.out_dir(m) / "detections.csv", ev, str(IM.match_dir(m)), rate=IM.settings().rate)
+                if not any(v.get("refused") and v["coreml"] for v in (T.get("neural_matcher") or {}).values()):
+                    break
+                print("matcher: a network refused Core ML in the middle of the match, which is done again without it", flush=True)
             T["model_load_s"] = load_s
             try:
                 import torch

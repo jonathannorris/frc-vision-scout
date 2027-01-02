@@ -333,7 +333,7 @@ def test_fallback_failed_step_and_no_gpu(tmp_path, monkeypatch):
 
 
 def test_match_step_refuses_the_cpu_in_combined(tmp_path, monkeypatch):
-    """No GPU (a Mac, a PC without its card): the match step fails softly with MatcherNoGPU instead of running the
+    """No GPU (a PC without its card; a Mac has one, MPS): the match step fails softly with MatcherNoGPU instead of running the
     matcher on the CPU; FRC_MATCHER_DEVICE=cpu still allows it. No model is loaded either way here."""
     _dirs(tmp_path, monkeypatch)
     fake = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False), backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False)))
@@ -384,6 +384,31 @@ def _no_gpu_task(monkeypatch, loaded):
     BM._MODELS.clear()
     res = BM.task_match(M)["stages"]["match"]
     assert res["status"] == "failed" and "stop here" in res["error"] and loaded
+
+
+@pytest.mark.parametrize("switch", ["0", None])
+def test_a_macs_graphics_count_and_a_late_refusal_repeats_the_match(tmp_path, monkeypatch, switch):
+    """With MPS the combined mode runs the matcher whatever the Core ML switch says. A network refused after it had done pictures: once more without it."""
+    _dirs(tmp_path, monkeypatch)
+    monkeypatch.delenv("FRC_MATCHER_DEVICE", raising=False)
+    monkeypatch.delenv("FRC_NEURAL_MATCHER", raising=False)
+    if switch is not None:
+        monkeypatch.setenv("FRC_NEURAL_MATCHER", switch)
+    yes, no = types.SimpleNamespace(is_available=lambda: True), types.SimpleNamespace(is_available=lambda: False)
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=no, backends=types.SimpleNamespace(mps=yes)))
+    runs = iter([{"matcher": {"coreml": 900, "refused": "cosine"}, "gate": {"coreml": 900}}, {"matcher": {"coreml": 0, "refused": "cosine"}, "gate": {"coreml": 1800}}])
+    fake = types.ModuleType("frc_vision_scout.identity_match_model")
+    fake.Models = lambda *a: object()
+    fake.one_match = lambda *a, **k: {"neural_matcher": next(runs)}
+    import frc_vision_scout as pkg
+    monkeypatch.setitem(sys.modules, fake.__name__, fake)
+    monkeypatch.setattr(pkg, "identity_match_model", fake, raising=False)
+    monkeypatch.setattr(BM, "_MODELS", {})
+    monkeypatch.setattr(IM, "events_of", lambda m: (0, 30))
+    monkeypatch.setattr(IM, "matcher_files", lambda: {"model_id": "v2"})
+    res = BM.task_match(M)["stages"]["match"]
+    assert res["status"] == "ok", res
+    assert res["result"]["neural_matcher"]["matcher"]["coreml"] == 0 and next(runs, None) is None
 
 
 def test_batch_writes_and_clears_the_marker(tmp_path, monkeypatch):

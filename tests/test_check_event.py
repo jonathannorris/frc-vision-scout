@@ -83,3 +83,5 @@ def test_an_event_made_two_ways_is_a_fault():
     assert C.finders_mixed([{"finder": "neural"}, {"finder": "neural"}, {}]) is None
     assert C.finders_mixed([{"finder": "neural"}, {"finder": "graphics"}, {"finder": "neural"}]) == \
         "the finder ran on graphics in 1 matches and neural in 2 matches"
+    assert C.finders_mixed([{"finder": "neural", "matcher": "neural"}, {"finder": "neural", "matcher": "graphics"}], "matcher") == \
+        "the matcher ran on graphics in 1 matches and neural in 1 matches"

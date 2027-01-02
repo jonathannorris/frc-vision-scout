@@ -315,15 +315,14 @@ def _cudnn_scope():
     return contextlib.nullcontext()
 
 
+MPS_BATCH = 32      # crops, 64 pictures with their mirror images: a Mac shares its memory between the graphics and everything else
+
+
 def pick_device(setting: str = "auto") -> str:
-    """Auto prefers CUDA, then MPS for the Mac matcher (identity_match.neural_requested), else CPU."""
+    """Auto prefers CUDA, then MPS, else CPU."""
     s = (setting or "auto").strip().lower()
     if s == "auto":
-        if torch.cuda.is_available():
-            return "cuda"
-        from .identity_match import neural_requested
-
-        return "mps" if neural_requested("auto") and torch.backends.mps.is_available() else "cpu"
+        return "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     return s
 
 
@@ -374,7 +373,7 @@ class Models:
 
     @torch.inference_mode()
     def emb(self, model, imgs, size, bs=256):
-        out = []
+        out, bs = [], min(bs, MPS_BATCH) if self.dev == "mps" else bs
         with _cudnn_scope():
             for i in range(0, len(imgs), bs):
                 a = torch.stack([to_tensor(x, "dino", size) for x in imgs[i:i + bs]])
@@ -563,7 +562,7 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0, *, batch_size=2
 
     looks = kept_crops.take_looks(m, m0, m1, rate, rows)      # left by the detector's pass (FRC_KEEP_CROPS); None: from the video
     T["plan"] = time.time() - t
-    BS = batch_size      # original crops. The network also sees their mirror images.
+    BS = min(batch_size, MPS_BATCH) if M.dev == "mps" else batch_size      # original crops. The network also sees their mirror images.
     if getattr(M, "neural", None):
         BS = min(BS, 16)  # keep the batch small enough to redo on MPS
         T["neural_matcher"] = {net.name: net.start(m) for net in M.neural}

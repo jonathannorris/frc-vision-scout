@@ -703,7 +703,7 @@ about 48 s when the PC is shared. Since 23 Dec 2026 every event on the site has 
 named by the reader alone and the reason is recorded, so a report can count those matches:
 
 - the matcher's files or torch are missing;
-- no graphics card;
+- no graphics card (a Mac's own counts as one since 2 Jan 2027);
 - a matcher step failed;
 - a single-match run with no matcher steps;
 - detection re-run after the matcher;

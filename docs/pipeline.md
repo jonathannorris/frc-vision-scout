@@ -2459,7 +2459,9 @@ network, size, export format, software versions and all loaded weights, includin
 At the start of each match, each program must agree with a separate FP32 PyTorch copy on the processor on three
 nonblank crops and their mirrors (cosine at least 0.9995 on each). Until enough crops arrive, MPS handles the batches.
 The check repeats every 1,000th picture, counting mirrors and continuing across matches. A failure disables just that
-network's program for this worker and redoes its whole batch on MPS. In `status.json`, `stages.match.result.neural_matcher`
+network's program for this worker and redoes its whole batch on MPS. If Core ML had already done pictures of this match, the match is matched again
+without it. Matches done before it since the last good comparison (fewer than 1,000 pictures back) are kept; `check_event.py` calls an event made both ways
+a fault. In `status.json`, `stages.match.result.neural_matcher`
 counts pictures by backend for each network and records checks and any refusal. Core ML chooses the hardware.
 
 **Can the matcher use earlier photos?** The event store takes selected rows directly from the match's `emb.npz`
@@ -2622,7 +2624,7 @@ Settings (environment):
 | `FRC_MATCHER_COVER_MIN`, `_DISAGREE_S`, `_DISAGREE_SHARE` | 0.50, 5, 0.10 | rule thresholds |
 | `FRC_MATCHER_RATE` | 2 | crops per second |
 | `FRC_MATCHER_PER_MATCH`, `_SELF_MAX` | 10, 40 | own photos per team per match, newest used per team |
-| `FRC_MATCHER_DEVICE` | `auto` | the graphics card if there is one, else on a Mac Core ML and MPS, else the processor; in combined mode no card means the reader alone (`no_gpu`), unless this is `cpu` |
+| `FRC_MATCHER_DEVICE` | `auto` | the graphics card if there is one, else a Mac's own (MPS, with Core ML as below), else the processor; in combined mode no card means the reader alone (`no_gpu`), unless this is `cpu` |
 | `FRC_NEURAL_MATCHER` | on, on a Mac with MPS, unless `FRC_NEURAL_ENGINE` is `0` or `off` | `0` or `off`: PyTorch on MPS. `1`: on whatever `FRC_NEURAL_ENGINE` says. With `auto`, CUDA still takes precedence |
 
 Model and library: no shared matcher has been checked on events it did not train on. The runs so far used one of

@@ -45,7 +45,7 @@ identity_fallback. fallback_reason() decides, in this order (codes):
                 runs no matcher step
   step_failed   a matcher step (track_noreads, match, match_decide) failed for this match; the batch writes
                 FALLBACK_FILE in the match's matcher folder (removed again once the steps succeed)
-  no_gpu        as step_failed, the match step finding no GPU (FRC_MATCHER_DEVICE auto in combined mode does not
+  no_gpu        as step_failed, the match step finding no GPU, a Mac's included (FRC_MATCHER_DEVICE auto in combined mode does not
                 run the matcher on the CPU; FRC_MATCHER_DEVICE=cpu allows it)
   not_run       no decide.csv.gz: the matcher steps never ran for the match (a single-match run outside the batch,
                 a batch run without --identity, a run stopped early)
