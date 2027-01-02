@@ -1301,7 +1301,7 @@ split and in the export is the default, without this switch (next section).
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
 must have run, and the split layout (Ontario). It decodes the video once more. In two processes
 (`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 45 to 65 seconds a match, longer with the passes, on two
-cores of the batch PC.
+cores of the batch PC. `FRC_THROWS_BOTH=1` adds the older counter's throws by people where the field camera is counted (off by default, see below).
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
    unless it differs from its own average colour, because the lit wall at provincials is yellowish.
@@ -1558,6 +1558,24 @@ Known limits:
   One match each of four pictures of the small bar that were not in the first draw: `2026brsp` (rows 160 to 666) is as good as the tested ones (18 of 19). The three that begin at row 210 or 225 are worse: `2026ctwat` 10 of 14 and 0.51 attempts
   a fuel for red, `2026cacac` 8 of 13 with two shares off by 24 and 42 points, `2026caasv` 7 of 15 because throws by people are missed. With the small bar the picture must therefore begin at the window's first row
   (`view_launches.FROM_FIRST_ROW`).
+- **People's throws of both counters** (`FRC_THROWS_BOTH=1`, off by default; 2 Jan 2027; only where the field camera is counted). The newer counter misses throws that begin past the edge of the picture, and it gives some of them to robots; the older
+  one (`launches.csv`) finds more of them. With the switch the two lists are joined (`view_launches.both_counters`): a throw of the older counter is added unless the newer one already has that ball (the two paths within 15 px at one frame) or a throw by the same
+  alliance's people at most 4 frames away. A ball the newer counter gave to a robot or to the hub's outflow is not added. Every throw and who saw it is in `view_human_throws.csv`, and the fuel split uses this list. The robots' attempts stay byte for byte the same.
+
+  Twelve fresh row-256 matches from twelve events not used before, limits set beforehand, each against the count without the switch. An AI agent named the sources from pictures without seeing any count; no person has looked. **All limits held, the first one narrowly.**
+
+  | Same 12 matches, 24 alliances | Without | With the switch | Older counter | Limit |
+  |---|---|---|---|---|
+  | Names the same source where people launched most | 62 of 75 | 67 of 75 (5 won, 0 lost) | 68 of 75 | at least 4.3 more: held |
+  | ... where a robot did | 124 of 150 | 124 of 150 | 106 of 150 | at most 1 fewer: held |
+  | Shares off by over 20 points | 5 | 5 | 5 | not more: held |
+  | Attempts a fuel within 1.0 to 2.5 | 21 | 21 | 4 | not fewer: held, as it must |
+  | People's fuel the split gives to robots, net | 5.4% | 2.4% | 6.9% | not a limit |
+
+  One moment fewer and it would have failed. The rule was changed once after the development round: the first plan also wanted 22 of 24 alliances within 1.0 to 2.5, which the switch cannot change. Of 40 added throws shown to the agent, 26 were a hand's, 1 was nothing and
+  13 could not be told (only the two ends of such a path are known); of the newer counter's own 66 it called 55 a hand's and 8 nothing. The agent named the right source in 26 of 30 simulated moments. The largest change for one robot was 8 fuel.
+- **Pale balls are not seen** (2 Jan 2027, open). In `2026inmis_sf9m1`, one of the twelve, the camera shows the balls almost white. The newer counter found 1 attempt for 417 fuel, because it takes only yellow of a saturation of 70 or more (`view_balls.LOW`): in this match 76% of the moving balls' yellow is below that, in the other eleven 1 to 13%. The fuel split
+  notices that too few attempts were seen and uses the older counter, but the match's attempts are practically empty. Without this match the switch's first limit would just have held (3 won, 3 needed). Before older matches are counted again, look for such matches.
 - Chezy Champs (`2026cc`, the bar `chezy`) has alliance views, but they end about 1 m above the hub and the counter found only 22 to 62 % of the fuel in them, so all six alliances fell back
   to the field camera's old launch finder. It is counted in the field camera (`view_launches.COUNTED_ABOVE_VIEWS`), in the field window alone: with the
   105 rows above it too the count was no better (1.17 attempts a fuel, 26 % C or D). The views still serve the names. Three matches, 1 Jan 2027: 1.18 attempts a fuel, together at 0.966, 3 of 34 periods of 10 fuel or more under 0.8, fuel graded
