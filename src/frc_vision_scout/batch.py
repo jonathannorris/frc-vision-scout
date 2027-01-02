@@ -954,6 +954,11 @@ _DET: dict = {}   # weights path -> detect.YoloRobotDetector (the detection proc
 _LOOK: list = []
 
 
+def cpu_only(detect_device: str | None) -> dict:
+    """For the CPU workers, which look for headings where the detector's pass did not: --detect-device cpu keeps them off a Mac's graphics as well."""
+    return {"FRC_DETECT_DEVICE": "cpu"} if (detect_device or "").strip().lower() == "cpu" else {}
+
+
 def _looker():
     """The headings' networks for the detection process, loaded once (None with FRC_HEADINGS=0 or without their file)."""
     from . import headings as H
@@ -2154,7 +2159,7 @@ class Runner(MatcherFirstMixin):
         for ek in self.events:
             event_dir(ek).mkdir(parents=True, exist_ok=True)
         self.log_fh = open(event_dir(self.events[0]) / "batch.log", "a") if self.events else None
-        cpu_env = {"FRC_NAS_DIR": os.environ.get("FRC_NAS_DIR")}
+        cpu_env = {"FRC_NAS_DIR": os.environ.get("FRC_NAS_DIR"), **cpu_only(self.a.detect_device)}
         det_env = dict(cpu_env, FRC_DETECT_BAND="calibration" if self.a.detect_band == "calibration" else "")
         for k, v in (("FRC_DETECT_DEVICE", self.a.detect_device), ("FRC_DETECT_CUDNN", self.a.detect_cudnn),
                      ("FRC_DETECT_HALF", self.a.detect_half), ("FRC_DETECT_BATCH", self.a.detect_batch),

@@ -276,7 +276,8 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 - **On a Mac the finder runs on the Neural Engine** (default since 2 Jan 2027; `FRC_NEURAL_ENGINE=0` or `off` is the way back to PyTorch on
   the graphics part). It needs `coremltools`, which `uv sync` installs on a Mac; without it one line in the log says so and PyTorch runs. Linux and
   `--device cpu` are not touched. The photo matcher has its own switch below. The networks for the robots' angles run on the Mac's graphics
-  (MPS) unless `FRC_DETECT_DEVICE` says otherwise (since 2 Jan 2027; before, on the processor, about 20 s more a match with the same angles). The number reader keeps its usual device.
+  (MPS) too: with `FRC_ONE_PASS=1` in the detector's process, as before; in a run without it since 2 Jan 2027 (before, on the processor, about 20 s more for one match).
+  `--detect-device cpu` keeps both on the processor. The number reader keeps its usual device.
   Each field band or pair of alliance views goes to Core ML one picture at a time: larger batches have silently given wrong answers. Decoding and
   suppression run in full precision on the processor. The first use builds a program for each picture size (a few seconds) under `FRC_NEURAL_CACHE`
   (default `WORK_DIR/neural_engine`) from the selected weights; the cache key holds their checksum, the size, software versions and export format.
@@ -2445,6 +2446,11 @@ team and match are chosen, so another crop takes its place. A team that would st
 | The trained matcher (`config.json`, `ckpt_step001000_raw.pt`, `gate_model.npz`) | `data/work/models/matcher/v2_a/` |
 | Earlier events' photos embedded with it (`library.csv`, `library.npz`) | `data/work/models/matcher/base_library/` |
 | The event photo store (written by the batch) | `data/work/library_match/` |
+
+**A Mac needs the same files as a PC and no setting to find them**, all in the project's data folder but the last: `data/work/models/robot_pose.pt` (and `robot_pose_cmp2026.pt` for the
+Houston layout), `small_bumper_reader.pt`, `headings/headings_r102.pt` and `headings/team_fronts.json`, the two matcher folders of the table (263 MB with a library of 28,103 photos of
+25 events), and DINOv2-base (330 MB) at `~/.cache/huggingface/hub/models--facebook--dinov2-base/`. That folder may be a link, for example to another disk. The packages come
+with `uv sync --extra identity`; the Core ML programs are built from these files at the first match and kept in `data/work/neural_engine/`. Without a matcher file a run that names robots stops at the start and says which one.
 
 These are model files outside the repository, [on Hugging Face](models.md) with an empty library. `FRC_MATCHER_MODEL`, `FRC_MATCHER_CKPT`, `FRC_MATCHER_GATE`,
 `FRC_MATCHER_BASE_LIBRARY` and `FRC_MATCHER_LIBRARY` point elsewhere. The DINOv2 base weights must be in the

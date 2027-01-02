@@ -109,7 +109,7 @@ otherwise. All switches are in `docs/pipeline.md`.
 | `FRC_DETECT_TWICE` | Batches a match that go through the network twice, to catch a card that miscalculates: 10 on the fast path |
 | `FRC_DETECT_COMPILED=<folder>` | Off unless a folder is named, as the season queue does: the detector as a compiled program (AMD cards) |
 | `FRC_STALL_CUT` | On: broadcast freezes and replays are cut out of match time |
-| `FRC_VIEWS_TRACKER` | On: robots are placed from the two alliance views as well. Without `FRC_ONE_PASS` the batch does not make the view pass itself; the tracker then says so and uses the field camera alone. Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
+| `FRC_VIEWS_TRACKER` | On: robots are placed from the two alliance views as well. Without `FRC_ONE_PASS` the batch does not make the view pass itself; the tracker then says so and uses the field camera alone. Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU (on a Mac: on its graphics) |
 | `FRC_TRACK_RELAX`, `FRC_VIEWS_JOINT`, `FRC_VIEWS_HALF` | On: all cameras as equal witnesses; the last two act only with `FRC_VIEWS_TRACKER` on, in the Ontario layout |
 | `FRC_VIEWS_TAGS` | Unset: `auto`, alliance cameras are placed from few readable tags too. `normal` is the old fit |
 | `FRC_SIDE_VIEWS` | On: the side views of Houston's layout are read. Measure their centre row for the event first (`docs/pipeline.md`, "Side views elsewhere"); `off` when it cannot be measured |

@@ -67,6 +67,13 @@ def test_where_the_networks_run(monkeypatch, tmp_path, system, mps, setting, ask
     assert H.Looker(asked).device == want and moved == [want, want]
 
 
+def test_the_detectors_cpu_flag_holds_for_the_headings_too():
+    from frc_vision_scout import batch
+
+    assert batch.cpu_only("cpu") == {"FRC_DETECT_DEVICE": "cpu"}
+    assert batch.cpu_only(None) == batch.cpu_only("auto") == batch.cpu_only("cuda:0") == batch.cpu_only("mps") == {}
+
+
 def test_camera_round_trip():
     C = H.Cam(dict(rvec=[0, 2.38, -2.03], tvec=[8.5, 1.24, 25.9], fx=2022, fy=2035, cx=934, cy=143, k=[.0995, 1.19, .163]))
     xy = np.array([[3.0, 2.0], [8.0, 4.0], [14.0, 7.0]])
