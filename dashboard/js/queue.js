@@ -42,8 +42,47 @@ export function readQueue(raw) {
       key: e.event, name: text(e.name) || e.event, start: /^\d{4}-\d\d-\d\d$/.test(e.start) ? e.start : "", place: text(e.place), stage: STAGE[e.stage] ? e.stage : "waiting", matches: num(e.matches), expected: num(e.expected),
       weak: e.view === "weak", teams: list(e.teams).map(String), found: num(e.found), named: num(e.named), total: num(e.total), why: text(e.why).slice(0, 200), ...(isOffseason(e) ? { [FIELDS.offseason]: true } : {}),
     })),
+    redo: readRedo(raw.redo),
     added: list(raw.added).filter((e) => e && KEY.test(e.event)).map((e) => ({ key: e.event, name: text(e.name) || e.event, matches: num(e.matches), at: Date.parse(e.processed) || null })),
   };
+}
+
+// ------------------------------------------------------------------ the redo
+// Every event of the site is gone through again with a newer version (queue.json `redo`, in the order it is done). null when the file says nothing
+// of it, and when every event is live: then nothing on the site speaks of it any more.
+// at: its place among those not begun (1 is next); ahead, matchesAhead: events and matches still to do before it, those under way included
+const REDO = ["waiting", "redoing", "checks", "live"];
+export function readRedo(raw) {
+  const events = (Array.isArray(raw?.events) ? raw.events : []).filter((e) => e && KEY.test(e.event)).map((e) => ({
+    key: e.event, name: text(e.name) || e.event, group: text(e.group) || "The other events", matches: num(e.matches), stage: REDO.includes(e.stage) ? e.stage : "waiting",
+    done: Math.min(num(e.done), num(e.matches)), when: Date.parse(e.at) || null,
+  }));
+  if (!events.some((e) => e.stage !== "live")) return null;
+  const now = events.filter(isRedoing), line = events.filter((e) => e.stage === "waiting"), sum = (list, of) => list.reduce((a, e) => a + of(e), 0);
+  let before = sum(now, (e) => e.matches - e.done);
+  line.forEach((e, i) => { Object.assign(e, { at: i + 1, ahead: now.length + i, matchesAhead: before }); before += e.matches - e.done; });
+  const live = events.filter((e) => e.stage === "live").sort((a, b) => (b.when || 0) - (a.when || 0));
+  return { events, now, line, live, matches: num(raw.matches) || sum(events, (e) => e.matches), done: num(raw.done) };
+}
+export const isRedoing = (e) => e.stage === "redoing" || e.stage === "checks";
+export const redoOf = (q, key) => q?.redo?.events.find((e) => e.key === key) || null;
+// the line's groups in their order: [["Ontario", [...]], ...]
+export function redoGroups(line) {
+  const by = new Map();
+  for (const e of line) by.set(e.group, [...(by.get(e.group) || []), e]);
+  return [...by];
+}
+// what happens and why, and what it means for the numbers on the site
+export const REDO_SAY = "Every event is being processed again with an improved version, for better fuel per robot, autonomous fuel and scoring attempts (new for about 4,800 matches). An event’s numbers stay as they are until its new version is live, and then some of them can change.";
+export const REDO_EVENT = "This event will be processed again, so some numbers will change.";
+const matchesOf = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "match" : "matches"}`;
+export const redoWork = (e) => (e.stage === "checks" ? `${matchesOf(e.matches)}, in the last checks` : `${e.done.toLocaleString("en-US")} of ${matchesOf(e.matches)} done`);
+// its turn in a sentence or two; `ago` says when it went live
+export function redoSay(e, ago = null) {
+  if (e.stage === "live") return ago && e.when ? `Its new version went live ${ago(e.when)}.` : "Its new version is live.";
+  if (e.stage === "checks") return "It has been processed again and is in its last checks.";
+  if (e.stage === "redoing") return `It is being processed again now: ${redoWork(e)}.`;
+  return e.ahead ? `It is ${nth(e.at)} in line to be processed again${e.matchesAhead ? `. About ${about(e.matchesAhead)} matches come before it` : ""}.` : "It is next in line to be processed again.";
 }
 
 // the events that are not on the site, each with its place: work under way first, then the line (at: 1 is the next to start; ahead, matchesAhead:

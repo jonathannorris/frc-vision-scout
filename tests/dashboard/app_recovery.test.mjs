@@ -81,7 +81,7 @@ test("coming online retries only missing files once and updates the open event",
   globalThis.fetch = async (u) => {
     const path = new URL(u).pathname;
     if (path.endsWith("field.json")) return ok({});
-    if (path.endsWith("start.json")) return down;
+    if (path.endsWith("start.json") || path.endsWith("queue.json")) return down; // the page does without them
     if (path.endsWith("index.json")) return ok(index);
     if (path.includes("/lists/")) {
       calendars.push(path);

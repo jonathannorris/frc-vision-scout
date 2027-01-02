@@ -15,6 +15,7 @@ import { seasonFigures } from "./seasonnumbers.js";
 import { eventLine, officialName, placeOf, seasonWeek } from "./eventnames.js";
 import { GAMES } from "./seasons.js";
 import { cueRows } from "./scrollcue.js";
+import { loadQueue, REDO_EVENT, redoOf } from "./queue.js";
 import * as C from "./eventcharts.js";
 import { bindField, robotsAt, strengths } from "./strength.js";
 
@@ -137,7 +138,7 @@ export class EventView {
     const app = this.app, el = $("view-event"), turn = app.turn;
     const known = (app.index.events && app.index.events[ek]) || TBA.events[ek] || app.index.matches.some((m) => m.event_key === ek);
     if (!known) { el.innerHTML = `<p class="error">No event "${esc(ek)}" on this site. <a href="/events">All events</a></p>`; return; }
-    const scoring = GAMES[ek.slice(0, 4)]?.scoring;
+    const scoring = GAMES[ek.slice(0, 4)]?.scoring, queue = scoring ? loadQueue() : null; // asked for now, never waited for
     const [season, figs] = scoring ? await Promise.all([loadSeason(app.index).catch(() => null), loadFigures(app.index)]) : [];
     if (turn !== app.turn) return;
     const e = eventInfo(ek), rows = eventRows(app, ek), off = offseasonAt(ek), week = off ? null : seasonWeek(ek, e.start_date);
@@ -158,6 +159,9 @@ export class EventView {
       ${SOURCE[tab] ? `<p class="ec-src ${SOURCE[tab][0]}"><span>${SOURCE[tab][1]}</span></p>` : ""}
       <div id="eventBody"></div>`;
     if (scoring) pinHead($("eventHead"));
+    // while the event waits for its turn in the redo
+    const src = el.querySelector(".ec-src span");
+    if (tab === "scouting") queue?.then((q) => { const e = redoOf(q, ek); if (e && e.stage !== "live") src.insertAdjacentHTML("beforeend", ` ${REDO_EVENT.replace("processed again", `<a href="/queue?q=${ek}">$&</a>`)}`); });
     const body = $("eventBody");
     if (tab === "matches") this.matches(body, ek, rows, figs);
     else if (!season) body.innerHTML = `<p class="error">Season numbers not available. Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;

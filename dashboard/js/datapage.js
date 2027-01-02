@@ -222,7 +222,7 @@ export const FILES = [
   ["downloads/{event}.zip", "Every match of one event. About 35 MB.", "downloads/2026onnob.zip", "5 minutes", "1 day"],
   ["field.json", "The field's size, zones and structures.", "field.json", "1 day", "30 days"],
   ["replay3d/team_types.json", "How tall each team's robot is, for the 3D view.", "replay3d/team_types.json", "1 day", "30 days"],
-  ["queue.json", "The events that are not processed yet, new every hour.", "queue.json", "5 minutes", "1 hour"],
+  ["queue.json", "The events that are not processed yet, and those being processed again, new every hour.", "queue.json", "5 minutes", "1 hour"],
 ];
 export const FILES_SAY = [
   "Any website, app or script can load them with a plain GET. You need no key.",

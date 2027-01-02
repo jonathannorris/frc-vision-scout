@@ -1370,6 +1370,12 @@ html:has(:is(#teamHead, #matchHead.pin-head, #view-event:not(.hidden) #eventHead
 .qp-line a { display: grid; grid-template-columns: 34px minmax(0, 1fr); } .qp-line .n { font-variant-numeric: tabular-nums; color: var(--text-2); }
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 7px 0 2px; } .steps > i { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; } .steps > i > i { display: block; height: 100%; background: #6aa7c8; } .steps > i.on > i { opacity: 0.45; }
 .qp + .qp, .qp .ec-more { margin-top: 12px; }
+.qp-count { font-variant-numeric: tabular-nums; } .qp .qp-count { margin-bottom: 4px; } .steps.one { grid-template-columns: 1fr; }
+.qp-group { border-top: 1px solid var(--border); }
+.qp-group summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; } .qp-group summary::-webkit-details-marker { display: none; }
+.qp-group summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border: solid var(--text-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); } .qp-group[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+.qp-group .qp-list:last-child li:last-child { border-bottom: 0; } .qp-group:last-of-type { border-bottom: 1px solid var(--border); } .qp-group h3 { margin: 0; font-size: 16px; } .qp-group summary span { margin-left: auto; font-size: 14px; color: var(--text-2); } .qp-group .ec-more { margin-bottom: 16px; }
+.qp-small { font-size: 14px; }
 @media (min-width: 701px) { .qp-work { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; } }
 .evs-top a, #evsOff { color: var(--focus); }
 #evsOff { background: none; border: 0; padding: 12px 0; margin: -12px 0; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
