@@ -1455,7 +1455,7 @@ def summarise_check(c: dict) -> dict:
     shift = (sh.get("dx_px") ** 2 + sh.get("dy_px") ** 2) ** 0.5 if sh else None
     return {"from": c["from_match"], "worst_tag_px": None if c["worst_tag_error_px"] is None else
             round(c["worst_tag_error_px"], 2), "shift_px": None if shift is None else round(shift, 3),
-            "n_tags": len(c["hub_tags"]), "passed": c["passed"]}
+            "n_tags": len(c["hub_tags"]), "passed": c["passed"], **({"places_moved_px": c["without_tags"]["worst_moved_px"]} if "without_tags" in c else {})}
 
 
 # ============================================================================ the runner

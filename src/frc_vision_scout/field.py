@@ -43,7 +43,7 @@ from scipy.optimize import least_squares
 
 from . import field_geometry as G
 from . import timing as TM
-from .config import DEFAULT_MATCH_ID, FIELD_VIEW, FRAME_W, out_dir, write_atomic
+from .config import DEFAULT_MATCH_ID, FIELD_VIEW, FRAME_W, offseason_match, out_dir, write_atomic
 
 FIELD_LENGTH, FIELD_WIDTH = G.FIELD_LENGTH, G.FIELD_WIDTH
 N_DIST = 3  # Kannala-Brandt k1..k3
@@ -1269,6 +1269,45 @@ def reuse_calibration(match_id: str, from_match: str, step: int = 30) -> dict:
     return reuse_apply(match_id, meas, check)
 
 
+PLATE_ALIKE, PLATE_MIN, PLATE_SIDE, PLATE_APART = 0.8, 6, 2, 40      # plates(): a place counts when it looks this much alike; so many of them, so many on each half; px between two
+PLATE_HALF, PLATE_REACH = (38, 28), 10      # px: half the cut-out, and how far off it is looked for
+
+
+def plates(cam, ref: np.ndarray, med: np.ndarray) -> dict[str, dict]:
+    """How far the field's tags have moved from one median picture (ref, of the match whose fit cam is) to another (med), without reading them: the surroundings of every tag
+    that cam puts into the picture are cut out of ref and looked for in med. {tag: {"moved_px": [dx, dy], "alike"}}; a place that somebody stands in front of is not alike."""
+    a, b = (cv2.cvtColor(x[:540], cv2.COLOR_BGR2GRAY) for x in (ref, med))
+    (w, h), r, out, at = PLATE_HALF, PLATE_REACH, {}, []
+
+    def part(v) -> float:      # the top of the parabola through three neighbours
+        return 0.0 if len(v) < 3 or v[0] - 2 * v[1] + v[2] == 0 else float((v[0] - v[2]) / (2 * (v[0] - 2 * v[1] + v[2])))
+    for tid in sorted(G.TAGS):
+        u, v = cam.project(G.tag_corners(tid)["c"][None])[0]
+        if not (np.isfinite([u, v]).all() and w + r <= u < a.shape[1] - w - r and h + r <= v < a.shape[0] - h - r):
+            continue
+        x, y = int(round(u)), int(round(v))
+        if any(np.hypot(x - p, y - q) < PLATE_APART for p, q in at):
+            continue
+        cut = a[y - h:y + h, x - w:x + w]
+        if cut.std() < 8:
+            continue
+        m = cv2.matchTemplate(b[y - h - r:y + h + r, x - w - r:x + w + r], cut, cv2.TM_CCOEFF_NORMED)
+        _, best, _, (i, j) = cv2.minMaxLoc(m)
+        at.append((x, y))
+        out[str(tid)] = {"at_px": [x, y], "moved_px": [round(i - r + part(m[j, max(i - 1, 0):i + 2].tolist()), 2), round(j - r + part(m[max(j - 1, 0):j + 2, i].tolist()), 2)],
+                         "alike": round(float(best), 2)}
+    return out
+
+
+def plates_moved(P: dict[str, dict], width: int = 1920) -> float | None:
+    """The largest move of plates() in px, None when too few places are alike to say anything."""
+    got = [p for p in P.values() if p["alike"] >= PLATE_ALIKE]
+    left = sum(p["at_px"][0] < width / 2 for p in got)
+    if len(got) < PLATE_MIN or min(left, len(got) - left) < PLATE_SIDE:
+        return None
+    return max(float(np.hypot(*p["moved_px"])) for p in got)
+
+
 SHIFT_MAX_FRAMES = 40      # match-time frames (evenly spread) in the median used for the image-shift test
 
 
@@ -1357,8 +1396,14 @@ def reuse_check(meas: dict, from_match: str) -> dict:
     worst = max((float(np.hypot(*t["minus_model_px"])) for t in judged), default=None)
     ok = (worst is not None and worst <= REUSE_MAX_TAG_PX and len(judged) >= 2 and
           (shift is None or np.hypot(shift["dx_px"], shift["dy_px"]) <= REUSE_MAX_SHIFT_PX))
-    hard = check_camera(cam, limits=composite_camera_limits(from_match))[1].get("hard") or []
     extra = {}
+    if not judged and ref is not None and offseason_match(meas.get("match_id") or ""):      # a broadcast whose tags are too small to be read (2026cc): the same limits on the places of the tags
+        places = plates(cam, ref, med)
+        far = plates_moved(places)
+        ok = far is not None and far <= REUSE_MAX_TAG_PX and np.hypot(shift["dx_px"], shift["dy_px"]) <= REUSE_MAX_SHIFT_PX
+        extra["without_tags"] = {"why": "no hub tag was read; the surroundings of the tags in both median pictures are compared instead", "worst_moved_px": None if far is None else round(far, 2),
+                                 "places": places}
+    hard = check_camera(cam, limits=composite_camera_limits(from_match))[1].get("hard") or []
     if hard:   # a source camera that cannot map the field is never copied (2026onwat_qm52 -> qm53-57)
         ok = False
         extra["source_camera_unusable"] = hard

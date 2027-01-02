@@ -163,7 +163,8 @@ def count_worn(sc: pd.DataFrame, teams: dict, worn_by: dict[int, int]) -> pd.Dat
             lead = float(sc.at[i, f"s{by[0]}"]) - float(sc.at[i, f"s{by[1]}"])
             sc.loc[i, ["pred", "second", "margin"]] = by[0], by[1], round(lead, 3)
             for k, t in enumerate(three):
-                sc.at[i, f"cand{k + 1}_score"] = float(sc.at[i, f"s{t}"])
+                if f"cand{k + 1}_score" in sc:
+                    sc.at[i, f"cand{k + 1}_score"] = float(sc.at[i, f"s{t}"])
             if "unlikely" in sc:
                 sc.at[i, "unlikely"] = 0
     return sc

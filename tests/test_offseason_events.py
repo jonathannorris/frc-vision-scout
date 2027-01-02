@@ -1,12 +1,13 @@
 """Off-season events (config.OFFSEASON_EVENTS, offseason.py): the looser rules, and that no official match takes another step because of them."""
 import json
 
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
 
 from frc_vision_scout import batch_matcher as BM, box_colours as BC, config as cfg, dashboard_export as DE, dashboard_season as DS
-from frc_vision_scout import identity as I, identity_short as SH, identity_small as SM, offseason as OFF, tba, track_identity as TI
+from frc_vision_scout import field as FD, identity as I, identity_short as SH, identity_small as SM, offseason as OFF, tba, track_identity as TI
 
 RED, BLUE = [1, 2, 3], [67, 51, 6002]
 TEAMS = {"red": RED, "blue": BLUE}
@@ -657,6 +658,45 @@ def test_an_official_match_asks_for_nothing_of_this(tmp_path, monkeypatch):
     doc = I.write_outputs(OFFICIAL, sc, TEAMS, {**I.DEFAULTS, "model": "x"}, {})
     assert list(pd.read_csv(cfg.out_dir(OFFICIAL) / I.SCORES_FILE).columns) == I.SCORE_COLS + [f"s{t}" for t in RED + BLUE] and "colours" not in doc
 
+
+
+class _Flat:
+    """A camera that puts the tags on a grid over the whole picture."""
+
+    def project(self, p):
+        n = {tuple(np.round(FD.G.tag_corners(t)["c"], 6)): i for i, t in enumerate(sorted(FD.G.TAGS))}[tuple(np.round(np.asarray(p)[0], 6))]
+        return np.array([[100.0 + 210 * (n % 9), 80.0 + 110 * (n // 9)]])
+
+
+def _moved(a, dx, dy):
+    return cv2.warpAffine(a, np.array([[1.0, 0, dx], [0, 1.0, dy]]), (1920, 540), borderMode=cv2.BORDER_REPLICATE)
+
+
+def test_a_camera_that_stood_still_is_known_without_reading_a_tag(tmp_path, monkeypatch):
+    rng = np.random.default_rng(4)
+    a = cv2.GaussianBlur(cv2.resize(rng.integers(0, 256, (135, 480, 3), np.uint8), (1920, 540), interpolation=cv2.INTER_NEAREST), (0, 0), 1.5)
+    monkeypatch.setattr(FD, "load_calibration", lambda m: type("C", (), {"camera": _Flat()}))
+    monkeypatch.setattr(FD, "check_camera", lambda *a, **k: ([], {}))
+    monkeypatch.setattr(FD, "composite_camera_limits", lambda m: {})
+    root = "2026iri_qm9"
+    cv2.imwrite(str(cfg.out_dir(root) / "reference_field.png"), a)
+
+    def check(med, match=OFF_M, tags=None):
+        return FD.reuse_check(dict(match_id=match, step=30, frames_sampled=40, tag_centres=tags or {}, early_median=med), root)
+
+    c = check(_moved(a, 0.6, -0.3))
+    assert c["passed"] and c["worst_tag_error_px"] is None and c["without_tags"]["worst_moved_px"] == pytest.approx(0.67, abs=0.1)
+    assert not check(_moved(a, 1.5, 0))["passed"]                                                      # the limit of the whole picture
+    bent = a.copy()
+    bent[:, 1500:] = _moved(a, 3.0, 0)[:, 1500:]
+    assert check(bent)["without_tags"]["worst_moved_px"] > 2 and not check(bent)["passed"]            # one end of the field moved: zoomed or turned a little
+    half = a.copy()
+    half[:, 700:] = rng.integers(0, 256, half[:, 700:].shape, np.uint8)
+    assert check(half)["without_tags"]["worst_moved_px"] is None and not check(half)["passed"]        # one half tells nothing about the other
+    c = check(a, OFFICIAL)
+    assert not c["passed"] and "without_tags" not in c                                                 # official matches: no tag, no reuse, as before
+    t = {tid: np.array([_Flat().project(FD.G.tag_corners(tid)["c"][None])[0] + 9] * 5) for tid in sorted(FD.G.TAGS)[:3]}
+    assert not check(a, tags=t)["passed"]                                                              # tags that were read have the last word
 
 
 def test_a_side_view_whose_camera_was_knocked_round_is_left_out():
