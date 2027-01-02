@@ -83,12 +83,16 @@ def count_launches(match_id: str) -> bool:
 
 
 def counts_current(match_id: str) -> bool:
-    """The counter's files are there and not older than the tracks and the field camera's launches they were counted with."""
+    """The counter's files are there and not older than the tracks and the field camera's launches they were counted with, and a count from the field camera has
+    people's throws as FRC_THROWS_BOTH says now."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
     ps = [od / f for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE)]
-    return all(p.exists() for p in ps) and min(p.stat().st_mtime for p in ps) >= max((od / f).stat().st_mtime for f in ("tracks.csv", "launches.csv"))
+    if not all(p.exists() for p in ps) or min(p.stat().st_mtime for p in ps) < max((od / f).stat().st_mtime for f in ("tracks.csv", "launches.csv")):
+        return False
+    both = VL.throws_joined(json.loads(ps[2].read_text()))
+    return both is None or both == VL.enabled(VL.BOTH_ENV)
 
 
 def _al(slot: str) -> str:
@@ -189,11 +193,12 @@ def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFr
 THROWS_FOUND = 0.77      # share of the throws of autonomous that the search in an alliance view finds (Science, blue; view_launches.human_throws)
 
 
-def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[pd.DataFrame, dict]:
+def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int, believed=ALLIANCES) -> tuple[pd.DataFrame, dict]:
     """hub (own-hub launches of launches.csv) with the human players' throws of an alliance replaced by those its alliance view saw, where the field
     camera cannot show them (view_launches.throws_from). -> (hub, {alliance: (the field camera's, the view's)}), empty when nothing was replaced.
     With the throws of both counters (view_launches.both_counters) the field camera's rows stay, without those whose ball the newer counter gave to another
-    flight, and the throws only the newer one saw are added."""
+    flight, and the throws only the newer one saw are added; but not for an alliance whose newer count is not used (not in believed): its fuel is split from
+    launches.csv, as without the switch."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
@@ -204,7 +209,7 @@ def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[
     if fm is not None and not fm.empty and len(T):
         T = fm.to_match_rows(T, "launch_frame")
     for al in ALLIANCES:
-        if (counts := says.get(al, {}).get("counts")) not in ("alliance_view", VL.BOTH):
+        if (counts := says.get(al, {}).get("counts")) not in ("alliance_view", VL.BOTH) or (counts == VL.BOTH and al not in believed):
             continue
         t = T[(T.alliance == al) & (T.launch_frame >= f0) & (T.launch_frame <= f1)]
         old = (hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")

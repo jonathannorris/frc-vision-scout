@@ -1461,11 +1461,11 @@ SAME_BALL, SAME_THROW = 15.0, 4                   # px between two paths at one 
 
 def same_flights(rows: list[dict], old: pd.DataFrame, place) -> list[int | None]:
     """For each throw by people of launches.csv the counted flight (number in rows) of the same ball, or None: at the first or last frame of the throw the two
-    paths lie within SAME_BALL, or a throw by the same alliance's people was released at most SAME_THROW frames before or after. A throw by people goes before
-    other flights. place: (u, v) of launches.csv -> the counted picture's."""
+    paths lie within SAME_BALL, or a throw by the same alliance's people was released at most SAME_THROW frames before or after: the nearest first, each such throw
+    once, and only what is left over may share one. A throw by people goes before other flights. place: (u, v) of launches.csv -> the counted picture's."""
     T = [(n, x, np.asarray(x["flight"]["t"]).astype(int), np.asarray(x["flight"]["uv"], float)) for n, x in enumerate(rows) if x.get("flight") is not None]
-    near, out = SAME_THROW * fps() / USUAL_FPS, []
-    for o in old.itertuples():
+    near, out, late = SAME_THROW * fps() / USUAL_FPS, [], []
+    for k, o in enumerate(old.itertuples()):
         al, hit = int(o.best_slot == "HP_blue"), None
         ends = [(int(o.first_frame), *place(o.u0, o.v0)), (int(o.end_frame), *place(o.u1, o.v1))]
         for n, x, t, uv in T:
@@ -1474,9 +1474,20 @@ def same_flights(rows: list[dict], old: pd.DataFrame, place) -> list[int | None]
                 if len(i) and np.hypot(*(uv[i[0]] - [u, v])) < SAME_BALL and (hit is None or x["target"] == "human_player"):
                     hit = n
         if hit is None:
-            hit = next((n for n, x, _, _ in T if x["target"] == "human_player" and x["al"] == al and abs(x["f0"] - o.launch_frame) <= near), None)
+            late += [(d, k, n) for n, x, _, _ in T if x["target"] == "human_player" and x["al"] == al and (d := abs(x["f0"] - o.launch_frame)) <= near]
         out.append(hit)
+    for taken in (set(out), None):
+        for _, k, n in sorted(late):
+            if out[k] is None and (taken is None or n not in taken):
+                out[k] = n
+                if taken is not None:
+                    taken.add(n)
     return out
+
+
+def throws_joined(rep: dict) -> bool | None:
+    """Was this count (REPORT_FILE) made with the throws of both counters? None for a count from alliance cameras, which the switch leaves alone."""
+    return any(x.get("counts") == BOTH for x in (rep.get("throws") or {}).values()) if rep.get("source") == SOURCE_FIELD else None
 
 
 def both_counters(d: pd.DataFrame, c: "Counter", ev: pd.DataFrame, start: int, end: int, place) -> tuple[pd.DataFrame, pd.DataFrame]:

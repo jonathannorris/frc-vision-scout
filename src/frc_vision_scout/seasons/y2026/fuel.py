@@ -446,17 +446,18 @@ def load_inputs(match_id: str) -> Inputs:
         L = L.reset_index(drop=True)
     hub = L[(L.target == "own_hub") & (L.unassigned_reason != "robots_disabled") &
             (L.launch_frame >= f0) & (L.launch_frame <= f1)].copy().reset_index(drop=True)
-    hub, people = FV.human_rows(match_id, hub, fm, f0, f1) if use_views else (hub, {})
-    views = FV.read(match_id, fm, f0, f1) if use_views else None
+    views, older = FV.read(match_id, fm, f0, f1) if use_views else None, hub
+    hub, people = FV.human_rows(match_id, older, fm, f0, f1, views["alliances"]) if use_views else (hub, {})
     caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
     if use_views and views["alliances"]:
         human = {al: int(((hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")).sum()) for al in ALLIANCES}
         views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
         views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (sure[al], human[al]) for al in ALLIANCES})
-        views["few"] = FV.still_better(views, views["low"], {al: hub.launch_frame[FV.side_of(hub) == al] for al in ALLIANCES}, inc, f0)
+        views["few"] = FV.still_better(views, views["low"], {al: older.launch_frame[FV.side_of(older) == al] for al in ALLIANCES}, inc, f0)
         views["low"] = [al for al in views["low"] if al not in views["few"]]
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
+        hub, people = FV.human_rows(match_id, older, fm, f0, f1, views["alliances"])      # an alliance split by the older launches gets their throws back
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
             e = views["events"]
             views["events"] = e.assign(seen=FV.seen_share(match_id, e.slot.tolist(), e.launch_frame.to_numpy(), tr))

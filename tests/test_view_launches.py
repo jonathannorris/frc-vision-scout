@@ -788,6 +788,26 @@ def test_throws_of_both_counters_are_joined_and_the_robots_rows_stay(tmp_path, m
     assert hub.launch_frame.tolist() == [100, 150, 303, 400, 596, 600] and told == {"red": (0, 1), "blue": (5, 4)}
 
 
+def test_two_throws_close_together_are_two_not_three():
+    """Without a common path the releases decide: the nearest first, each throw of the newer counter once; what is left over shares one and is not added."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    throw = lambda f0, al=1: dict(f0=float(f0), i=-1, al=al, target="human_player", flight=dict(t=np.arange(f0, f0 + 20), uv=np.c_[np.full(20, 400.0 + f0), np.full(20, 300.0)]))      # noqa: E731
+    ev = lambda rows: pd.DataFrame([dict(launch_frame=int(r["f0"]), t=0.0, slot="", team="", alliance=("red", "blue")[r["al"]], target="human_player", evidence=0.9, seen_by="arc", points=20,      # noqa: E731
+                                         maybe_two=0) for r in rows])
+    old = lambda *fs: pd.DataFrame([dict(launch_frame=f, target="own_hub", unassigned_reason="human_player", best_slot="HP_blue", first_frame=f + 2, end_frame=f + 12, u0=1500.0, v0=300.0,      # noqa: E731
+                                         u1=1500.0, v1=300.0, n_points=9) for f in fs])
+    place = lambda u, v: (u, v)      # noqa: E731
+    rows = [throw(100), throw(103)]
+    assert VL.same_flights(rows, old(101, 104), place) == [0, 1] and VL.same_flights(rows, old(99, 102), place) == [0, 1]
+    got, by = VL.both_counters(old(101, 104), SimpleNamespace(rows=rows), ev(rows), 0, 1000, place)
+    assert by.by.tolist() == ["both", "both"] and len(got) == 2
+    assert VL.same_flights(rows[:1], old(101, 104), place) == [0, 0]                     # one throw for two: the second is not added
+    assert VL.same_flights([throw(100, al=0)], old(101), place) == [None]                # the other alliance's
+
+
 def test_the_throws_of_both_counters_are_off_by_default(monkeypatch):
     monkeypatch.delenv(VL.BOTH_ENV, raising=False)
     assert not VL.enabled(VL.BOTH_ENV)
