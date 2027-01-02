@@ -18,6 +18,7 @@ import { loadFailed, loadHelpHtml, mailTo } from "./datahome.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow, fuelSoFar } from "./playback.js";
 import { AutoView, slotOfTeam } from "./autoview.js";
+import { loadStartRule } from "./startrule.js";
 import { bumpersHtml, mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures, figuresFailed, seasonFailed } from "./home.js";
 import { installTapTips } from "./touch.js";
@@ -332,6 +333,7 @@ export class App {
     }
     $("playOfficial").innerHTML = `${officialResult(m.meta)}${bumpersHtml(m.meta)}${isReplayed(m.meta) ? `<p class="note small">${REPLAYED}</p>` : ""}${skippedNote(m.meta) ? `<p class="note small">${esc(skippedNote(m.meta))}</p>` : ""}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
     this.renderDetail();
+    loadStartRule(this.index).then((ok) => { if (ok && this.view === "play" && this.pb.m === m) this.pb.render(true); }); // the 2D map's starts (startrule.js)
     this.field3d.showMatch(m); // mounts the 3D view (or keeps it) unless the visitor chose 2D
   }
 

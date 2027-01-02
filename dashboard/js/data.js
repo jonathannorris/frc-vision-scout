@@ -261,6 +261,7 @@ export function decode(meta, fr) {
     Object.assign(m.tracks[s], posFields(t, m.cutMask));   // seen / estimated / not seen per frame (stateAt)
   }
   m.notSeenN = notSeenFrames(fps);
+  m.headings = fr.headings || null;   // measured headings, for the start rule (startrule.js)
   m.hasNames = SLOTS.some((s) => m.tracks[s].name !== null);
   m.hasViews = SLOTS.some((s) => m.tracks[s].pos !== null);   // alliance-camera fields present (pos_state)
   // ---- score bar

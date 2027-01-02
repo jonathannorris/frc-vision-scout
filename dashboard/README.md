@@ -1033,6 +1033,9 @@ dashboard/js/touch.js                 timeline pointer handling (mouse and touch
 dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,
                                       shared with Auto), field map, timeline, live cards
 dashboard/js/autoview.js              Auto view (one match; one team across matches, own-alliance frame)
+dashboard/js/startrule.js             where a robot stands at the start, where the track begins late or the robot is hidden: the 3D replay's rule
+                                      (replay3d/js/start.js, docs/START_RULE.md there) for the 2D maps, the Auto tab and the team pages' start
+                                      figures. Always drawn and worded as an estimate; no measured number changes
 dashboard/js/heat.js                  heat maps: one match, or a team's teleop over many
 dashboard/js/fuelcount.js             the official fuel count beside ours: a match's Robots tab, and the Fuel view of the match
                                       lists (offered once season_matches.json has "off", the official [red, blue])

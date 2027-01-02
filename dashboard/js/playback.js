@@ -6,6 +6,7 @@ import { SLOTS, slotOrder, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtC
 import { STYLE, slotColor, slotShape, allianceColor, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
+import { startsOfMatch, filledAt } from "./startrule.js";
 
 const $ = (id) => document.getElementById(id);
 const SRC_W = 1920; // tracks' u_px/v_px are full-frame pixels of the 1920x1080 broadcast
@@ -378,11 +379,13 @@ export class Playback {
     const m = this.m, f = this.frame, sel = this.selected;
     const trailN = Math.round((STYLE.trail_s || 2) * m.fps);
     const size = Math.max(5, T.s * 0.3);
+    // where a robot is drawn: the start as the 3D replay's start rule fills it in, an estimate (startrule.js), then the track
+    const starts = startsOfMatch(m, field), placeAt = (s, k) => filledAt(starts[s], k) || trackAt(m, s, k);
     // selected robot: its whole path so far (faint)
     if (sel && this.visible(sel)) {
       const pts = [];
-      const start = Math.max(m.f0, m.meta.events.match_start ?? m.f0);
-      for (let k = start; k <= f; k += (m.meta.partial ? 1 : 2)) { const t = trackAt(m, sel, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+      const start = starts[sel] && starts[sel].kind === "drive" ? starts[sel].from : Math.max(m.f0, m.meta.events.match_start ?? m.f0);
+      for (let k = start; k <= f; k += (m.meta.partial ? 1 : 2)) { const t = placeAt(sel, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
       ctx.save(); ctx.globalAlpha = 0.55; ctx.strokeStyle = slotColor(sel); ctx.lineWidth = 1.5;
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i]; if (!p || !q) continue;
@@ -394,7 +397,7 @@ export class Playback {
     const marks = [];
     for (const s of SLOTS) {
       if (!this.visible(s)) continue;
-      let cur = trackAt(m, s, f) || startPlace(m, s, f), ns = null, fEnd = f;
+      let cur = placeAt(s, f) || startPlace(m, s, f), ns = null, fEnd = f;
       if (cur && cur.notSeen) {   // not seen (a gap over a second, data.js notSeenAt): faint, held at the last seen position, trail frozen
         ns = notSeenAt(m, s, f);
         if (!ns || !ns.last || !Number.isFinite(ns.last.x)) continue;
@@ -402,16 +405,16 @@ export class Playback {
       }
       if (!cur || !Number.isFinite(cur.x)) continue;
       // a robot that may not have played (possible no-show): drawn dashed and fainter, like an estimated position
-      const maybe = isDoubtful(m.meta, s), faint = (ns ? NOT_SEEN_ALPHA : 1) * (maybe ? 0.6 : 1);
+      const maybe = isDoubtful(m.meta, s), faint = (ns || cur.hidden ? NOT_SEEN_ALPHA : 1) * (maybe ? 0.6 : 1);
       ctx.globalAlpha = (sel && sel !== s ? 0.45 : 1) * faint;
       if (this.layers.trails) {
         const pts = [];
-        for (let k = fEnd - trailN; k <= fEnd; k++) { const t = trackAt(m, s, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
+        for (let k = fEnd - trailN; k <= fEnd; k++) { const t = placeAt(s, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
         drawTrail(ctx, pts, slotColor(s), 2.5, T.s * 3);
       }
       ctx.globalAlpha = 1;
       const [x, y] = T.px(cur.x, cur.y);
-      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe, faint, ns: !!ns, view: !ns && cur.inView });
+      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe, faint, ns: !!ns || !!cur.hidden, from: cur.from, view: !ns && cur.inView });
     }
     for (const k of marks) {
       ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * k.faint;
@@ -423,7 +426,7 @@ export class Playback {
     }
     if (this.layers.labels) {
       const fs = Math.max(9, Math.min(13, T.s * 0.34));
-      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, Math.max(f, m.f0)), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
+      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, k.from ?? Math.max(f, m.f0)), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
       items.forEach((it, i) => { ctx.globalAlpha = (sel && sel !== it.s ? 0.55 : 1) * (marks[i].ns ? NOT_SEEN_LABEL_ALPHA : 1); drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
@@ -685,7 +688,7 @@ export function nameKeyHtml(m) {
 // the key to the 2D map (also under the Auto map)
 export function mapKeyHtml(m) {
   return `<span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>position estimated</span>
-      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/></svg>faint: out of view, shown where last seen</span>${m.hasViews ? `
+      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/></svg>faint: out of view, shown where last seen, or at its starting line until first seen</span>${m.hasViews ? `
       <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}seen by an alliance camera</span>` : ""}
       <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring or passing</span>`;
 }
