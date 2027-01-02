@@ -18,6 +18,12 @@ test("the video runs from the start but shows something else: its times are matc
   assert.equal(autoLead(m), 0); assert.equal(matchNotShown(m), 14.6);
   assert.equal(words(m), "The broadcast did not show the first 15 seconds. Scoring at 1 to 2 s and 10 to 12 s.");
 });
+test("scoring right after a hidden start never reads as earlier than the picture came back", () => {
+  const at = (no, t0, t1) => autoWords({ ...robot(no), bursts: [] }, [{ t0, t1 }]);
+  assert.match(at(2.57, 2.4, 3.13), /first 3 seconds\. Scoring at 3 s\./);
+  assert.match(at(5.6, 5.43, 9.17), /first 6 seconds\. Scoring at 6 to 9 s\./);
+  assert.match(at(0, 0.4, 2.1), /Scoring at 0 to 2 s\./);
+});
 test("a robot first seen on the other alliance's half: its start is not known, its times stay", () => {
   const m = meta(163, 0); m.auto.robots.R2.start = { x: null, lane: null, other_half: true };
   assert.equal(startUnknown(m.auto.robots.R2), true); assert.equal(startUnknown(robot(0)), false); assert.equal(startUnknown(robot(4.2)), true); assert.equal(matchNotShown(m), 0);

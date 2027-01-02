@@ -200,7 +200,8 @@ export function autoLead(meta) {
 }
 // when a robot scored (or passed) in auto: "3 to 6 s and 12 to 18 s", "" for never
 function timesAt(r, bursts, pass, lead = 0) {
-  const t = (v) => Math.round(v + lead), at = r.launches_false ? [] : bursts.filter((x) => !!x.pass === pass).map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
+  // a burst found right where the hidden start ends may begin a moment before it: it never reads as scoring in seconds nobody saw
+  const no = notShown(r), t = (v) => (Math.abs(v + lead - no) < 1 ? Math.max(Math.round(v + lead), Math.round(no)) : Math.round(v + lead)), at = r.launches_false ? [] : bursts.filter((x) => !!x.pass === pass).map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
   return at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0] || "";
 }
 // the same for the picked robot, the line under the Auto map: "610 scores at 7 to 11 s and 18 to 20 s, and passes at 3 s."
