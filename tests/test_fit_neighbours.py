@@ -84,6 +84,20 @@ def test_a_list_of_approvals_leaves_the_lone_fit_out(folder, capsys):
     assert batch.note_neighbours("2026test") == {}                                          # nothing waits: an approved fit is not touched
 
 
+def test_an_approval_takes_the_rules_mark_away(folder, monkeypatch):
+    """The fit rule had passed it, then somebody looked: it counts as looked at, and what the rule found stays."""
+    from frc_vision_scout import field
+
+    monkeypatch.setattr(field, "out_dir", lambda m: folder / m)
+    monkeypatch.setattr(field, "calibration_path", lambda m: folder / m / "calibration.json")
+    p = folder / "2026test_qm2" / "calibration_batch.json"
+    p.write_text(json.dumps(dict(needs_review=False, approved=True, approved_by="auto rule cmp_consensus_v1", approved_by_rule=True, fit_rule={"decision": "accept"})))
+    assert not field.looked_at("2026test_qm2")
+    assert batch.approve_calibration(["2026test_qm2"], "somebody") == 0
+    got = rec(folder, 2)
+    assert field.looked_at("2026test_qm2") and "approved_by_rule" not in got and got["approved_by"] == "somebody" and got["fit_rule"] == {"decision": "accept"}
+
+
 def test_the_note_goes_when_the_fit_is_made_again(folder):
     assert list(batch.note_neighbours("2026test", lambda _: None)) == ["2026test_qm4"]
     (folder / "2026test_qm4" / "calibration.json").write_text(json.dumps({"camera": cam().to_dict()}))

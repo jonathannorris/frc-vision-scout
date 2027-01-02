@@ -2687,7 +2687,8 @@ with `batch fit-rule <event> [--matches ...] [--dry-run] [--no-refit]`.
   `status.json`. A group with fewer good fits than `min_members` (a day of only a few matches) gets no camera
   position, so nothing in it is accepted.
 - An accepted fit is recorded as `approved_by: "auto rule cmp_consensus_v1"`, `approved_by_rule: true`: never as
-  checked by a person. It is not used as a pin source. The robots check below still judges every fit after
+  checked by a person. It is not used as a pin source. When somebody approves it afterwards (`batch approve-calibration`), the rule's mark goes and it counts
+  like any other approved fit. The robots check below still judges every fit after
   detection.
 
 ### The robots check

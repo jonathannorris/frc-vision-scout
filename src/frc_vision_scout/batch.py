@@ -2854,6 +2854,7 @@ def approve_calibration(matches: list[str], by: str = "person", alone_too: bool 
             continue
         if m in alone:
             cb["neighbours"].update(accepted_by=by, accepted_at=now())
+        cb.pop("approved_by_rule", None)      # somebody has looked now; what the rule found stays under "fit_rule"
         cb.update(approved=True, needs_review=False, approved_at=now(), approved_by=by)
         write_json_atomic(p, cb)
         print(f"{m}: calibration approved by {by}; matches reusing it are no longer needs_calibration_review")

@@ -759,13 +759,14 @@ def test_without_tags_only_a_fit_somebody_looked_at_goes_to_other_matches(tmp_pa
     monkeypatch.setattr(FD, "load_calibration", lambda m: type("C", (), {"camera": _Flat()}))
     monkeypatch.setattr(FD, "check_camera", lambda *a, **k: ([], {}))
     monkeypatch.setattr(FD, "composite_camera_limits", lambda m: {})
-    root, copy, live = "2026onham1_qm2", "2026onham1_qm3", "2026onham1_qm9"      # the same for an event that is already on the site, when a match is calibrated again
+    root, copy, second, live = "2026onham1_qm2", "2026onham1_qm3", "2026onham1_qm4", "2026onham1_qm9"      # the same for an event that is already on the site, when a match is calibrated again
     assert cfg.offseason_match(live)
-    for m in (root, copy):
+    for m in (root, copy, second):
         cfg.out_dir(m).mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(cfg.out_dir(m) / "reference_field.png"), a)
     FD.calibration_path(root).write_text("{}")
     FD.calibration_path(copy).write_text(json.dumps({"reused_from": root}))
+    FD.calibration_path(second).write_text(json.dumps({"reused_from": copy}))
 
     def passed(source, **rec):
         p = cfg.out_dir(root) / "calibration_batch.json"
@@ -774,11 +775,17 @@ def test_without_tags_only_a_fit_somebody_looked_at_goes_to_other_matches(tmp_pa
         assert c["without_tags"]["source_looked_at"] == c["passed"] and c["without_tags"]["worst_moved_px"] < 0.1
         return c["passed"]
 
-    for source in (root, copy):                                                                       # a copy is as good as the fit it comes from
+    for source in (root, copy, second):                                                               # a copy, or a copy of a copy, is as good as the first fit
         assert passed(source)                                                                         # by hand
         assert passed(source, needs_review=False, approved=True, approved_by="a Claude agent")
         assert not passed(source, needs_review=True)                                                  # automatic, nobody has looked
         assert not passed(source, needs_review=False, approved=True, approved_by_rule=True)
+    FD.calibration_path(copy).write_text(json.dumps({"reused_from": second}))                         # a ring has no first fit that anybody made
+    (cfg.out_dir(copy) / "calibration_batch.json").write_text(json.dumps({"needs_review": True}))
+    (cfg.out_dir(second) / "calibration_batch.json").write_text(json.dumps({"needs_review": True}))
+    assert not FD.looked_at(copy) and not FD.looked_at(second)
+    FD.calibration_path(copy).unlink()
+    assert not FD.looked_at(second)                                                                   # the fit it came from is gone
 
 
 def test_a_side_view_whose_camera_was_knocked_round_is_left_out():

@@ -1370,12 +1370,15 @@ def reuse_measure(match_id: str, step: int = 30) -> dict:
 
 
 def looked_at(match_id: str) -> bool:
-    """Has somebody looked at this match's camera fit (of its source, when it is a copy)? A fit by hand, or an automatic one that was approved; not one
+    """Has somebody looked at this match's camera fit (of the first one, when it is a copy)? A fit by hand, or an automatic one that was approved; not one
     that only the fit rule passed, nor one that waits for its review."""
-    p = calibration_path(match_id)
-    if not p.exists():
-        return False
-    root = json.loads(p.read_text()).get("reused_from") or match_id
+    root, way = match_id, set()
+    while root not in way:      # a copy may come from a copy: what counts is the first fit
+        way.add(root)
+        p = calibration_path(root)
+        if not p.exists():
+            return False
+        root = json.loads(p.read_text()).get("reused_from") or root
     b = out_dir(root) / "calibration_batch.json"
     if not b.exists():
         return True
