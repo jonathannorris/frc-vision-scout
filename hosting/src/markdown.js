@@ -7,7 +7,7 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { districtName, eventLine, groupLines, isOff, officialName, placeOf, heldOnly, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { districtName, eventLine, groupLines, isOff, officialName, placeOf, listed, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
 import { bumperNotes, isOffseason, isUnofficialTeam, NOT_OFFICIAL, OFFSEASON } from "../../dashboard/js/offseason.js";
 import { GAMES, calendarGroups, calendarLines, daysUntil, eventDetails, placed, seasonTeams } from "../../dashboard/js/seasons.js";
 import { eventsYear } from "../../dashboard/js/route.js";
@@ -162,7 +162,7 @@ async function calendarPage(x, requested) {
   if (!year) return null;
   const meta = seasons.years[year], raw = await x.read(`lists/season-${year}.json`);
   if (!raw) return page(`# ${year} events`, "The calendar is not available at the moment.");
-  const calendar = heldOnly(JSON.parse(raw)), links = Object.keys(seasons.years).map((y) => `[${y}](${x.site}/events/${y})`);
+  const calendar = listed(JSON.parse(raw)), links = Object.keys(seasons.years).map((y) => `[${y}](${x.site}/events/${y})`);
   const s = meta.tracked && GAMES[year].scoring && await seasonFile(x, "season");
   const totals = s ? seasonEvents(s) : {};
   const lines = calendarLines(calendar), tracked = lines.filter((l) => calendar[l.key].tracked).map(({ key }) => ({
@@ -223,7 +223,7 @@ async function event(x, ek) {
 // an event that is still in the queue: its place there and its official results, none of our own numbers
 async function soonEvent(x, ek) {
   const year = ek.slice(0, 4);
-  const entry = GAMES[year] && heldOnly(JSON.parse(await x.read(`lists/season-${year}.json`) || "{}"))[ek];
+  const entry = GAMES[year] && listed(JSON.parse(await x.read(`lists/season-${year}.json`) || "{}"))[ek];
   const future = entry && daysUntil(entry.start_date) > 0;
   const e = !future && (await soonOf(x)).find((q) => q.key === ek);
   if (!e) return entry ? page(`# ${t(officialName(ek, entry))}`, t(eventDetails(ek, entry)),

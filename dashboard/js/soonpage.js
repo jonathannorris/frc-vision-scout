@@ -4,7 +4,7 @@
 import { dataUrl } from "./datahome.js";
 import { esc, loadJSON } from "./data.js";
 import { eventRows, bonusRp, matchTable, played } from "./pages.js";
-import { eventUrl, fmtDates, teamLink } from "./tba.js";
+import { eventMark, eventUrl, fmtDates, teamLink } from "./tba.js";
 import { officialName, placeOf, seasonWeek } from "./eventnames.js";
 import { daysUntil, eventDetails } from "./seasons.js";
 import { int, plural } from "./home.js";
@@ -21,10 +21,9 @@ export function calendarEvent(key, info, queued = null, now = new Date()) {
     : queued && !isAside(queued) ? "This event is in the processing queue." : "We haven’t tracked these matches yet.";
   return `<div class="calendar-event">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/events/${year}">${year} events</a></nav>
-    <div class="page-head"><h1>${esc(officialName(key, info))}</h1><p class="dim">${esc(eventDetails(key, info))}</p></div>
+    <div class="page-head"><h1>${esc(officialName(key, info))}</h1> ${eventMark(key)}<p class="dim">${esc(eventDetails(key, info))}</p></div>
     <div class="sn-box"><p>${status}${queued ? ` ${esc(stageSay(queued))}` : ""}</p>
-      ${queued ? '<a href="/queue">See the processing queue</a>' : ""}
-      <a href="${esc(eventUrl(key))}" target="_blank" rel="noopener">View on The Blue Alliance</a></div></div>`;
+      ${queued ? '<a href="/queue">See the processing queue</a>' : ""}</div></div>`;
 }
 
 // the line under the name: week, dates and place, as exactly as is known
@@ -57,7 +56,7 @@ export function resultsHtml(app, e, ev) {
 export function soonHead(e, info) {
   const about = [whenWhere(e, info), e.matches ? plural(e.matches, "match", "matches") : ""].filter(Boolean).join(". ");
   return `<nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span><span>${esc(infoOf(e).short_name)}</span></nav>
-    <div class="page-head"><h1>${esc(info.name || e.name)}</h1><p class="dim">${about}.</p></div>`;
+    <div class="page-head"><h1>${esc(info.name || e.name)}</h1> ${eventMark(e.key)}<p class="dim">${about}.</p></div>`;
 }
 export function statusHtml(e) {
   return `<div class="sn-box"><p><b>${isAside(e) ? STAGE[e.stage].word : "Not processed yet"}</b> ${esc(stageSay(e))}${e.weak ? ` ${WEAK}` : ""}</p>

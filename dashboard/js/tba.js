@@ -116,6 +116,10 @@ export function eventLink(ek, text = null, cls = "") {
   const e = eventSummary(ek);
   return ext(eventUrl(ek), esc(text ?? (e && e.name) ?? ek), `${e && e.name ? e.name + " — " : ""}${ek} on The Blue Alliance`, cls);
 }
+// beside the name at the top of an event's and a team's page, as on a match's
+const mark = (link) => `<span class="mh-tba">${link}</span>`;
+export const eventMark = (ek) => mark(eventLink(ek, "TBA"));
+export const teamMark = (team) => (/^\d{1,5}$/.test(team) ? mark(tbaTeamLink(team, null, { text: "TBA" })) : "");
 export function eventSummary(ek) {
   const full = TBA.events[ek] && TBA.events[ek].event;
   const idx = TBA.index && TBA.index.events && TBA.index.events[ek];

@@ -159,7 +159,7 @@ export class App {
         return;
       }
       if (page === "event" && arg) {
-        await this.page("event", arg, () => this.showEvent(arg, tab));
+        await this.page(`event-${tab || ""}`, arg, () => this.showEvent(arg, tab));
         return;
       }
       await this.ensureIndex();

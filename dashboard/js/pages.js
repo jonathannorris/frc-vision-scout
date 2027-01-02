@@ -5,13 +5,14 @@
 //   (the team page is teampage.js)
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
+import { pinHead, stickName } from "./pinhead.js";
 import { hasCounts, countCell, countSeg, countKey } from "./fuelcount.js";
 import { esc, hiddenSay, isHidden, loadSummary } from "./data.js";
-import { TBA, teamLink, eventUrl, fmtDates, matchKeyLink, offseasonAt, unofficialAt, unpackScores } from "./tba.js";
+import { TBA, teamLink, eventMark, eventUrl, fmtDates, matchKeyLink, offseasonAt, unofficialAt, unpackScores } from "./tba.js";
 import { offTagHtml, unofficialSay } from "./offseason.js";
 import { loadSeason, loadFigures, RankTable, official, int, officialCount, ownEpa } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
-import { officialName, placeOf, seasonWeek } from "./eventnames.js";
+import { eventLine, officialName, placeOf, seasonWeek } from "./eventnames.js";
 import { GAMES } from "./seasons.js";
 import { cueRows } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
@@ -148,14 +149,15 @@ export class EventView {
     if (ek !== this.ek) { this.ek = ek; this.open = new Set(); }
     const odd = off ? [...new Set([...Object.keys(TBA.events[ek]?.teams || {}), ...rows.flatMap((r) => Object.values(r.t?.teams || {}))])].filter((t) => unofficialAt(t, ek)) : [];
     el.innerHTML = `
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span><span>${esc(eventName(ek, true))}</span></nav>
+      <div id="eventHead" class="pin-head"><nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span><span>${esc(eventName(ek, true))}</span></nav>
       <div class="page-head">
-        <h1>${esc(eventName(ek))}</h1>
+        <h1>${esc(eventName(ek))}</h1> ${eventMark(ek)}
         <p class="dim">${off ? `${offTagHtml} ` : ""}${esc([week ? `Week ${week}` : "", fmtDates(e), where].filter(Boolean).join(", "))}. <span class="nb">${int(nT)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked.</span>${off ? ` Not counted in the season's numbers. ${unofficialSay(odd)}` : ""}</p>
       </div>
-      ${scoring ? subTabs([["scouting", "Scouting", scouted ? base : `${base}/scouting`], ["matches", "Matches", `${base}/matches`], ["rankings", "Rankings", `${base}/rankings`]], tab, "Event pages") : ""}
+      ${scoring ? subTabs([["scouting", "Scouting", scouted ? base : `${base}/scouting`], ["matches", "Matches", `${base}/matches`], ["rankings", "Rankings", `${base}/rankings`]], tab, "Event pages").replace("</nav>", `${stickName(`<b>${esc(eventLine(ek, e).name)}</b>`)}</nav>`) : ""}</div>
       ${SOURCE[tab] ? `<p class="ec-src ${SOURCE[tab][0]}"><span>${SOURCE[tab][1]}</span></p>` : ""}
       <div id="eventBody"></div>`;
+    if (scoring) pinHead($("eventHead"));
     const body = $("eventBody");
     if (tab === "matches") this.matches(body, ek, rows, figs);
     else if (!season) body.innerHTML = `<p class="error">Season numbers not available. Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
@@ -322,5 +324,8 @@ export function matchHeader(app, id, tab) {
         <div class="mh-nav">${pn(prev, "prev")}${pn(next, "next")}</div></div>
       <div class="scorebox">${side("red")}${side("blue")}${result ? `<div class="sb-foot">${result}</div>` : ""}</div>
     </div>
-    ${subTabs([["play", "Playback", base], ["robots", "Robots", `${base}/robots`], ["auto", "Auto", `${base}/auto`]], tab, "Match views")}`;
+    ${subTabs([["play", "Playback", base], ["robots", "Robots", `${base}/robots`], ["auto", "Auto", `${base}/auto`]], tab, "Match views").replace("</nav>", `${stickName(`<b>${esc(row.label || m.id)}</b> <span>${esc(eventName(ek, true))}</span>`)}</nav>`)}`;
+  // Playback and Auto keep their video at the top instead
+  el.classList.toggle("pin-head", tab === "robots"); el.classList.remove("stuck"); el.style.top = "";
+  if (tab === "robots") pinHead(el);
 }

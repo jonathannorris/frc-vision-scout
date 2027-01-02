@@ -21,8 +21,8 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   every event, team and match in the published index. Each address appears once, without tabs. Stage the
   [calendars](../docs/seasons.md#event-calendars-on-the-website) before running `landing_bake.py` or
   `python3 dashboard/sitemap.py`. The former refreshes the homepage and team names as well.
-  Two events of 2026 that The Blue Alliance still lists but that were never played (`2026isde3`, `2026isde4`) are kept out of it and of every list:
-  `CANCELLED` in `dashboard/js/eventnames.js` and in `dashboard/sitemap.py`. A season with tracked events lists only those; the others are on the queue page.
+  Three events of 2026 are kept out of it and of every list: `2026isde3` and `2026isde4`, which The Blue Alliance lists but were never played, and `2026isde1`,
+  which has no match videos (the owner's decision, 1 Jan 2027): `LEFT_OUT` in `dashboard/js/eventnames.js` and in `dashboard/sitemap.py`. A season with tracked events lists only those; the others are on the queue page.
 - **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
   broadcast with the tracking drawn on it, two search fields (team, event), the ten latest events as small charts of
   their matches with a link to all of them, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
@@ -160,6 +160,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   seconds or more is "played defence". Rankings ask for 3 matches where it was counted;
   events are ranked and averaged from 20 matches on (not the finals events of 2 and 16). An export without these hides it all.
   Checked blind against video by a Claude agent (24 stretches, 6 robots without any): see `defence.py`.
+- The header of a team's page, an event's page and a match's Robots tab sticks while scrolling: its row of tabs with the name beside it
+  (`js/pinhead.js`). Beside the name at the top is a link to The Blue Alliance (`eventMark`, `teamMark` in `js/tba.js`).
 - **Event > Rankings**, first *How strong the field was* (`js/strength.js`): a bar per robot by our count, fuel EPA or fuel OPR, and the
   event's place among the official events by its 8th best robot. It needs 24 robots with a number. Our count is the one thing on this tab
   that is from our video, and the line at the top says so. Below it the official rank and record beside the rating, as bars with auto lighter, in order of either. The
@@ -999,6 +1001,7 @@ dashboard/sitemap.py                  writes sitemap.xml, the list of public pag
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots view
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
+dashboard/js/pinhead.js               the header that sticks: tabs and name of a team, an event, a match's Robots tab
 dashboard/js/strength.js              how strong the robots of an event were: the list and the chart
 dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text on an event's Scouting tab
 dashboard/js/eventnames.js            event names, districts and weeks (Events page), and the names both searches find

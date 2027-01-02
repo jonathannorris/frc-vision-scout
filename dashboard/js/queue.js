@@ -5,7 +5,7 @@
 // no change here.
 import { dataUrl } from "./datahome.js";
 import { esc, loadJSON } from "./data.js";
-import { CANCELLED, eventLine, whenOf } from "./eventnames.js";
+import { LEFT_OUT, eventLine, whenOf } from "./eventnames.js";
 import { FIELDS, isOffseason } from "./offseason.js";
 
 // ------------------------------------------------------------------ the stages
@@ -38,7 +38,7 @@ export function readQueue(raw) {
     updated: Date.parse(raw.updated) || null, processed: num(raw.processed), expected: num(raw.expected_total), site: raw.on_site || {},
     perDay: raw.hours_counted > 0 ? (num(raw.last24) / raw.hours_counted) * 24 : 0,
     hours: list(raw.by_hour).filter((h) => Array.isArray(h) && Date.parse(h[0]) && Number.isFinite(h[1])).map(([at, n]) => ({ at: Date.parse(at), n })),
-    events: list(raw.queue).filter((e) => e && KEY.test(e.event) && !CANCELLED.has(e.event)).map((e) => ({
+    events: list(raw.queue).filter((e) => e && KEY.test(e.event) && !LEFT_OUT.has(e.event)).map((e) => ({
       key: e.event, name: text(e.name) || e.event, start: /^\d{4}-\d\d-\d\d$/.test(e.start) ? e.start : "", place: text(e.place), stage: STAGE[e.stage] ? e.stage : "waiting", matches: num(e.matches), expected: num(e.expected),
       weak: e.view === "weak", teams: list(e.teams).map(String), found: num(e.found), named: num(e.named), total: num(e.total), why: text(e.why).slice(0, 200), ...(isOffseason(e) ? { [FIELDS.offseason]: true } : {}),
     })),

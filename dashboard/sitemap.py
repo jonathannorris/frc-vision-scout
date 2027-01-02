@@ -26,7 +26,7 @@ from offseason import is_offseason, is_unofficial_team  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "sitemap.xml"
 SITE = "https://frcscout.app"
-CANCELLED = {"2026isde3", "2026isde4"}  # never played; js/eventnames.js has the same list
+LEFT_OUT = {"2026isde1", "2026isde3", "2026isde4"}  # never played, or without videos; js/eventnames.js has the same list
 FIXED = ["/", "/events", "/teams", "/compare", "/data", "/queue"]
 MAX_URLS, MAX_BYTES = 50_000, 50_000_000  # the protocol's limits for one file
 
@@ -39,7 +39,7 @@ def natural(s: str) -> list:
 def paths(index: dict, calendars: dict | None = None) -> list[str]:
     """Every public page's address, without the host."""
     years = calendars or {}
-    events = set(index["events"]).union(*years.values()) - CANCELLED
+    events = set(index["events"]).union(*years.values()) - LEFT_OUT
     at = lambda p: index["events"].get(p["match"].split("_")[0])  # noqa: E731
     teams = [t for t, played in index["teams"].items() if not played or not all(is_unofficial_team(t, at(p)) for p in played)]
     newest = max((m["id"][:4] for m in index["matches"] if not is_offseason(index["events"].get(m["id"].split("_")[0]))), default="")  # its teams are at /teams

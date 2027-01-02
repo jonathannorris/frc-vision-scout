@@ -117,6 +117,7 @@ export function findEvents(events, text) {
 // what stands beside the name: the week, or the date of an event outside the weeks; nothing for Houston's, under their heading
 export const whenOf = (l) => (l.week ? `Week ${l.week}` : isHouston(l) || !l.start ? "" : shortDay(l.start));
 
-// On The Blue Alliance's calendar but never played (no matches there): they have no place on the site. dashboard/sitemap.py has the same list.
-export const CANCELLED = new Set(["2026isde3", "2026isde4"]);
-export const heldOnly = (calendar) => Object.fromEntries(Object.entries(calendar).filter(([key]) => !CANCELLED.has(key)));
+// Events of The Blue Alliance's calendar with no place on the site: 2026isde3 and 2026isde4 were never played, 2026isde1 has no match videos
+// (the owner's decision, 1 Jan 2027). dashboard/sitemap.py has the same list.
+export const LEFT_OUT = new Set(["2026isde1", "2026isde3", "2026isde4"]);
+export const listed = (calendar) => Object.fromEntries(Object.entries(calendar).filter(([key]) => !LEFT_OUT.has(key)));

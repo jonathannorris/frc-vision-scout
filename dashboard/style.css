@@ -379,6 +379,7 @@ a.nick.teamlink { display: inline-block; vertical-align: baseline; }
 td.teams a.teamlink { margin-right: 4px; }
 a.tba.tba-mark { font-size: 11px; font-weight: 400; color: var(--text-3); vertical-align: middle; white-space: nowrap; }
 a.tba.tba-mark:hover { color: var(--focus); }
+.page-head h1:has(+ .mh-tba) { display: inline; margin-right: 6px; }
 
 /* ---------------------------------------------------------------- home (js/home.js): events, season numbers, rankings */
 a.brand { color: inherit; text-decoration: none; }
@@ -1024,9 +1025,9 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 }
 
 /* ================================================================ team page (js/teampage.js); shares the event page's pieces */
-html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
-#teamHead { max-width: 1240px; margin: 0 auto 12px; position: sticky; z-index: 9; background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(-14px -100vmax 0); }
-#teamHead .subtabs { margin-bottom: 0; position: relative; }
+html:has(:is(#teamHead, #matchHead.pin-head, #view-event:not(.hidden) #eventHead):not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
+.pin-head, #teamHead { max-width: 1240px; margin: 0 auto 12px; position: sticky; z-index: 9; background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(-14px -100vmax 0); }
+:is(.pin-head, #teamHead) .subtabs { margin-bottom: 0; position: relative; }
 /* out of the row until the header sticks; then first in it, before the tabs */
 .stick-name { display: flex; align-items: center; gap: 8px; position: absolute; order: -1; margin-right: 14px; min-width: 0; color: var(--text); text-decoration: none; white-space: nowrap; visibility: hidden; opacity: 0; transition: opacity 0.15s; }
 .stuck .stick-name { position: static; visibility: visible; opacity: 1; } .stick-name b { font-size: 16px; } .stick-name > span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
@@ -1034,6 +1035,10 @@ html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 @media (max-width: 700px) { .stick-name > span { display: none; } .stick-name { flex: none; margin-right: 6px; padding-left: 4px; } }
 @media (max-width: 350px) { .stick-name .ico { display: none; } #teamHead.stuck .subtabs .st { padding-inline: 4px; } }
 @media (prefers-reduced-motion: reduce) { .stick-name { transition: none; } }
+/* an event's name can be long: two small lines on a phone, before tabs as wide as their words */
+#eventHead .stick-name b { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) { #eventHead.stuck .subtabs .st { flex: none; } #eventHead .stick-name { flex: 1 1 0; } #eventHead .stick-name b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 13px; line-height: 1.2; } }
+@media (max-width: 350px) { #eventHead.stuck .subtabs .st { padding-inline: 5px; } }
 #teamHead .t-nick { font: inherit; color: var(--text-2); }
 .tp-box { position: relative; padding-top: 16px; }
 .tp-bkey { margin: 0 0 4px; } .tp-bkey span::before { background: var(--bar); } .tp-bkey .au::before { background: var(--scout); } .tp-bkey .po::before { background: var(--bar-po); }
