@@ -1497,7 +1497,7 @@ Known limits:
   nearly half of the attempts taken out the older source was the better one there, and the rule fell back in 42 of 42 cases as before.
 - What the two rules change elsewhere: in 44 matches of Sacramento, San Francisco, Pinnacles, Half Moon Bay, Daly, North Bay and Humber no robot's fuel, range or grade; at the
   field camera's events 1 to 2% of the fuel goes from nobody to the human players, in Ontario nothing. At Tallahassee's first ten matches nobody's share falls from 13.9 to 6.8%.
-- `cmp2026_full`, the same broadcast without side views, is not counted.
+- `cmp2026_full` and `cmp2026_red_left_full`, the same broadcast without side views, are counted in the field camera since 2 Jan 2027 when the field's picture has at least 455 rows (see the blind test below).
 - `cmp2026_red_left`, the same screen with red on the left, is counted in the field camera too. Compared with the score bar on the first ten matches of `2026tuak2` (29 Dec 2026):
   1.32 attempts a fuel, and by alliance and period attempts and fuel go together at 0.97 (140 pairs). Of 56 periods with 10 fuel or more one has fewer than 0.8 attempts a fuel
   (`2026tuak2_qm3`, blue, autonomous: 2 for 11). Against the same matches without the count the fuel graded C or D falls from 67 to 13% and the fuel with nobody from 8.7 to 1.4%;
@@ -1517,6 +1517,19 @@ Known limits:
   Claude looked at eight robots whose fuel changes by 15 or more, four on each kind of screen: the counted split was the right one in all eight. No person has looked at them. The bar at
   the bottom stays uncounted all the same, because its attempts follow the score bar less closely. Not tested yet: lower pictures (`2026txcmp`, `2026txmca`), other first rows and the
   small bar on other screens.
+- **Blind test of more screens (2 Jan 2027).** Limits were written down first, then six events a screen were drawn at random, one match each, both alliances. At ten random moments an alliance when the score
+  bar went up, an AI agent that did not see the count said from the picture which robot, or people, launched most; on 32 moments of simulated matches it named the right one in all 28 it called clear. No person has looked.
+
+  | Screen | Attempts a fuel (1.0 to 2.5 in 11 of 12 alliances wanted) | New count names the same source (85% wanted) | Old one | Largest error in a robot's share | False flights | Counted |
+  |---|---|---|---|---|---|---|
+  | small bar at the top, field from row 160, no side views in use | 0.92 to 1.89, 11 of 12 | 99 of 113 (88%) | 68% | 18 points | 0 of 48 | yes, from 455 rows |
+  | large bar on top, field from rows 400 to 540 | 0.50 to 2.35, 10 of 12 | 106 of 115 (92%) | 85% | 16 points | 2 of 48 | no |
+  | large bar at the bottom, field from row 285 | 0.71 to 1.90, 9 of 12 | 91 of 116 (78%) | 82% | 55 points | 1 of 48 | no |
+  | for comparison: large bar on top, field from row 256 (two matches) | 1.17 to 2.09, 4 of 4 | 30 of 37 (81%) | 73% | 8 points | 1 of 16 | since 29 Dec |
+
+  The second screen failed on one match alone, `2026necmp_f1m1`: the alliances score 381 and 451 fuel in dense streams, and the count has only 0.50 and 0.67 attempts a fuel. On the third the count misses many
+  throws by people and, with three robots packed in front of the hub (`2026vabla_qm42`, blue), disagrees with the picture about the robot. Of the small bar's test matches one (`2026mosl`) has side views and was allowed before; without it
+  the count agrees in 83 of 94. Pictures of this screen that begin at row 210 or 225 (`2026ctwat`, `2026caasv`, `2026cacac`) pass the limit on rows but were not in the draw.
 - Chezy Champs (`2026cc`, the bar `chezy`) has alliance views, but they end about 1 m above the hub and the counter found only 22 to 62 % of the fuel in them, so all six alliances fell back
   to the field camera's old launch finder. It is counted in the field camera (`view_launches.COUNTED_ABOVE_VIEWS`), in the field window alone: with the
   105 rows above it too the count was no better (1.17 attempts a fuel, 26 % C or D). The views still serve the names. Three matches, 1 Jan 2027: 1.18 attempts a fuel, together at 0.966, 3 of 34 periods of 10 fuel or more under 0.8, fuel graded
@@ -1527,7 +1540,7 @@ Known limits:
   versions. They wait for a whole new run.
 - Four live events have the screen with red on the left but were made before the count, so they have no counted attempts: St. Louis (`2026mosl`), Haliç (`2026tuhc`), Ankara (`2026tuak`) and
   Avrasya (`2026tuis5`). Do not run only their fuel step again with this code. At St. Louis it would now count, so the event would be made with two versions; the three in Turkey
-  are stored as `cmp2026_red_left_full` in `match.json`, which is not counted, so nothing would change there. They need a whole new run with the layout read again.
+  are stored as `cmp2026_red_left_full` in `match.json`, which is counted only since 2 Jan 2027. They need a whole new run.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 
