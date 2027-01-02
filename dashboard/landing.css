@@ -331,7 +331,7 @@ section.say { margin-top: 0; }
   .log td { height: 32px; }
   /* right under the picture, whatever its height: the padding is the picture's own height (412.5 / 924 of the column) */
   .cap { grid-area: stage; align-self: start; margin: 0; padding-top: calc(44.643% + 8px); font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 32px; }
-  .what { grid-area: stage; align-self: start; margin: 0; padding-top: calc(44.643% + 18px); text-align: right; font-size: 14px; justify-self: end; width: 62%; }
+  .what { grid-area: stage; align-self: start; margin: 0; padding-top: calc(44.643% + 18px); text-align: right; font-size: 14px; justify-self: end; width: calc(100% - 290px); } /* 290px: the link beside it, and a gap */
   .find { margin-top: 24px; padding: 26px 0 26px; }
   .doors { margin-top: 14px; gap: 26px 32px; }
   .next { margin-top: 44px; }
@@ -355,6 +355,9 @@ section.say { margin-top: 0; }
   .trust dt { font-size: 20px; }
   .trust dd { font-size: 15.5px; }
   .foot { margin-top: 56px; padding-bottom: 32px; font-size: 14px; }
+}
+@media (min-width: 960px) and (max-width: 1239px) { /* no room side by side: the link goes under the two lines of text */
+  .what { width: 100%; text-align: left; padding-top: calc(44.643% + 12px); } .cap { padding-top: calc(44.643% + 52px); }
 }
 
 /* ---------------------------------------------------------------- the video on YouTube */
