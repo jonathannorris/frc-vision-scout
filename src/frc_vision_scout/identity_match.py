@@ -37,7 +37,8 @@ Settings (environment; defaults = experiment 28):
   FRC_MATCHER_EARLIER_EVENTS which events' base photos may be used: "season" (default: every other event of the same year with
                              dates in the TBA cache, data/tba), "earlier" (events that ended before this one began), or a comma list
   FRC_MATCHER_LIBRARY        store root (default data/work/library_match)
-  FRC_MATCHER_DEVICE         auto (default) | cuda | cpu
+  FRC_MATCHER_DEVICE         auto (default) | cuda | cpu | mps
+  FRC_NEURAL_MATCHER         1 tries Core ML on a Mac with MPS (off by default)
   FRC_MATCHER_SEED 10, FRC_MATCHER_TAU 0.10, FRC_MATCHER_COVER_MIN 0.50, FRC_MATCHER_DISAGREE_S 5,
   FRC_MATCHER_DISAGREE_SHARE 0.10, FRC_MATCHER_RATE 2 (crops per second), FRC_MATCHER_PER_MATCH 10,
   FRC_MATCHER_SELF_MAX 40
@@ -50,6 +51,7 @@ import itertools
 import json
 import os
 import shutil
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -76,6 +78,11 @@ TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.c
               "identity_sheet.png")
 JOINS_FILE = "identity_joins.json"   # kept with a pass for risky_cut and the grades (not in files.json: it does not count in restore's comparison)
 RISKY_CUT_ENV = "FRC_MATCHER_RISKY_CUT"
+
+
+def neural_requested(device: str) -> bool:
+    return (sys.platform == "darwin" and device in ("auto", "mps")
+            and os.environ.get("FRC_NEURAL_MATCHER", "").strip().lower() in ("1", "on", "true", "yes"))
 
 
 def identity_mode() -> str:

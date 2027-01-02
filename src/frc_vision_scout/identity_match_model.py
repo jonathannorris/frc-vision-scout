@@ -316,10 +316,14 @@ def _cudnn_scope():
 
 
 def pick_device(setting: str = "auto") -> str:
-    """FRC_MATCHER_DEVICE: auto = cuda (NVIDIA or ROCm) when available, else cpu."""
+    """Auto prefers CUDA, then MPS for the opt-in Mac matcher, else CPU."""
     s = (setting or "auto").strip().lower()
     if s == "auto":
-        return "cuda" if torch.cuda.is_available() else "cpu"
+        if torch.cuda.is_available():
+            return "cuda"
+        from .identity_match import neural_requested
+
+        return "mps" if neural_requested("auto") and torch.backends.mps.is_available() else "cpu"
     return s
 
 
@@ -339,6 +343,13 @@ class Models:
         self.gate, self.thr = load_gate(files["gate"])
         self.tag = os.path.basename(os.path.normpath(files["run_dir"]))
         self.model_id = files["model_id"]
+        if self.dev == "mps":
+            from .identity_match import neural_requested
+
+            if neural_requested(self.dev):
+                from .identity_neural import Network
+
+                self.neural = (Network("matcher", self.m, self.size), Network("gate", self.fz, 196))
         self.load_s = round(time.time() - t, 2)
 
     def _detect_shared_blocks(self) -> int:
@@ -390,9 +401,13 @@ class Models:
     @torch.inference_mode()
     def emb_both_batch(self, xs, xf):
         """Embed one batch with both self.m (matcher) and self.fz (frozen gate backbone).
-        When xf is xs and self.shared_blocks > 0 (verified bitwise-identical embeddings + leading encoder blocks),
+        Core ML checks and retries each network separately. In PyTorch when xf is xs and self.shared_blocks > 0
+        (verified bitwise-identical embeddings + leading encoder blocks),
         runs the frozen prefix once and branches into each model's remaining blocks: bit-for-bit identical to calling
         emb_batch(self.m, xs) and emb_batch(self.fz, xf)."""
+        if getattr(self, "neural", None):
+            matcher, gate = self.neural
+            return matcher.run(xs, self.emb_batch), gate.run(xf, self.emb_batch)
         sb = getattr(self, "shared_blocks", 0)
         if xf is not xs or sb <= 0:
             return self.emb_batch(self.m, xs), self.emb_batch(self.fz, xf)
@@ -549,6 +564,9 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0, *, batch_size=2
     looks = kept_crops.take_looks(m, m0, m1, rate, rows)      # left by the detector's pass (FRC_KEEP_CROPS); None: from the video
     T["plan"] = time.time() - t
     BS = batch_size      # original crops. The network also sees their mirror images.
+    if getattr(M, "neural", None):
+        BS = min(BS, 16)  # keep the batch small enough to redo on MPS
+        T["neural_matcher"] = {net.name: net.start(m) for net in M.neural}
     if BS < 1:
         raise ValueError("batch_size must be positive")
     # 3-stage pipeline:

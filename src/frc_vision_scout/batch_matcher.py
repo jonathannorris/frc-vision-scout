@@ -84,7 +84,7 @@ def task_match(m: str) -> dict:
             if IM.combined_mode() and os.environ.get("FRC_MATCHER_DEVICE", "auto").strip().lower() in ("", "auto"):
                 import torch
 
-                if not torch.cuda.is_available():   # combined: not on the CPU unless FRC_MATCHER_DEVICE=cpu asks
+                if not torch.cuda.is_available() and not (IM.neural_requested("auto") and torch.backends.mps.is_available()):
                     from .identity_combine import MatcherNoGPU
 
                     raise MatcherNoGPU("no GPU for the matcher (FRC_MATCHER_DEVICE=cpu would run it on the CPU)")

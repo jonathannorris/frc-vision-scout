@@ -57,11 +57,10 @@ def checksums(folder):
     return files
 
 
-def cached(root, spec, build):
+def cached(root, spec, build, name="finder.mlmodelc"):
     """Publish by directory rename. Verify the whole bundle on a cache hit, including its weights."""
     root.mkdir(parents=True, exist_ok=True)
     target = root / cache_key(spec)
-    name = "finder.mlmodelc"
     if not target.exists():
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             stage = Path(tmp) / "entry"
@@ -78,7 +77,7 @@ def cached(root, spec, build):
         raise ValueError("invalid cache entry")
     have = json.loads((target / "build.json").read_text())
     if have != dict(spec=spec, files=checksums(target / name)):
-        raise ValueError("cached finder has the wrong settings or checksum")
+        raise ValueError(f"cached {Path(name).stem} has the wrong settings or checksum")
     return target / name
 
 

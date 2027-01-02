@@ -275,7 +275,7 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   finder runs as in the next point, or with MPS, batch 8 and FP32.
 - **On a Mac the finder runs on the Neural Engine** (default since 2 Jan 2027; `FRC_NEURAL_ENGINE=0` or `off` is the way back to PyTorch on
   the graphics part). It needs `coremltools`, which `uv sync` installs on a Mac; without it one line in the log says so and PyTorch runs. Linux and
-  `--device cpu` are not touched. The other networks (matcher, angles, number reader) stay on the graphics part.
+  `--device cpu` are not touched. The photo matcher has its own switch below. The angles and number reader keep their usual devices.
   Each field band or pair of alliance views goes to Core ML one picture at a time: larger batches have silently given wrong answers. Decoding and
   suppression run in full precision on the processor. The first use builds a program for each picture size (a few seconds) under `FRC_NEURAL_CACHE`
   (default `WORK_DIR/neural_engine`) from the selected weights; the cache key holds their checksum, the size, software versions and export format.
@@ -2449,6 +2449,27 @@ These are model files outside the repository, [on Hugging Face](models.md) with 
 `FRC_MATCHER_BASE_LIBRARY` and `FRC_MATCHER_LIBRARY` point elsewhere. The DINOv2 base weights must be in the
 local Hugging Face cache (`HF_HOME`); nothing is downloaded.
 
+**Mac photo matcher (opt in).** Set `FRC_NEURAL_MATCHER=1` with `FRC_MATCHER_DEVICE=mps` or `auto`. On a Mac with MPS,
+the 196 px matcher and the gate's frozen DINOv2 each get a separate Core ML program. Each takes one picture at a time
+in half precision with all compute units allowed. Normalisation, averaging the picture with its mirror and the gate's
+classifier stay in full precision. The finder's cache directory and file checks apply here too. The key includes the
+network, size, export format, software versions and all loaded weights, including frozen layers absent from the checkpoint.
+
+At the start of each match, each program must agree with a separate FP32 PyTorch copy on the processor on three
+nonblank crops and their mirrors (cosine at least 0.9995 on each). Until enough crops arrive, MPS handles the batches.
+The check repeats every 1,000th picture, counting mirrors and continuing across matches. A failure disables just that
+network's program for this worker and redoes its whole batch on MPS. In `status.json`, `stages.match.result.neural_matcher`
+counts pictures by backend for each network and records checks and any refusal. Core ML chooses the hardware.
+
+**Can the matcher use earlier photos?** The event store takes selected rows directly from the match's `emb.npz`
+(unit vectors after mirror averaging, stored as float16). `make_base.py` also takes its rows from these stores.
+`library-embed` embeds approved photos with PyTorch and the same mirror averaging. The cache identifies the matcher
+by checkpoint. The score is a dot product with the normalised sum of a team's photos.
+Before using Core ML results, the matcher embeds the sample on MPS too and measures the largest change in these
+scores after float16 storage, against available team references and the sample photos themselves. The sample stands
+in for future event photos even with an empty library. Above one tenth of the smaller naming margin (0.010 at
+the default 0.10 and 0.25 margins) it falls back to MPS. This is a sample check. A close decision can still change.
+
 **When the matcher's files are missing, the batch stops before any work** and says which one (since 23 Dec 2026). Before, it went on with the bumper
 reader alone and ended with `ok`: a finished match repeated "from the tracker on", on a machine without the DINOv2 files, lost the matcher's names. Two ways to go on on purpose:
 `FRC_MATCHER_OPTIONAL=1` (as before: the reader alone, reason recorded) and `--identity-mode reader`. A run that names nobody (`--until detect`, `--from fuel`) needs no matcher and starts.
@@ -2591,6 +2612,7 @@ Settings (environment):
 | `FRC_MATCHER_RATE` | 2 | crops per second |
 | `FRC_MATCHER_PER_MATCH`, `_SELF_MAX` | 10, 40 | own photos per team per match, newest used per team |
 | `FRC_MATCHER_DEVICE` | `auto` | the graphics card if there is one, else the processor; in combined mode no card means the reader alone (`no_gpu`), unless this is `cpu` |
+| `FRC_NEURAL_MATCHER` | off | `1`, `on`, `true` or `yes` tries Core ML for matching on a Mac with MPS. With `auto`, CUDA still takes precedence |
 
 Model and library: no shared matcher has been checked on events it did not train on. The runs so far used one of
 experiment 19's two trained runs (`r4d_base_onwin`, which left Windsor out of training, or `r4d_base_onbar`, which
