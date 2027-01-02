@@ -420,6 +420,8 @@ number of its own in `match.json`.
 
 **Chezy Champs' results screen** has a layout of its own, comes 37 s to more than 3 minutes after the buzzer and is read by `chezy_bar.read_screen`: both scores, the five rows that add up to them, and the
 match at the foot. On the three matches tried its fuel is the official count (241 and 552, 543 and 573, 753 and 633), 1 to 27 above the bar, which leaves the screen 3 s after the buzzer.
+In the playoffs the foot reads "Match 2 – Round 1 Upper" or "Final 1"; the number before the dash names the semifinal. Of 14 playoff screens each was taken for its own match
+and for none of the event's other 85; the recording of semifinal 6 ends before its screen. A team with a yellow card has its number on yellow in the bar.
 
 Tried on a real official match whose labels were changed as if robots wore the other colour: one robot, two of the same alliance, and one of each alliance. Where the numbers could be read,
 97 to 100 % of their boxes came back, with the right names and the fuel on the right alliance. With the number made unreadable they stayed without a name.

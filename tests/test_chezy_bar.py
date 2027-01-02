@@ -156,3 +156,58 @@ def test_the_screen_of_another_match_is_not_taken():
     frames += [(2000, _screen(RED, BLUE)), (2030, _screen(RED, BLUE))]
     got = RS.find(frames, "2026cc_qm5", sides=C.sides, read=C.read_screen)
     assert got["red"]["teleop_fuel"] == 448 and got["blue"]["auto_fuel"] == 105 and got["named"]
+
+
+# ---------------------------------------------------------------------------- the playoffs' screen
+def _playoff(number, ending=5, round_="1", to_dash=7):
+    """A semifinal's screen: the alliances' coloured boxes from row 459 on, and the line "Match 2 – Round 1 Upper". to_dash: px between the number and the dash."""
+    f = _screen(RED, BLUE, letters=0, number="", down=18)
+    f[459:707, 486:736], f[459:707, 1184:1434] = (68, 67, 251), (252, 126, 31)
+    y0, y1, x, _ = C.FOOT_SF
+
+    def word(x, n):
+        for _ in range(n):
+            f[822:842, x:x + 7] = 255
+            x += 8
+        return x - 1
+
+    x = word(x + 18, 5) + 12
+    for n in number:
+        x = _write(f, "team", n, x, y0, y1, dark=False, gap=10 if number == "11" else 1)
+    x += to_dash - (10 if number == "11" else 1)
+    f[832:834, x:x + 15] = 255
+    x = _write(f, "team", round_, word(x + 24, 5) + 10, y0, y1, dark=False, gap=10)
+    word(x, ending)
+    return f
+
+
+SEMIS = [f"2026cc_sf{i}m1" for i in range(1, 14)]
+OTHERS = [f"2026cc_qm{i}" for i in range(1, 71)] + [f"2026cc_f1m{i}" for i in (1, 2, 3)]
+
+
+def test_a_semifinal_s_screen_names_its_own_match_only():
+    """"Match 2" is sf2m1, never sf12m1, qualification 2 or the final."""
+    for n in ("1", "2", "3", "5", "10", "11", "12", "13"):
+        f = _playoff(n)
+        assert C.sides(f) == ("red", "blue")
+        assert [m for m in SEMIS + OTHERS if C.read_screen(f, m)] == [f"2026cc_sf{n}m1"], n
+
+
+def test_the_round_of_a_semifinal_is_not_its_number():
+    f = _playoff("8", round_="2")
+    assert C.read_screen(f, "2026cc_sf8m1") and C.read_screen(f, "2026cc_sf2m1") is None
+
+
+def test_no_other_screen_names_a_semifinal():
+    for f in (_screen(RED, BLUE, number="2"), _screen(RED, BLUE, number="2", letters=5), _screen(RED, BLUE, number="12")):
+        assert not any(C.read_screen(f, m) for m in SEMIS)
+    no_dash = _playoff("2")
+    no_dash[832:834, C.FOOT_SF[2]:C.FOOT_SF[3]] = no_dash[820, 1101]      # letters with a cut, and no dash
+    assert not any(C.read_screen(no_dash, m) for m in SEMIS + OTHERS)
+
+
+def test_a_playoff_screen_has_to_add_up_too():
+    f = _playoff("2")
+    f[280:360, 480:800] = (68, 67, 251)
+    _write(f, "score", "544", 540, 280, 360, dark=False)
+    assert C.read_screen(f, "2026cc_sf2m1") is None

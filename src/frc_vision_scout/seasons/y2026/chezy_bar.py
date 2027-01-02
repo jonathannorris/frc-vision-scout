@@ -86,16 +86,18 @@ class Reader(O.GlyphClassifier):
 
 # ============================================================================ the results screen
 # The event's own, 12 s to some minutes after the buzzer: both scores in the red and the blue head, under them five rows per alliance that add up to the score
-# (results_screen.read asks for the same), at the foot the match ("Qualification 39", "Final 1"). Its numbers are in the bar's typeface. Measured on
-# 2026cc_qm5, qm39 and f1m1. The playoffs' rows stand 18 px lower.
+# (results_screen.read asks for the same), at the foot the match ("Qualification 39", "Match 2 – Round 1 Upper", "Final 1"). Its numbers are in the bar's typeface.
+# Measured on 2026cc_qm5, qm39 and f1m1, and on the twelve semifinals that show it. The playoffs' rows stand 18 px lower, beside the alliances' coloured boxes.
 HEADS = {"red": (480, 280, 800, 360), "blue": (1120, 280, 1440, 360)}      # x0, y0, x1, y1 of the score
 CELLS, ROW_Y, LOWER, HALF = {"red": (742, 814), "blue": (1104, 1180)}, (484, 520, 556, 592, 628), (0, 18), 15
 ROW_NAMES = ("auto_fuel", "auto_tower", "teleop_fuel", "teleop_tower", "penalty")
 FOOT = (815, 846, 1150, 1440)      # y0, y1, x0, x1
+FOOT_SF = (815, 846, 1100, 1440)      # a semifinal's line is longer: it begins at 1118
 REJECT, FOOT_REJECT = 0.24, 0.32      # a digit further from every template is not read; the foot is smaller
 WORDS = {"qm": (12, 16), "f": (5, 5)}      # glyphs of "Qualification" (two letters fall into pieces) and "Final"
 WORD_GAP = 8
 SPACE_SHARE = 0.8      # of the widest gap in the foot: a narrower one is no space
+MATCH_GLYPHS, DASH_H, TALL = (4, 7), 0.15, 0.5      # glyphs of "Match" (5 or 6 seen); heights in the line's: the dash falls into pieces of 0.06, a small letter has 0.45, a digit 0.7
 _reader: list = []
 
 
@@ -105,8 +107,9 @@ def sides(frame: np.ndarray) -> tuple[str, str] | None:
         return None
     f = frame.astype(np.int16)
     flat = lambda y0, y1, x0, x1: f[y0:y1, x0:x1].reshape(-1, 3)      # noqa: E731
+    # the white from 440 to 456: in the playoffs the alliances' boxes begin at 459
     for q, want in ((flat(250, 268, 470, 780), (68, 67, 251)), (flat(250, 268, 1160, 1450), (252, 126, 31)), (flat(806, 812, 470, 1450), (68, 68, 68)),
-                    (flat(440, 462, 470, 800), (254, 254, 254)), (flat(440, 462, 1110, 1450), (254, 254, 254))):
+                    (flat(440, 456, 470, 800), (254, 254, 254)), (flat(440, 456, 1110, 1450), (254, 254, 254))):
         if np.abs(q.mean(0) - want).max() > 14 or q.std(0).max() > 9:
             return None
     return "red", "blue"
@@ -129,10 +132,29 @@ def _number(img: np.ndarray, mode: str, kind: str) -> int | None:
     return int(s) if s.isdigit() and worst <= REJECT else None
 
 
+def names_sf(img: np.ndarray, number: str) -> bool:
+    """Does the foot name this semifinal? "Match 11 – Round 4 Upper": the number stands between the first space and the dash. Gaps alone do not tell it: the two ones of 11
+    stand 10 px apart, the dash only 7 px behind a 4."""
+    light_on_dark = 255 - img
+    mask = O.text_mask(light_on_dark, "d")
+    g, h = O.segment(mask, min_mass=3.0), mask.shape[0]
+    tall = [(x[3] - x[2]) / h for x in g]
+    dash = next((i for i, t in enumerate(tall) if t < DASH_H), 0)
+    a = dash - len(number)
+    spaces = [i + 1 for i, (p, q) in enumerate(zip(g, g[1:])) if q[0] - p[1] >= WORD_GAP]
+    if not MATCH_GLYPHS[0] <= a <= MATCH_GLYPHS[1] or not spaces or spaces[0] != a or min(tall[a:dash]) < TALL:
+        return False
+    if sum(i > dash for i in spaces) != 3:      # before "Round", its number, and "Upper" or "Lower"
+        return False
+    s, worst = _say(light_on_dark[:, max(0, g[a][0] - 4):g[dash - 1][1] + 3], "d", "team")
+    return s == number and worst <= FOOT_REJECT
+
+
 def names(img: np.ndarray, match_id: str) -> bool:
-    """Does the foot name this match? The number at its end, and before it a word of the right length: that of the other playoff matches has not been seen, so there it must
-    only be neither of the two that are known."""
+    """Does the foot name this match? A qualification and a final: the number at its end, and before it one word of the right length. img: foot_of()."""
     m = re.fullmatch(r"\d{4}[a-z0-9]+_(qm|sf|f)(\d+)(?:m(\d+))?", match_id)
+    if m and m[1] == "sf":
+        return names_sf(img, m[2])
     light_on_dark = 255 - img
     mask = O.text_mask(light_on_dark, "d")
     g = O.segment(mask, min_mass=3.0)
@@ -146,8 +168,13 @@ def names(img: np.ndarray, match_id: str) -> bool:
     s, worst = _say(light_on_dark[:, max(0, g[a][0] - 4):], "d", "team")
     if s != number or worst > FOOT_REJECT:
         return False
-    fits = {k: len(wide) == 1 and lo <= a <= hi for k, (lo, hi) in WORDS.items()}
-    return fits[m[1]] if m[1] in fits else not any(fits.values())
+    lo, hi = WORDS[m[1]]
+    return len(wide) == 1 and lo <= a <= hi
+
+
+def foot_of(frame: np.ndarray, match_id: str) -> np.ndarray:
+    y0, y1, x0, x1 = FOOT_SF if "_sf" in match_id else FOOT
+    return frame[y0:y1, x0:x1]
 
 
 def read_screen(frame: np.ndarray, match_id: str) -> dict | None:
@@ -168,6 +195,5 @@ def read_screen(frame: np.ndarray, match_id: str) -> dict | None:
                     break
             out[al] = v
         if len(out) == 2:
-            y0, y1, x0, x1 = FOOT
-            return {**out, "named": True} if names(frame[y0:y1, x0:x1], match_id) else None      # these recordings go on for minutes, into other matches
+            return {**out, "named": True} if names(foot_of(frame, match_id), match_id) else None      # these recordings go on for minutes, into other matches
     return None
