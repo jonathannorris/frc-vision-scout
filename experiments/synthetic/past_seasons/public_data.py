@@ -1,6 +1,6 @@
 """One small ZIP of exact data per simulated match of 2024 and 2025, for the public bucket beside its video.
 
-    python3 past_seasons/public_data.py --from FOLDER --out FOLDER
+    python3 past_seasons/public_data.py --from FOLDER --out FOLDER [--match MATCH ...]
 
 FOLDER holds one folder per match below, named by its Blue Alliance key, with the drawn job's truth3d.json and pieces.json.
 The ZIPs of 2026 are made by dashboard/sim_matches.py; the columns that both have are the same. A name on the bucket is never
@@ -17,7 +17,8 @@ from pathlib import Path
 BUCKET = "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/"
 FT = 0.3048
 MATCHES = {"2025cmptx_f1m1": "dec27", "2025oncmp_f1m1": "dec27", "2025oncmp_f1m2": "dec27",
-           "2024cmptx_f1m1": "dec25", "2024oncmp_f1m1": "dec27", "2024oncmp_f1m2": "dec27"}
+           "2024cmptx_f1m1": "dec25", "2024oncmp_f1m1": "jan1", "2024oncmp_f1m2": "dec27"}
+REDRAWN = {"2024oncmp_f1m1"}   # drawn again with other movement: the ZIP carries the video's tag
 # rows between the top of the screen and the top of the field picture (y2025/build25.py): the job's boxes count from the latter
 TOP = {"2025oncmp_f1m1": 90, "2025oncmp_f1m2": 90}
 README = """FRC Vision Scout: exact data of the simulated match {match}
@@ -104,10 +105,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--from", dest="src", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--match", nargs="+", choices=MATCHES, default=list(MATCHES))
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    for match in MATCHES:
-        files, name = pack(match, a.src), f"sim_{match}_data.zip"
+    for match in a.match:
+        files, name = pack(match, a.src), f"sim_{match}_{MATCHES[match] + '_' if match in REDRAWN else ''}data.zip"
         with zipfile.ZipFile(a.out/name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for n, text in files.items():
                 info = zipfile.ZipInfo(f"sim_{match}/{n}", (2026, 1, 1, 0, 0, 0))

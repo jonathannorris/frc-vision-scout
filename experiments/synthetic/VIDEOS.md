@@ -73,14 +73,15 @@ training packages) stay up, replaced by the `dec28b` files above. Robots and fue
 Six finals of the last two seasons, each in the screen layout, cameras, light and hall of its own broadcast. Whole match, exact truth for the simulated picture.
 Robots follow the places read from the real video; facings, scores and pieces were read by Claude, not checked by a person. Now and then a robot is off its real place for a few seconds.
 The 2024 provincials' final 1 is the first with moving
-people, robot lights and the broadcast's own clock.
+people, robot lights and the broadcast's own clock. It was drawn again on 1 January 2027: robots speed up and brake no harder than their wheels can grip, notes go in
+through the intake and out through the shooter or the amp arm, and loose notes move by physics. AI models compared it with the real video.
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
 | 26 Dec | 2025 Ontario provincials, final 1 | 1920 x 1080 | [sim_2025oncmp_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m1_dec27_broadcast_1080p.mp4) | 74.2 |
 | 26 Dec | 2025 Ontario provincials, final 2 | 1920 x 1080 | [sim_2025oncmp_f1m2_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025oncmp_f1m2_dec27_broadcast_1080p.mp4) | 75.7 |
 | 26 Dec | 2025 Championship, Einstein, final 1 | 1920 x 1080 | [sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2025cmptx_f1m1_dec27_broadcast_1080p.mp4) | 64.8 |
-| 26 Dec | 2024 Ontario provincials, final 1 | 1920 x 1080 | [sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4) | 114.8 |
+| 1 Jan | 2024 Ontario provincials, final 1 | 1920 x 1080 | [sim_2024oncmp_f1m1_jan1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m1_jan1_broadcast_1080p.mp4) | 106.5 |
 | 26 Dec | 2024 Ontario provincials, final 2 | 1920 x 1080 | [sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024oncmp_f1m2_dec27_broadcast_1080p.mp4) | 115.6 |
 | 25 Dec | 2024 Championship, Einstein, final 1 | 1920 x 1080 | [sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2024cmptx_f1m1_dec25_broadcast_1080p.mp4) | 96.1 |
 
@@ -88,7 +89,8 @@ Earlier versions of three of them stay up, replaced by the ones above: `sim_2024
 faced the wrong way) and `sim_2025oncmp_f1m1_dec25_broadcast_1080p.mp4` (older hall and light). Also replaced: `sim_2024oncmp_f1m1_dec26_broadcast_1080p.mp4` and
 `sim_2024oncmp_f1m2_dec26_broadcast_1080p.mp4` (black flashes on the speaker);
 `sim_2025oncmp_f1m1_dec26_broadcast_1080p.mp4` and `sim_2025cmptx_f1m1_dec26_broadcast_1080p.mp4` (robots let go of the coral less truly);
-`sim_2025oncmp_f1m2_dec26b_broadcast_1080p.mp4` (the same, and 3683 and 4476 stood in the wrong place from 0:36 to 0:22).
+`sim_2025oncmp_f1m2_dec26b_broadcast_1080p.mp4` (the same, and 3683 and 4476 stood in the wrong place from 0:36 to 0:22);
+`sim_2024oncmp_f1m1_dec27_broadcast_1080p.mp4` (robots sped up too hard, notes appeared in robots, and amp scoring looked wrong).
 
 ## The fifteen matches in the new look (22 December)
 
