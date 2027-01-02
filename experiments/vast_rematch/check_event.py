@@ -186,6 +186,12 @@ def wrong_finder(event: str, broadcast: dict | None, weights: str | None) -> str
     return f"FAULT its screen needs the finder {want}, it was made with {Path(weights).name}"
 
 
+def accepted_once(notes: dict) -> tuple[dict, list[str]]:
+    """(notes without the accepted exceptions, each exception once with the number of its matches)"""
+    n = Counter(x for v in notes.values() for x in v if x.startswith("accepted"))
+    return {m: [x for x in v if not x.startswith("accepted")] for m, v in notes.items()}, [f"{k} matches {x}" for x, k in n.items()]
+
+
 def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
     """A Mac's finder and photo matcher give slightly other numbers on the Neural Engine than on the graphics part: one event, one way."""
     n = Counter(r[what] for r in rows if r.get(what))
@@ -349,9 +355,12 @@ def main() -> int:
         print(" ".join(f"{str(r.get(c, '')).split('_', 1)[-1] if c == 'match' else r.get(c, '')!s:>12}" for c in cols))
     mean = lambda c: (lambda v: round(sum(v) / len(v), 3) if v else "")([r[c] for r in rows if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)])      # noqa: E731
     print(" ".join(f"{('mean' if c == 'match' else mean(c))!s:>12}" for c in cols))
+    notes, accepted = accepted_once(notes)
     for m, n in notes.items():
         for x in n:
             print(f"{m}: {x}")
+    for x in accepted:
+        print(x)
     faults = sum(x.startswith("FAULT") for n in notes.values() for x in n)
     print(f"{len(ms)} matches, {len(season['teams'])} teams in the season files, {faults} faults, {sum(map(len, notes.values())) - faults} to look at")
     if a.out:
@@ -360,7 +369,7 @@ def main() -> int:
             w = csv.DictWriter(fh, cols)
             w.writeheader()
             w.writerows(rows)
-        (a.out / "notes.txt").write_text("".join(f"{m}: {x}\n" for m, n in notes.items() for x in n))
+        (a.out / "notes.txt").write_text("".join(f"{m}: {x}\n" for m, n in notes.items() for x in n) + "".join(f"{x}\n" for x in accepted))
     return int(faults > 0)
 
 

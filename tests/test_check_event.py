@@ -130,3 +130,5 @@ def test_four_events_keep_the_finder_they_were_made_with():
         assert C.wrong_finder(e, screen, "models/robot_pose_cmp2026.pt") is None
         assert C.wrong_finder(e, screen, "models/other.pt").startswith("FAULT") and C.wrong_finder(e, screen, None).startswith("look")
     assert C.wrong_finder("2026tuak2", screen, "models/robot_pose.pt").startswith("FAULT")
+    notes = {"a": ["accepted: x", "look y"], "b": ["accepted: x"], "event": []}
+    assert C.accepted_once(notes) == ({"a": ["look y"], "b": [], "event": []}, ["2 matches accepted: x"])
