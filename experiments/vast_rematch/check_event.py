@@ -161,6 +161,11 @@ def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: floa
     return right, wrong
 
 
+def mac_way(use: dict | None, refused: list[str], device) -> str | None:
+    """How a Mac ran a network: "neural", or "graphics" after a refusal or with Core ML off (then there is no record of use). None elsewhere."""
+    return ("graphics" if refused else "neural") if use else "graphics" if str(device) == "mps" else None
+
+
 def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
     """A Mac's finder and photo matcher give slightly other numbers on the Neural Engine than on the graphics part: one event, one way."""
     n = Counter(r[what] for r in rows if r.get(what))
@@ -206,13 +211,13 @@ def main() -> int:
             st = json.loads((a.data / m / "status.json").read_text())["stages"]
             n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
             Q.measure_data(q, a.data / m, meta["events"])
-            if use := ((st.get("detect") or {}).get("result") or {}).get("neural_engine"):
-                r["finder"] = "graphics" if use.get("refused") else "neural"
-                n += [f"look the Neural Engine was refused: {use['refused'][:100]}"] if use.get("refused") else []
-            if use := ((st.get("match") or {}).get("result") or {}).get("neural_matcher"):
-                why = [v["refused"] for v in use.values() if v.get("refused")]
-                r["matcher"] = "graphics" if why else "neural"
-                n += [f"look the matcher's Neural Engine was refused: {w[:100]}" for w in why]
+            done = {k: (st.get(k) or {}).get("result") or {} for k in ("detect", "match")}
+            for what, use, parts, device in (("finder", done["detect"].get("neural_engine"), [done["detect"].get("neural_engine") or {}], (done["detect"].get("settings") or {}).get("device")),
+                                             ("matcher", done["match"].get("neural_matcher"), (done["match"].get("neural_matcher") or {}).values(), done["match"].get("gpu"))):
+                why = [v["refused"] for v in parts if v.get("refused")]
+                if way := mac_way(use, why, device):
+                    r[what] = way
+                n += [f"look the {what}'s Neural Engine was refused: {w[:100]}" for w in why]
             r["seconds"] = round(sum(v.get("seconds") or 0 for k, v in st.items() if k != "calibration"))
             if (a.data / m / "auto_reads.json").exists():
                 r["reads_right"], r["reads_wrong"] = reads_against_names(json.loads((a.data / m / "auto_reads.json").read_text())["reads"], meta, fr)
