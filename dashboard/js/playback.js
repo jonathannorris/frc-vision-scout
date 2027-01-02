@@ -6,7 +6,7 @@ import { SLOTS, slotOrder, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtC
 import { STYLE, slotColor, slotShape, allianceColor, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
-import { startsOfMatch, filledAt } from "./startrule.js";
+import { startsOfMatch, fillFor } from "./startrule.js";
 
 const $ = (id) => document.getElementById(id);
 const SRC_W = 1920; // tracks' u_px/v_px are full-frame pixels of the 1920x1080 broadcast
@@ -380,12 +380,12 @@ export class Playback {
     const trailN = Math.round((STYLE.trail_s || 2) * m.fps);
     const size = Math.max(5, T.s * 0.3);
     // where a robot is drawn: the start as the 3D replay's start rule fills it in, an estimate (startrule.js), then the track
-    const starts = startsOfMatch(m, field), placeAt = (s, k) => filledAt(starts[s], k) || trackAt(m, s, k);
+    const starts = startsOfMatch(m, field), placeAt = (s, k) => fillFor(m, s, starts[s], k) || trackAt(m, s, k), shown = (t) => t && !t.notSeen && !t.hidden && Number.isFinite(t.x);
     // selected robot: its whole path so far (faint)
     if (sel && this.visible(sel)) {
       const pts = [];
       const start = starts[sel] && starts[sel].kind === "drive" ? starts[sel].from : Math.max(m.f0, m.meta.events.match_start ?? m.f0);
-      for (let k = start; k <= f; k += (m.meta.partial ? 1 : 2)) { const t = placeAt(sel, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+      for (let k = start; k <= f; k += (m.meta.partial ? 1 : 2)) { const t = placeAt(sel, k); pts.push(shown(t) ? [...T.px(t.x, t.y), t.coasted] : null); }
       ctx.save(); ctx.globalAlpha = 0.55; ctx.strokeStyle = slotColor(sel); ctx.lineWidth = 1.5;
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i]; if (!p || !q) continue;
@@ -404,12 +404,13 @@ export class Playback {
         cur = { ...cur, x: ns.last.x, y: ns.last.y, coasted: true }; fEnd = ns.lastFrame;
       }
       if (!cur || !Number.isFinite(cur.x)) continue;
+      if (cur.until !== undefined) fEnd = cur.until;
       // a robot that may not have played (possible no-show): drawn dashed and fainter, like an estimated position
       const maybe = isDoubtful(m.meta, s), faint = (ns || cur.hidden ? NOT_SEEN_ALPHA : 1) * (maybe ? 0.6 : 1);
       ctx.globalAlpha = (sel && sel !== s ? 0.45 : 1) * faint;
       if (this.layers.trails) {
         const pts = [];
-        for (let k = fEnd - trailN; k <= fEnd; k++) { const t = placeAt(s, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
+        for (let k = fEnd - trailN; k <= fEnd; k++) { const t = placeAt(s, k); pts.push(shown(t) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
         drawTrail(ctx, pts, slotColor(s), 2.5, T.s * 3);
       }
       ctx.globalAlpha = 1;

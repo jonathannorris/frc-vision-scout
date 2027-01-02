@@ -15,7 +15,7 @@ import { bindTimelinePointer } from "./touch.js";
 import { barHtml } from "./stats.js";
 import { partlyShown, isReplayed, REPLAYED } from "./fuelcount.js";
 import { FieldView, AUTO_STORE_KEY } from "./field3d.js";
-import { loadStartRule, startsOfMatch, startsOfMeta, startLane, noStart, filledAt } from "./startrule.js";
+import { loadStartRule, startRuleReady, startsOfMatch, startLane, noStart, filledAt, fillFor } from "./startrule.js";
 
 const $ = (id) => document.getElementById(id);
 const SRC_W = 1920;
@@ -67,7 +67,7 @@ export function autoBursts(r, A, m = null) {
 }
 
 // why a start is an estimate, under the pictures
-export const START_NOTE = "An open ring is an estimated start. The recorded path often begins a moment after the robots set off, or with the robot hidden. It is then put at its starting line, where the rules have every robot start, with a dotted path up to where it was first seen.";
+export const START_NOTE = "An open ring is an estimated start. The recorded path often begins a moment after the robots set off, with the robot hidden, or a little off its starting line. It is then put at its starting line, where the rules have every robot start, with a dotted path up to where it was first seen.";
 export const LANES = { depot_trench: "Depot trench", depot_bump: "Depot bump", hub: "In front of the hub", outpost_bump: "Outpost bump", outpost_trench: "Outpost trench" };
 // a dark field: both ends in their alliance's shade (both), or in grey with the own end lighter (red frame: own wall on the left):
 // the whole field ("own"), or without the opponents' pieces, for a picture that is cut off before them
@@ -226,7 +226,7 @@ function estimatedStart(r, st) {
   return `${late ? `Not seen for the first ${late === 1 ? "second" : `${late} seconds`}. ` : ""}Start estimated ${inLane(st.lane)}${other ? `, first seen ${inLane(was)}` : ""}.`;
 }
 export function autoWords(r, bursts, lead = 0, st = null) {
-  const unseen = r.first_detected_s === null, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : unseen ? "Not seen in auto, so where it started is not known." : startUnknown(r) ? "Where it started is not known." : st ? estimatedStart(r, st) : `Starts ${inLane(startLane(r, null))}.`;
+  const unseen = r.first_detected_s === null, no = notShown(r), start = no ? `The broadcast did not show the first ${no < 1.5 ? "second" : `${Math.round(no)} seconds`}.` : unseen ? bursts.length ? "Where it started is not known." : "Not seen in auto, so where it started is not known." : startUnknown(r) ? "Where it started is not known." : st ? estimatedStart(r, st) : `Starts ${inLane(startLane(r, null))}.`;
   const when = (what, pass) => { const at = timesAt(r, bursts, pass, lead); return at ? ` ${what} at ${at}.` : ""; };
   return `${start}${when("Scoring", false)}${when("Passing", true)}${quality(r) === "uncertain" && !unseen ? " The camera lost it for much of auto." : ""}`;
 }
@@ -262,8 +262,7 @@ export class AutoView {
   get pb() { return this.app.pb; }
   get layers() { return this.pb.layers; }
   get auto() { return this.m && this.m.meta.auto; }
-  get starts() { return startsOfMatch(this.m, this.app.field); }           // by slot, every frame: for the map
-  get cardStarts() { return startsOfMeta(this.m.meta, this.app.field); }   // by slot, as the team pages have them: for the cards
+  get starts() { return startsOfMatch(this.m, this.app.field); } // by slot, for the map and the cards
   get lead() { return this.m ? autoLead(this.m.meta) : 0; }
   get selected() { return this.app.selected; }
   visible(s) { return this.pb.visible(s); }
@@ -314,7 +313,11 @@ export class AutoView {
 
   // ------------------------------------------------------------------ match
   async showMatch(id, startFrame = null) {
-    const [m] = await Promise.all([loadMatch(id), loadStartRule(this.app.index)]);
+    const asked = this.asked = {}, view = this.app.view, m = await loadMatch(id), rule = loadStartRule(this.app.index);
+    if (!startRuleReady()) { // a few seconds for the start rule; if it comes later, what it fills in is drawn then
+      if (!(await Promise.race([rule, new Promise((r) => setTimeout(r, 3000))]))) rule.then((ok) => { if (ok && this.m === m && this.active()) { this.renderCards(); this.layout(); } });
+      if (this.app.view !== view || this.asked !== asked) return; // the visitor moved on
+    }
     const same = this.m === m;
     this.m = m;
     const A = m.meta.auto;
@@ -475,7 +478,7 @@ export class AutoView {
       const dim = sel && sel !== s;
       // not seen (data.js notSeenAt): the bold path stops at the last seen spot and leaves the not-seen stretches
       // out; a faint hollow marker stays there
-      const fill = startUnknown(A.robots[s]) ? null : filledAt(this.starts[s], f); // the start as the start rule has it: an estimate, faint while the robot is not seen
+      const fill = startUnknown(A.robots[s]) ? null : fillFor(m, s, this.starts[s], f); // the start as the start rule has it: an estimate, faint while the robot is not seen
       if (fill) { const [x, y] = T.px(fill.x, fill.y); marks.push({ s, x, y, coasted: true, ns: fill.hidden, from: fill.from }); if (fill.hidden) continue; }
       const cur = trackAt(m, s, f), ns = cur && cur.notSeen ? notSeenAt(m, s, f) : null;
       const skip = m.notSeenRuns[s].length ? (k) => { const t = trackAt(m, s, k); return !!(t && t.notSeen); } : null;
@@ -606,9 +609,9 @@ export class AutoView {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, fu = r.fuel || {}, why = this.noAuto(s);
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
-        <small>${why || autoWords(r, autoBursts(r, A, m), autoLead(m.meta), this.cardStarts[s])}</small></button>`;
+        <small>${why || autoWords(r, autoBursts(r, A, m), autoLead(m.meta), this.starts[s])}</small></button>`;
     }).join("");
-    const filled = Object.keys(this.cardStarts).some((s) => !this.noAuto(s));
+    const filled = Object.keys(this.starts).some((s) => !this.noAuto(s));
     $("aStartNote").textContent = filled ? START_NOTE : ""; $("aStartKey").classList.toggle("hidden", !filled);
     this.drawCards();
     for (const c of document.querySelectorAll("#aCards .acard")) { const on = c.dataset.slot === this.selected; c.classList.toggle("is-sel", on); c.setAttribute("aria-pressed", String(on)); }
@@ -616,7 +619,7 @@ export class AutoView {
   drawCards() {
     const A = this.auto;
     if (!A || !this.active()) return;
-    for (const c of $("aCards").querySelectorAll("canvas")) { const r = A.robots[c.dataset.s]; if (c.clientWidth) drawAutos(c, this.app.field, r ? [{ r, A, m: this.m, st: this.cardStarts[c.dataset.s] }] : []); }
+    for (const c of $("aCards").querySelectorAll("canvas")) { const r = A.robots[c.dataset.s]; if (c.clientWidth) drawAutos(c, this.app.field, r ? [{ r, A, m: this.m, st: this.starts[c.dataset.s] }] : []); }
   }
 
   // ------------------------------------------------------------------ keyboard (same conventions as Playback)

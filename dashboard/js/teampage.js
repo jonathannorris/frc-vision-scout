@@ -292,7 +292,7 @@ export function byStart(autos) {
 // how the starts are known, in words: how many are estimates of the start rule (startrule.js), how many of those are in another place than the robot was first seen in, and how many are not known
 export function startsSay(autos) {
   const known = autos.filter((a) => !startUnknown(a.r)), est = known.filter((a) => a.st), moved = est.filter((a) => a.st.lane !== ((a.r.start && a.r.start.lane) || "hub")).length, no = autos.length - known.length;
-  return [est.length ? `${est.length} of ${known.length} starts ${est.length === 1 ? "is an estimate" : "are estimates"} (open ring): the recorded path began a moment late, or the robot was hidden. It is then put at its starting line, where the rules have every robot start.${moved ? ` ${moved} of them ${moved === 1 ? "is" : "are"} counted at another place than where the robot was first seen.` : ""}` : "",
+  return [est.length ? `${est.length} of ${known.length} starts ${est.length === 1 ? "is an estimate" : "are estimates"} (open ring): the recorded path began a moment late, or the robot was hidden or stood a little off its line. It is then put at its starting line, where the rules have every robot start.${moved ? ` ${moved} of them ${moved === 1 ? "is" : "are"} counted at another place than where the robot was first seen.` : ""}` : "",
     no ? `In ${no} ${no === 1 ? "auto" : "autos"} the start is not known.` : ""].filter(Boolean).join(" ");
 }
 // the tracked autos of some matches, with the match's file of each

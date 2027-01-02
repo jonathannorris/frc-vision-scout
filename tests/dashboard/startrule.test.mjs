@@ -1,7 +1,8 @@
 // The start of a match on the 2D maps, the Auto tab and the team pages follows the 3D replay's start rule (dashboard/js/startrule.js).
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
-import { loadStartRule, startRuleReady, startsFor, startsOfMeta, startsOfMatch, startLane, laneOf, noStart, filledAt } from "../../dashboard/js/startrule.js";
+import { loadStartRule, startRuleReady, startsFor, startsOfMeta, startsOfMatch, startLane, laneOf, noStart, filledAt, fillFor } from "../../dashboard/js/startrule.js";
 import { autoPoints, autoWords, startUnknown } from "../../dashboard/js/autoview.js";
+import { eventWords } from "../../dashboard/js/teamsummary.js";
 import { byStart, autosOf, startsSay } from "../../dashboard/js/teampage.js";
 
 const L = 16.541, W = 8.069, LINE = 4.028;
@@ -42,11 +43,20 @@ test("standing a little off the line: moved onto it; standing at the line: as me
   assert.deepEqual(startsOfMeta(meta(fine), field), {});
   assert.equal(autoWords(fine, [], 0, undefined), "Starts at the outpost bump.");
 });
+test("moved onto the line, then out of view before it drove off: held faint where it was last seen", () => {
+  const n = 300, src = "d".repeat(100) + "c".repeat(100) + "d".repeat(100), x = new Array(n).fill(LINE + 0.5), cRun = Array.from(src, (c) => (c === "c" ? 100 : 0)), cDepth = Array.from(src, (c, i) => (c === "c" ? i - 99 : 0));
+  const m = { f0: 0, fps: FPS, notSeenN: 30, meta: { zones: [], events: {} }, tracks: { B1: { x, y: new Array(n).fill(2.5), u: x, v: x, b0: x, b1: x, b2: x, b3: x, sp: x, status: src, seenSrc: src, zone: "0".repeat(n), cRun, cDepth } } };
+  const st = { kind: "line", end: n, at: (f) => ({ x: f, y: 2 }) };
+  assert.equal(fillFor(m, "B1", st, 50).hidden, false);
+  const q = fillFor(m, "B1", st, 150); assert.deepEqual([q.hidden, q.until, q.x], [true, 99, 99]);
+  assert.equal(fillFor(m, "B1", st, 250).hidden, false); assert.equal(fillFor(m, "B1", undefined, 150), null);
+});
 test("a start the export does not know, or a robot not seen once in auto, stays not known", () => {
   for (const s of [{ not_shown_s: 5.6 }, { other_half: true }, { status: "-" }]) { const r = { ...late, start: { ...late.start, ...s } }; assert.equal(noStart(r), true); assert.deepEqual(startsOfMeta(meta(r), field), {}); }
   const never = { ...late, first_detected_s: null };
   assert.equal(startUnknown(never), true); assert.deepEqual(startsOfMeta(meta(never), field), {});
   assert.equal(autoWords({ ...never, detected_frac: 0 }, []), "Not seen in auto, so where it started is not known.");
+  assert.equal(autoWords({ ...never, detected_frac: 0 }, [{ t0: 13, t1: 14 }]), "Where it started is not known. Scoring at 13 to 14 s.");
 });
 test("the lanes are the exporter's", () => {
   assert.deepEqual([0.6, 2, W / 2, 6, 7.5].map((y) => laneOf(y, field)), ["depot_trench", "depot_bump", "hub", "outpost_bump", "outpost_trench"]);
@@ -61,5 +71,7 @@ test("a team's start figures count the estimated starts, and the page says how m
   assert.match(startsSay(autos), /^3 of 4 starts are estimates \(open ring\)/); assert.doesNotMatch(startsSay(autos), /another place|not known/);
   const moved = autos.map((a, i) => (i ? a : { ...a, r: { ...a.r, start: { ...a.r.start, lane: "hub" } } }));
   assert.match(startsSay(moved), /1 of them is counted at another place than where the robot was first seen\./);
+  const words = (list) => eventWords("610", "Here", field, { starts: byStart(list), autos: list.length, heat: { matches: 0 } });
+  assert.match(words(autos), /4 of 4 autos<\/a> \(3 estimated\)/); assert.match(words(autos.slice(0, 3)), /3 of 3 autos<\/a> \(estimated\)/); assert.doesNotMatch(words([autos[3], autos[3], autos[3]]), /estimated/);
   assert.equal(startsSay([autos[3]]), ""); assert.equal(startsSay([{ r: { has_track: true, start: { other_half: true } } }]), "In 1 auto the start is not known.");
 });

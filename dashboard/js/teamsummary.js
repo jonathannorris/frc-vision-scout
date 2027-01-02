@@ -58,8 +58,8 @@ export function favouriteSpot(field, heat) {
 export function eventWords(team, where, field, { starts, autos, heat, query = "" }) {
   const out = [], top = starts[0];
   if (top && autos >= 3) {
-    const r = top.list.length / autos, name = top.lane === "hub" ? "in front of the hub" : `at the ${LANES[top.lane].toLowerCase()}`, a = (t) => `<a class="jump" href="/team/${encodeURIComponent(team)}/auto${query}">${t}</a>`;
-    out.push(r >= 0.4 ? `it ${r === 1 ? "always started" : r >= 0.6 ? "usually started" : "most often started"} ${name}, ${a(`${top.list.length} of ${autos} autos`)}` : `it started its autos ${a("in different places")}`);
+    const r = top.list.length / autos, name = top.lane === "hub" ? "in front of the hub" : `at the ${LANES[top.lane].toLowerCase()}`, est = top.list.filter((g) => g.st).length, a = (t) => `<a class="jump" href="/team/${encodeURIComponent(team)}/auto${query}">${t}</a>`;
+    out.push(r >= 0.4 ? `it ${r === 1 ? "always started" : r >= 0.6 ? "usually started" : "most often started"} ${name}, ${a(`${top.list.length} of ${autos} autos`)}${est ? ` (${est === top.list.length ? "estimated" : `${est} estimated`})` : ""}` : `it started its autos ${a("in different places")}`);
   }
   const S = heat.matches >= 3 ? favouriteSpot(field, heat) : null;
   if (S && S.dense >= 1.4 && S.share >= 0.1) out.push(`its favourite place in teleop was ${jump("tpMaps", SPOTS[S.spot])}, ${pct(S.share)} of the time`);

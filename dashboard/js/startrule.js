@@ -2,7 +2,7 @@
 // (replay3d/js/start.js withStart, docs/START_RULE.md there), so all views agree. At many events the tracks begin up to 1.5 s after the robots set
 // off, and a robot hidden at the start stands where it is first seen. Only places are filled in, and only for drawing and for the start lane: every
 // measured number (fuel, speed, distance, times) stays as the export has it. Without the rule's file everything is drawn as measured.
-import { SLOTS, loadJSON } from "./data.js";
+import { SLOTS, loadJSON, trackAt, notSeenAt } from "./data.js";
 import { teamTypesUrl } from "./field3d.js";
 
 let rule = null, types = {}, loading = null;
@@ -111,4 +111,12 @@ export const startLane = (r, st) => { const k = st ? st.lane : r.start && r.star
 export function filledAt(st, f) {
   if (!st || f >= st.end) return null;
   return { ...st.at(f), coasted: true, notSeen: false, inView: false, hidden: st.kind === "hidden", ...(st.kind === "hidden" && { from: st.end }) };
+}
+// the same for the maps of a loaded match: a robot moved onto its line can go out of view before it has driven off. It is then held, faint, where it was
+// last seen, as anywhere else in the match; until: the frame its trail ends at
+export function fillFor(m, s, st, f) {
+  const q = filledAt(st, f), t = q && !q.hidden ? trackAt(m, s, f) : null;
+  if (!t || !t.notSeen) return q;
+  const ns = notSeenAt(m, s, f);
+  return ns && ns.last ? { ...q, ...st.at(ns.lastFrame), hidden: true, until: ns.lastFrame } : q;
 }
