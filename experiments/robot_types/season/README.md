@@ -1,7 +1,7 @@
 # Robot types from a whole season (1 January 2027)
 
 Which robots have a turret, and which fixed ones a wide scoring roller, measured from the exported matches alone: no video is read.
-Made by a Claude agent and checked by a second agent (Codex, GPT-6.3-Astra), whose findings changed the turret rule. The robots it is tested on
+Made by a Claude agent and checked by a second agent (Codex, GPT-6.3-Astra), whose findings changed the turret rule twice. The robots it is tested on
 were described by a Claude agent from match video; no person confirmed them.
 
 ```bash
@@ -15,17 +15,19 @@ Then copy `list.json` to `team_types_season.json` in the 3D replay's repository 
 
 - **Turret.** A fixed mechanism aims by turning the robot, so the hub always lies at the same angle to the chassis. For a turret it lies anywhere.
   `same_angle` compares a team's bursts (five or more attempts, robot standing) within each event and alliance: 1 = always the same angle, 0 = any.
-  The described turrets have 0.01 to 0.16 (7480: 0.44), the described wide robots 0.41 to 0.91. "Turns" up to 0.17, "fixed" from 0.50, else not clear.
+  Measured so, the described turrets have 0.01 to 0.16 (7480: 0.44), the described wide robots 0.41 to 0.91. "Turns" up to 0.17, "fixed" from 0.50, else not clear.
+  "Turns" must also hold without any single match, in each large group by itself, and for a robot with two fixed directions.
+  Teams with too few standing bursts are judged on all their bursts, which can only say "fixed" (from 0.40): there stray attempts make fixed robots look like turrets (8764 and 10514, described as wide, have 0.04 and 0.11).
 - **Wide.** How fast fuel leaves and how often two leave together, in one logistic fit. Called from 90 % on, and only for a robot that does not turn.
 
 ## Result: 16,170 matches, 3,660 teams
 
 | Verdict | Teams | | Described robots | Called turret | Called fixed | Not clear or too few |
 |---|---|---|---|---|---|---|
-| turns (turret) | 405 | | turret (17) | 16 | 0 | 1 |
+| turns (turret) | 378 | | turret (17) | 16 | 0 | 1 |
 | fixed and wide | 241 | | wide (31) | 0 | 27 | 4 |
 | fixed, width not known | 1,594 | | single (17) | 2 (2609, 2702) | 8 | 7 |
-| not clear | 752 | | | | | |
+| not clear | 779 | | | | | |
 | too few attempts (not in the table) | 668 | | | | | |
 
 The limits were chosen on these described robots, so this is not a blind test. The pictures of December (`../README.md`) played no part in them:
@@ -41,7 +43,7 @@ The limits were chosen on these described robots, so this is not a blind test. T
 ## What did not work
 
 The first rule asked whether the hub lies on an axis of the chassis, over all events together. The review found robots that always score at the same slanted
-angle (540: 17 degrees off in four events) or that differ between events (5674: 100 % on an axis at one, 0 % at the next, each time the same angle).
+angle (540: some 15 to 23 degrees off in four events) or that differ between events (5674: 100 % on an axis at one, 0 % at the next, each time the same angle).
 They looked like turrets. Comparing within one event and alliance puts them with the fixed ones, whether the slant is real or the heading pass is off there.
 
 ## What it cannot say
@@ -50,4 +52,4 @@ They looked like turrets. Comparing within one event and alliance puts them with
 - **Single.** A slow pace does not prove a single mechanism: many wide robots are as slow. Those teams are drawn plain.
 - A turret whose robot always parks the same way looks fixed or not clear (7480). A robot rebuilt during the season gets one verdict for all events.
 
-`season_types.csv` has every team with its numbers.
+`season_types.csv` has the 2,992 teams with enough bursts.
