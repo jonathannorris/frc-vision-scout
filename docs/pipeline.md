@@ -1156,6 +1156,16 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   Where a quarter of its pixels have a saturation under 70, the lower limit falls by 2.5 for every point below 70,
   down to 20: fuel in the air is smeared by the picture and loses more colour than fuel at rest.
   With too few samples it keeps 70.
+- **Fuel on the floor and people in the picture** (`shots.rolling`, since 2 Jan 2027). A flight is no launch when fuel rolling straight over the floor
+  explains its sightings too (`view_launches.rolls`, the rule of the field-camera counter below) and it creeps: under 1.5 m/s (5 ft/s) over the floor, or
+  at most two ball widths in the picture (`CREEP`). It is asked after the pieces of a flight are joined and before a robot is named. The floor test of
+  single pieces (`accept`) compares two fits and lets through what both explain badly.
+  The rule alone, without `CREEP`, costs too much here: on 16 simulated matches it drops 24% of the false flights but also 1.8% of the true launches
+  found (mostly the slow tops of real flights), and the fuel per robot gets worse (mean error 12.6 to 13.2). With `CREEP`, chosen on eight of
+  them, the other eight lose 8% of the false flights and 0.4% of the true ones, and the fuel per robot stays as it was (8.4).
+  Simulated matches have no spectators. On five matches of the FIM District Escanaba Event 7 to 16% of the flights go. An AI agent
+  looked at 72 flights of three of them without knowing the verdict: of 48 dropped ones 46 were no launches (37 people, clothes and reflections, 6 loose
+  fuel, 3 fuel already in the hub); of 24 kept ones 14 were launches of robots. What stays wrong: fuel bouncing off the floor or a hub, and throws of the human player.
 - **Own-zone rule** (`shots.own_zone_rule`, since 15 Dec 2026, experiment 51): a launch that starts with its
   launcher on its own side of the neutral zone is a shot at its own hub (it may miss), never a pass. Own side means
   the robot's tracked centre at the launch frame is in its own alliance zone or its own hub/bump/trench band, up to

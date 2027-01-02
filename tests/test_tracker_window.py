@@ -344,6 +344,7 @@ def test_no_launch_after_the_last_match_frame_and_balls_in_flight_are_followed()
                 return [], {}
             p.setattr(S, "extract", extract)
             p.setattr(S, "merge_fragments", lambda frags, rm, rob, cal: [dict(r) for r in flights])
+            p.setattr(S, "rolling", lambda fl, rm: False)
             p.setattr(S.FAST, "enabled", lambda opt: False)
             p.setattr(S, "classify", lambda fl, rob, rm, hf=None: fl)
             p.setattr(S, "resolve_by_stream", lambda fl, rows, cal: None)
@@ -385,6 +386,7 @@ def test_a_cut_changes_nothing_beside_it(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "load_tracks", lambda mid: tracks.copy())
     monkeypatch.setattr(S, "extract", lambda *a, **k: ([], {}))
     monkeypatch.setattr(S, "merge_fragments", lambda *a: [_launch_row(f, s) for f, s in ((100, "R1"), (320, "R2"), (335, "R3"))])
+    monkeypatch.setattr(S, "rolling", lambda fl, rm: False)
     monkeypatch.setattr(S.FAST, "enabled", lambda opt: False)
     monkeypatch.setattr(S, "classify", lambda fl, rob, rm, hf=None: fl)
     asked = []

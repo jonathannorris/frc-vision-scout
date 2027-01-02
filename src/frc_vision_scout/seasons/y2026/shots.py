@@ -101,6 +101,7 @@ FLOOR_RATIO, FLOOR_ADD = 1.5, 0.5   # floor hypothesis wins if rms_floor < FLOOR
 ACC_ZMAX = 1.2              # m, fitted apex
 ACC_ZOBS = 0.8              # m, highest observed point
 SPEED_RANGE = (2.5, 12.0)   # m/s launch speed (faster fits are bounces, hits or mis-linked tracks)
+CREEP = (1.5, 2.0)          # m/s over the floor, ball widths in the picture: a flight that rolling explains is dropped below either (rolling)
 # merging fragments
 MERGE_GAP = 30              # frames between fragments
 MERGE_PX = 6.0              # px median reprojection error of the later fragment under the earlier fit
@@ -464,6 +465,21 @@ def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal, seam:
             b.setdefault("parts", 1)
             flights.append(b)
     return flights
+
+
+def rolling(fl: dict, rm: RayModel) -> bool:
+    """No launch, asked of a whole flight (its pieces joined): fuel that rolls straight over the floor explains it too (view_launches.rolls), and it
+    creeps or hardly moves in the picture (CREEP). accept()'s floor test compares two fits and lets through what both explain badly: people,
+    reflections, fuel that bounces. The second half keeps the tops of real flights, which cross the picture slowly."""
+    from .view_launches import rolls
+
+    f, uv = fl["f"], fl["uv"]
+    if not rolls(rm, np.c_[f, uv], fl["fit"]["rms_px"]):
+        return False
+    tau = (f - f[0]) / cfg.FPS
+    X = fit_floor(rm.rays(uv), tau, rm.C, rm.f)[1]
+    width = 2 * BALL_R * rm.f / np.linalg.norm(X - rm.C, axis=1).mean()
+    return bool(np.hypot(*(X[-1] - X[0])[:2]) <= CREEP[0] * tau[-1] or np.hypot(*np.ptp(uv, axis=0)) <= CREEP[1] * width)
 
 
 # ============================================================================ classification
@@ -1011,6 +1027,8 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     flights = merge_fragments(frags, rm, rob, cal) if seam == "off" else merge_fragments(frags, rm, rob, cal, seam)
     stats["fragments"] = len(frags)
     stats["flights"] = len(flights)
+    flights = [fl for fl in flights if not rolling(fl, rm)]
+    stats["rolling_dropped"] = stats["flights"] - len(flights)
     if FAST.enabled("batch"):
         hfs = hub_fits_many(flights, rm, rob)
         rows = [classify(fl, rob, rm, hf, ap) if ap["low_camera"] else classify(fl, rob, rm, hf)

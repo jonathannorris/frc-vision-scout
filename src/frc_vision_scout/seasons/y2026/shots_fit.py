@@ -41,6 +41,9 @@ class RayModel:
     def rays(self, uv):
         return self.cam.rays(np.asarray(uv, float))
 
+    def project(self, X):
+        return self.cam.project(np.asarray(X, float))
+
 
 def _proj_rows(d):
     """(n,3) unit rays -> (n,3,3) projectors I - d d^T."""
