@@ -28,7 +28,7 @@ test("best, 8th, 24th and average; nothing with fewer than 24 robots; a rating b
 test("the published list has the same numbers as the page works out", () => {
   const list = [...values(100.37, 27), null, -4], py = `import json,sys; sys.path.insert(0, "dashboard"); from site_lists import field_strength; print(json.dumps([field_strength(json.loads(sys.argv[1])), field_strength([1] * 23)]))`;
   const [made, few] = JSON.parse(execFileSync("python3", ["-c", py, JSON.stringify(list)], { cwd: new URL("../..", import.meta.url), encoding: "utf8" }));
-  strengthOf(list).forEach((v, i) => assert.ok(Math.abs(v - made[i]) <= 0.051, `${v} ${made[i]}`)); assert.equal(few, null);
+  strengthOf(list).forEach((v, i) => assert.ok(Math.abs(v - made[i]) <= 0.00051, `${v} ${made[i]}`)); assert.equal(few, null);
 });
 
 test("the order of the events, without off-season ones and those with few robots", () => inIndex(() => {
@@ -45,8 +45,9 @@ test("the list: dashes, how much of an event we saw, a district, and no OPR befo
   assert.ok(!/OPR<\/button>|by our count from the video, EPA and OPR/.test(html)); assert.match(html, /by our count from the video and EPA\./);
   assert.match(html, /B&lt;b&gt;/); assert.doesNotMatch(html, /undefined|NaN|null/);
   assert.match(html, /10 of 80 matches/); assert.doesNotMatch(strengthList(S, lines, { ...pick, measure: "epa" }), /10 of 80 matches/);
-  assert.match(html, /1 event without enough robots in our count is at the end\. 1 event with fewer than 24 robots is not listed\./);
+  assert.match(html, /1 event without enough robots in our count is at the end\. 1 event with numbers for fewer than 24 robots is not listed\. EPA here is for fuel alone/);
   const ont = strengthList(S, lines, { ...pick, district: "Ontario" }); assert.equal(ont.match(/<li>/g).length, 1); assert.match(ont, /<option selected>Ontario/);
+  assert.doesNotMatch(strengthList(S, lines, { ...pick, measure: "epa", district: "Ontario" }), /at the end|not listed/); // the note is about the district
   assert.equal(strengthList(S, lines, { ...pick, district: "Gone" }).match(/<li>/g).length, 3);
 }));
 
@@ -57,5 +58,15 @@ test("an event's robots: its place, the measures it has, a chosen team", () => i
   assert.equal(html.match(/<i /g).length, 30); assert.match(html, /data-measure="opr"[^>]*disabled/);
   assert.match(fieldHtml(robotsAt(season, "2026cc", null), S, "2026cc", { measure: "fuel" }), /1st strongest<\/b> of 3 events, by the fuel EPA/);
   assert.equal(fieldHtml(robotsAt(season, "2026dd", null), S, "2026dd", { measure: "fuel" }), "");
+  const few = fieldHtml(robotsAt({ teams: Object.fromEntries(Object.entries(season.teams).slice(0, 24)) }, "2026aa", null), S, "2026aa", { measure: "fuel" }); assert.match(few, /right:0;bottom:[\d.]+%"><b>54<\/b> 24th/); // its label stays inside
   const off = fieldHtml(robotsAt(season, "2026zz", null), null, "2026zz", { measure: "fuel" }); assert.doesNotMatch(off, /strongest<\/b>/); assert.match(off, /Fuel per match of each robot, by our fuel count\./);
+}));
+
+test("a scores list from before OPR was in it: no column in the list, no place by OPR on the event's page, no broken value", () => inIndex(() => {
+  const S = strengths(season, unpackScores({ "2026aa": { type: "Regional", matches: [] }, "2026bb": { type: "Regional", matches: [] } }));
+  assert.deepEqual(measuresOf(strengths({ events: { "2026aa": {} }, teams: {} })), []); // a season that has just begun: no button
+  assert.ok([...S.values()].every((s) => s.opr === null)); assert.deepEqual(measuresOf(S).map((m) => m.id), ["fuel", "epa"]);
+  const html = strengthList(S, lines, { ...pick, measure: "opr" }); assert.doesNotMatch(html, /data-measure="opr"|undefined|NaN|null/); assert.match(html, /class="fuel on"/); // a choice that is gone
+  const robots = robotsAt(season, "2026aa", { coprs: Object.fromEntries(values(90).map((v, i) => [i + 1, { fuel_total: v }])) });
+  const event = fieldHtml(robots, S, "2026aa", { measure: "opr" }); assert.match(event, /Fuel per match of each robot, by the fuel OPR\./); assert.doesNotMatch(event, /strongest<\/b> of|undefined|NaN|null/);
 }));

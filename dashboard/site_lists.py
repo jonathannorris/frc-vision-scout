@@ -48,7 +48,7 @@ def load_ratings(dash: Path, index: dict) -> dict:
 def field_strength(values) -> list[float] | None:
     """Fuel per match of an event's best, 8th best, 24th best and average robot, as strengthOf in js/strength.js; None with fewer than 24."""
     top = sorted((max(0.0, float(v)) for v in values if v is not None), reverse=True)
-    return [round(v, 1) for v in (top[0], top[7], top[23], sum(top) / len(top))] if len(top) >= 24 else None
+    return [round(v, 3) for v in (top[0], top[7], top[23], sum(top) / len(top))] if len(top) >= 24 else None
 
 
 def summaries(index: dict, read) -> tuple[dict, dict]:

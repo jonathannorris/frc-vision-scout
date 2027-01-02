@@ -2,7 +2,7 @@
 import { esc } from "./data.js";
 import { loadScores } from "./tba.js";
 import { eventLine, groupLines, isHouston, isOff, whenOf } from "./eventnames.js";
-import { strengthList, strengths } from "./strength.js";
+import { measuresOf, strengthList, strengths } from "./strength.js";
 import { officialTeams } from "./datapage.js";
 import { OFFSEASON } from "./offseason.js";
 import { loadSeason, int, plural } from "./home.js";
@@ -76,7 +76,7 @@ export class EventsView {
     this.other = calendarLines(calendar).filter((l) => !here.has(l.key));
     const upcoming = this.other.some((l) => !l.past);
     // by strength: only a season with our numbers, its official events
-    const strong = this.strong = season && this.lines.some((l) => !isOff(l)) ? { S: strengths(season, results.events), lines: new Map(this.lines.filter((l) => !isOff(l)).map((l) => [l.key, l])) } : null;
+    const S = season ? strengths(season, results.events) : new Map(), strong = this.strong = measuresOf(S).length ? { S, lines: new Map(this.lines.filter((l) => !isOff(l)).map((l) => [l.key, l])) } : null;
     this.pick ??= { measure: "fuel", rank: "8th", district: "", all: false };
     this.by = "week";
     this.opened = {};
@@ -124,11 +124,11 @@ export class EventsView {
     const strong = this.by === "strength";
     $("evsList").hidden = strong;
     $("evsStrong").hidden = !strong;
+    if ($("evsOther")) $("evsOther").innerHTML = calendarGroups(this.other, strong ? "week" : this.by).map(([h, rows]) =>
+      `<section><h2>${esc(h)}</h2><ul>${rows.map(calendarRow).join("")}</ul></section>`).join("");
     if (strong) { this.strength(); return; }
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     const tracked = this.lines.length > 0;
-    if ($("evsOther")) $("evsOther").innerHTML = calendarGroups(this.other, this.by).map(([h, rows]) =>
-      `<section><h2>${esc(h)}</h2><ul>${rows.map(calendarRow).join("")}</ul></section>`).join("");
     const groups = tracked ? groupLines(this.lines, this.by) : calendarGroups(this.other, this.by);
     const heads = groups.map(([h]) => h), fold = (tracked ? this.lines : this.other).length > 40 && window.matchMedia("(max-width: 700px)").matches;
     const open = fold ? openGroups(heads, this.opened[this.by]) : new Set(heads);
