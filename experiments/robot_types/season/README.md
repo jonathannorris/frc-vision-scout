@@ -48,6 +48,7 @@ They looked like turrets. Comparing within one event and alliance puts them with
 
 ## What it cannot say
 
+- **Fixed, for sure.** "Fixed" means that the robot always faces the hub the same way. Of 23 such robots whose own photo was read as a sure turret, 21 plainly show one (looked at again by Claude). The replay now lets a sure turret photo win.
 - **One turret or two.** Needs a picture or somebody who knows the robot: 1690 has one (the owner's word, 1 January 2027; measured here: 0.11).
 - **Single.** A slow pace does not prove a single mechanism: many wide robots are as slow. Those teams are drawn plain.
 - A turret whose robot always parks the same way looks fixed or not clear (7480). A robot rebuilt during the season gets one verdict for all events.
