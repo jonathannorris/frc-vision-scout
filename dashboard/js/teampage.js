@@ -15,16 +15,16 @@ import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE, ESTIMATES }
 import { setAddress } from "./route.js";
 import { cueRows, cueEdges } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
+import { num } from "./eventcharts.js";
 import { seasonWords, eventWords } from "./teamsummary.js";
 import { helpHtml, bindHelp } from "./help.js";
 import { save, teamMatchesCsv, teamMatchesFile } from "./datapage.js";
-import { fuelHistory, fuelHistoryHtml, bindFuelHistory } from "./teamfuel.js";
+import { fuelHistory, fuelChartHtml, fuelRatingsHtml, fuelLinesSay, bindFuelChart } from "./teamfuel.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 
 const $ = (id) => document.getElementById(id);
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
-// one decimal first, as in season.json, so an average made here and the one stored there read the same
-export const num = (x, v = Math.round(x * 10) / 10) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(x)));
+export { num } from "./eventcharts.js";
 const TABS = [["scouting", "Scouting", ""], ["auto", "Autos", "/auto"], ["matches", "Matches", "/matches"]];
 const NO_DISTRICT = ["Regionals", "Other events"], isChamps = (ek) => /^\d{4}[a-z]{2}s?cmp\d?$|^\d{4}cancmp$/.test(ek);
 export const tabOf = (t) => (t === "auto" || t === "matches" ? t : "scouting"); // "compare", an old tab, opens Scouting
@@ -204,10 +204,10 @@ export function playoffResult(ev, team) {
 // ------------------------------------------------------------------ the pictures
 function barsHtml(evs, metric) {
   const val = (g) => g[metric], list = evs.map((e) => ({ ...e, games: e.games.filter((g) => val(g) !== null) })).filter((e) => e.games.length);
-  const fuel = metric === "fuel", top = C.niceMax(Math.max(1, ...list.flatMap((e) => e.games.map(val)))), h = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`;
+  const top = C.niceMax(Math.max(1, ...list.flatMap((e) => e.games.map(val)))), h = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`;
   let i = 0;
   const games = list.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name })));
-  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span><span class="po">In the playoffs</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" data-ek="${esc(e.ek)}" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
+  return { games, html: `<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" data-ek="${esc(e.ek)}" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i></span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
       <p>${esc(e.name)}<b>${num(mean(e.games.map(val)))}</b></p></div>`).join("")}</div></div><p class="ec-read" id="tpRead" aria-live="polite"></p>` };
 }
 // onPick(game, event key, by a mouse that only points): a bar was chosen; onLeave(): the mouse left the chart.
@@ -218,7 +218,7 @@ function bindBars(root, B, k, { onPick, onLeave, sel = null, left = null }) {
   const mark = (c) => {
     for (const x of cols) x.classList.toggle("on", x === c);
     const g = B.games[+c.dataset.i];
-    read.innerHTML = `<a href="/match/${encodeURIComponent(g.id)}">${esc(g.ev)}, ${esc(g.label)}</a>: <b>${num(g[k.id])}</b> ${k.unit}${k.id === "fuel" && fin(g.lo) ? ` <span class="dim">(${g.lo} to ${g.hi})</span>${fin(g.auto) ? `, ${num(g.auto)} in auto` : ""}` : ""}${g.res ? `, ${g.res} ${g.score}` : ""}`;
+    read.innerHTML = `<a href="/match/${encodeURIComponent(g.id)}">${esc(g.ev)}, ${esc(g.label)}</a>: <b>${num(g[k.id])}</b> ${k.unit}${g.res ? `, ${g.res} ${g.score}` : ""}`;
     return g;
   };
   let last = null;
@@ -236,7 +236,9 @@ function bindBars(root, B, k, { onPick, onLeave, sel = null, left = null }) {
   plot.addEventListener(scrolls ? "click" : "pointerdown", pick);
   plot.addEventListener("pointerleave", () => { last = null; onLeave(); });
   const was = sel && cols.find((c) => B.games[+c.dataset.i].id === sel);
-  if (was) mark(was);
+  if (!was) return;
+  mark(was);
+  if (left === null) { const r = was.getBoundingClientRect(), b = plot.getBoundingClientRect(); plot.scrollLeft += r.left - b.left - b.width / 2; } // it comes from the fuel chart, which scrolls by itself
 }
 
 // "Distance and top speed are from 5 of its 18 matches.": the numbers that are missing in some of the matches
@@ -340,7 +342,7 @@ export function offHtml(season, team, offs) {
 // ------------------------------------------------------------------ the page
 export class TeamView {
   constructor(app) {
-    this.app = app; this.metric = "fuel"; this.group = "all"; this.open = false; this.draw = null;
+    this.app = app; this.metric = "fuel"; this.lines = {}; this.group = "all"; this.open = false; this.draw = null;
     let t = null;
     window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { if (this.draw && this.app.view === "team") this.draw(); }, 150); });
   }
@@ -383,22 +385,22 @@ export class TeamView {
     const history = fuelHistory(evs, team);
     if (!games.length || !st?.season) {
       const why = games.length ? "The season summary is unavailable." : offs.length ? "No numbers from official events for this team yet." : "No numbers from video for this team yet.";
-      el.innerHTML = `<p class="dim">${why} See the results under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>${fuelHistoryHtml(history)}${offs.length ? `<section id="tpMaps"></section>${offHtml(season, team, offs)}` : ""}`;
-      bindFuelHistory(el, history); bindHelp(el);
+      el.innerHTML = `<p class="dim">${why} See the results under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>${fuelRatingsHtml(history)}${offs.length ? `<section id="tpMaps"></section>${offHtml(season, team, offs)}` : ""}`;
+      bindFuelChart(el, history); bindHelp(el);
       if (offs.length) this.maps($("tpMaps"), team, every);
       return;
     }
-    const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
+    const metrics = C.metricsOf(new Map([[team, games]])), counted = metrics.some((m) => m.id === "fuel"), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks, numbers).length), s = st.season, defence = defenceHtml(evs, season), defended = defendedHtml(evs, season);
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} where it may not have played, was out of sight, or its fuel could not be counted or told from a partner's` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout"><span>From our video tracking, ${int(games.length)} ${games.length === 1 ? "match" : "matches"}. ${ESTIMATES}</span></p>
       <div class="tp-sum"><p>${seasonWords(team, s, standing(season, team), this.defence(evs), typicalDefence(season), this.wasDefended(evs), typicalDefended(season), { n: games.length, missed: s.dnp || 0 })}</p><p id="tpSumEv"></p></div>
       <section id="tpMaps"></section>
-      <div class="h-help"><h2 id="tpMatch">Match by match</h2>${helpHtml("match by match", `<span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}<span id="tpPass">${games.some((g) => g.pass_own !== null) ? ` ${PASS_NOTE}` : ""}</span>`)}</div>
+      <div class="h-help"><h2 id="tpMatch">Match by match</h2>${helpHtml("match by match", `<span id="ecNote"></span> A bar is one match, a light bar a playoff match; the <span id="tpMean">line and number are</span> the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be. ${fuelLinesSay(history)}</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}<span id="tpPass">${games.some((g) => g.pass_own !== null) ? ` ${PASS_NOTE}` : ""}</span>`)}</div>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
       <div class="tp-as"><div class="ec-seg" id="tpAs" role="group" aria-label="Show the matches as"><button type="button" data-as="bars">Bars</button><button type="button" data-as="table">Table</button></div><button type="button" class="dt-get" id="tpCsv" aria-label="Download ${esc(team)}'s matches, CSV"><span>Download </span>CSV</button></div>
       <div id="tpFolds"></div>
-      ${fuelHistoryHtml(history)}
+      ${counted ? "" : fuelRatingsHtml(history)}
       <div class="ec-grid tp-two">
         ${groups.length ? `<section id="tpAgainst"><div class="h-help"><h2>Against other robots</h2>${helpHtml("against other robots", `<span id="tpStandNote"></span>`)}</div>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<div class="h-help"><h2 id="tpDefence">How often it plays defence</h2>${helpHtml("how often it plays defence", `A square is one match, filled when it played defence; playoff matches have a white edge. ${C.DEF_NOTE}`)}</div>${defence}` : ""}${defended ? `<div class="h-help"><h2 id="tpDefended">How often it is defended</h2>${helpHtml("how often it is defended", `A square is one match, filled with at least ${C.DEF_MIN} seconds in its own zone with an opponent within 5 ft.`)}</div>${defended}` : ""}</section>
@@ -411,7 +413,8 @@ export class TeamView {
     const markRow = () => { for (const r of folds.querySelectorAll("tr[data-id], .tp-list [data-id]")) r.classList.toggle("on", r.dataset.id === sel); };
     // the event under the pointer opens; a mouse that only passes over one does not open it
     const picked = (g, ek, mouse) => {
-      const show = () => { if (ek !== at || !folds.querySelector(`details[open][data-ek="${ek}"]`)) openFold(ek); sel = g.id; markRow(); };
+      if (![...folds.children].some((d) => d.dataset.ek === ek)) { clearTimeout(wait); sel = null; markRow(); return; } // no match there has numbers
+      const show = () => { if (ek !== at || !folds.querySelector(`details[open][data-ek="${ek}"]`)) openFold(ek); sel = g.id ?? null; markRow(); };
       clearTimeout(wait);
       if (mouse && ek !== at) wait = setTimeout(show, 160); else show();
     };
@@ -423,12 +426,14 @@ export class TeamView {
     };
     const draw = (id) => {
       clearTimeout(wait);
-      const k = metrics.find((m) => m.id === id) || metrics[0], left = el.querySelector(".tp-plot")?.scrollLeft, B = barsHtml(evs, k.id);
+      const k = metrics.find((m) => m.id === id) || metrics[0], fuel = k.id === "fuel", left = el.querySelector(".tp-plot")?.scrollLeft ?? null, B = fuel ? null : barsHtml(evs, k.id);
       this.metric = k.id;
       for (const b of seg.children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
-      $("tpBars").innerHTML = B.html; note.textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpPass").classList.toggle("hidden", k.id === "pass_own"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
+      $("tpBars").innerHTML = fuel ? fuelChartHtml(history, this.lines) : B.html; $("tpMean").textContent = fuel ? "number under an event is" : "line and number are"; note.textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpPass").classList.toggle("hidden", k.id === "pass_own"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
       list(k);
-      bindBars($("tpBars"), B, k, { onPick: picked, onLeave: () => clearTimeout(wait), sel, left });
+      const onLeave = () => clearTimeout(wait);
+      if (fuel) bindFuelChart($("tpBars"), history, { onPick: (p, mouse) => picked(p, p.ek, mouse), onLeave, sel, on: this.lines });
+      else bindBars($("tpBars"), B, k, { onPick: picked, onLeave, sel, left });
     };
     seg.onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
@@ -437,7 +442,7 @@ export class TeamView {
     as();
     $("tpCsv").onclick = () => save(teamMatchesFile(team), csv());
     bindHelp(el);
-    bindFuelHistory(el, history);
+    if (!counted) bindFuelChart(el, history);
     this.maps($("tpMaps"), team, every);
     // the summary's links: to the numbers behind the words, with the measure they are about
     el.querySelector(".tp-sum").onclick = (e) => {
