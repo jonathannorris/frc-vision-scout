@@ -1,5 +1,7 @@
 # Experiment 96: robot types from match video (22 Dec 2026)
 
+**Newer:** turret or not, and wide, are now measured over the whole season without pictures: [`season/`](season/README.md).
+
 Every reading is a Claude agent's (Opus 5.6); nobody has confirmed any of it. Branch `exp/robot-types`, not merged, not pushed. All sampled from the match period, names graded confirmed.
 
 ## Answer
