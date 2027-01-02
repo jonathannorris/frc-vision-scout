@@ -1530,6 +1530,19 @@ Known limits:
   The second screen failed on one match alone, `2026necmp_f1m1`: the alliances score 381 and 451 fuel in dense streams, and the count has only 0.50 and 0.67 attempts a fuel. On the third the count misses many
   throws by people and, with three robots packed in front of the hub (`2026vabla_qm42`, blue), disagrees with the picture about the robot. Of the small bar's test matches one (`2026mosl`) has side views and was allowed before; without it
   the count agrees in 83 of 94. Pictures of this screen that begin at row 210 or 225 (`2026ctwat`, `2026caasv`, `2026cacac`) pass the limit on rows but were not in the draw.
+- **Second round (2 Jan 2027).** Fresh matches, the same limits written down first, the same way of looking. The large bar on top with the field from rows 400 to 540 got a second and last try without row 430, on
+  six events of which nothing had been looked at; the field from row 256, counted since 29 Dec, sat the same exam with twelve events.
+
+  | Screen | Attempts a fuel within 1.0 to 2.5 | New count names the same source | Old one | Shares off by over 20 points | False flights | Result |
+  |---|---|---|---|---|---|---|
+  | large bar on top, field from rows 400, 420, 440, 500 (6 matches) | 11 of 12 (11 wanted) | 106 of 114 (93%) | 86% | 1 of 12 (20.1; 1 allowed) | 4 of 47 | passes, counted |
+  | large bar on top, field from row 256 (12 matches) | 19 of 24 (22 wanted) | 192 of 216 (89%) | 80% | 2 of 24 | 4 of 95 | fails on the first limit alone; still in the table |
+
+  At row 256 four of the five alliances outside have 0.84 to 0.96 attempts a fuel, three of them 1.1 to 1.3 with the people's throws counted in; the fifth has 3.5 (`2026mitry_qm7`, red). Where people launched most the count is right in 42 of 55
+  moments, the old one in 49; where a robot did, in 150 of 161 against 124. Fuel that people threw and the split gives to robots: about 4% of the alliance's fuel, 2.7 a robot and match, at worst 10 (the old count: 2%). Three moments
+  with letters on swapped robots set right, the looker named the right source in 30 of 32 simulated moments; where the tracker itself has swapped two robots, neither count nor this test sees it.
+  One match each of four pictures of the small bar that were not in the first draw: `2026brsp` (rows 160 to 666) is as good as the tested ones (18 of 19). The three that begin at row 210 or 225 are worse: `2026ctwat` 10 of 14 and 0.51 attempts
+  a fuel for red, `2026cacac` 8 of 13 with two shares off by 24 and 42 points, `2026caasv` 7 of 15 because throws by people are missed.
 - Chezy Champs (`2026cc`, the bar `chezy`) has alliance views, but they end about 1 m above the hub and the counter found only 22 to 62 % of the fuel in them, so all six alliances fell back
   to the field camera's old launch finder. It is counted in the field camera (`view_launches.COUNTED_ABOVE_VIEWS`), in the field window alone: with the
   105 rows above it too the count was no better (1.17 attempts a fuel, 26 % C or D). The views still serve the names. Three matches, 1 Jan 2027: 1.18 attempts a fuel, together at 0.966, 3 of 34 periods of 10 fuel or more under 0.8, fuel graded

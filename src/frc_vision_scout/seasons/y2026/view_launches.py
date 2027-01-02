@@ -1650,7 +1650,8 @@ def _field_only(match_id: str, spec) -> bool:
 
 # Other screens with one field camera that are counted, each after a test of its own against the score bar (docs/pipeline.md): bar, first row of the
 # field window, fewest rows of the frame the field's picture had in the test. A lower picture cuts off more of the flights: it needs its own test.
-COUNTED_SCREENS = (("large_full_top", 256, 415), ("small_top", 160, 455))
+COUNTED_SCREENS = (("large_full_top", 256, 415), ("small_top", 160, 455),
+                   ("large_full_top", 400, 540), ("large_full_top", 420, 540), ("large_full_top", 440, 460), ("large_full_top", 500, 415))
 # ... and screens with alliance views below the field picture that are counted in the field picture all the same: the views of 2026cc end 1 m above the hub, and the
 # counter found 22 to 62 % of the bar's fuel in them (six alliances)
 COUNTED_ABOVE_VIEWS = ("chezy",)
