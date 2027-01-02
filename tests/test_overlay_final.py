@@ -43,3 +43,18 @@ def test_the_four_values_can_be_set_back_one_after_the_other():
     f = final_values(match(("post", True, 424, 567, 419, 360, 552, 360), ("post", False, None, None, None, None, None, None), ("post", True, 0, 0, None, 240, None, 240),
                            ("post", True, 0, 0, 0, 240, None, 240), ("post", True, 0, 0, 0, 240, 0, 240)))
     assert [f[c] for c in ("red_score", "blue_score", "red_fuel", "blue_fuel")] == [424, 567, 419, 552]
+
+
+def test_a_lower_number_in_the_last_frame_of_a_fading_bar_does_not_count():
+    """2026cc qm19: red's fuel 441 to the end, and 44 in the last frame in which the bar can be read."""
+    row = ("post", True, 441, 551, 441, 500, 551, 500)
+    f = final_values(match(row, row, ("post", True, 441, 551, 44, 500, 551, 500), ("post", True, None, None, None, None, None, None)))
+    assert (f["red_fuel"], f["blue_fuel"]) == (441, 551)
+    f = final_values(match(row, ("post", True, 441, 551, 44, 500, 551, 500), ("post", True, 441, 551, 4, 500, 551, 500)))      # one digit after the other
+    assert f["red_fuel"] == 441
+
+
+def test_a_lower_number_that_stays_and_a_higher_last_one_count():
+    row, less, more = (("post", True, 441, 551, n, 500, 551, 500) for n in (441, 430, 442))
+    assert final_values(match(row, less, less, less))["red_fuel"] == 430
+    assert final_values(match(row, more))["red_fuel"] == 442

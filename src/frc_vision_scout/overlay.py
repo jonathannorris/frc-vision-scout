@@ -927,15 +927,24 @@ def _vote(values):
     return int(u[c.argmax()])
 
 
+FADE_FRAMES = 2     # so few last readings may be those of a bar that fades out
+
+
 def final_values(df: pd.DataFrame) -> dict:
     """The last readable score and fuel while the bar still shows after the buzzer; without such a frame the last ones of the match. A bar that has been
-    set back to 0 : 0 for the next match says nothing about this one (2026nhdur qm71, 2026iscmp qm57): from there on it is not read."""
+    set back to 0 : 0 for the next match says nothing about this one (2026nhdur qm71, 2026iscmp qm57): from there on it is not read. Nor does a
+    number below the one FADE_FRAMES readings earlier: a bar that fades out loses digits (2026cc qm19: 441, and 44 in the very last frame)."""
     inmatch = df["phase"].isin(["auto", "transition", "teleop"])
     post_bar = (df["phase"] == "post") & df["bar"]
 
     def last_valid(col, mask):
         s = df.loc[mask, col].dropna()
         return None if s.empty else int(s.iloc[-1])
+
+    def last_steady(col, mask):
+        s = df.loc[mask, col].dropna()
+        before = None if s.empty else int(s.iloc[max(0, len(s) - 1 - FADE_FRAMES)])
+        return before if before is not None and before > s.iloc[-1] else last_valid(col, mask)
 
     if any(last_valid(c, inmatch) for c in ("red_fuel", "blue_fuel")):
         reset = df.index[post_bar & (df["red_fuel"] == 0) & (df["blue_fuel"] == 0)]
@@ -945,7 +954,7 @@ def final_values(df: pd.DataFrame) -> dict:
             read = df[["red_score", "blue_score", "red_fuel", "blue_fuel"]].notna().any(axis=1)
             post_bar &= (df.index < reset[0]) & read
     mask = post_bar if post_bar.any() else inmatch
-    return {c: last_valid(c, mask) for c in ("red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target")}
+    return {c: last_steady(c, mask) for c in ("red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target")}
 
 
 def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int, elapsed: float) -> dict:

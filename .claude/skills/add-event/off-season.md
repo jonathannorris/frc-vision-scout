@@ -22,6 +22,8 @@ What you have to know for the checks, once the support is in:
 - **Camera:** the first automatic fit looked right and was wrong at both end walls at all four Ontario events tried. Read the wall tags by hand (`fit-camera`). A camera that is turned between matches needs a fit for each.
 - **Screens:** some have their own score bar and a results screen that comes minutes after the buzzer; a recording can run on into the next match (`teach-screen-layout`).
 - **Checks:** `check-event` as usual, with two changes: several nameless robots are no fault, and a robot in the other colour is none either. Look at ten robots with a name that was given late or by few reads.
+- **Absent robots:** where the event has side views, both readers look at them over the whole match before a robot is entered as absent. In `2026cc_qm18` a red robot stood behind its own hub from start to end, and the field
+  picture showed only five (`check-robot-names`, part B: "doubtful" with "hidden").
 - **In no season number.** An off-season match counts for its own event only. After the release compare: season averages, rankings, robot sizes and the number of official matches are the same as before.
 
 Report as for any event, and name how many robots stay without a name, how many wore the other colour, and how many carried another number.
