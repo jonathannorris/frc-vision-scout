@@ -1651,7 +1651,12 @@ def _field_only(match_id: str, spec) -> bool:
 
 # Other screens with one field camera that are counted, each after a test of its own against the score bar (docs/pipeline.md): bar, first row of the
 # field window, fewest rows of the frame the field's picture had in the test. A lower picture cuts off more of the flights: it needs its own test.
-COUNTED_SCREENS = (("large_full_top", 256, 415),)
+# The first row, large_full_top from 256, FAILED the blind test of 2 Jan 2027 (19 of 24 alliances with plausible attempts, 22 wanted) and stays by decision, not by the
+# test: on the same matches the older counter has 5 of 24. The others passed theirs.
+COUNTED_SCREENS = (("large_full_top", 256, 415), ("small_top", 160, 455),
+                   ("large_full_top", 400, 540), ("large_full_top", 420, 540), ("large_full_top", 440, 460), ("large_full_top", 500, 415))
+# ... and of these bars only where the field's picture begins at the window's first row: with the small bar, pictures that begin 50 or 65 rows lower were counted worse (docs/pipeline.md, second round)
+FROM_FIRST_ROW = ("small_top",)
 # ... and screens with alliance views below the field picture that are counted in the field picture all the same: the views of 2026cc end 1 m above the hub, and the
 # counter found 22 to 62 % of the bar's fuel in them (six alliances)
 COUNTED_ABOVE_VIEWS = ("chezy",)
@@ -1664,6 +1669,8 @@ def one_camera(spec) -> bool:
     if spec.field_tall is not None or is_cmp2026(spec) or spec.bar in COUNTED_ABOVE_VIEWS:
         return True
     a, b = spec.field_rows or (spec.field_y0, spec.field_y0 + FIELD_ROWS)
+    if spec.bar in FROM_FIRST_ROW and a != spec.field_y0:
+        return False
     return not spec.end_views and any(spec.bar == bar and spec.field_y0 == y0 and b - a >= rows for bar, y0, rows in COUNTED_SCREENS)
 
 

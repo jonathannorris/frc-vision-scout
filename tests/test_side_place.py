@@ -181,11 +181,25 @@ def test_only_tested_screens_are_counted_in_the_field_camera():
     from frc_vision_scout.seasons.y2026 import view_launches as VL
 
     top = {"bar": "large_full_top", "field_y0": 256, "end_views": False, "side_views": False}
-    yes = [{**top, "bar_swap": False, "field_rows": [256, 671]}, {**top, "bar_swap": True, "field_rows": [256, 703]}, top]
-    no = [{**top, "field_rows": [256, 617]}, {**top, "field_y0": 440}, {**top, "bar": "large", "field_y0": 285}, {"bar": "large", "field_y0": 285, "field_rows": [405, 825]},
-          {"bar": "small_top", "field_y0": 160, "bar_swap": True, "side_views": False}, {"bar": "small", "field_y0": 150}]
-    assert [VL.one_camera(L.spec_from(b)) for b in yes + no] == [True] * 3 + [False] * 6
+    yes = [{**top, "bar_swap": False, "field_rows": [256, 671]}, {**top, "bar_swap": True, "field_rows": [256, 703]}, top,
+           {"bar": "small_top", "field_y0": 160, "bar_swap": True, "end_views": False, "side_views": False}, {"bar": "small_top", "field_y0": 160, "end_views": False, "side_views": False, "field_rows": [160, 615]}]
+    yes += [{**top, "field_y0": 400}, {**top, "field_y0": 420}, {**top, "field_y0": 440}, {**top, "field_y0": 440, "field_rows": [470, 930]}, {**top, "field_y0": 500, "field_rows": [600, 1015]}]
+    no = [{**top, "field_rows": [256, 617]}, {**top, "field_y0": 430}, {**top, "field_y0": 440, "field_rows": [470, 929]}, {**top, "field_y0": 450, "field_rows": [480, 930]}, {**top, "bar": "large", "field_y0": 285}, {"bar": "large", "field_y0": 285, "field_rows": [405, 825]},
+          {"bar": "small_top", "field_y0": 160, "bar_swap": True, "end_views": True, "side_views": False}, {"bar": "small_top", "field_y0": 160, "end_views": False, "side_views": False, "field_rows": [160, 614]},
+          {"bar": "small_top", "field_y0": 140, "end_views": False, "side_views": False}, {"bar": "small", "field_y0": 150}]
+    assert [VL.one_camera(L.spec_from(b)) for b in yes + no] == [True] * len(yes) + [False] * len(no)
     assert not VL.one_camera(L.STANDARD)
+
+
+def test_the_small_bar_is_counted_only_where_the_picture_begins_at_the_first_row():
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    bar = {"field_y0": 160, "bar": "small_top", "bar_swap": True, "end_views": False}
+    rows = {"2026ctwat": [210, 700], "2026caasv": [210, 700], "2026cacac": [225, 700]}          # as in their match.json
+    assert not any(VL.one_camera(L.spec_from({**bar, "side_views": False, "field_rows": r})) for r in rows.values())
+    assert VL.one_camera(L.spec_from({**bar, "field_rows": [160, 666]}))                          # 2026brsp
+    top = {**bar, "bar": "large_full_top", "side_views": False}
+    assert VL.one_camera(L.spec_from({**top, "field_y0": 440, "field_rows": [470, 930]}))         # the large bar's pictures may begin lower
 
 
 def test_the_parts_looked_at_for_weaving():
