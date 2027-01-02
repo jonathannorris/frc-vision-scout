@@ -128,6 +128,21 @@ def test_flights_are_fitted_at_the_matchs_own_rate(monkeypatch, native_, rate):
     assert VL.link(np.c_[t, arc[:, 1:]])[0].tolist() == list(range(len(t)))
 
 
+@pytest.mark.parametrize("native_", ["off", "blood"])
+def test_a_far_robot_is_a_source_only_when_asked(monkeypatch, native_):
+    from frc_vision_scout import native
+
+    monkeypatch.setenv(native.ENV, native_)
+    cam, tr = _camera(), _still()
+    tr[:, 3], tr[:, 0] = (10.5, 4.0), (6.0, 7.0)                 # B1 34 ft from the blue wall, a red robot nearer
+    A, V, t = np.array([10.5, 4.0, 0.62]), np.array([-5.5, 0.0, 6.5]), np.arange(43.0, 78)
+    X = VL.path(A, V, 40.0, t)
+    arc = np.c_[t, cam.project(X), cam.radius(X) * VL.found_size(cam.radius(X))]
+    arc = arc[np.isfinite(arc).all(1)]
+    near, all_ = (VL.fit(arc, cam, VL.Sources(tr, 0, **k)) for k in ({}, dict(reach=np.inf)))
+    assert near["chi"][3] > 1e5 and all_["chi"].argmin() == 3 and np.linalg.norm(all_["V"][3] - V) < 0.5
+
+
 def test_the_rate_near_30_counts_as_30(monkeypatch):
     for fps, want in ((30.0, 30.0), (30000 / 1001, 30.0), (29.75, 30.0), (29.556, 30.0), (29.0, 29.0), (25.0, 25.0), (31.0, 31.0)):
         monkeypatch.setattr(VL.cfg, "FPS", fps)

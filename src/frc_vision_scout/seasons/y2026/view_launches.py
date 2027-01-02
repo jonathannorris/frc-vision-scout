@@ -103,7 +103,7 @@ LEADS = np.arange(-1.0, 26.0)                     # launch at most this many fra
 LEADS_FIELD = np.arange(-1.0, 38.0)               # field camera: a shooter past the picture's edge is seen late
 OVER, LAUNCH_Z = 1.7, (0.0, 1.8)                   # m, field camera: a launch rises at least this high; heights it starts from
 HUB_NEAR, NOT_THEIRS = 1.0, 30.0                   # m; chi2: robots do not fire at the other alliance's hub
-REACH = 9.5                                       # m from the alliance wall
+REACH = 9.5                                       # m from the alliance wall: farther robots are no source in its view (the passes ask for all: Sources.reach)
 SPEEDS = (2.5, 13.5)                              # m/s
 SIZE_SD, SIZE_MAX = 0.14, 30.0                    # ln(size ratio) of a flight; most it may cost (chi2)
 GATE, GATE_PX, GATE_NEAR = 1.0, 3.5, 0.8          # a ball is on the path within GATE radii + GATE_PX (more when near)
@@ -538,12 +538,14 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
 class Sources:
     """Where a ball can come from: the six robots (tracked centre at the launch frame), people and hubs."""
 
-    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True, cut: np.ndarray | None = None):
+    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True, cut: np.ndarray | None = None,
+                 reach: float = REACH):
         """xy: (frames, 6, 2) from frame f0, NaN = unknown. seen: (frames, 6), whether the tracker found the robot in that
         frame; where it only carried the track on, the launch point may lie further off (None: found everywhere).
         homeward: robots outside their own side are expected to throw toward their own wall.
-        cut: (frames,), a broadcast stall is no match time (stalls.py): nobody is lost during it."""
-        self.xy, self.f0 = xy, f0
+        cut: (frames,), a broadcast stall is no match time (stalls.py): nobody is lost during it.
+        reach: m from an alliance view's wall within which a robot may be the source of a ball there."""
+        self.xy, self.f0, self.reach = xy, f0, reach
         self.expected = toward_hub if homeward else partial(toward_hub, homeward=False)      # velocity prior
         self.loose = np.full(xy.shape[:2], ROBOT[0])          # m, spread of the launch point across the floor
         self.carried = np.zeros(xy.shape[:2], bool)           # the tracker had lost the robot and only carried its position on
@@ -574,13 +576,13 @@ class Sources:
         return np.where(np.isfinite(p), p, 1e3), sd, cost
 
     def near(self, cam: ViewCamera, f: float) -> np.ndarray:
-        """Sources a ball in this camera's picture may come from: robots and people within REACH of its wall, its hub."""
+        """Sources a ball in this camera's picture may come from: robots and people within reach of its wall, its hub."""
         if len(cam.ends) == 2:
             return np.arange(10)
         end = cam.ends[0]
         x = self.at(np.array([f]))[0, :, 0]
         d = x if end else GEO.FIELD_LENGTH - x
-        rob = np.nonzero(d < REACH)[0]
+        rob = np.nonzero(d < self.reach)[0]
         return np.r_[rob, HUMAN + end, OUTFLOW + end] if len(rob) else np.r_[np.arange(3) + 3 * end, HUMAN + end, OUTFLOW + end]
 
     def own_side(self, k: int, f: float) -> bool:
@@ -1546,9 +1548,9 @@ def field_launches(d: pd.DataFrame) -> list[dict]:
     return out
 
 
-def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1) -> Counter:
-    """The whole method on prepared inputs."""
-    c = Counter(pics, src, workers)
+def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1, counter: type = Counter) -> Counter:
+    """The whole method on prepared inputs. counter: the kind of Counter (view_passes keeps what this one refuses)."""
+    c = counter(pics, src, workers)
     if len(pics) == 1 and len(pics[0].ends) == 2:             # the field camera
         got = [flights(pics[0], src, workers) if len(pics[0].d) else []]
     else:
@@ -1664,9 +1666,9 @@ class Scene:
     seen_before: list
     stalls: "object" = None                      # stalls.FrameMap: frames that are no match time, or show a frozen picture
 
-    def sources(self, homeward: bool) -> Sources:
+    def sources(self, homeward: bool, reach: float = REACH) -> Sources:
         cut = None if self.stalls is None or not self.stalls.cuts else self.stalls.in_cut(np.arange(self.f0, self.f0 + len(self.xy)))
-        return Sources(self.xy, self.f0, self.seen, homeward, cut)
+        return Sources(self.xy, self.f0, self.seen, homeward, cut, reach)
 
 
 def _match_frames(match_id: str) -> tuple[int, int]:
@@ -1887,7 +1889,7 @@ def run(match_id: str) -> dict | None:
     TM.mark("scoring counter: tables")
     flights_, robots = tables(c, m.start, m.end, m.teams, m.stalls)
     if passes:
-        flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
+        flights_, robots = PS.add(match_id, m, flights_, robots)
     both = None
     if m.field and both_wanted(match_id):
         flights_, both = _both(match_id, od, m, c, flights_)

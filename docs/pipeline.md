@@ -1421,8 +1421,76 @@ launches that were none, and 89% instead of 91% of the robots came within 20%. O
 calibration. A pass starts anywhere outside the own side, so no single camera shows them all. The counter also runs on the field
 camera's picture, searched in the same pass over the video. The event's title banner covers the top of that picture: it is found
 as a steady dark grey box and counts as hidden. What can be a pass follows the owner's rule and physics: launched outside the own
-side, down at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field, and not at
-the opponents' hub. Then the lists of the field camera and the two views are joined ball by ball.
+side, down at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field
+(up to 2.5 m past its own wall, which stops long passes; 1.5 m elsewhere), and not at the opponents' hub. Then the lists of the field camera and the two views are joined ball by ball.
+
+Two rules since version 3.1 (experiment 94, part 6):
+
+- **Hops.** A ball that hops on the floor or in a robot, or bounces after somebody's pass, rises little. A flight that rises less than
+  1.8 m (5.9 ft) counts only in a burst: at least two other passes of the same robot within 1 s, launched within 2 m/s (6.6 ft/s) of it.
+  Some robots do pass that low, but in streams; a plain height line would lose those.
+- **Partners side by side.** Where another robot of the alliance explains the ball nearly as well (chi2 less than 12 worse) and the named
+  one has no sure pass in the alliance's unbroken stream (no pause over 2 s), the ball goes to the partner with the most sure passes in that
+  stream, two at least. Hops are taken out first: they would make a passer of a robot that never passes.
+
+Since version 3.2 (part 7) a robot's own passes vouch for its weaker ones. A flight launched within 1 s and 1.5 m/s (4.9 ft/s) of two of
+them counts when one alliance view saw it with evidence 0.5 (0.9 otherwise), or when the field camera saw 50% of the stretch it should
+(70% otherwise), mostly on balls no counted flight has. Tried without gain on real matches: counting balls side by side by their yellow
+(it works in the simulated ones), and a lower homeward line inside a burst.
+
+A pass only one view saw must also start within 1.5 m (4.9 ft) of its robot's track: a robot the tracker had lost was given a partner's
+scoring attempts, seen from the far side.
+
+Since version 3.3 (part 8), made after the misses of the second sealed test were traced one by one:
+
+- **A bar over the field picture** counts as hidden, as the title banner does (`layout.window_covered`, from the layout). Before, a ball behind it was
+  "looked for and not there", and the flight was refused. Of the 2026 layouts whose passes can be counted this is `large_top` (Durham's last
+  qualification matches and playoffs); in `large_low_views` (Chesapeake) the field picture has fewer rows than the window, which is treated the same way.
+  The other layouts with a bar or other pictures inside the window (`large_top_short`, `large_top_stone`, Texas) have no alliance views to count in.
+- **Low throws of a busy passer.** A flight the hop rule refuses counts when it goes 10 ft homeward and the robot has 8 other passes within 5 s.
+- **A second reading of an interlaced, enlarged field camera** (`half_pictures.py`). Durham's field camera is a 486-line interlaced picture stretched to 1080
+  rows, which `interlace.py` cannot see. The stripes are measured on 30 pairs of frames; where they are there, the balls are searched in both half pictures too,
+  and a flight counts when it is no ball of another reading (over 20 px apart in the picture all along). It needs the video
+  (kept sightings hold no half pictures; without a video this is said and the camera read once) and about 85 s a match on a Mac mini. In the two Durham
+  playoffs it was built on, 134 to 151 of 194 passes, 2 more that never happened.
+  McMaster, Waterloo and Niagara are woven row by row; there it brought as many wrong passes as right ones and stays off.
+
+Since version 3.4 (part 9), made after the misses of the third sealed test were traced one by one. At North Bay the field camera stands low on the near side:
+of a throw along the far wall it shows 8 to 20 of 40 frames, because the title banner and the picture's upper edge cover the rest (the hubs hide about 2).
+The alliance views show 16 to 40 of them, but the counter refused most of those flights.
+
+- **What only an alliance view could show.** A flight counts when an alliance view saw at least 15 balls of it, within 2 px of the fitted path, although its
+  start or a long stretch was hidden, if it begins at a robot within 31 ft (9.5 m) of that view's wall, on balls no other flight has, and if the field camera
+  could show at most 25 frames of it. The last condition is what tells real ones from false ones: where the field camera should have shown a throw and did
+  not find it, it was a partner's scoring attempt or nothing. It takes the place of version 3.3's rule for hidden starts.
+- **Every robot may have thrown it.** The alliance views used to look only for robots within 31 ft (9.5 m) of their wall. A pass from farther away was then
+  given to an opponent standing nearer and dropped. Now every robot is considered, for the passes only; the scoring attempts are counted as before.
+  A flight of such a far robot that only one view saw still counts only if the field camera could show at most 25 frames of it.
+
+Since version 3.5 (part 10), made after the 165 misses of the fourth sealed test were traced one by one: most lie in series the counter knows already.
+
+- **Counted passes vouch for refused flights.** A refused flight counts when three counted passes of the same robot within 5 s were launched within 2 m/s
+  (6.6 ft/s) of it, if at least 8 balls of it were seen, it begins at the robot, on balls of its own, and 3 frames or more from the robot's other passes.
+  This is for an alliance view's flights with a hidden start or stretch, where the field camera could show at most 25 frames, and for flights that come down
+  more than 1.5 m (4.9 ft) past a side wall, in every camera (there within 3 m/s = 9.8 ft/s).
+- **Over the opponents' hub in series.** A flight may come within 2.5 m (8.2 ft) of that hub (4 m otherwise) when two others of the robot within 5 s do so too, alike.
+- The open share (below) is worked out after passes in stretches shown twice, and balls already counted as scoring attempts, are dropped.
+
+Since version 3.6 (part 11), made after the fifth sealed test, where one robot had 11 false passes.
+
+- **A pass rises, whichever camera saw it.** A robot parked at the exit of the opponents' hub gets the scored fuel over it, and the fuel bounces off homeward, ball after
+  ball, as alike as a series of passes. Those flights start at the floor and rise 0.4 to 0.5 m (1.2 to 1.8 ft), no higher than the robot. The field camera's flights always had to
+  rise 1.3 m (4.3 ft) to be a pass; now an alliance view's have to as well. A lower one vouches for nothing. Robots that do pass from beside that hub keep their passes:
+  those rise 1.4 m (4.8 ft) or more.
+
+Tried and left out in version 3.5: the same vouching for field-camera flights with a hidden start or few balls (one match left out: 16 right for 7 wrong), and for flights of
+the alliance views that the field camera should have shown (most of the simulated false ones came from there).
+
+Tried and left out before: short field-camera flights like the robot's own passes (one match left out: 3 right for 2 wrong), and balls side by side. In the simulated
+matches the found spot's size and shape tell a pair from a single ball; in real pictures they do not, and a second flight on the left-over spots appears beside
+single balls as often as beside pairs.
+
+The range is `passes_low` = the smaller of 0.95 n - 3 and 0.9 n - 2, and `passes_high` = (1.15 + 1.5 hidden share) n + 3; 0 to 1 for a robot with nothing counted.
 
 With the switch off nothing of this runs and the passes in the export are null. With it, the shots stay the same row for row, and
 `tables.robot_launches` gets per robot and period `passes`, `passes_low`, `passes_high`, and per robot `passes_open`: the share of an
@@ -1444,13 +1512,55 @@ tested on passes and there is no second camera to join.
 | 5885 in `2026onbar_qm18`, free view, own number written down first | 105 by an AI model | 100 |
 | Every counted pass of `2026onnob_sf7m1` looked at by a Claude agent | none | 95: about a quarter are no passes, 8 stand under the wrong partner |
 
+Those tests are of version 3. Version 3.1 was built on the simulated matches, the clips of development and `2026onnob_sf7m1`, so these are no
+test of it: that match 75 counted, all 75 passes of the right robot (before: 86, of which 67); simulated 86.3% named right (before 88.8%), 62
+under a partner (68), 42 that never happened (52).
+
+Then came a sealed test of version 3.1 on six whole matches it had never seen (27 Dec 2026; reference by an AI model, 219 passes): 72.6% found
+and given to the right robot (bar 75%, missed), 0.31 false ones a robot and match (bar 1), the range held for 83% of the robots (bar 85%, missed).
+39 of those 219 do not go 10 ft homeward, so they are no passes by the rule above. On the 180 others, version 3 and 3.1 both find 87.2%, with 20
+and 11 false. Version 3.2 was built on these matches (89.4%, 11 false), so they are no test of it.
+
+The sealed test of version 3.2, on eight other whole matches (27 Dec 2026, 617 passes 10 ft homeward): 74.7% found and given to the right robot (bar 75%,
+missed by two passes), 13 false, the range held for 90% of all robots, but only for 10 of the 15 robots with three passes or more.
+Four of the 617 (5406 in `2026onham_qm29`) lie in ten seconds that the video shows twice (`stalls.py`) and are counted twice in the reference; the counter leaves such stretches out.
+Version 3.3 was built on all fourteen matches of these two tests (691 of 797 = 86.7%, 27 false, 19 under a partner), so again they are no test of it.
+
+The sealed test of version 3.3, on eight other whole matches (27 Dec 2026, 419 passes 10 ft homeward by an AI model, a blind second count of 42
+clips 192 against 188): 77.1% found and given to the right robot (bar 75%, held), one under a partner, the range held for 88% of all robots. Missed: 16 false
+ones for one robot (bar 5), the count within 20% for 6 of 13 passers (bar 75%), the range for 7 of 13 (bar 80%), and three passers under half
+counted. North Bay 57 of 103 (55%), the other three events 266 of 316 (84%). At least 8 of the 35 false ones are real passes the model missed.
+
+Version 3.4 was built on all 22 whole matches opened so far, so these are no test of it. Against the sealed counts it finds 1,043 of 1,216 passes (85.8%;
+version 3.3: 1,014) with 77 false ones (62). Looking at the clips where counter and count differ most showed errors in the counts themselves: throws at the
+robot's own hub taken for passes, streams nobody had noted, seconds shown twice. Against a corrected list, which a Claude agent made while looking at the
+counter's flights too, it is 1,080 of 1,250 (86.4%; before 82.9%) with 42 false ones (40). On the twelve simulated matches 90.1% are found and given to the
+right robot (88.0%), 42 are under a partner (55) and 29 never happened (33).
+
+The sealed test of version 3.4, on eight other whole matches (28 Dec 2026, 617 passes): 452 found and given to the right robot = 73.3% (bar 75%, missed),
+18 false ones.
+
+Version 3.5 was built on all 30 whole matches opened so far, so these are development figures and no test of it. Against the corrected lists it finds 1,585 of
+1,867 passes (84.9%; version 3.4: 1,532 = 82.1%), 27 under a partner (31), 61 false (60), 41 counted twice (32), no robot over 5 false. On the eight matches
+of the last sealed test alone 498 of 617 (80.7%, before 73.3%). With constants chosen on the other 29 matches each time, the gain is 44 right (not 53), with 2
+more false, 8 more counted twice and 3 fewer under a partner. Of the 53, 43 come from three matches with long series. The twelve simulated matches change little: 90.2% (90.0%), 31 that
+never happened (29). A range refitted with one match left out was worse, so it stays.
+
+The sealed test of version 3.5, on eight other whole matches (28 Dec 2026, 400 passes): 353 found and given to the right robot = 88.2% (bar 75%, held), 0.44 false ones a
+robot and match (bar 1, held), 6 under a partner, the range held for 96% of the robots. Eight of the nine bars held. Missed: no robot over 5 false. One had 11, ten of them
+fuel that fell out of the opponents' hub onto it.
+
+Version 3.6 was built on all 38 whole matches opened so far, so again these are development figures. Against 3.5 on the same input (the older Durham matches without their
+second reading) it counts 67 false ones (78) and finds 1,910 of 2,267 passes (1,911); no robot is over 5 false. Simulated: 25 that never happened (31), the rest the same.
+Lines anywhere from 0.6 to 1.5 m differ by one pass, so the height was not fitted.
+
 **Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
 hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
-got its firing partner's passes. A next version has to pass a test on whole matches first.
+got its firing partner's passes. Later versions are made against both, but none has passed a test on whole matches it had never seen yet.
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
-throws are unreliable. The range held the truth for 91% of the simulated development robots.
+throws are unreliable. The range holds the truth for 67 of 72 simulated and 46 of 47 real development robots.
 
 #### Houston and California: the same counter in the field camera
 
