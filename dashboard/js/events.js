@@ -2,6 +2,7 @@
 import { esc } from "./data.js";
 import { loadScores } from "./tba.js";
 import { eventLine, groupLines, isHouston, isOff, whenOf } from "./eventnames.js";
+import { strengthList, strengths } from "./strength.js";
 import { officialTeams } from "./datapage.js";
 import { OFFSEASON } from "./offseason.js";
 import { loadSeason, int, plural } from "./home.js";
@@ -74,11 +75,14 @@ export class EventsView {
     const here = new Set(keys);
     this.other = calendarLines(calendar).filter((l) => !here.has(l.key));
     const upcoming = this.other.some((l) => !l.past);
+    // by strength: only a season with our numbers, its official events
+    const strong = this.strong = season && this.lines.some((l) => !isOff(l)) ? { S: strengths(season, results.events), lines: new Map(this.lines.filter((l) => !isOff(l)).map((l) => [l.key, l])) } : null;
+    this.pick ??= { measure: "fuel", rank: "8th", district: "", all: false };
     this.by = "week";
     this.opened = {};
     try {
       const by = localStorage.getItem(BY_KEY);
-      if (by === "week" || by === "district") this.by = by;
+      if (by === "week" || by === "district" || (by === "strength" && strong)) this.by = by;
       this.opened = openedFrom(localStorage.getItem(OPEN_KEY));
     } catch { /* no storage */ }
     // the season is its official events; the off-season ones are only listed
@@ -97,13 +101,15 @@ export class EventsView {
       <div class="evs-top">
         <p>${esc(game)}${lead}</p>
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
-          <button type="button" data-by="week">By week</button><button type="button" data-by="district">By district</button></div>
+          <button type="button" data-by="week">By week</button><button type="button" data-by="district">By district</button>${strong ? '<button type="button" data-by="strength">By strength</button>' : ""}</div>
       </div>
       ${keys.length && this.other.length ? `<details class="evs-extra"><summary>${plural(this.other.length, "event")} without tracking</summary><div id="evsOther"></div></details>` : ""}
       <div id="evsList"></div>
+      <div id="evsStrong"></div>
       ${all ? seasonFigures(all) : ""}`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem(BY_KEY, this.by); } catch { /* no storage */ } this.list(); };
     if ($("evsOff")) $("evsOff").onclick = () => {
+      if (this.by === "strength") { this.by = "week"; this.list(); } // they have no place in that list
       const at = [...$("evsList").children].find((d) => d.querySelector("h2").textContent === OFFSEASON), head = at?.querySelector("summary");
       if (!head) return;
       if (!at.open) head.click();
@@ -115,6 +121,10 @@ export class EventsView {
 
   list() {
     for (const b of document.querySelectorAll("#evsBy [data-by]")) { b.classList.toggle("on", b.dataset.by === this.by); b.setAttribute("aria-pressed", String(b.dataset.by === this.by)); }
+    const strong = this.by === "strength";
+    $("evsList").hidden = strong;
+    $("evsStrong").hidden = !strong;
+    if (strong) { this.strength(); return; }
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     const tracked = this.lines.length > 0;
     if ($("evsOther")) $("evsOther").innerHTML = calendarGroups(this.other, this.by).map(([h, rows]) =>
@@ -133,6 +143,20 @@ export class EventsView {
       this.opened[this.by] = [...elsewhere, ...heads.filter((h) => open.has(h))];
       try { localStorage.setItem(OPEN_KEY, JSON.stringify(this.opened)); } catch { /* no storage */ }
     };
+  }
+
+  strength(focus) {
+    const el = $("evsStrong"), set = (v, back) => { Object.assign(this.pick, v); this.strength(back); };
+    el.innerHTML = strengthList(this.strong.S, this.strong.lines, this.pick);
+    el.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.rank) set({ rank: b.dataset.rank }, `[data-rank="${b.dataset.rank}"]`);
+      else if (b.dataset.measure) set({ measure: b.dataset.measure }, `[data-measure="${b.dataset.measure}"]`);
+      else if ("all" in b.dataset) { const n = el.querySelectorAll("li").length; set({ all: true }); el.querySelectorAll("li a")[n]?.focus({ preventScroll: true }); }
+    };
+    $("srDistrict").onchange = (e) => set({ district: e.target.value }, "#srDistrict");
+    if (focus) el.querySelector(focus)?.focus({ preventScroll: true });
   }
 
   line(l, scale) {

@@ -41,7 +41,7 @@ export function loadTeamEvents(index, teams) {
 
 export function unpackScores(scores) {
   return Object.fromEntries(Object.entries(scores).map(([k, e]) => [k, {
-    event: { type: e.type },
+    event: { type: e.type }, opr: e.opr ?? null,
     matches: e.matches.map(([key, comp_level, set, number, played, red, blue, winner, label]) =>
       ({ key, comp_level, set, number, played, red: { score: red }, blue: { score: blue }, winner, label })),
   }]));
