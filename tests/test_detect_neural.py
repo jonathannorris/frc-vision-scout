@@ -11,7 +11,8 @@ from frc_vision_scout import detect, detect_neural as N, views
 
 
 @pytest.mark.parametrize("system,device,setting,want", [
-    ("darwin", "mps", "", False), ("darwin", "auto", "0", False),
+    ("darwin", "mps", "", True), ("darwin", None, "", True), ("linux", "mps", "", False), ("darwin", "cpu", "", False),
+    ("darwin", "auto", "0", False), ("darwin", "mps", "off", False),
     ("darwin", "mps", "matcher", False), ("darwin", "mps", "matcher, Finder", True),
     ("darwin", None, "1", True), ("darwin", "cpu", "1", False),
     ("linux", "mps", "1", False), ("linux", "cuda", "finder", False),
