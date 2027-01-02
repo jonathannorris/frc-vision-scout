@@ -369,7 +369,7 @@ are drawn from a description of their robot. Since 22 Dec 2026 others get one of
 mechanism that a Claude agent read from match video ([`experiments/robot_types/`](../experiments/robot_types/)); no person confirmed
 those readings, and uncertain robots stay plain. Since 1 Jan 2027 turret or not, and wide, are
 measured over the whole season from the angle and the pace at which robots score
-([`experiments/robot_types/season/`](../experiments/robot_types/season/)): 781 teams have a generic type instead of 199. On 25 Dec 2026 the look was redone with the colours our Blender
+([`experiments/robot_types/season/`](../experiments/robot_types/season/)): 699 teams have a generic type instead of 199. On 25 Dec 2026 the look was redone with the colours our Blender
 simulation was fitted to (fuel, carpet, paint), shading between pieces of fuel, motion streaks and a slight lean of
 the robots, and the fuel simulation was made about three times faster in Chrome with the same result to the last bit.
 An experiment with the simulation in Blood (WebAssembly) was a little faster still, but most of the gain was in

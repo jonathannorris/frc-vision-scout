@@ -6,12 +6,13 @@
 measure writes one line per robot and match: every scoring attempt at the own hub with a confirmed name and a detected robot:
 frame, angle from the chassis to the hub (only where the heading pass is sure of the angle), speed, distance.
 decide:
-  turret   a fixed shooter aims by turning the robot, so the hub lies on one of the chassis's four axes; for a turret it lies
-           anywhere. Per team: the share of bursts (attempts closer than 1.5 s) with the hub within 15 degrees of an axis (chance:
-           33 %), counting bursts of 5 or more attempts with the robot standing (under 0.4 m/s) and over 1 m from the hub; a team with
-           under 10 such bursts is judged on all its bursts under 1.6 m/s. Two beta-binomial groups are fitted to all teams;
-           "turns" = 95 % sure of the turret group and a share of 0.50 or less, "does not turn" = 95 % sure of the other (97 %
-           for teams judged on all bursts).
+  turret   a fixed shooter aims by turning the robot, so the hub always lies at the same angle to the chassis; for a turret the angle
+           changes from burst to burst. A burst: attempts closer than 1.5 s. Within each event and alliance (a shooter mounted at an
+           angle, a robot that was rebuilt, or a camera side on which the heading pass is some degrees off must not look like a
+           turret) the bursts' mean directions, modulo a quarter turn, are compared pair by pair: 1 = always the same angle, 0 = any
+           angle. The groups' values are averaged by their size. Used: bursts of 5 or more attempts with the robot standing (under
+           0.4 m/s), over 1 m from the hub, in groups of 5 bursts or more. A team with too few of these is judged on all its bursts
+           under 1.6 m/s, which can only say "fixed": there a wrong name or a stray attempt looks like a turret. LIMITS has the limits; between them: "not clear".
   wide     a fixed shooter whose fuel leaves fast and side by side. Logistic fit on the described fixed robots (fuel a second
            within a run of attempts, share of attempts within 45 ms of the one before); "wide" at 90 % or more. A low value
            does not prove a single shooter: those teams stay "fixed".
@@ -19,6 +20,7 @@ The angle is right to a quarter turn only, which is enough here. Truth for the f
 agent from match video, not confirmed by a person. Standard library only."""
 from __future__ import annotations
 
+import cmath
 import collections
 import csv
 import glob
@@ -34,7 +36,8 @@ DATA = ROOT / "data" / "dashboard"
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 # described as fixed from a few frames, but turning in every look at the angles (Dec 2026 and here): not used as truth
 DISPUTED = {"2609", "2702"}
-TURN_MAX = 0.50
+# (attempts' greatest speed m/s, least attempts a burst, least weight, "turns" up to, "fixed" from), tried in this order
+LIMITS = ((0.4, 5, 10, 0.17, 0.50), (1.6, 1, 25, None, 0.40))
 WIDE_MIN = 0.90
 
 
@@ -96,37 +99,21 @@ def bursts(rows: list, fps: float) -> list:
     return out
 
 
-def on_axis(all_bursts: list, vmax: float, least: int) -> tuple[float, int]:
-    total = n = 0
-    for b in all_bursts:
-        g = [r for r in b if r[2] < vmax and r[3] > 1]
-        if len(g) >= least:
-            total += sum(abs((r[1] + 45) % 90 - 45) <= 15 for r in g) / len(g)
-            n += 1
-    return (total / n if n else 0.0), n
-
-
-def groups(x: dict) -> dict:
-    """Probability of the turret group per team; x: {team: (bursts on an axis, bursts)}."""
-    lg = math.lgamma
-
-    def like(k, n, mu, s):
-        a, b = mu * s, (1 - mu) * s
-        return lg(k + a) + lg(n - k + b) - lg(n + s) + lg(s) - lg(a) - lg(b)
-    par, w, r = [(.35, 20.), (.8, 10.)], .2, {}
-    for _ in range(60):
-        for t, (k, n) in x.items():
-            d = math.log(1 - w) + like(k, n, *par[1]) - math.log(w) - like(k, n, *par[0])
-            r[t] = 1 / (1 + math.exp(min(700, d)))
-        w, new = sum(r.values()) / len(r), []
-        for j, (mu, s) in enumerate(par):
-            tries = [(m, c) for m in (mu - .02, mu - .005, mu, mu + .005, mu + .02) for c in (s * .8, s * .95, s, s * 1.05, s * 1.25) if 0 < m < 1]
-            new.append(max(tries, key=lambda q: sum((r[t] if j == 0 else 1 - r[t]) * like(k, n, *q) for t, (k, n) in x.items())))
-        if new == par:
-            break
-        par = new
-    print("turret group: mean share, tightness", par[0], "fixed", par[1], "share of teams", round(w, 3), "teams", len(x))
-    return r
+def sameness(groups: dict, vmax: float, least: int) -> tuple[float, int]:
+    """(how alike the angles are within a group, 0 to 1, slightly under 0 by chance; its weight, bursts less one per group)."""
+    total = weight = 0.0
+    for bs in groups.values():
+        z = []
+        for b in bs:
+            g = [r for r in b if r[2] < vmax and r[3] > 1]
+            v = sum(cmath.rect(1, math.radians(4 * r[1])) for r in g)
+            if len(g) >= least and abs(v) > 1e-6:
+                z.append(v / abs(v))
+        n = len(z)
+        if n >= 5:
+            total += (abs(sum(z)) ** 2 - n) / n          # mean of cos(4 x difference) over all pairs, times n - 1
+            weight += n - 1
+    return (total / weight if weight else 0.0), int(weight)
 
 
 def speed_of(runs: list) -> tuple[float, float] | None:
@@ -165,19 +152,20 @@ def described() -> dict:
 
 
 def decide(work: Path, listing: str | None) -> None:
-    per, runs, matches = collections.defaultdict(list), collections.defaultdict(list), set()
+    per, runs, matches = collections.defaultdict(lambda: collections.defaultdict(list)), collections.defaultdict(list), set()
     for line in open(work / "attempts.jsonl"):
-        m, _, t, fps, rows = json.loads(line)
-        per[t] += bursts(rows, fps)
+        m, slot, t, fps, rows = json.loads(line)
+        per[t][m.split("_")[0], slot[0]] += bursts(rows, fps)
         runs[t].append((fps, rows))
         matches.add(m)
-    strict = {t: on_axis(b, .4, 5) for t, b in per.items()}
-    loose = {t: on_axis(b, 1.6, 1) for t, b in per.items()}
-    count = lambda d: {t: (s * n, n) for t, (s, n) in d.items() if n >= 10}  # noqa: E731
-    first, second, verdict = groups(count(strict)), groups(count(loose)), {}
-    for t in second.keys() | first.keys():
-        p, sure, share = (first[t], .95, strict[t][0]) if t in first else (second[t], .97, loose[t][0])
-        verdict[t] = "turns" if p > sure and share <= TURN_MAX else "fixed" if p < 1 - sure else "not_clear"
+    verdict, seen = {}, {}
+    for t, g in per.items():
+        for vmax, least, enough, turn, fixed in LIMITS:
+            c, n = sameness(g, vmax, least)
+            if n >= enough:
+                seen[t] = (c, n, "standing" if vmax < 1 else "all")
+                verdict[t] = "turns" if turn is not None and c <= turn else "fixed" if c >= fixed else "not_clear"
+                break
     truth, feat = described(), {}
     for t, r in runs.items():
         v = speed_of(r)
@@ -185,22 +173,22 @@ def decide(work: Path, listing: str | None) -> None:
             feat[t] = (1, math.log(v[0]) - 1.7, math.log(v[1] + .02) + 1.4, *v)
     data = {t: (feat[t][:3], int(k == {"wide"})) for t, k in truth.items() if k in ({"wide"}, {"fixed"}) and t in feat and t not in DISPUTED}
     w = logistic(list(data.values()))
-    left = [(chance(logistic([d for u, d in data.items() if u != t]), v), y) for t, (v, y) in data.items()]
-    print("wide, each robot left out of its own fit: called wide", sum(p >= WIDE_MIN and y for p, y in left), "of", sum(y for _, y in left),
-          "wide and", sum(p >= WIDE_MIN and not y for p, y in left), "of", sum(not y for _, y in left), "single")
+    left = [(chance(logistic([d for u, d in data.items() if u != t]), v), y, verdict.get(t) == "fixed") for t, (v, y) in data.items()]
+    for name, gate in (("pace alone", False), ("as used, only where fixed", True)):
+        hit = [sum(p >= WIDE_MIN and y == k and (f or not gate) for p, y, f in left) for k in (1, 0)]
+        print(f"wide, each robot left out of its own fit, {name}: {hit[0]} of {sum(y for _, y, _ in left)} wide, {hit[1]} of {sum(not y for _, y, _ in left)} single")
     print("described robots:", dict(collections.Counter((" ".join(sorted(k)), verdict.get(t, "too few")) for t, k in truth.items())))
     lists = {"turns": [], "wide": [], "fixed": []}
     with open(work / "season_types.csv", "w") as f:
         out = csv.writer(f, lineterminator="\n")
-        out.writerow("team,verdict,share_on_axis,bursts,bursts_used,fuel_per_s,share_together,p_wide".split(","))
+        out.writerow("team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide".split(","))
         for t in sorted(verdict, key=int):
             v, p = verdict[t], chance(w, feat[t][:3]) if t in feat else None
             if v == "fixed" and p is not None and p >= WIDE_MIN:
                 v = "wide"
             if v in lists:
                 lists[v].append(int(t))
-            s, n = strict[t] if t in first else loose[t]
-            out.writerow([t, v, round(s, 3), n, "standing" if t in first else "all", *(map(lambda q: round(q, 3), feat[t][3:]) if t in feat else ("", "")),
+            out.writerow([t, v, round(seen[t][0], 3), *seen[t][1:], *(map(lambda q: round(q, 3), feat[t][3:]) if t in feat else ("", "")),
                           "" if p is None else round(p, 3)])
     print({k: len(v) for k, v in lists.items()}, "of", len(per), "teams,", len(matches), "matches")
     if listing:
