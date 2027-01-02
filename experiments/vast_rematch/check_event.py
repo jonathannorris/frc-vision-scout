@@ -166,14 +166,24 @@ def mac_way(use: dict | None, refused: list[str], device) -> str | None:
     return ("graphics" if refused else "neural") if use else "graphics" if str(device) == "mps" else None
 
 
-def wrong_finder(broadcast: dict | None, weights: str | None) -> str | None:
+# Events that keep another finder than their screen's: event -> (the finder they were made with, why). For these whole events and this one file only.
+_LIKE = "2 Jan 2027: eight matches run with both finders, no name changed, places 0.2 ft apart, robots not seen 14.4 s a match with it and 15.7 s with the screen's own"
+ACCEPTED_FINDERS = {e: ("robot_pose.pt", _LIKE) for e in ("2026mosl", "2026tuak", "2026tuhc", "2026tuis5")}
+
+
+def wrong_finder(event: str, broadcast: dict | None, weights: str | None) -> str | None:
     """Some screens have a robot finder of their own (layout.LAYOUT_WEIGHTS). weights: the file the match was made with, None when not recorded."""
     from frc_vision_scout import layout as L
 
     want = L.LAYOUT_WEIGHTS.get(L.composite_name(L.spec_from(broadcast)) or "")
     if want and not weights:
         return f"look its screen needs the finder {want}, and the record does not say which one made it"
-    return f"FAULT its screen needs the finder {want}, it was made with {Path(weights).name}" if want and Path(weights).name != want else None
+    if not want or Path(weights).name == want:
+        return None
+    file, why = ACCEPTED_FINDERS.get(event, (None, None))
+    if Path(weights).name == file:
+        return f"accepted: made with the finder {file}, not {want} ({why})"
+    return f"FAULT its screen needs the finder {want}, it was made with {Path(weights).name}"
 
 
 def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
@@ -249,7 +259,7 @@ def main() -> int:
         if a.data and (a.data / m / "status.json").exists():
             status = json.loads((a.data / m / "status.json").read_text())
             st, det = status["stages"], (status.get("info") or {}).get("detector") or {}       # the detect stage's settings; none where the detections were there before the batch
-            n += [x] if (x := wrong_finder(meta.get("broadcast"), det.get("weights"))) else []
+            n += [x] if (x := wrong_finder(m.split("_")[0], meta.get("broadcast"), det.get("weights"))) else []
             n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
             Q.measure_data(q, a.data / m, meta["events"])
             done = {k: (st.get(k) or {}).get("result") or {} for k in ("detect", "match")}

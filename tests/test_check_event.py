@@ -114,7 +114,19 @@ def test_the_finder_of_another_screen_is_a_fault():
     from frc_vision_scout import layout as L
 
     houston = L.COMPOSITES["cmp2026"].as_dict()
-    assert C.wrong_finder(houston, "models/robot_pose_cmp2026.pt") is None
-    assert C.wrong_finder(houston, None).startswith("look its screen needs the finder robot_pose_cmp2026.pt, and the record does not say")
-    assert C.wrong_finder(houston, "models/robot_pose.pt") == "FAULT its screen needs the finder robot_pose_cmp2026.pt, it was made with robot_pose.pt"
-    assert C.wrong_finder(None, "models/robot_pose.pt") is None and C.wrong_finder(None, None) is None
+    assert C.wrong_finder("2026dal", houston, "models/robot_pose_cmp2026.pt") is None
+    assert C.wrong_finder("2026dal", houston, None).startswith("look its screen needs the finder robot_pose_cmp2026.pt, and the record does not say")
+    assert C.wrong_finder("2026dal", houston, "models/robot_pose.pt") == "FAULT its screen needs the finder robot_pose_cmp2026.pt, it was made with robot_pose.pt"
+    assert C.wrong_finder("2026dal", None, "models/robot_pose.pt") is None and C.wrong_finder("2026dal", None, None) is None
+
+
+def test_four_events_keep_the_finder_they_were_made_with():
+    from frc_vision_scout import layout as L
+
+    screen = L.COMPOSITES["cmp2026_red_left"].as_dict()
+    assert set(C.ACCEPTED_FINDERS) == {"2026mosl", "2026tuak", "2026tuhc", "2026tuis5"}
+    for e in C.ACCEPTED_FINDERS:
+        assert C.wrong_finder(e, screen, "models/robot_pose.pt").startswith("accepted: made with the finder robot_pose.pt, not robot_pose_cmp2026.pt (2 Jan 2027: eight matches")
+        assert C.wrong_finder(e, screen, "models/robot_pose_cmp2026.pt") is None
+        assert C.wrong_finder(e, screen, "models/other.pt").startswith("FAULT") and C.wrong_finder(e, screen, None).startswith("look")
+    assert C.wrong_finder("2026tuak2", screen, "models/robot_pose.pt").startswith("FAULT")

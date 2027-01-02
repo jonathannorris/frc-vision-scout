@@ -1657,8 +1657,9 @@ Known limits:
   Mercury division in Texas, Lakeland in Wisconsin, and ten events and the four championship divisions in Michigan. Do not run only their fuel step again with this code: such an event would be made with two
   versions. They wait for a whole new run.
 - Four live events have the screen with red on the left but were made before the count, so they have no counted attempts: St. Louis (`2026mosl`), Haliç (`2026tuhc`), Ankara (`2026tuak`) and
-  Avrasya (`2026tuis5`). Do not run only their fuel step again with this code. At St. Louis it would now count, so the event would be made with two versions; the three in Turkey
-  are stored as `cmp2026_red_left_full` in `match.json`, which is counted only since 2 Jan 2027. They need a whole new run, from the robot finder on: their 295 matches were found with `robot_pose.pt`, since this screen has had Houston's finder only since 29 Dec 2026.
+  Avrasya (`2026tuis5`). All 295 matches are counted with today's code. They are redone as whole events from the scoring
+  counter and the fuel step on, not from the robot finder: they were found with `robot_pose.pt`, because this screen got Houston's finder only afterwards, and eight of them run with both finders (2 Jan 2027)
+  changed no name, moved robots by 0.2 ft and lost sight of them a little longer with Houston's. `check_event.py` lists them as accepted (`ACCEPTED_FINDERS`).
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 
