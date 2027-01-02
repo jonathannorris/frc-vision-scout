@@ -63,10 +63,13 @@ FIELD = Area(rows=(0, 540), left=(0,), blank=(), mask=(270, 960))       # the fi
 def field_area(spec=None, match_id: str | None = None) -> Area:
     """The one field camera in a raw frame: all rows that show it (layout.camera_rows), without the score bar. spec: the match's layout; None =
     Houston's and California's, whose camera ends at the stone strip. match_id: the bar as it is in that match (layout.bar_kind)."""
-    from ...layout import COMPOSITES, bar_boxes, camera_rows
+    from . import BARS
+    from ...layout import COMPOSITES, FIELD_ROWS, bar_boxes, camera_rows
 
     spec = COMPOSITES["cmp2026"] if spec is None else spec
     a, b = camera_rows(spec)
+    if spec.bar in BARS:      # a bar drawn over the field picture: the field window, with or without the views below it. The rows above it gave no better count
+        a, b = spec.field_y0, spec.field_y0 + FIELD_ROWS
     boxes = tuple((x0, max(y0, a) - a, x1, min(y1, b) - a) for x0, y0, x1, y1 in bar_boxes(spec, match_id) if max(y0, a) < min(y1, b))
     return Area(rows=(a, b), left=(0,), blank=boxes, mask=((b - a) // 2, 960))
 

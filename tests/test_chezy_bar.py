@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 
 from frc_vision_scout import layout as L, overlay as O
-from frc_vision_scout.seasons.y2026 import chezy_bar as C, results_screen as RS
+from frc_vision_scout.seasons.y2026 import chezy_bar as C, results_screen as RS, view_balls as VB, view_launches as VL
 
 SPEC = L.COMPOSITES["chezy_split"]
 
@@ -78,6 +78,15 @@ def _screen(red, blue, letters=15, number="5", down=0):
 
 
 RED, BLUE = (543, 95, 0, 448, 0, 0), (633, 105, 0, 468, 0, 60)
+
+
+def test_scoring_attempts_are_counted_in_the_field_picture():
+    """Its alliance views end 1 m above the hub: too little of a flight."""
+    flat = L.spec_from({"field_y0": 105, "bar": "chezy", "end_views": False})      # a recording without the views
+    for s in (SPEC, flat):
+        area = VB.field_area(s)
+        assert VL.one_camera(s) and area.rows == (105, 645) and VL.field_pane(s).bottom == 538
+    assert not VL.one_camera(L.STANDARD) and VB.field_area(L.STANDARD).rows == L.camera_rows(L.STANDARD)
 
 
 def test_the_results_screen_is_read_when_it_adds_up():

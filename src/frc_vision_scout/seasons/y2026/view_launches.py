@@ -1651,13 +1651,16 @@ def _field_only(match_id: str, spec) -> bool:
 # Other screens with one field camera that are counted, each after a test of its own against the score bar (docs/pipeline.md): bar, first row of the
 # field window, fewest rows of the frame the field's picture had in the test. A lower picture cuts off more of the flights: it needs its own test.
 COUNTED_SCREENS = (("large_full_top", 256, 415),)
+# ... and screens with alliance views below the field picture that are counted in the field picture all the same: the views of 2026cc end 1 m above the hub, and the
+# counter found 22 to 62 % of the bar's fuel in them (six alliances)
+COUNTED_ABOVE_VIEWS = ("chezy",)
 
 
 def one_camera(spec) -> bool:
     """A layout counted in its field camera (Houston, California, a tall field or a tested screen)."""
     from ...layout import FIELD_ROWS, is_cmp2026
 
-    if spec.field_tall is not None or is_cmp2026(spec):
+    if spec.field_tall is not None or is_cmp2026(spec) or spec.bar in COUNTED_ABOVE_VIEWS:
         return True
     a, b = spec.field_rows or (spec.field_y0, spec.field_y0 + FIELD_ROWS)
     return not spec.end_views and any(spec.bar == bar and spec.field_y0 == y0 and b - a >= rows for bar, y0, rows in COUNTED_SCREENS)
