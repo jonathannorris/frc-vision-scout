@@ -60,6 +60,36 @@ def test_a_match_time_outside_the_frames_looked_at_asks_for_a_new_detection(out,
     assert r.needs(A, "detect") is again
 
 
+@pytest.mark.parametrize("stage,video,moves", [("fuel", True, False), ("figures", True, False), ("track", True, True), ("detect", True, True), (None, True, False), ("track", False, False)])
+def test_a_stored_start_moves_only_where_the_match_is_tracked_again_and_then_from_the_detector_on(out, tmp_path, monkeypatch, stage, video, moves):
+    """0:19 was read 12 frames late (2026cc_qm34). The stored start stays when only the fuel is done again, and where there is no video to look at again"""
+    fps = batch.cfg.FPS
+    change = [round(60 + (20 - v) * fps) for v in range(19, 0, -1)]
+    t = np.full(round(60 + 30 * fps), np.nan)
+    for v, a, b in zip(range(19, 0, -1), change, [*change[1:], round(60 + 20 * fps)]):
+        t[a:b] = v
+    t[:change[0] + 12] = np.nan
+    f = np.arange(len(t))
+    (out / "overlay.csv").write_text("frame,timer_s,phase\n" + "".join(f"{i},{'' if np.isnan(v) else v},{'auto' if i >= 72 else 'pre'}\n" for i, v in zip(f, t)))
+    ev = {"match_start": 72, "auto_end": round(60 + 20 * fps), "teleop_start": round(60 + 24 * fps), "match_end": round(60 + 164 * fps)}
+    (out / "overlay_summary.json").write_text(json.dumps({"events": ev, "events_t": {k: round(v / fps, 3) for k, v in ev.items()}}))
+    before = {p.name: p.read_bytes() for p in out.glob("overlay*")}
+    finished(out, overlay={"events": ev})
+    path = tmp_path / "video.mp4"
+    if video:
+        path.write_bytes(b"x")
+    monkeypatch.setattr(batch.cfg, "video_path", lambda m: path)
+    r = runner(from_stage=stage)
+    monkeypatch.setattr(r, "log", lambda *a: None)
+    monkeypatch.setattr(r, "after_pre", lambda m: None)
+    r.start(A)
+    got = json.loads((out / "overlay_summary.json").read_text())
+    assert got["events"]["match_start"] == (60 if moves else 72)
+    assert r.needs(A, "detect") is moves and ("match_start_note" in got) is moves
+    if not moves:
+        assert before == {p.name: p.read_bytes() for p in out.glob("overlay*")}
+
+
 def test_an_old_measurement_does_not_stand_in_for_a_failed_one(out, monkeypatch):
     from frc_vision_scout import field
 

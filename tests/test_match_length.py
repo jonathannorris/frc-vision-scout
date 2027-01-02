@@ -170,3 +170,53 @@ def test_a_bar_that_stood_still_skips_no_match_time():
 
 def test_every_team_number_can_be_read():
     assert [OV.parse("team", s) for s in ("8", "27", "10252", "", "123456")] == [(8,), (27,), (10252,), None, None]
+
+
+def test_the_start_follows_the_whole_countdown_of_auto():
+    """2026cc_qm34: nothing readable before 0:19, which had stood for a third of a second by then; 0:18 and all others come on time"""
+    whole = B.build()[0].assign(shift_num=np.nan)
+    pre = whole.iloc[:60].assign(timer_s=20.0)
+    ov = pd.concat([pre, whole], ignore_index=True).assign(frame=lambda d: range(len(d)))      # the match begins at frame 60, 0:19 comes up at 90
+    usual = OV.derive_phases(ov)[1]
+    assert usual["match_start"] == 60 and "match_start_note" not in usual
+    for late, want in ((5, 65), (6, 66), (7, 60), (12, 60), (25, 60)):      # up to START_OFF_S the first change stands
+        x = ov.copy()
+        x.loc[x.frame < 90 + late, "timer_s"] = np.nan
+        d, e = OV.derive_phases(x)
+        assert e["match_start"] == want, late
+        assert ("whole countdown" in e.get("match_start_note", "")) == (want == 60)
+        assert (d.phase[d.frame < want] == "pre").all() and (d.phase[(d.frame >= want) & (d.frame < e["auto_end"])] == "auto").all()
+        assert (e["auto_end"], e["teleop_start"], e["match_end"]) == (usual["auto_end"], usual["teleop_start"], usual["match_end"])
+    early = ov.copy()
+    early.loc[(early.frame >= 78) & (early.frame < 90), "timer_s"] = 19.0      # one reading came in too early
+    assert OV.derive_phases(early)[1]["match_start"] == 60
+
+
+def test_an_uneven_clock_says_nothing_about_the_start():
+    """2026txbel, 2026nccmp: seconds of auto are missing or the clock ran slowly: its changes do not agree, and the first one stands"""
+    n = [30] * 9 + [12] * 11
+    t = [20.0] * 60 + [float(v) for v, k in zip(range(19, 0, -1), n) for _ in range(k)] + [0.0] + [140.0] * 90 + [float(v) for v in range(139, 0, -1) for _ in range(30)] + [0.0] * 60
+    fr = np.arange(len(t))
+    assert OV.start_by_countdown(np.array(t), fr, t.index(139.0)) is None
+    ev = OV.derive_phases(pd.DataFrame({"frame": fr, "timer_s": t, "shift_num": np.nan, "red_score": 0, "blue_score": 0}))[1]
+    assert ev["match_start"] == 30 and "match_start_note" not in ev
+    few = np.array([20.0] * 30 + [19.0] * 30 + [18.0] * 30 + [np.nan] * 500)
+    assert OV.start_by_countdown(few, np.arange(len(few)), 500) is None
+
+
+def test_stored_score_bars_are_brought_to_the_rule_for_the_start(tmp_path):
+    whole = B.build()[0].assign(shift_num=np.nan)
+    ov = pd.concat([whole.iloc[:60].assign(timer_s=20.0), whole], ignore_index=True).assign(frame=lambda d: range(len(d)))
+    ov.loc[ov.frame < 102, "timer_s"] = np.nan
+    new, e = OV.derive_phases(ov)
+    old = new.assign(phase=np.where(new.frame < 72, "pre", new.phase))
+    old.to_csv(tmp_path / "overlay.csv", index=False)
+    ev = {**{k: v for k, v in e.items() if "note" not in k}, "match_start": 72}
+    s = {"events": ev, "events_t": {k: round(v / FPS, 3) for k, v in ev.items()}, "frames_in_match": 1000}
+    (tmp_path / "overlay_summary.json").write_text(json.dumps(s))
+    c = OV.recheck_start(tmp_path)
+    assert (c["from"], c["to"]) == (72, 60)
+    n, t = json.loads((tmp_path / "overlay_summary.json").read_text()), pd.read_csv(tmp_path / "overlay.csv")
+    assert n["events"] == {**ev, "match_start": 60} and n["events_t"]["match_start"] == 2.0 and n["frames_in_match"] == 1012 and "-0.40 s" in n["match_start_note"]
+    assert list(t.phase) == list(new.phase)
+    assert OV.recheck_start(tmp_path) is None and OV.recheck_end(tmp_path) is None      # a second time changes nothing

@@ -587,6 +587,35 @@ def _limit_auto(ev: dict, t: np.ndarray, fr: np.ndarray, start: int, i_end: int)
         ev["auto_end"] = min(ev["teleop_start"], z[0] if z is not None else ev["auto_end"])
 
 
+START_OFF_S = 0.2         # s: the start follows the whole countdown of auto only where the first change says something else by more than this
+START_SPREAD_S = 0.5      # s: ... and only if its changes agree: from the 10th to the 90th percentile. A clock that ran unevenly, or a recording with pieces missing, says nothing
+START_CHANGES = 6         # ... and so many were seen
+
+
+def start_by_countdown(t: np.ndarray, fr: np.ndarray, teleop: int) -> int | None:
+    """The start of the match as every change of the auto clock gives it: v seconds left first show at frame f, so the match began AUTO_S - v s before. Their median;
+    None when too few changes were read or they do not agree. The first change alone is late where the bar was not readable before it (2026cc_qm34: 0:19 was
+    partly over) and early or late where one reading came in late."""
+    i = np.flatnonzero((t[1:] == t[:-1] - 1) & (np.diff(fr) == 1) & (t[1:] >= 1) & (t[1:] < game.AUTO_S) & (fr[1:] < teleop)) + 1
+    if len(i) < START_CHANGES:
+        return None
+    at = fr[i] - (game.AUTO_S - t[i]) * cfg.FPS
+    if np.ptp(np.percentile(at, [10, 90])) > START_SPREAD_S * cfg.FPS:
+        return None
+    return int(round(float(np.median(at))))
+
+
+def _limit_start(ev: dict, t: np.ndarray, fr: np.ndarray) -> None:
+    """match_start where the whole countdown has it, when the first change is more than START_OFF_S off."""
+    if ev.get("match_start") is None or ev.get("teleop_start") is None:
+        return
+    at = start_by_countdown(t, fr, ev["teleop_start"])
+    if at is not None and abs(at - ev["match_start"]) > START_OFF_S * cfg.FPS:
+        ev["match_start_note"] = (f"the first change of the auto clock gives frame {ev['match_start']}, its whole countdown {at} "
+                                  f"({(at - ev['match_start']) / cfg.FPS:+.2f} s); match_start set there" + (", before the video begins" if at < fr[0] else ""))
+        ev["match_start"] = at
+
+
 def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Timer semantics (observed; 0:20 and 2:20 are those of 2026, see game.AUTO_S and TELEOP_S): it shows 0:20 before the match, counts down 0:20->0:00 in
     auto, then shows 2:20 (static) until teleop counts down 2:20->0:00, then stays at 0:00.
@@ -653,6 +682,7 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     elif i_end is not None:
         _limit_end(ev, t, fr, i219, i_end)
 
+    _limit_start(ev, t, fr)
     phase = np.array(["pre"] * n, dtype=object)
     f = fr
     if ev["match_start"] is not None:
@@ -861,6 +891,54 @@ def recheck_end(folder) -> dict | None:
     for p, text in ((pc, "".join(lines)), (ps, json.dumps(summ, indent=2))):      # the summary last: it marks the pair as done
         cfg.write_atomic(p, text)
     return {"from": old, "to": new["match_end"], "note": note}
+
+
+def recheck_start(folder) -> dict | None:
+    """The rule for the start (_limit_start) on a score bar read before it existed, as recheck_end() does for the end: overlay.csv and overlay_summary.json are
+    brought to it, without the video. {"from", "to", "note"} or None when nothing changed; doing it again changes nothing. What was made with the earlier
+    start (detections of the alliance views, headings, tracks, fuel) no longer fits: the caller has the match done again from the detector on."""
+    from pathlib import Path
+
+    d = Path(folder)
+    ps, pc = d / "overlay_summary.json", d / "overlay.csv"
+    if not ps.exists() or not pc.exists():
+        return None
+    summ = json.loads(ps.read_text())
+    ev, et = summ.get("events") or {}, summ.get("events_t") or {}
+    if any(ev.get(k) is None for k in ("match_start", "auto_end", "teleop_start")) or not et.get("teleop_start"):
+        return None
+    df = pd.read_csv(pc, usecols=["frame", "timer_s"])
+    fps, keep = ev["teleop_start"] / et["teleop_start"], cfg.FPS
+    usual = min((30.0, 30000 / 1001, 25.0, 24.0), key=lambda x: abs(x - fps))      # events_t has three decimals
+    new = {k: int(ev[k]) for k in ("match_start", "teleop_start")}
+    cfg.FPS = usual if abs(usual - fps) < 0.01 else fps
+    try:
+        _limit_start(new, df["timer_s"].to_numpy(float), df["frame"].to_numpy())
+        sec = round(new["match_start"] / cfg.FPS, 3)
+    finally:
+        cfg.FPS = keep
+    old, at = int(ev["match_start"]), new["match_start"]
+    if at == old:
+        return None
+    with open(pc, newline="") as fh:
+        lines = fh.readlines()
+    head = lines[0].rstrip("\r\n").split(",")
+    i_f, i_p = head.index("frame"), head.index("phase")
+    for k in range(1, len(lines)):
+        body = lines[k].rstrip("\r\n")
+        x = body.split(",")
+        ph = "auto" if int(float(x[i_f])) >= at else "pre"
+        if x[i_p] in ("pre", "auto") and ph != x[i_p]:
+            x[i_p] = ph
+            lines[k] = ",".join(x) + lines[k][len(body):]
+    summ["events"]["match_start"], summ["events_t"]["match_start"] = at, sec
+    summ["match_start_note"] = new["match_start_note"]
+    if isinstance(summ.get("frames_in_match"), int):
+        first = int(df["frame"].iloc[0])
+        summ["frames_in_match"] += max(old, first) - max(at, first)
+    for p, text in ((pc, "".join(lines)), (ps, json.dumps(summ, indent=2))):      # the summary last: it marks the pair as done
+        cfg.write_atomic(p, text)
+    return {"from": old, "to": at, "note": new["match_start_note"]}
 
 
 def video_gaps(df: pd.DataFrame, ev: dict) -> list[dict]:
