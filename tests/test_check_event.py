@@ -104,8 +104,7 @@ def test_peoples_throws_counted_two_ways_in_one_event_are_a_fault():
 
 
 def test_an_event_made_with_two_versions_is_a_fault():
-    from frc_vision_scout.version import RESULTS
-
-    assert C.versions_mixed({}) is C.versions_mixed({("a", "tracks"): None, ("b", "fuel"): None}) is C.versions_mixed({("a", "tracks"): RESULTS, ("b", "fuel"): RESULTS}) is None
-    assert C.versions_mixed({("a", "tracks"): "1", ("a", "fuel"): "1", ("b", "tracks"): None, ("b", "fuel"): "1"}) == \
-        "made with more than one version: 1 in 3 steps (a fuel, a tracks, b fuel); no mark in 1 steps (b tracks)"
+    old = {("a", "tracks"): None, ("b", "tracks"): None}
+    assert C.versions_mixed({}) == C.versions_mixed(old) == C.versions_mixed({("a", "tracks"): "1", ("a", "fuel"): "1", ("b", "tracks"): "1", ("b", "fuel"): "1"}) == []
+    assert C.versions_mixed({**old, ("a", "fuel"): "1", ("b", "fuel"): "1"}) == ["look the steps are of different versions: fuel 1, tracks no mark"]
+    assert C.versions_mixed({**old, ("a", "fuel"): "1", ("b", "fuel"): None}) == ["FAULT fuel made with more than one version: 1 in 1 matches (a); no mark in 1 matches (b)"]

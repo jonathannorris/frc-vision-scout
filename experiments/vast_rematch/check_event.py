@@ -179,12 +179,17 @@ def places_mixed(metas: dict) -> str | None:
     return f"places of robots out of sight made in two ways: {len(with_)} matches with hidden_places, {len(without)} without ({', '.join(few[:5])})" if few else None
 
 
-def versions_mixed(made: dict) -> str | None:
-    """One event, one version of the results (version.py). made: (match, step) -> version, None for a step without a mark; nothing to say when no step has one."""
+def versions_mixed(made: dict) -> list[str]:
+    """One event, one version of the results (version.py), step by step. made: (match, step) -> version, None without a mark. A step made two ways is a fault; steps of different
+    versions, the same in every match, are a later rerun of the event from that step on: a look."""
     by = {}
     for (m, step), v in sorted(made.items()):
-        by.setdefault(v or "no mark", []).append(f"{m} {step}")
-    return "made with more than one version: " + "; ".join(f"{v} in {len(x)} steps ({', '.join(x[:3])}{', ...' if len(x) > 3 else ''})" for v, x in sorted(by.items())) if len(by) > 1 else None
+        by.setdefault(step, {}).setdefault(v or "no mark", []).append(m)
+    out = [f"FAULT {step} made with more than one version: " + "; ".join(f"{v} in {len(x)} matches ({', '.join(x[:3])}{', ...' if len(x) > 3 else ''})" for v, x in sorted(vs.items()))
+           for step, vs in sorted(by.items()) if len(vs) > 1]
+    if not out and len({v for vs in by.values() for v in vs}) > 1:
+        out = ["look the steps are of different versions: " + ", ".join(f"{step} {next(iter(vs))}" for step, vs in sorted(by.items()))]
+    return out
 
 
 def throws_mixed(reports: dict) -> str | None:
@@ -315,8 +320,7 @@ def main() -> int:
         made.update({(d.name, step): has.get(step) for step in ("tracks", "fuel")})
         if a.data and d.name in ms and (p := a.data / d.name / "status.json").exists():
             made[d.name, "detections"] = (json.loads(p.read_text())["stages"].get("detect") or {}).get("version")
-    if mixed := versions_mixed(made):
-        notes["event"].append(f"FAULT {mixed}")
+    notes["event"] += versions_mixed(made)
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")
     cols = list(dict.fromkeys(k for r in rows for k in r))
