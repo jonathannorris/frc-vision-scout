@@ -72,8 +72,10 @@ from ...parallel import fork_map
 from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
+BOTH_ENV = "FRC_THROWS_BOTH"                       # people's throws of both counters where the field camera is counted (both_counters)
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
-THROWS_FILE = "view_human_throws.csv"             # human players' throws at the own hub, seen by the alliance views
+THROWS_FILE = "view_human_throws.csv"             # human players' throws at the own hub, seen by the alliance views, or of both counters
+BOTH = "both_counters"                             # report: throws.<alliance>.counts with FRC_THROWS_BOTH
 METHOD = {2: "view_launches_v2 (experiment 94, part 3)", 3: "view_launches_v3 (experiment 94, part 4)"}      # by shots_version
 METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
 SOURCE, SOURCE_FIELD = "alliance_view", "field_camera_v3"     # which picture the count comes from (tables.robot_launches)
@@ -138,14 +140,14 @@ LOW, HIGH = (3.0, 0.12), (4.0, 0.20)              # range: launches -/+ (balls, 
 HIGH_FIELD = (4.0, 0.40)                          # the high in the field camera: very fast shooters come out up to a fifth short
 
 
-def enabled() -> bool:
-    """FRC_VIEW_LAUNCHES: 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
-    v = os.environ.get(ENV, "").strip().lower()
+def enabled(env: str = ENV) -> bool:
+    """FRC_VIEW_LAUNCHES (and FRC_THROWS_BOTH): 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
+    v = os.environ.get(env, "").strip().lower()
     if v in ("", "0", "off", "false", "no"):
         return False
     if v in ("1", "on", "true", "yes"):
         return True
-    raise ValueError(f"{ENV}={v!r}: use 1/on or 0/off")
+    raise ValueError(f"{env}={v!r}: use 1/on or 0/off")
 
 
 def workers() -> int:
@@ -1454,6 +1456,64 @@ def _one_throw(rows: list[dict]) -> list[dict]:
     return out
 
 
+SAME_BALL, SAME_THROW = 15.0, 4                   # px between two paths at one frame; frames (at 30 a second) between two releases
+
+
+def same_flights(rows: list[dict], old: pd.DataFrame, place) -> list[int | None]:
+    """For each throw by people of launches.csv the counted flight (number in rows) of the same ball, or None: at the first or last frame of the throw the two
+    paths lie within SAME_BALL, or a throw by the same alliance's people was released at most SAME_THROW frames before or after. A throw by people goes before
+    other flights. place: (u, v) of launches.csv -> the counted picture's."""
+    T = [(n, x, np.asarray(x["flight"]["t"]).astype(int), np.asarray(x["flight"]["uv"], float)) for n, x in enumerate(rows) if x.get("flight") is not None]
+    near, out = SAME_THROW * fps() / USUAL_FPS, []
+    for o in old.itertuples():
+        al, hit = int(o.best_slot == "HP_blue"), None
+        ends = [(int(o.first_frame), *place(o.u0, o.v0)), (int(o.end_frame), *place(o.u1, o.v1))]
+        for n, x, t, uv in T:
+            for f, u, v in ends:
+                i = np.flatnonzero(t == f)
+                if len(i) and np.hypot(*(uv[i[0]] - [u, v])) < SAME_BALL and (hit is None or x["target"] == "human_player"):
+                    hit = n
+        if hit is None:
+            hit = next((n for n, x, _, _ in T if x["target"] == "human_player" and x["al"] == al and abs(x["f0"] - o.launch_frame) <= near), None)
+        out.append(hit)
+    return out
+
+
+def both_counters(d: pd.DataFrame, c: "Counter", ev: pd.DataFrame, start: int, end: int, place) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(ev with the throws by people that only launches.csv has, every throw by people and who saw it). The field camera's older search finds more of the throws
+    that begin past the picture's edge; this counter gives some of its balls to robots. by: both, older, newer, or "another flight" = a throw of launches.csv
+    whose ball this counter gave to a robot or to a hub's outflow: not a throw. The robots' rows of ev stay as they are."""
+    old = d[(d.target == "own_hub") & (d.unassigned_reason == "human_player") & (d.launch_frame >= start) & (d.launch_frame < end)]
+    hits = same_flights(c.rows, old, place)
+    met = {n for n in hits if n is not None}
+    rows = [dict(launch_frame=int(o.launch_frame), alliance=("red", "blue")[int(o.best_slot == "HP_blue")], points=int(o.n_points), first=int(o.first_frame), last=int(o.end_frame),
+                 by="older" if n is None else "both" if c.rows[n]["target"] == "human_player" else "another flight") for o, n in zip(old.itertuples(), hits)]
+    left = [(int(round(x["f0"])), ("red", "blue")[x["al"]]) for n, x in enumerate(c.rows) if x["target"] == "human_player" and n in met]
+    for e in ev[ev.target == "human_player"].itertuples():
+        if (int(e.launch_frame), e.alliance) in left:
+            left.remove((int(e.launch_frame), e.alliance))
+        else:
+            rows.append(dict(launch_frame=int(e.launch_frame), alliance=e.alliance, points=int(e.points), first=int(e.launch_frame), last=int(e.launch_frame), by="newer"))
+    more = [dict(launch_frame=r["launch_frame"], t=round(r["launch_frame"] / fps(), 3), slot="", team="", alliance=r["alliance"], target="human_player", evidence=0.0, seen_by="older counter",
+                 points=r["points"], maybe_two=0) for r in rows if r["by"] == "older"]
+    if more:
+        ev = pd.concat([ev, pd.DataFrame(more)], ignore_index=True).sort_values(["launch_frame", "slot"], kind="stable", ignore_index=True)
+    return ev, pd.DataFrame(rows, columns=["launch_frame", "alliance", "points", "first", "last", "by"]).sort_values(["launch_frame", "alliance"], kind="stable", ignore_index=True)
+
+
+def _both(match_id: str, od, m: "Scene", c: "Counter", ev: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    from ...layout import FieldMap, match_spec
+
+    spec = match_spec(match_id)
+    field, top = FieldMap(spec), VB.field_area(spec, match_id).rows[0]
+
+    def place(u, v):
+        u, v = field.to_frame(u, v)
+        return u, v - top
+
+    return both_counters(pd.read_csv(od / "launches.csv"), c, ev, m.start, m.end, place)
+
+
 # ------------------------------------------------------------------------------------------------ in and out
 def field_launches(d: pd.DataFrame) -> list[dict]:
     """launches.csv as proposals: every flight fitted by the field camera, named or not (people and hub outflow left out)."""
@@ -1792,6 +1852,9 @@ def run(match_id: str) -> dict | None:
     flights_, robots = tables(c, m.start, m.end, m.teams, m.stalls)
     if passes:
         flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
+    both = None
+    if m.field and enabled(BOTH_ENV):
+        flights_, both = _both(match_id, od, m, c, flights_)
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
     views = {"both": "field camera"} if m.field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in m.pics}
@@ -1804,6 +1867,10 @@ def run(match_id: str) -> dict | None:
     (od / THROWS_FILE).unlink(missing_ok=True)
     TM.mark("scoring counter: people's throws")
     rep["throws"] = field_throws(m.pics[0]) if m.field else _write_throws(od, match_id, m, flights_)
+    if both is not None:
+        both.to_csv(od / THROWS_FILE, index=False)
+        for al, r in rep["throws"].items():
+            r.update(found=int(((both.alliance == al) & (both.by != "another flight")).sum()), counts=BOTH)
     if not m.field and (s := {("red", "blue")[p.ends[0]]: q for p in m.pics if (q := still(p.d[:, 0], m.start, m.end))}):
         rep["still"] = s          # its robots' launches there come from the field camera (fuel_views.read)
     if passes:

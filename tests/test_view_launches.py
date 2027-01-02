@@ -758,6 +758,43 @@ def test_the_views_throws_replace_the_field_cameras(tmp_path, monkeypatch):
     assert told == {"blue": (1, 2)} and got.launch_frame.tolist() == [12, 15, 20, 30] and got.best_slot.tolist() == ["HP_blue", "HP_blue", "HP_red", "R1"]
 
 
+def test_throws_of_both_counters_are_joined_and_the_robots_rows_stay(tmp_path, monkeypatch):
+    """A throw of launches.csv is the newer counter's own, another flight's ball, or new; what only the newer one saw stays (FRC_THROWS_BOTH)."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from frc_vision_scout.seasons.y2026 import fuel_views as FV
+
+    def flight(f0, target, al, u):
+        t = np.arange(f0, f0 + 20)
+        return dict(f0=float(f0), i=-1 if target != "own_hub" else 3, al=al, target=target, flight=dict(t=t, uv=np.c_[u + 5.0 * (t - f0), np.full(20, 300.0)]))
+
+    rows = [flight(100, "human_player", 1, 400), flight(200, "own_hub", 1, 400), flight(300, "human_player", 1, 400), flight(600, "human_player", 0, 400)]
+    hp = lambda f, u, who="HP_blue": dict(launch_frame=f, target="own_hub", unassigned_reason="human_player", best_slot=who, first_frame=f + 2, end_frame=f + 12, u0=u + 10.0, v0=100.0,      # noqa: E731
+                                          u1=u + 60.0, v1=100.0, n_points=9)
+    d = pd.DataFrame([hp(100, 400), hp(200, 400), hp(303, 900), hp(400, 400), hp(596, 900), hp(5000, 400), dict(hp(150, 400), unassigned_reason="", best_slot="B1")])
+    ev = pd.DataFrame(dict(launch_frame=[100, 200, 300, 600], t=0.0, slot=["", "B1", "", ""], team=["", 7, "", ""], alliance=["blue", "blue", "blue", "red"],
+                           target=["human_player", "own_hub", "human_player", "human_player"], evidence=0.9, seen_by="arc", points=20, maybe_two=0))
+    got, by = VL.both_counters(d, SimpleNamespace(rows=rows), ev, 0, 1000, lambda u, v: (u, v + 200))
+    assert list(zip(by.launch_frame, by.alliance, by.by)) == [(100, "blue", "both"), (200, "blue", "another flight"), (303, "blue", "both"), (400, "blue", "older"), (596, "blue", "older"), (600, "red", "newer")]
+    assert got.launch_frame.tolist() == [100, 200, 300, 400, 596, 600] and got.seen_by.tolist().count("older counter") == 2
+    pd.testing.assert_frame_equal(got[got.target == "own_hub"].reset_index(drop=True), ev[ev.target == "own_hub"].reset_index(drop=True), check_dtype=False)
+
+    monkeypatch.setattr(FV, "out_dir", lambda m: tmp_path)
+    by.to_csv(tmp_path / VL.THROWS_FILE, index=False)
+    (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {al: {"counts": VL.BOTH, "field_shows": 20.0} for al in ("red", "blue")}}))
+    hub, told = FV.human_rows("m", d[d.launch_frame < 1000].reset_index(drop=True), None, 0, 1000)
+    assert hub.launch_frame.tolist() == [100, 150, 303, 400, 596, 600] and told == {"red": (0, 1), "blue": (5, 4)}
+
+
+def test_the_throws_of_both_counters_are_off_by_default(monkeypatch):
+    monkeypatch.delenv(VL.BOTH_ENV, raising=False)
+    assert not VL.enabled(VL.BOTH_ENV)
+    monkeypatch.setenv(VL.BOTH_ENV, "1")
+    assert VL.enabled(VL.BOTH_ENV)
+
+
 def test_after_autonomous_only_throws_beside_no_robots_stream():
     import pandas as pd
 

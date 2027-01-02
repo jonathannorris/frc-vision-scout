@@ -1848,7 +1848,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     if "bar_fell" in inp.extra:
         to_v = (lambda f: f) if inp.extra["fm"].empty else inp.extra["fm"].to_v
         rep["bar_fell_back"] = {al: {**x, "frame": int(to_v(x["frame"]))} for al, x in inp.extra["bar_fell"].items()}
-    if "people" in inp.extra:                     # human players' throws from the alliance view: {alliance: [the field camera's, the view's]}
+    if "people" in inp.extra:                     # human players' throws from the alliance view or of both counters: {alliance: [launches.csv's, those used]}
         rep["human_throws_from_view"] = {al: list(v) for al, v in inp.extra["people"].items()}
     if inp.extra.get("views") and (dark := FV.throws_not_shown(match_id)):
         # where the counter saw some of them and fuel went to people for it (_thrown), the sentence is another one

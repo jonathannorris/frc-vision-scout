@@ -191,7 +191,9 @@ THROWS_FOUND = 0.77      # share of the throws of autonomous that the search in 
 
 def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[pd.DataFrame, dict]:
     """hub (own-hub launches of launches.csv) with the human players' throws of an alliance replaced by those its alliance view saw, where the field
-    camera cannot show them (view_launches.throws_from). -> (hub, {alliance: (the field camera's, the view's)}), empty when nothing was replaced."""
+    camera cannot show them (view_launches.throws_from). -> (hub, {alliance: (the field camera's, the view's)}), empty when nothing was replaced.
+    With the throws of both counters (view_launches.both_counters) the field camera's rows stay, without those whose ball the newer counter gave to another
+    flight, and the throws only the newer one saw are added."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
@@ -202,13 +204,17 @@ def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[
     if fm is not None and not fm.empty and len(T):
         T = fm.to_match_rows(T, "launch_frame")
     for al in ALLIANCES:
-        if says.get(al, {}).get("counts") != "alliance_view":
+        if (counts := says.get(al, {}).get("counts")) not in ("alliance_view", VL.BOTH):
             continue
         t = T[(T.alliance == al) & (T.launch_frame >= f0) & (T.launch_frame <= f1)]
         old = (hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")
+        n_old = int(old.sum())
+        if counts == VL.BOTH:
+            old &= hub.launch_frame.isin(t.launch_frame[t.by == "another flight"]) & ~hub.launch_frame.isin(t.launch_frame[t.by.isin(["both", "older"])])
+            t = t[t.by == "newer"]
         new = pd.DataFrame(dict(launch_frame=t.launch_frame.astype(int), slot="", best_slot=f"HP_{al}", candidates=f"HP_{al}", target="own_hub",
                                 unassigned_reason="human_player", launcher_status="detected"))
-        out[al] = (int(old.sum()), len(new))
+        out[al] = (n_old, len(new) + (n_old - int(old.sum()) if counts == VL.BOTH else 0))
         hub = pd.concat([hub[~old], new], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
     return hub, out
 
@@ -220,7 +226,7 @@ def throws_not_shown(match_id: str) -> list[str]:
 
     p = out_dir(match_id) / VL.REPORT_FILE
     says = (json.loads(p.read_text()).get("throws") or {}) if p.exists() else {}
-    return [al for al in ALLIANCES if al in says and says[al]["counts"] == "field_camera" and says[al]["field_shows"] < VL.FIELD_ENOUGH]
+    return [al for al in ALLIANCES if al in says and says[al]["counts"] in ("field_camera", VL.BOTH) and says[al]["field_shows"] < VL.FIELD_ENOUGH]
 
 
 def shots_of(views: dict, slot: str, a: int, b: int) -> tuple[int, int, int]:
