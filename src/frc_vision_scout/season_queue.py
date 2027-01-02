@@ -619,7 +619,7 @@ class Queue:
         e.update({k: str(v) for k, v in (self.ev.get("env") or {}).items()})
         e.setdefault("FRC_DETECT_LAYOUT_WEIGHTS", "require")      # a missing file is an error, never another detector
         if gpu:
-            e["FRC_DETECT_DEVICE"] = "cuda:0"     # unset means CPU for the view pass (detect.resolve_device)
+            e["FRC_DETECT_DEVICE"] = "cuda:0"     # unset means CPU for the view pass on a PC (headings.default_device)
         else:
             e.update(CUDA_VISIBLE_DEVICES="", HIP_VISIBLE_DEVICES="")
         e.update(extra or {})

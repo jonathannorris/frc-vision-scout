@@ -38,6 +38,35 @@ def test_missing_weights_give_a_message_and_no_angle(monkeypatch, tmp_path, caps
         H.require_weights()
 
 
+@pytest.mark.parametrize("system,mps,setting,asked,want", [
+    ("darwin", True, None, None, "mps"), ("darwin", False, None, None, "cpu"), ("linux", True, None, None, "cpu"),
+    ("darwin", True, "cpu", None, "cpu"), ("darwin", True, None, "cpu", "cpu"), ("linux", False, "cuda:0", None, "cuda:0")])
+def test_where_the_networks_run(monkeypatch, tmp_path, system, mps, setting, asked, want):
+    """A Mac's own graphics without being asked; on a PC nothing changes: unset stays the processor."""
+    import sys
+
+    import torch
+
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
+    monkeypatch.delenv("FRC_DETECT_DEVICE", raising=False)
+    if setting:
+        monkeypatch.setenv("FRC_DETECT_DEVICE", setting)
+    monkeypatch.setenv("FRC_HEADINGS_WEIGHTS", str(tmp_path / "w.pt"))
+    (tmp_path / "w.pt").write_bytes(b"x")
+    monkeypatch.setattr(torch, "load", lambda *a, **k: {"field": {}, "view": {}})
+    monkeypatch.setattr(H, "widths", lambda d: None)
+
+    class Net:
+        load_state_dict = eval = lambda self, *a: self
+        to = lambda self, d: moved.append(d)
+
+    moved = []
+    monkeypatch.setattr(H, "build_net", lambda w: Net())
+    monkeypatch.setattr(H, "_fuse", lambda n: n)
+    assert H.Looker(asked).device == want and moved == [want, want]
+
+
 def test_camera_round_trip():
     C = H.Cam(dict(rvec=[0, 2.38, -2.03], tvec=[8.5, 1.24, 25.9], fx=2022, fy=2035, cx=934, cy=143, k=[.0995, 1.19, .163]))
     xy = np.array([[3.0, 2.0], [8.0, 4.0], [14.0, 7.0]])

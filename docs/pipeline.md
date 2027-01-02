@@ -275,7 +275,8 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   finder runs as in the next point, or with MPS, batch 8 and FP32.
 - **On a Mac the finder runs on the Neural Engine** (default since 2 Jan 2027; `FRC_NEURAL_ENGINE=0` or `off` is the way back to PyTorch on
   the graphics part). It needs `coremltools`, which `uv sync` installs on a Mac; without it one line in the log says so and PyTorch runs. Linux and
-  `--device cpu` are not touched. The photo matcher has its own switch below. The angles and number reader keep their usual devices.
+  `--device cpu` are not touched. The photo matcher has its own switch below. The networks for the robots' angles run on the Mac's graphics
+  (MPS) unless `FRC_DETECT_DEVICE` says otherwise (since 2 Jan 2027; before, on the processor, about 20 s more a match with the same angles). The number reader keeps its usual device.
   Each field band or pair of alliance views goes to Core ML one picture at a time: larger batches have silently given wrong answers. Decoding and
   suppression run in full precision on the processor. The first use builds a program for each picture size (a few seconds) under `FRC_NEURAL_CACHE`
   (default `WORK_DIR/neural_engine`) from the selected weights; the cache key holds their checksum, the size, software versions and export format.
