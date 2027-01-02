@@ -11,7 +11,7 @@ import { OFFSEASON, offTagHtml } from "./offseason.js";
 import { loadSeason, loadFigures, official, fin, fx, int, ownEpa } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, startUnknown, quality } from "./autoview.js";
-import { loadStartRule, startsOfMeta, startLane } from "./startrule.js";
+import { loadStartRule, startsOfMeta, startLane, startCounts, seenLate, SEEN_BY_S } from "./startrule.js";
 import { teleopHeat, drawTeamHeat, GAP_S } from "./heat.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE, ESTIMATES } from "./pages.js";
 import { setAddress } from "./route.js";
@@ -283,17 +283,19 @@ export function firstEvent(all, enough = 6) { const evs = seasonOf(all).length ?
 // the event the address asks for (?event=<key>, or "all"): only one the team has tracked matches at, else null
 export const askedEvent = (search, has) => { const ek = new URLSearchParams(search).get("event"); return has.some((e) => e.ek === ek) || (ek === "all" && seasonOf(has).length > 1) ? ek : null; };
 const DEEP = 11; // metres of field shown from the own wall: autos seldom go further
-// the autos of the shown matches by where the robot started, the most used first (left out where the start is not known)
+// the autos of the shown matches by where the robot started, the most used first (left out where the start is not known, or the robot was first seen too late to tell)
 export function byStart(autos) {
   const m = new Map();
-  for (const a of autos) { if (startUnknown(a.r)) continue; const k = startLane(a.r, a.st); if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
+  for (const a of autos) { if (!startCounts(a.r)) continue; const k = startLane(a.r, a.st); if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
   return [...m].map(([lane, list]) => { const f = list.map((a) => a.fuel).filter((v) => v !== null); return { lane, name: LANES[lane], list, fuel: f.length ? mean(f) : null }; }).sort((a, b) => b.list.length - a.list.length);
 }
-// how the starts are known, in words: how many are estimates of the start rule (startrule.js), how many of those are in another place than the robot was first seen in, and how many are not known
+// how the starts are known, in words: how many are estimates of the start rule (startrule.js), how many of those are in another place than the robot was first seen in, how many are left out because the robot was first seen too late, and how many are not known
 export function startsSay(autos) {
-  const known = autos.filter((a) => !startUnknown(a.r)), est = known.filter((a) => a.st), moved = est.filter((a) => a.st.lane !== ((a.r.start && a.r.start.lane) || "hub")).length, no = autos.length - known.length;
+  const known = autos.filter((a) => startCounts(a.r)), est = known.filter((a) => a.st), moved = est.filter((a) => a.st.lane !== ((a.r.start && a.r.start.lane) || "hub")).length;
+  const late = autos.filter((a) => seenLate(a.r)).length, no = autos.length - known.length - late, n = (k) => `${k} ${k === 1 ? "auto" : "autos"}`;
   return [est.length ? `${est.length} of ${known.length} starts ${est.length === 1 ? "is an estimate" : "are estimates"} (open ring): the recorded path began a moment late, or the robot was hidden or stood a little off its line. It is then put at its starting line, where the rules have every robot start.${moved ? ` ${moved} of them ${moved === 1 ? "is" : "are"} counted at another place than where the robot was first seen.` : ""}` : "",
-    no ? `In ${no} ${no === 1 ? "auto" : "autos"} the start is not known.` : ""].filter(Boolean).join(" ");
+    late ? `${n(late)} ${late === 1 ? "is" : "are"} left out of these counts: the robot was first seen ${SEEN_BY_S} seconds or more after the start, too late to tell well enough where it began.` : "",
+    no ? `In ${n(no)} the start is not known.` : ""].filter(Boolean).join(" ");
 }
 // the tracked autos of some matches, with the match's file of each
 // the meta.json of a team's matches; null where it did not load, or is a newer export with another team in the slot
@@ -497,7 +499,7 @@ export class TeamView {
     const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas, field), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
     $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
     $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start${autos.some((a) => a.st && !startUnknown(a.r)) ? " (a ring: estimated)" : ""}, yellow where it scored, grey where it passed. <a href="/team/${encodeURIComponent(team)}/auto${this.query()}">See every auto</a>` : "Not tracked in these matches.";
-    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}${offseasonAt(ek) ? " (off-season)" : ""}`, field, { starts: byStart(autos), autos: autos.filter((a) => !startUnknown(a.r)).length, heat, query: this.query() });
+    if ($("tpSumEv")) $("tpSumEv").innerHTML = eventWords(team, ek === "all" ? "Over the season" : `At ${esc(has.find((e) => e.ek === ek).name)}${offseasonAt(ek) ? " (off-season)" : ""}`, field, { starts: byStart(autos), autos: autos.filter((a) => startCounts(a.r)).length, left: autos.filter((a) => !startCounts(a.r)).length, heat, query: this.query() });
     this.draw = () => { drawTeamHeat(box.querySelector("[data-map=teleop]"), field, heat); drawAutos(box.querySelector("[data-map=auto]"), field, autos, "own"); };
     this.draw();
   }
@@ -513,7 +515,7 @@ export class TeamView {
     if (this.app.view !== "team" || this.app.team !== team || this.ek !== ek || !$("tpAutos")) return; // the visitor moved on while loading
     const autos = autosOf(games, metas, this.app.field);
     if (!autos.length) { $("tpAutos").innerHTML = `<p class="dim">No tracked autos here.</p>`; return; }
-    const starts = byStart(autos), known = autos.filter((a) => !startUnknown(a.r)).length, first = window.matchMedia("(max-width: 700px)").matches ? 6 : 12, field = this.app.field;
+    const starts = byStart(autos), known = autos.filter((a) => startCounts(a.r)).length, first = window.matchMedia("(max-width: 700px)").matches ? 6 : 12, field = this.app.field;
     const paint = () => {
       const list = this.open ? autos : autos.slice(0, first);
       $("tpAutos").innerHTML = `${known ? "<h2>Where it starts</h2>" : ""}

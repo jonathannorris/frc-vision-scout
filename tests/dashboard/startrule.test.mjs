@@ -1,6 +1,6 @@
 // The start of a match on the 2D maps, the Auto tab and the team pages follows the 3D replay's start rule (dashboard/js/startrule.js).
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
-import { loadStartRule, startRuleReady, startsFor, startsOfMeta, startsOfMatch, startLane, laneOf, noStart, filledAt, fillFor } from "../../dashboard/js/startrule.js";
+import { loadStartRule, startRuleReady, startsFor, startsOfMeta, startsOfMatch, startLane, laneOf, noStart, filledAt, fillFor, startCounts, seenLate } from "../../dashboard/js/startrule.js";
 import { autoPoints, autoWords, startUnknown } from "../../dashboard/js/autoview.js";
 import { eventWords } from "../../dashboard/js/teamsummary.js";
 import { byStart, autosOf, startsSay } from "../../dashboard/js/teampage.js";
@@ -67,11 +67,16 @@ test("the lanes are the exporter's", () => {
 test("a team's start figures count the estimated starts, and the page says how many they are", () => {
   const metas = [moving, late, off, fine].map(meta), autos = autosOf(metas.map(() => ({ slot: "B1" })), metas, field);
   assert.deepEqual(autos.map((a) => a.st && a.st.kind), ["drive", "hidden", "line", null]);
-  assert.deepEqual(byStart(autos).map((s) => [s.lane, s.list.length]), [["outpost_bump", 4]]);
-  assert.match(startsSay(autos), /^3 of 4 starts are estimates \(open ring\)/); assert.doesNotMatch(startsSay(autos), /another place|not known/);
+  // the one first seen after 3 seconds is left out of the counts, and the page says so; its picture keeps the estimate
+  assert.deepEqual(byStart(autos).map((s) => [s.lane, s.list.length]), [["outpost_bump", 3]]);
+  assert.match(startsSay(autos), /^2 of 3 starts are estimates \(open ring\)/); assert.doesNotMatch(startsSay(autos), /another place|not known/);
   const moved = autos.map((a, i) => (i ? a : { ...a, r: { ...a.r, start: { ...a.r.start, lane: "hub" } } }));
   assert.match(startsSay(moved), /1 of them is counted at another place than where the robot was first seen\./);
-  const words = (list) => eventWords("610", "Here", field, { starts: byStart(list), autos: list.length, heat: { matches: 0 } });
-  assert.match(words(autos), /4 of 4 autos<\/a> \(3 estimated\)/); assert.match(words(autos.slice(0, 3)), /3 of 3 autos<\/a> \(estimated\)/); assert.doesNotMatch(words([autos[3], autos[3], autos[3]]), /estimated/);
+  assert.match(startsSay(autos), /1 auto is left out of these counts: the robot was first seen 2 seconds or more after the start/);
+  assert.match(startsSay([autos[1], autos[1]]), /^2 autos are left out/); assert.deepEqual(byStart([autos[1]]), []);
+  for (const [s, on] of [[0, true], [1.99, true], [2, false], [null, false], [undefined, true]]) assert.equal(startCounts({ has_track: true, start: { lane: "hub" }, first_detected_s: s }), on);
+  assert.equal(seenLate({ has_track: true, start: { other_half: true }, first_detected_s: 5 }), false, "not known is said once");
+  const words = (list) => eventWords("610", "Here", field, { starts: byStart(list), autos: list.filter((a) => startCounts(a.r)).length, left: list.filter((a) => !startCounts(a.r)).length, heat: { matches: 0 } });
+  assert.match(words(autos), /3 of 3 autos<\/a> \(2 estimated, 1 more not counted\)/); assert.match(words([autos[0], autos[2], autos[0]]), /3 of 3 autos<\/a> \(estimated\)/); assert.doesNotMatch(words([autos[3], autos[3], autos[3]]), /estimated|not counted/);
   assert.equal(startsSay([autos[3]]), ""); assert.equal(startsSay([{ r: { has_track: true, start: { other_half: true } } }]), "In 1 auto the start is not known.");
 });

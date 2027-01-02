@@ -102,6 +102,11 @@ export function startsOfMeta(meta, field) {
 // the export gives no starting place (not shown by the broadcast, or first found on the other alliance's half, where no robot starts), or the robot was
 // not seen once in auto, and where it turns up later says nothing about its start. Such a start stays not known, also where the rule could guess one
 export const noStart = (r) => !!(r && r.start && (r.start.not_shown_s || r.start.other_half || r.start.status === "-")) || !!(r && r.has_track && r.first_detected_s === null);
+// first seen this long after the recording's start, a robot's start is no longer counted in the start figures: of starts that were seen and then hidden
+// for a test, the place found was right for 74 of 100 after 1.5 seconds, 66 after 2 and 59 after 3 (3,500 starts, 2 Jan 2027). The pictures keep the estimate
+export const SEEN_BY_S = 2;
+export const seenLate = (r) => !noStart(r) && r.first_detected_s >= SEEN_BY_S;
+export const startCounts = (r) => !noStart(r) && !seenLate(r);
 const known = (starts, auto) => Object.fromEntries(Object.entries(starts).filter(([s]) => !noStart(auto[s])));
 // the start lane: the rule's where it fills the start in, else the measured one
 const KNOWN = ["depot_trench", "depot_bump", "hub", "outpost_bump", "outpost_trench"];
