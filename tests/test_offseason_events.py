@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from frc_vision_scout import batch_matcher as BM, box_colours as BC, config as cfg, dashboard_export as DE, dashboard_season as DS
-from frc_vision_scout import identity as I, identity_small as SM, offseason as OFF, tba, track_identity as TI
+from frc_vision_scout import identity as I, identity_short as SH, identity_small as SM, offseason as OFF, tba, track_identity as TI
 
 RED, BLUE = [1, 2, 3], [67, 51, 6002]
 TEAMS = {"red": RED, "blue": BLUE}
@@ -60,6 +60,43 @@ def _scores(*best):
 def test_a_number_nobody_has_is_no_read():
     sc = OFF.mark_unlisted(_scores((-40.0, 9999, -1.0), (-5.0, 7, -1.0), (-1.0, 1, -1.0), (-40.0, 67, -1.0), (-3.0, 0, -np.inf)), TEAMS)
     assert sc.margin.tolist() == [0.0, 0.0, 20.0, 20.0, 20.0] and sc.unlisted.tolist() == [9999, 0, 0, 0, 0]
+
+
+def _entry(**more):
+    (cfg.out_dir(OFF_M) / "match.json").write_text(json.dumps({"teams": TEAMS, "also_worn": [{"team": 67, "number": 7520, "why": "on three sides", "checked_by": "a test", **more}]}))
+
+
+def test_another_number_that_a_listed_robot_carries(tmp_path, monkeypatch):
+    sc = _scores((-40.0, 7520, -0.1), (-40.0, 7520, -0.1), (-40.0, 9999, -0.1), (-0.5, 1, -0.5))
+    sc.loc[1, "alliance"] = "blue"
+    plain = OFF.mark_unlisted(sc, TEAMS)
+    assert plain.unlisted.tolist() == [7520, 7520, 9999, 0] and OFF.count_worn(sc, TEAMS, {}) is sc
+    _entry()
+    assert OFF.also_worn(OFF_M) == {7520: 67}
+    got = OFF.mark_unlisted(OFF.count_worn(sc, TEAMS, OFF.also_worn(OFF_M)), TEAMS)
+    assert got.unlisted.tolist() == [0, 0, 9999, 0] and got.worn_number.tolist() == [7520, 7520, 0, 0] and got.s67.tolist() == [-0.1, -0.1, -60.0, -60.0]
+    assert (got.pred[1], got.margin[1]) == (67, 59.9)                                     # a read on a box of its own alliance's colour
+    assert I.mark_other_alliance(got, TEAMS).margin.tolist() == [0.0, 59.9, 0.0, 20.0]      # on the other colour no read, but it says whose robot this is
+    assert got.iloc[3][sc.columns].equals(plain.iloc[3][sc.columns])
+    assert OFF.robot_notes(OFF_M, {"B1": {"team": "67", "alliance": "blue"}, "B2": {"team": "51", "alliance": "blue"}}) == {"B1": {"bumper_number": 7520}}
+    for bad in (dict(team=68), dict(number=1), dict(why="")):
+        _entry(**bad)
+        with pytest.raises(ValueError, match="also_worn"):
+            OFF.also_worn(OFF_M)
+
+
+def test_the_colour_step_counts_the_carried_number_too():
+    wd = cfg.work_dir(OFF_M, "identity")
+    wd.mkdir(parents=True, exist_ok=True)
+    (cfg.out_dir(OFF_M) / I.READS_FILE).write_text("{}")
+    np.savez_compressed(wd / "window_scores.npz", scores=np.array([[-50.0, -50, -50, -40, -50, -50], [-1.0, -50, -50, -50, -50, -50]], np.float32), crop=np.array([0, 1]), window=np.array([SH.SMALL] * 2),
+                        teams=np.array(RED + BLUE), frame=np.array([5, 5]), box=np.array([[0.0, 0, 9, 9], [50.0, 0, 59, 9]]), alliance=np.array(["red", "red"]),
+                        free_crop=np.array([0, 1]), free=np.array([7520, 1]), free_score=np.array([-0.1, -1.0]))
+    (cfg.out_dir(OFF_M) / "match.json").write_text(json.dumps({"teams": TEAMS}))
+    assert BC.stored_crops(OFF_M).free.tolist() == [7520, 1]
+    _entry()
+    c = BC.stored_crops(OFF_M)
+    assert c.free.tolist() == [67, 1] and c.s67.tolist() == [pytest.approx(-0.1), -50.0] and len(OFF.evidence(c, TEAMS, -30.0)) == 2
 
 
 def test_a_reader_without_a_floor_is_refused_off_season_only():
@@ -611,7 +648,7 @@ def test_a_second_robot_of_a_team_stays_apart():
 # ---------------------------------------------------------------------------- an official match
 def test_an_official_match_asks_for_nothing_of_this(tmp_path, monkeypatch):
     """Every rule of offseason.py fails here, and the files of an official match come out as before."""
-    for name in ("mark_unlisted", "add_free", "colours", "worn", "at_start", "homes", "evidence", "settle", "elsewhere_too", "settle_views", "another_number", "not_this_team", "hardly_seen", "shows", "last_names", "colours_now", "clear_vote", "robot_notes", "free_numbers"):
+    for name in ("mark_unlisted", "also_worn", "count_worn", "add_free", "colours", "worn", "at_start", "homes", "evidence", "settle", "elsewhere_too", "settle_views", "another_number", "not_this_team", "hardly_seen", "shows", "last_names", "colours_now", "clear_vote", "robot_notes", "free_numbers"):
         monkeypatch.setattr(OFF, name, lambda *a, _n=name, **k: pytest.fail(f"offseason.{_n} at an official match"))
     _named(monkeypatch, OFFICIAL, ["R1", "R2", "B1"])
     BC.decide(pd.DataFrame([dict(piece("red", F, other=67, read_other=2), piece=0)]))

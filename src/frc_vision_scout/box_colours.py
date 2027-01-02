@@ -284,9 +284,9 @@ def stored_crops(match_id: str) -> pd.DataFrame:
     six = [int(t) for t in z["teams"]]      # the order of the scores, whatever order the schedule has now
     out = summarise(c, z["scores"], list(zip(z["crop"].tolist(), z["window"].tolist())), {"red": six[:3], "blue": six[3:]}, short=short)
     if "free_crop" in z.files:      # an off-season match: the number each crop says by itself
-        from .offseason import add_free
+        from .offseason import add_free, also_worn, count_worn
 
-        out = add_free(out, (z["free_crop"], z["free"], z["free_score"]))
+        out = count_worn(add_free(out, (z["free_crop"], z["free"], z["free_score"])), {"red": six[:3], "blue": six[3:]}, also_worn(match_id))
     return out
 
 

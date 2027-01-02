@@ -7,6 +7,7 @@ for only where config.offseason_match() says yes, so that an official match take
   numbers   The reader compares a crop with the six numbers of the match only. Here it also says which number it would read freely (free_numbers). Where
             that number is on nobody's list and as clear against the listed ones as a read has to be, the crop is no read of a listed team (mark_unlisted).
             The small bumper reader with its floor is required: the big text model gives the least bad of the six for every picture.
+            A listed robot that carries another number on some sides is entered by hand: match.json "also_worn" (count_worn).
   colours   box_colours.py turns boxes to the other alliance. Here it runs by itself at the end of the reading (colours), with three more rules (worn,
             at_start, same_robot), and the side views' boxes follow (settle_views).
   names     A robot without a read gets the last number of its alliance only when the other five robots of the match are certain
@@ -124,6 +125,48 @@ def unlisted(sc: pd.DataFrame, teams: dict, lead_min: float = CLEAR) -> np.ndarr
     six = [int(t) for t in teams["red"] + teams["blue"]]
     lead = sc.free_score.fillna(-np.inf).to_numpy(float) - sc[[f"s{t}" for t in six]].max(axis=1).to_numpy(float)
     return (sc.free > 0).to_numpy() & ~sc.free.isin(six).to_numpy() & (lead >= lead_min)
+
+
+def also_worn(match_id: str) -> dict[int, int]:
+    """match.json "also_worn", entered by hand: [{"team", "number", "why", "checked_by"}], a listed robot that carries another number on some sides of its
+    bumper (9990 with 7520 on three sides, 2026onsca1_sf2m1). {number: team}."""
+    from .config import load_match_info
+    from .identity import match_teams
+
+    rows = load_match_info(match_id).get("also_worn")
+    if not rows:
+        return {}
+    six, out = {int(t) for v in match_teams(match_id).values() for t in v}, {}
+    for e in rows:
+        if not isinstance(e, dict) or not all(e.get(k) for k in ("team", "number", "why", "checked_by")):
+            raise ValueError(f"also_worn: team, number, why and checked_by are needed: {e}")
+        team, number = int(e["team"]), int(e["number"])
+        if team not in six or number in six or number in out:
+            raise ValueError(f"also_worn: a listed team and one number that is on nobody's list: {e}")
+        out[number] = team
+    return out
+
+
+def count_worn(sc: pd.DataFrame, teams: dict, worn_by: dict[int, int]) -> pd.DataFrame:
+    """A crop that says a number of also_worn speaks for that team, as surely as it says the number: every later rule goes by the team. Column worn_number: what it said."""
+    hit = sc.free.isin(list(worn_by)).to_numpy() if worn_by and "free" in sc else np.zeros(len(sc), bool)
+    if not hit.any():
+        return sc
+    sc = sc.copy()
+    sc["worn_number"] = np.where(hit, sc.free, 0)
+    for i in sc.index[hit]:
+        team, said = worn_by[int(sc.at[i, "free"])], float(sc.at[i, "free_score"])
+        sc.at[i, "free"], sc.at[i, f"s{team}"] = team, max(said, float(sc.at[i, f"s{team}"]))
+        three = [int(t) for t in teams[sc.at[i, "alliance"]]]
+        if team in three:      # on a box of the other colour it is no read, as for any robot of the other alliance
+            by = sorted(three, key=lambda t: -float(sc.at[i, f"s{t}"]))
+            lead = float(sc.at[i, f"s{by[0]}"]) - float(sc.at[i, f"s{by[1]}"])
+            sc.loc[i, ["pred", "second", "margin"]] = by[0], by[1], round(lead, 3)
+            for k, t in enumerate(three):
+                sc.at[i, f"cand{k + 1}_score"] = float(sc.at[i, f"s{t}"])
+            if "unlikely" in sc:
+                sc.at[i, "unlikely"] = 0
+    return sc
 
 
 def mark_unlisted(sc: pd.DataFrame, teams: dict) -> pd.DataFrame:
@@ -550,6 +593,10 @@ def robot_notes(match_id: str, slots: dict, od: Path | None = None, fps: float |
     for s, r in slots.items():
         if not_official(r.get("team")):
             out[s]["not_official"] = True
+    for number, team in also_worn(match_id).items():
+        for s, r in slots.items():
+            if str(r.get("team") or "") == str(team):
+                out[s]["bumper_number"] = number
     ids = json.loads((od / "identities.json").read_text()) if (od / "identities.json").exists() else {}
     for s, r in slots.items():
         if r.get("team") in (None, "") and (ids.get(s) or {}).get("why_unnamed"):

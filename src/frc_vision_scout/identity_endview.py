@@ -637,7 +637,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
             free = reader.free
             if free is not None and tied is not None:      # the rows of the crops that were read, as items
                 free = (ik[free[0]], *free[1:])
-            sc = offseason.mark_unlisted(offseason.add_free(sc, free), teams)
+            sc = offseason.mark_unlisted(offseason.count_worn(offseason.add_free(sc, free), teams, offseason.also_worn(match_id)), teams)
         if s.get("small") and s.get("other", 1):
             sc = I.mark_other_alliance(sc, teams)
         sc = I.mark_contradicted(sc)

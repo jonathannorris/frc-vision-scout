@@ -208,6 +208,8 @@ never overwritten). Keys:
 - `detect_band`: optional `[y0, y1]`, the image rows the detector scans (see "Detector").
 - `view_places`: optional, `{"blue": [x, y, z], "red": [x, y, z]}` in metres: where an event's alliance cameras stand, when they stay in one place and are only turned
   ([below](#placing-the-alliance-view-cameras-frc_views_tags-auto-by-default)).
+- `also_worn`: off-season matches only, entered by hand: `[{"team": 9990, "number": 7520, "why": ..., "checked_by": ...}]`, a listed robot that carries another
+  number on some sides of its bumper. Crops that say the number speak for the team, from the reading of the numbers on (`offseason.count_worn`).
 - `no_picture`: stretches without a usable field picture, and `steadied`: stretches in which the picture was moved and has been laid back
   ([below](#broadcast-stalls-frc_stall_cut-on-by-default-since-21-dec-2026)).
 

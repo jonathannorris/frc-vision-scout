@@ -936,7 +936,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
-    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "unlikely", "by_splits", "free", "free_score", "unlisted") if c in sc] \
+    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "other", "unlikely", "by_splits", "free", "free_score", "worn_number", "unlisted") if c in sc] \
         + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
     (od / READS_FILE).unlink(missing_ok=True)      # written last: both files there = both of this reading
     replace(od / SCORES_FILE, lambda p: sc[cols].to_csv(p, index=False))
@@ -1055,7 +1055,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     if len(items):
         sc = mark_unlikely(sc, teams, getattr(reader, "floor", None))
     if loose and len(items):
-        sc = offseason.mark_unlisted(offseason.add_free(sc, free), teams)
+        sc = offseason.mark_unlisted(offseason.count_worn(offseason.add_free(sc, free), teams, offseason.also_worn(match_id)), teams)
     if s["doubt"] and len(items):
         sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])), s["short"])
     if s["small"] and s["other"] and len(items):
