@@ -58,7 +58,7 @@ export function redoHead(r) {
   return `<p>${REDO_SAY}</p>
       <p class="qp-lead"><b>${int(r.live.length)}</b> of ${plural(r.events.length, "event")} ${r.live.length === 1 ? "has its" : "have their"} new version live.</p>
       ${bar(r.matches ? r.done / r.matches : 0)}
-      <p class="qp-count">${int(r.done)} of ${plural(r.matches, "match", "matches")} done</p>`;
+      <p class="qp-count">${int(r.done)} of ${plural(r.matches, "match", "matches")} processed again</p>`;
 }
 const againRow = (e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b><span class="sub">${redoWork(e)}</span><span class="steps one" aria-hidden="true"><i><i style="width:${e.matches ? Math.round((e.done / e.matches) * 100) : 0}%"></i></i></span></a></li>`;
 const turnRow = (e) => `<li><a href="${href(e.key)}"><span class="n">${e.at}</span><span class="what"><b>${esc(e.name)}</b><span class="sub">${plural(e.matches, "match", "matches")}</span></span></a></li>`;
@@ -126,16 +126,16 @@ export function foundHtml(typed, all, index, r = null) {
     const n = unofficialEvents(index, team).length ? 0 : teamCount(index, team), page = n ? `<p><a href="/team/${team}">Team ${team}'s page</a> has ${plural(n, "match", "matches")} already.</p>` : "";
     // its events on the site, in the order of the redo
     const played = new Set(teamEventKeys(index, team)), redone = (r?.events || []).filter((e) => played.has(e.key));
-    const turns = n && redone.length ? `<h2>${found.length ? "On the site already" : `Team ${team}`}</h2>${page}<ul class="qp-list">${redone.map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b>${say(e.key)}</a></li>`).join("")}</ul>` : "";
+    const turns = n && redone.length ? `<h2>${found.length ? "On the site already" : `Team ${team}`}</h2>${page}<ul class="qp-list">${redone.map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.name)}</b>${isOffseason(index.events?.[e.key]) ? `<span class="sub">${offTagHtml}</span>` : ""}${say(e.key)}</a></li>`).join("")}</ul>` : "";
     if (found.length) return `<h2>Team ${team}: ${plural(found.length, "event")} to come</h2>${turns ? "" : page}${lists}${turns}<p class="note">${NO_DATES}</p>`;
     if (turns) return `${turns}<p class="note">${NO_DATES}</p>`;
     // off-season events are not of the season, but it did play there
     const odd = unofficialEvents(index, team).length, offs = n ? [] : teamEventKeys(index, team).filter((ek) => isOffseason(index.events?.[ek]));
-    if (offs.length) return `<h2>Team ${team}</h2><p>${odd ? `${NOT_OFFICIAL}, a number that off-season events give to an extra robot.` : `We have <a href="/team/${team}">team ${team}</a> at off-season events only, and know of no official 2026 event of it that is still to come.`}</p><ul class="qp-list">${offs.map((ek) => `<li><a href="${href(ek)}"><b>${esc(index.events[ek].name.trim())}</b><span class="sub">${offTagHtml}</span>${say(ek)}</a></li>`).join("")}</ul>`;
+    if (offs.length) return `<h2>Team ${team}</h2><p>${odd ? `${NOT_OFFICIAL}, a number that off-season events give to an extra robot.` : `We have <a href="/team/${team}">team ${team}</a> at off-season events only, and know of no official 2026 event of it that is still to come.`}</p><ul class="qp-list">${offs.map((ek) => `<li><a href="${href(ek)}"><b>${esc(index.events[ek].name.trim())}</b><span class="sub">${offTagHtml}</span>${say(ek)}</a></li>`).join("")}</ul>${r ? `<p class="note">${NO_DATES}</p>` : ""}`;
     return n ? `<h2>Team ${team}</h2>${page}<p>We know of no other event of team ${team} that is still to come.</p>` : `<h2>Team ${team}</h2><p>We know of no 2026 event of team ${team}, on the site or in the queue.</p>`;
   }
   const eks = Object.keys(index.events || {}), here = findEvents(eks.map((k) => searchEvent(k, { ...index.events[k], ...eventInfo(k) }, eks)), typed);
-  const ready = here.length ? `<h2>On the site already</h2><ul class="qp-list">${here.slice(0, 10).map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.full === OFFSEASON ? e.name : e.full)}</b><span class="sub">${e.full === OFFSEASON ? `${offTagHtml} ` : ""}${esc(e.dates)}</span>${say(e.key)}</a></li>`).join("")}</ul>` : "";
+  const ready = here.length ? `<h2>On the site already</h2><ul class="qp-list">${here.slice(0, r ? 50 : 10).map((e) => `<li><a href="${href(e.key)}"><b>${esc(e.full === OFFSEASON ? e.name : e.full)}</b><span class="sub">${e.full === OFFSEASON ? `${offTagHtml} ` : ""}${esc(e.dates)}</span>${say(e.key)}</a></li>`).join("")}</ul>` : "";
   return `${found.length ? `<h2>${plural(found.length, "event")} to come</h2>${lists}<p class="note">${NO_DATES}</p>` : ""}${ready}` || `<p>No 2026 event fits “${esc(typed)}”. Try a team number, a place or a part of the event's name.</p>`;
 }
 

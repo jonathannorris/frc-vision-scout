@@ -62,7 +62,8 @@ export function readRedo(raw) {
   let before = sum(now, (e) => e.matches - e.done);
   line.forEach((e, i) => { Object.assign(e, { at: i + 1, ahead: now.length + i, matchesAhead: before }); before += e.matches - e.done; });
   const live = events.filter((e) => e.stage === "live").sort((a, b) => (b.when || 0) - (a.when || 0));
-  return { events, now, line, live, matches: num(raw.matches) || sum(events, (e) => e.matches), done: num(raw.done) };
+  const total = num(raw.matches) || sum(events, (e) => e.matches);
+  return { events, now, line, live, matches: total, done: Math.min(num(raw.done), total) };
 }
 export const isRedoing = (e) => e.stage === "redoing" || e.stage === "checks";
 export const redoOf = (q, key) => q?.redo?.events.find((e) => e.key === key) || null;
@@ -73,8 +74,8 @@ export function redoGroups(line) {
   return [...by];
 }
 // what happens and why, and what it means for the numbers on the site
-export const REDO_SAY = "Every event is being processed again with an improved version, for better fuel per robot, autonomous fuel and scoring attempts (new for about 4,800 matches). An event’s numbers stay as they are until its new version is live, and then some of them can change.";
-export const REDO_EVENT = "This event will be processed again, so some numbers will change.";
+export const REDO_SAY = "Every event is being processed again with an improved version, for better estimates of fuel per robot, autonomous fuel and scoring attempts (new for about 4,800 matches). An event’s numbers stay as they are until its new version is live, and then some of them can change.";
+export const redoEvent = (e) => (!e || e.stage === "live" ? "" : `This event ${e.stage === "waiting" ? "will be" : "is being"} processed again, so some numbers can change.`);
 const matchesOf = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "match" : "matches"}`;
 export const redoWork = (e) => (e.stage === "checks" ? `${matchesOf(e.matches)}, in the last checks` : `${e.done.toLocaleString("en-US")} of ${matchesOf(e.matches)} done`);
 // its turn in a sentence or two; `ago` says when it went live
@@ -82,7 +83,8 @@ export function redoSay(e, ago = null) {
   if (e.stage === "live") return ago && e.when ? `Its new version went live ${ago(e.when)}.` : "Its new version is live.";
   if (e.stage === "checks") return "It has been processed again and is in its last checks.";
   if (e.stage === "redoing") return `It is being processed again now: ${redoWork(e)}.`;
-  return e.ahead ? `It is ${nth(e.at)} in line to be processed again${e.matchesAhead ? `. About ${about(e.matchesAhead)} matches come before it` : ""}.` : "It is next in line to be processed again.";
+  const n = e.matchesAhead, before = !n ? "" : n === 1 ? " 1 match comes before it." : ` ${n >= 100 ? "About " : ""}${about(n)} matches come before it.`;
+  return `It is ${e.at === 1 ? "next" : nth(e.at)} in line to be processed again.${before}`;
 }
 
 // the events that are not on the site, each with its place: work under way first, then the line (at: 1 is the next to start; ahead, matchesAhead:

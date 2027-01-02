@@ -1,6 +1,6 @@
 // While every event is gone through again (queue.json `redo`): the order, the words, the search, and that all of it is gone when it is done.
 import test from "node:test"; import assert from "node:assert/strict";
-import { readQueue, redoGroups, redoOf, redoSay, REDO_SAY } from "../../dashboard/js/queue.js";
+import { readQueue, redoEvent, redoGroups, redoOf, redoSay, REDO_SAY } from "../../dashboard/js/queue.js";
 import { foundHtml, redoHead, redoLists } from "../../dashboard/js/queuepage.js";
 import { pageOf } from "../../hosting/src/markdown.js";
 
@@ -23,7 +23,7 @@ test("the order of the file: under way, then the line with places and what comes
 
 test("the page: counts, groups with the first one open, one match is a match", () => {
   const head = redoHead(r), lists = redoLists(r, [{ key: "2026sccha", name: "Charleston", stage: "hold", why: "Too narrow" }]);
-  assert.match(head, /<b>2<\/b> of 7 events have their new version live/); assert.match(head, /75 of 211 matches done/); assert.match(lists, /15 of 40 matches done/); assert.match(lists, /30 matches, in the last checks/); assert.match(lists, />1 match</);
+  assert.match(head, /<b>2<\/b> of 7 events have their new version live/); assert.match(head, /75 of 211 matches processed again/); assert.match(lists, /15 of 40 matches done/); assert.match(lists, /30 matches, in the last checks/); assert.match(lists, />1 match</);
   assert.equal((lists.match(/<details/g) || []).length, 3); assert.equal((lists.match(/ open>/g) || []).length, 1); assert.match(lists, /Not on the site yet[\s\S]*Too narrow\./);
   assert.doesNotMatch(`${head}${lists}`, /undefined|NaN|hours from|tomorrow|\bdays?\b/); assert.equal(REDO_SAY.split(/\. /).length, 2);
 });
@@ -34,13 +34,15 @@ test("a long group is cut and says how long it is", () => {
 });
 
 test("the search answers with the turn of an event, and with every event of a team", () => {
-  const team = foundHtml("610", [], index, r); assert.ok(team.indexOf("2026on1") < team.indexOf("2026ho1")); assert.match(team, /Its new version went live/); assert.match(team, /It is 2nd in line to be processed again\. About 75 matches come before it\./); assert.match(team, /href="\/team\/610"/);
+  const team = foundHtml("610", [], index, r); assert.ok(team.indexOf("2026on1") < team.indexOf("2026ho1")); assert.match(team, /Its new version went live/); assert.match(team, /It is 2nd in line to be processed again\. 75 matches come before it\./); assert.match(team, /href="\/team\/610"/);
   assert.match(foundHtml("2026on4", [], index, r), /being processed again now: 15 of 40 matches done\./); assert.match(foundHtml("2026on3", [], index, r), /last checks/);
   assert.doesNotMatch(foundHtml("610", [], index), /again|new version/); assert.equal(redoSay({ stage: "waiting", at: 1, ahead: 0, matchesAhead: 0 }), "It is next in line to be processed again.");
+  assert.equal(redoSay({ stage: "waiting", at: 1, ahead: 1, matchesAhead: 1 }), "It is next in line to be processed again. 1 match comes before it."); assert.match(redoSay({ stage: "waiting", at: 4, ahead: 3, matchesAhead: 222 }), /4th in line.* About 220 matches/);
+  assert.deepEqual(r.events.slice(1, 5).map(redoEvent), ["", "This event is being processed again, so some numbers can change.", "This event is being processed again, so some numbers can change.", "This event will be processed again, so some numbers can change."]); assert.equal(redoEvent(null), "");
 });
 
 test("the markdown twin says the same", async () => {
   const x = (file) => ({ site: "https://s", index: JSON.stringify(index), read: async (k) => (k === "queue.json" ? JSON.stringify(file) : null) });
   const on = await pageOf("/queue")(x(raw(EVENTS))), off = await pageOf("/queue")(x(raw(EVENTS.slice(0, 2))));
-  assert.match(on, /2 of 7 events have their new version live; 75 of 211 matches done/); assert.match(on, /### Championship/); assert.match(on, /2027-01-02 17:00 UTC/); assert.match(on, /Charleston\]/); assert.doesNotMatch(on, /undefined|NaN/); assert.doesNotMatch(off, /new version live|again/i);
+  assert.match(on, /2 of 7 events have their new version live; 75 of 211 matches processed again/); assert.match(on, /### Championship/); assert.match(on, /2027-01-02 17:00 UTC/); assert.match(on, /Charleston\]/); assert.doesNotMatch(on, /undefined|NaN/); assert.doesNotMatch(off, /new version live|again/i);
 });

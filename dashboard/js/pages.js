@@ -15,7 +15,7 @@ import { seasonFigures } from "./seasonnumbers.js";
 import { eventLine, officialName, placeOf, seasonWeek } from "./eventnames.js";
 import { GAMES } from "./seasons.js";
 import { cueRows } from "./scrollcue.js";
-import { loadQueue, REDO_EVENT, redoOf } from "./queue.js";
+import { loadQueue, redoEvent, redoOf } from "./queue.js";
 import * as C from "./eventcharts.js";
 import { bindField, robotsAt, strengths } from "./strength.js";
 
@@ -161,7 +161,7 @@ export class EventView {
     if (scoring) pinHead($("eventHead"));
     // while the event waits for its turn in the redo
     const src = el.querySelector(".ec-src span");
-    if (tab === "scouting") queue?.then((q) => { const e = redoOf(q, ek); if (e && e.stage !== "live") src.insertAdjacentHTML("beforeend", ` ${REDO_EVENT.replace("processed again", `<a href="/queue?q=${ek}">$&</a>`)}`); });
+    if (tab === "scouting") queue?.then((q) => { const say = redoEvent(redoOf(q, ek)); if (say) src.insertAdjacentHTML("beforeend", ` ${say.replace("processed again", `<a href="/queue?q=${ek}">$&</a>`)}`); });
     const body = $("eventBody");
     if (tab === "matches") this.matches(body, ek, rows, figs);
     else if (!season) body.innerHTML = `<p class="error">Season numbers not available. Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;

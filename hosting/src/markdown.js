@@ -18,7 +18,7 @@ import { eventUrl, firstUrl, fmtDates, matchUrl, teamUrl } from "../../dashboard
 import { PUBLIC_DATA } from "../../dashboard/js/datahome.js";
 import { CACHE_SAY, example, FILES, FILES_SAY, KEYS, ACCURACY, ACCURACY_SAYS, PAGES_ABOUT, REPO, TRAINING, MORE_TRAINING, ROBOT_COLUMNS, TEAM_COLUMNS, sizeOf } from "../../dashboard/js/datapage.js";
 
-import { about, infoOf, isAside, isInLine, isWorking, lineOf, readQueue, REDO_EVENT, REDO_SAY, redoGroups, redoOf, redoWork, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
+import { about, infoOf, isAside, isInLine, isWorking, lineOf, readQueue, redoEvent, REDO_SAY, redoGroups, redoOf, redoWork, STAGE, stageSay, stageWords, waiting, WEAK, whereWhen } from "../../dashboard/js/queue.js";
 
 export const MD_PREFIX = "/_md";
 const EVENT = /^\d{4}[a-z0-9]{2,12}$/, MATCH = /^(\d{4}[a-z0-9]{2,12})_[a-z0-9]+$/, TEAM = /^[1-9]\d{0,4}$/;
@@ -206,7 +206,7 @@ async function event(x, ek) {
   const nameOf = (label, m) => (m ? `[${t(label)}](${x.site}/match/${m.id})` : `${t(label)} (no replay)`), side = (a) => (a.teams || []).join(", ");
   const zip = JSON.parse(await x.read("downloads/index.json") || "{}"), z = (zip.events || {})[ek];
   return page(`# ${t(officialName(ek, e))}`,
-    `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.${off ? ` ${OFFSEASON} event: not counted in the season's numbers.` : ""}${again && again.stage !== "live" ? ` ${REDO_EVENT}` : ""}`,
+    `${[week ? `Week ${week}` : "", fmtDates(e), t(placeOf(e))].filter(Boolean).join(", ")}. ${int(tracked.length)}${official.length ? ` of ${int(official.length)}` : ""} matches tracked.${off ? ` ${OFFSEASON} event: not counted in the season's numbers.` : ""}${again && again.stage !== "live" ? ` ${redoEvent(again)}` : ""}`,
     list([`Page: ${x.site}/event/${ek}`, z && `All its data, ${plural(z.matches, "match", "matches")}: ${PUBLIC_DATA}downloads/${z.file} (ZIP, ${sizeOf(z.bytes)})`, `Results file: ${PUBLIC_DATA}tba/${ek}.json`, `On The Blue Alliance: ${eventUrl(ek)}`]),
     rows.length && "## Teams", rows.length && `Averages per match. ${ESTIMATE}${ranked ? " Rank and record are the official ones, from the qualification matches." : ""}${epa ? " EPA is a rating from official results: the points a team adds to its alliance's score." : ""}`,
     rows.length && table(["Team", "Name", "Matches", "Fuel", "Auto fuel", "Scoring attempts", "Distance, ft", "Top speed, ft/s", ...(ranked ? ["Rank", "Record"] : []), ...(epa ? ["EPA"] : [])],
@@ -389,7 +389,7 @@ async function queue(x) {
   if (!q) return page("# Processing queue", "The queue is not available at the moment.");
   const index = { events: indexEvents(x.index) }, all = waiting(q, index), link = (e) => `[${t(e.name)}](${x.site}/event/${e.key})`, line = all.filter(isInLine), now = all.filter(isWorking), aside = all.filter(isAside);
   const r = q.redo, when = (e) => (e.when ? `${new Date(e.when).toISOString().slice(0, 16).replace("T", " ")} UTC` : "–"), again = (list, head, cell) => table(["Event", head, "Matches"], list.map((e) => [link(e), cell(e), int(e.matches)]));
-  if (r) return page("# Processing queue", REDO_SAY, `${int(r.live.length)} of ${plural(r.events.length, "event")} ${r.live.length === 1 ? "has its" : "have their"} new version live; ${int(r.done)} of ${plural(r.matches, "match", "matches")} done.`,
+  if (r) return page("# Processing queue", REDO_SAY, `${int(r.live.length)} of ${plural(r.events.length, "event")} ${r.live.length === 1 ? "has its" : "have their"} new version live; ${int(r.done)} of ${plural(r.matches, "match", "matches")} processed again.`,
     q.updated && `Updated ${when({ when: q.updated })}; a new version comes every hour. The order can change, and we promise no dates.`,
     list([`Page: ${x.site}/queue`, `One team or event: ${x.site}/queue?q=177`, `The same as JSON: ${PUBLIC_DATA}queue.json`]),
     r.now.length > 0 && "## Being processed again now", r.now.length > 0 && again(r.now, "Step", redoWork),
