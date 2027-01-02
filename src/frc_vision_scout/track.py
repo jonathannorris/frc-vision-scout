@@ -104,7 +104,8 @@ from . import config as cfg
 from . import names_again
 from . import native
 from . import timing as TM
-from .detect import load_detections
+from . import track_gaps as TG
+from .detect import load_detections, other_camera_frames
 from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
 from .overlay import load_summary
 
@@ -1682,6 +1683,17 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         log["views_tracker"]["speed_check"] = slog
         log["views_tracker"]["dropped_speed"] = len(slog)
     log["coast_constraints"] = clog
+    filled = None
+    if TG.enabled():   # other places for the frames no camera saw (track_gaps.py); off: nothing below differs from before
+        boxes = {s: np.full((len(frames), 5), np.nan) for s in SLOTS}
+        box = d[["x0", "y0", "x1", "y1", "by"]].to_numpy(float)
+        for s in SLOTS:
+            for f, i in slot_dets[s].items():
+                boxes[s][f - f_lo] = box[i]
+        filled = {s: x.copy() for s, x in XS.items()}
+        away = TG.camera_away(fm.to_v(frames), fm.to_v(d.frame.unique()), other_camera_frames(match_id))
+        log["hidden_places"] = {"version": TG.VERSION, "frames_camera_away": int(away.sum()),
+                                **TG.fill(filled, USED, boxes, lambda p: cal.field_to_image(np.c_[p, np.full(len(p), BUMPER_H)]), cfg.FPS, away)}
     TM.mark("making the rows")
     frames_out = frames[frames >= m_start]
     t_out = np.round(fm.to_v(frames_out) / cfg.FPS, 4)   # video time (frames_out are match frames until written)
@@ -1691,7 +1703,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     d_x1 = d.x1.to_numpy(float)
     d_y1 = d.y1.to_numpy(float)
     d_conf = d.conf.to_numpy(float)
-    slot_dfs = []
+    slot_dfs, hidden = [], []
     view_rows: list = []
     from .views import VIEW_STEP
     n_out = len(frames_out)
@@ -1736,6 +1748,12 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             "x0": x0_o, "y0": y0_o, "x1": x1_o, "y1": y1_o, "det_conf": cf_o,
             "status": st_o, "zone": zones[out_start:],
         }))
+        if filled is not None and slot not in absent_slots:   # into a file of their own (track_gaps.py): tracks.csv keeps the smoother's
+            g, k = filled[slot][out_start:], ~used_o & (filled[slot] != XS[slot]).any(1)[out_start:]
+            g[:, 0], g[:, 1] = np.clip(g[:, 0], X_MIN, X_MAX), np.clip(g[:, 1], 0.2, FIELD_WIDTH - 0.2)
+            g_uv = cal.field_to_image(np.c_[g[:, :2], np.full(len(g), BUMPER_H)])
+            hidden.append(pd.DataFrame({"frame": fm.to_v(frames_out), "slot": slot, **dict(zip(
+                TG.COLUMNS, (*g.T, np.hypot(g[:, 2], g[:, 3]), *g_uv.T, zone_of(g[:, :2]))))})[k])
         if dv is not None:   # track_views: pos_state d / v / c, and the view observations used
             from .side_views import base
 
@@ -1806,6 +1824,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
             tr[c] = tr[c].astype(float).round(1)
         tr.to_csv(od / "tracks.csv", index=False)
+        TG.write(od, hidden if filled is not None else None)
         # the summary, checks and sheet below read the written rows (rounded, final teams), as before the stall cut
         tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]
         if dv is not None:
@@ -1847,7 +1866,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         from .track_report import robot_summary, verify
 
         TM.mark("checks and report")
-        summ = robot_summary(match_id, tr_kept, ev,
+        summ = robot_summary(match_id, TG.shown(tr_kept, od), ev,
                              doubtful={s for s in SLOTS if isinstance(ident.get(s), dict) and ident[s].get("doubtful")})
         summ.to_csv(od / "robot_summary.csv", index=False)
         rep = verify(match_id, tr_kept, d, cal, ev, feats, slot_dets, log)
@@ -1861,7 +1880,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                                                                  "(see identity.json)")
             rep["identity"]["automatic"] = auto_summary
         rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None,
-                                                 setting=f"position_offset_m={position_offset:g}" if position_offset else "",
+                                                 setting=" ".join(x for x in (f"position_offset_m={position_offset:g}" if position_offset else "", TG.mark()) if x),
                                                  source=(auto or {}).get("source") or "reader")
         rep["pipeline_log"] = log
         rep["runtime_s"] = round(time.time() - t_start, 1)
@@ -1926,6 +1945,8 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     files += [work_dir(match_id, "track") / "appearance.npz"]
     files += [p for p in (od / f for f in ("box_colours.json", "match.json", "view_cameras.json", "view_detections.csv", "no_show_checks.json"))
               if p.exists()]      # (only where there is one)
+    if TG.enabled():
+        files.append(src / "track_gaps.py")
     if extra and source == "matcher":   # matcher first: the matcher reads and the code that made them
         files += [src / "identity_match.py", od / "match_reads.json"]
     elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too
@@ -1945,6 +1966,8 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
            "files_hashed": [_rel_project(f, PROJECT_ROOT) for f in files],
            "video": str(video_path(match_id).name)}
     state = work_dir(match_id, "track") / "last_run.json"
+    if (tracks_csv.parent / TG.FILE).exists():
+        out["hidden_places_csv_sha256"] = sha(tracks_csv.parent / TG.FILE)
     prev = json.loads(state.read_text()) if state.exists() else None
     if prev and prev.get("code_and_inputs_sha256") == inputs:
         out["identical_to_previous_run"] = prev.get("tracks_csv_sha256") == out["tracks_csv_sha256"]

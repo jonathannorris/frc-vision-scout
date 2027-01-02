@@ -1284,7 +1284,8 @@ def track_stats(m: str) -> dict:
     fb = ({"identity_fallback": {"code": comb.get("fallback_code") or "not_run", "reason": comb["fallback"]}}
           if comb.get("fallback") else {})   # combined naming fell back to the reader's reads (identity_combine)
     return {"solver_status": pl.get("milp_status"), "tracklets": pl.get("tracklets"), "slots": slots,
-            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0), **_tracking_extremes(slots), **fb}
+            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0), **_tracking_extremes(slots), **fb,
+            **({"hidden_places": pl["hidden_places"]} if pl.get("hidden_places") else {})}
 
 
 def _slot_tracking(status, fps: float, n_gaps=None) -> dict:
