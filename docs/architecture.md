@@ -369,7 +369,7 @@ are drawn from a description of their robot. Since 22 Dec 2026 others get one of
 mechanism that a Claude agent read from match video ([`experiments/robot_types/`](../experiments/robot_types/)); no person confirmed
 those readings, and uncertain robots stay plain. Since 1 Jan 2027 turret or not, and wide, are
 measured over the whole season from the angle and the pace at which robots score
-([`experiments/robot_types/season/`](../experiments/robot_types/season/)): 674 teams had a generic type instead of 199. With the teams' own photos, read by Claude agents the same day, it is 1,164.
+([`experiments/robot_types/season/`](../experiments/robot_types/season/)): 674 teams had a generic type instead of 199. With the teams' own photos and stills from match video, read by Claude agents the same day, it is 1,255.
 The tracks begin at `match_start`, at many events up to 1.5 s after the robots set off, so the replay brings each robot from its
 starting line (rule G303) to its first measured place; the 2D map and the Auto tab still show the raw start places. On 25 Dec 2026 the look was redone with the colours our Blender
 simulation was fitted to (fuel, carpet, paint), shading between pieces of fuel, motion streaks and a slight lean of
