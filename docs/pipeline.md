@@ -1327,8 +1327,8 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   (`MIN_SPREAD_S`): a narrower fit is a spike on noise and is made again with that limit, noted as `refitted_from_spread_s` in
   `fuel_report.json` `kernel.fit`. Without it 2026onwin_qm9 had 79 of 405 fuel without a source, with it 11. Of 66 real matches
   with many launches and a clear fit no other had less than 0.43 s; the median is 0.75 s.
-- Periods in `robot_fuel.csv` are by estimated launch time (auto includes the disabled transition, which matches
-  the official auto fuel); `fuel_timeline.csv` is cumulative in counter time.
+- Periods in `robot_fuel.csv` are by estimated launch time (auto includes the disabled transition), except that auto ends with the score bar, as in the
+  official auto fuel (see "Autonomous ends with the bar"); `fuel_timeline.csv` is cumulative in counter time.
 - "Wasted" hub launches: own-hub launches whose expected counting time falls when the hub cannot count (arrow off
   for more than the 2.8 s counting tail measured on the counter). Launches whose balls would be counted after the
   buzzer are listed separately (`after_buzzer_hub_launches`).
@@ -1683,13 +1683,14 @@ counter's files are missing or older than the tracks.
   launches in that window. Partners are given the same hit rate. A rate per robot fitted on the score bar was tried: no better in
   simulation (6.0 to 7.4 balls off against 6.0), not even with perfect counts.
 - **The same fuel in both tables** (`alliance_views_v2`): each counted piece of fuel goes to a robot and the period of the launches that explain
-  it, so a robot's fuel in auto and its scoring attempts in auto are fuel launched in auto. Both add up to the match.
+  it, so a robot's fuel in auto and its scoring attempts in auto are the same fuel. Both add up to the match.
 - **Autonomous ends with the bar** (`fuel.period_of_ball`, 2 Jan 2027; also in the split from the field camera). Fuel launched in the last moment of auto but
   counted from the start of teleop on is teleop's fuel, as in the official count, and the scoring attempt goes with it. Before, the launch alone decided.
   On 124 matches of 20 events the official auto count was met exactly for 230 of 246 alliances instead of 159 and within 2 for 244 instead of 232 (most
   too high: 24, now none; most too low: 3). 73 of 744 robots have another auto count, nearly all by 1 or 2; no robot's and no alliance's total or range for the match
   changed. Where nobody knows when the bar counted (it could not be read for over 0.2 s around the start of teleop: 10 of 5,582 matches; it stood still since
-  auto and no results screen helps; a gap in the recording) the launch decides as before. Official numbers are only the check.
+  auto and no results screen helps; a gap in the recording) the launch decides as before. Official numbers are only the check. A second agent's 69 other matches: exact for 128 of 138 instead of 72; where the bar stood still or could not be read around the start of
+  teleop an alliance can still be far too high (2026pncmp_qm54: 152 for 96).
 - A robot gets fuel up to its counted launches first, then up to their high, by period and over the match. Where the bar still has
   more fuel near its launches, the counter missed some: the robot's launches of that period go up to its fuel, and the high by as
   many (`shots_added` says how many). Fuel with no launch near it stays unattributed. Robots + human player + unattributed = the

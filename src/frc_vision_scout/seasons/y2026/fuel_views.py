@@ -449,7 +449,7 @@ def with_unsure(tables: dict, match_id: str, fm, frames: dict | None, states: di
         return int((1 + ev.maybe_two[(ev.slot == r["slot"]) & (ev.launch_frame >= a) & (ev.launch_frame < b)]).sum())
 
     return dict(tables, robot_launches=[r if r.get("shots") is None or r["period"] not in bounds else
-                                        r | {"shots_unsure": n_unsure(r)} for r in rows])
+                                        r | {"shots_unsure": min(n_unsure(r), int(r["shots"]))} for r in rows])      # capped: an attempt may have gone to teleop with its fuel
 
 
 FLIGHT_FRAMES = 30       # about 1 s from a robot to its hub: end_frame of a counted launch, whose path is not stored

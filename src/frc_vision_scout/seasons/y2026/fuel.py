@@ -1108,7 +1108,8 @@ def _limits_split(inp: Inputs, est: Result) -> dict:
 
 def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarray, P: np.ndarray, caps: dict, med_lag: int):
     """The integer hand-out for an alliance whose launches were counted (fuel_views.py): each ball goes to a source and the
-    period of the launches that explain it, so that "fuel in auto" and "attempts in auto" mean balls launched in auto.
+    period of the launches that explain it, so that "fuel in auto" and "attempts in auto" mean the same balls
+    (what the bar counts after the start of teleop leaves auto afterwards, with its attempt: period_of_ball, late_auto).
     Of the pairs whose launches explain the ball the furthest behind its share gets it, first among those with fewer balls
     than counted launches, then among those under the high of their count (in the period and in the match), then among all:
     the bar is exact, so there launches were missed. -> (expected balls (S, periods, n), rows, balls (S + 1, n))"""

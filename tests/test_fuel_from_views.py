@@ -447,6 +447,10 @@ def test_without_grades_the_column_is_null(match, monkeypatch):
     got = {(r["slot"], r["period"]): r for r in _unsure(m, inp, tables, {s: "U" * N for s in fuel.SLOTS})["robot_launches"]}
     assert got["B1", "total"]["shots_unsure"] is None and got["B1", "total"]["shots"] is None      # no view: not counted
     assert got["R1", "total"]["shots_unsure"] == got["R1", "total"]["shots"] == 40
+    # an attempt of autonomous that went to teleop with its fuel: never more unsure ones than there are
+    fewer = dict(tables, robot_launches=[r | {"shots": r["shots"] - 5} if (r["slot"], r["period"]) == ("R1", "auto") else r for r in tables["robot_launches"]])
+    less = {(r["slot"], r["period"]): r for r in _unsure(m, inp, fewer, {s: "U" * N for s in fuel.SLOTS})["robot_launches"]}
+    assert less["R1", "auto"]["shots_unsure"] == less["R1", "auto"]["shots"] == got["R1", "auto"]["shots"] - 5
 
 
 def test_many_more_launches_than_fuel_take_the_low_down_to_the_bar_only_in_the_houston_layout(match, monkeypatch):
