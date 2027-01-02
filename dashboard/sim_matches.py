@@ -55,8 +55,9 @@ PAST = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", e, l, c) for m, v, e, l, c in (
     ("2025oncmp_f1m1", "dec27", "Ontario Provincial Championship 2025", "Final 1", "784:441:260:175"),
     ("2025oncmp_f1m2", "dec27", "Ontario Provincial Championship 2025", "Final 2", "784:441:1000:175"),
     ("2024cmptx_f1m1", "dec25", "Einstein 2024", "Final 1", "720:405:1190:90"),
-    ("2024oncmp_f1m1", "dec27", "Ontario Provincial Championship 2024", "Final 1", "940:528:160:4"),
+    ("2024oncmp_f1m1", "jan1", "Ontario Provincial Championship 2024", "Final 1", "940:528:160:4"),
     ("2024oncmp_f1m2", "dec27", "Ontario Provincial Championship 2024", "Final 2", "940:528:940:4"))]
+REDRAWN = {"2024oncmp_f1m1"}   # drawn again with other movement: the ZIP carries the video's tag (past_seasons/public_data.py)
 KIND = {"shot": "scoring attempt", "pass": "pass", "human_player": "human player", "spill": "spill"}
 README = """FRC Vision Scout: exact data of the simulated match {match}
 https://frcscout.app/data
@@ -148,7 +149,7 @@ def write(name, rows):
 def past(stills):
     rows = []
     for match, video, event, label, crop in PAST:
-        name = f"sim_{match}_data.zip"
+        name = video.replace("broadcast_1080p.mp4", "data.zip") if match in REDRAWN else f"sim_{match}_data.zip"
         with fetch(name) as r:
             blob = r.read()
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
