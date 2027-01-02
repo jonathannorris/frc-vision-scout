@@ -191,6 +191,17 @@ def test_only_tested_screens_are_counted_in_the_field_camera():
     assert not VL.one_camera(L.STANDARD)
 
 
+def test_the_small_bar_is_counted_only_where_the_picture_begins_at_the_first_row():
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    bar = {"field_y0": 160, "bar": "small_top", "bar_swap": True, "end_views": False}
+    rows = {"2026ctwat": [210, 700], "2026caasv": [210, 700], "2026cacac": [225, 700]}          # as in their match.json
+    assert not any(VL.one_camera(L.spec_from({**bar, "side_views": False, "field_rows": r})) for r in rows.values())
+    assert VL.one_camera(L.spec_from({**bar, "field_rows": [160, 666]}))                          # 2026brsp
+    top = {**bar, "bar": "large_full_top", "side_views": False}
+    assert VL.one_camera(L.spec_from({**top, "field_y0": 440, "field_rows": [470, 930]}))         # the large bar's pictures may begin lower
+
+
 def test_the_parts_looked_at_for_weaving():
     from frc_vision_scout.interlace import layout_parts
 
