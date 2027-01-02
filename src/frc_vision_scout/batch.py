@@ -1568,6 +1568,14 @@ class Runner(MatcherFirstMixin):
             return True
         return not stage_done(st, stage)
 
+    def names_stand(self, m: str) -> bool:
+        """A run from a stage after the tracker on (--from fuel) leaves a tracked match's names and tracks alone, also where the files of the steps before them are
+        gone (packed away or trimmed: 2026cahal_qm31, whose folder had come back without data/work). Not when one of those steps failed, or is out of date."""
+        if self.a.force or self.a.from_stage not in AFTER_TRACK or self.ran[m] & {"overlay", "calibration", "detect"}:
+            return False
+        S = self.st[m]["stages"]
+        return stage_done(self.st[m], "track") and all((S.get(k) or {"status": "ok"}).get("status") in (*DONE, "skipped") for k in (*MATCHER_STAGES, "identify"))
+
     def post_todo(self, m: str) -> list[str]:
         """The post stages to run for m, in order. A stage is in the list when needs() says so counting the stages
         already put in the list as run: they all run in one task (task_post) before any of them is recorded in
@@ -1992,6 +2000,10 @@ class Runner(MatcherFirstMixin):
                 self.phase[m] = "stopped"
                 self.refresh(m)
                 return
+        if self.names_stand(m):
+            if self.mf:
+                self.mf_settle(m)
+            return self.to_post(m)
         if self.mf:
             return self.mf_after_detect(m)
         if self.id_on and self.needs(m, "identify"):
@@ -2009,6 +2021,9 @@ class Runner(MatcherFirstMixin):
         if self.id_on and self.wanted("identify") and rec.get("status") not in DONE:
             self.phase[m] = "stopped"   # failed:identify (track would otherwise run on hand reads only)
             return
+        self.to_post(m)
+
+    def to_post(self, m: str) -> None:
         todo = self.post_todo(m)
         if todo:
             self.phase[m] = "post"

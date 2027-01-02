@@ -136,3 +136,25 @@ def test_the_alliance_views_were_seen_up_to_the_buzzer_only(out, views, again):
     (out / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 900, "match_end": 5850}}))
     r.update(A, ok("overlay"))
     assert r.needs(A, "detect") is again
+
+
+@pytest.mark.parametrize("stage,change,stands", [("fuel", {}, True), ("figures", {}, True), ("track", {}, False), (None, {}, False), ("fuel", {"match_decide": "outdated"}, False),
+                                                ("fuel", {"identify": "failed"}, False), ("fuel", {"track": "outdated"}, False), ("fuel", {"track_matched": "skipped"}, True)])
+def test_a_run_from_the_fuel_on_leaves_names_and_tracks_alone_where_the_matchers_files_are_gone(out, monkeypatch, stage, change, stands):
+    """2026cahal_qm31: its records said "ok", its data/work was packed elsewhere, and the batch tracked and named it anew"""
+    finished(out)
+    st = json.loads((out / "status.json").read_text())
+    st["stages"].update({s: {"status": "ok"} for s in (*batch.MATCHER_STAGES, "identify")})
+    st["stages"].update({s: {"status": v} for s, v in change.items()})
+    (out / "status.json").write_text(json.dumps(st))
+    monkeypatch.setattr(batch, "stage_outputs", lambda m, s: [out / "gone.csv"] if s in batch.MATCHER_STAGES else [])
+    monkeypatch.setattr(batch, "camera_robot_check", lambda m: None)
+    r = runner(from_stage=stage)
+    asked, sent = [], []
+    r.mf = True
+    monkeypatch.setattr(r, "mf_settle", lambda m: None, raising=False)
+    monkeypatch.setattr(r, "mf_after_detect", lambda m: asked.append(m))
+    monkeypatch.setattr(r, "push", lambda p, kind, a: sent.append((kind, a[1])))
+    r.after_detect(A)
+    assert (asked == []) is stands
+    assert sent == ([("post", [s for s in batch.AFTER_TRACK if batch.AFTER_TRACK.index(s) >= batch.AFTER_TRACK.index(stage)])] if stands else [])
