@@ -356,6 +356,26 @@ def test_counts_older_than_the_field_cameras_attempts_are_not_current(match):
     assert not FV.counts_current(m)
 
 
+def test_a_field_cameras_count_made_with_the_other_switch_is_not_current(match, monkeypatch):
+    m, views = match
+    views()
+    od = cfg.out_dir(m)
+    now = max((od / f).stat().st_mtime for f in ("tracks.csv", "launches.csv")) + 10
+
+    def current(rep, switch):
+        (od / VL.REPORT_FILE).write_text(json.dumps(rep))
+        for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):
+            os.utime(od / f, (now, now))
+        monkeypatch.setenv(VL.BOTH_ENV, switch)
+        return FV.counts_current(m)
+
+    throws = lambda counts: {al: {"counts": counts, "field_shows": 20.0} for al in ("red", "blue")}      # noqa: E731
+    one, both = (dict(source=VL.SOURCE_FIELD, throws=throws(c)) for c in ("field_camera", VL.BOTH))
+    assert [current(one, "0"), current(one, "1"), current(both, "0"), current(both, "1")] == [True, False, False, True]
+    view = dict(source=VL.SOURCE, throws=throws("alliance_view"))
+    assert current(view, "0") and current(view, "1")      # alliance cameras: the switch does nothing there
+
+
 def test_a_missing_video_stops_the_count(match, monkeypatch):
     """no video, and kept sightings that do not fit: the match would get the field camera's split, and look finished"""
     from frc_vision_scout.seasons.y2026 import shots_detect as SD
@@ -549,6 +569,40 @@ def test_a_count_that_cannot_be_is_not_used_and_says_so(match, monkeypatch):
     assert (FV.read(m, None, 0, 10 ** 9, without=["red"])["events"].alliance == "blue").all()
     (od / VL.REPORT_FILE).write_text(json.dumps(dict(source="alliance_view")))                                  # Ontario's views: never
     assert split(m)[0].extra["views"]["many"] == {}
+
+
+@pytest.mark.parametrize("red", [201, 30])      # more attempts than there can have been, and far too few
+def test_where_the_older_launches_split_the_fuel_they_keep_their_own_throws(match, monkeypatch, red):
+    """FRC_THROWS_BOTH: the joined throws go with the newer count; an alliance that falls back is split as without the switch."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    od = cfg.out_dir(m)
+    L = pd.read_csv(od / "launches.csv", keep_default_na=False)
+    hp = [dict(L.iloc[0], launch_frame=f, slot="", team="", best_slot=f"HP_{al}", candidates=f"HP_{al}", unassigned_reason="human_player", launch_x=x, launch_y=4.0)
+          for al, x in (("red", 16.4), ("blue", 0.1)) for f in (110, 230)]
+    pd.concat([L, pd.DataFrame(hp)], ignore_index=True).sort_values("launch_frame", kind="stable").to_csv(od / "launches.csv", index=False)
+    views([(100 + 3 * i, "R1", "own_hub", 0) for i in range(red)] + [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)])
+    joined = [dict(launch_frame=f, alliance=al, points=9, first=f, last=f, by=by) for al in ("red", "blue")
+              for f, by in ((110, "another flight"), (230, "both"), (150, "newer"), (170, "newer"), (190, "newer"))]
+    pd.DataFrame(joined).to_csv(od / VL.THROWS_FILE, index=False)
+
+    used, keep = [], FV.human_rows
+    monkeypatch.setattr(FV, "human_rows", lambda *a, **k: used.append(keep(*a, **k)) or used[-1])
+
+    def made(counts):
+        (od / VL.REPORT_FILE).write_text(json.dumps(dict(source=VL.SOURCE_FIELD, throws={al: dict(counts=counts, field_shows=20.0) for al in ("red", "blue")})))
+        inp, _, rf, af = split(m)
+        h = used[-1][0]
+        h = h[h.unassigned_reason == "human_player"]
+        return inp, {al: sorted(h.launch_frame[h.best_slot == f"HP_{al}"]) for al in ("red", "blue")}, rf, af
+
+    one, both = made("field_camera"), made(VL.BOTH)
+    assert one[0].extra["views"]["alliances"] == both[0].extra["views"]["alliances"] == ["blue"]
+    assert one[1] == {"red": [110, 230], "blue": [110, 230]} and both[1] == {"red": [110, 230], "blue": [150, 170, 190, 230]}
+    assert both[0].extra["people"] == {"blue": (2, 4)} and "people" not in one[0].extra
+    mine = [k for k in one[2].index if k[0][0] == "R"]
+    pd.testing.assert_frame_equal(one[2].loc[mine], both[2].loc[mine])
+    pd.testing.assert_frame_equal(one[3].loc[["red"]], both[3].loc[["red"]])
 
 
 def _in_the_field_camera(m, throws=()):
