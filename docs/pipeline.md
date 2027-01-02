@@ -1516,8 +1516,8 @@ Known limits:
   | large bar at the bottom, 420 rows under a stone strip (`2026wilax`, 5) | 1.60 | 0.933 | 0 of 40 | 48 to 19% | 0.2 to 1.5% | no |
 
   Claude looked at eight robots whose fuel changes by 15 or more, four on each kind of screen: the counted split was the right one in all eight. No person has looked at them. The bar at
-  the bottom stays uncounted all the same, because its attempts follow the score bar less closely. Not tested yet: lower pictures (`2026txcmp`, `2026txmca`), other first rows and the
-  small bar on other screens.
+  the bottom stays uncounted all the same, because its attempts follow the score bar less closely. Not tested at that time: lower pictures (`2026txcmp`, `2026txmca`, still open), other first rows and the
+  small bar on other screens (both in the next two points).
 - **Blind test of more screens (2 Jan 2027).** Limits were written down first, then six events a screen were drawn at random, one match each, both alliances. At ten random moments an alliance when the score
   bar went up, an AI agent that did not see the count said from the picture which robot, or people, launched most; on 32 moments of simulated matches it named the right one in all 28 it called clear. No person has looked.
 
@@ -1551,8 +1551,10 @@ Known limits:
   | Shares off by over 20 points / largest error in a share, mean | 2 / 8 points | 3 / 14 points |
 
   At row 256 four of the five alliances outside have 0.84 to 0.96 attempts a fuel, three of them 1.1 to 1.3 with the people's throws counted in; the fifth has 3.5 (`2026mitry_qm7`, red). Where people launched most the count is right in 42 of 55
-  moments, the old one in 49. Fuel that people threw and the split gives to robots: about 4% of the alliance's fuel, 2.7 a robot and match, at worst 10 (the old count: 2%). Three moments
-  with letters on swapped robots set right, the looker named the right source in 30 of 32 simulated moments; where the tracker itself has swapped two robots, neither count nor this test sees it.
+  moments, the old one in 49. Fuel that people threw and the split gives to robots: about 4% of the alliance's fuel, 2.7 a robot and match, at worst 10 (the old count: 2%). The looker
+  named the right source in 27 of 32 simulated moments; in three of the other five the letters had been drawn on swapped robots, so 30 of 32 once that was set right, after the blind score. Where the tracker itself has swapped two
+  robots, neither count nor this test sees it. The shares in both tables are robots' only. The people's own share is off by 37 points at `2026mibat_qm65` red (rows 400 to 500, passed) and by 58 at `2026mimas_qm63` red (row 256). The screens
+  from rows 400 to 500 passed without room to spare: one alliance more outside, or one more share, and they would have failed.
   One match each of four pictures of the small bar that were not in the first draw: `2026brsp` (rows 160 to 666) is as good as the tested ones (18 of 19). The three that begin at row 210 or 225 are worse: `2026ctwat` 10 of 14 and 0.51 attempts
   a fuel for red, `2026cacac` 8 of 13 with two shares off by 24 and 42 points, `2026caasv` 7 of 15 because throws by people are missed. With the small bar the picture must therefore begin at the window's first row
   (`view_launches.FROM_FIRST_ROW`).
@@ -1697,8 +1699,9 @@ Of the events added since, the nine with one field camera have no count (UNC Ash
 ### The same counter for every layout with one field camera (tried, off)
 
 Asheville, Cabarrus and most events outside Ontario show one field camera and no alliance views. `view_launches.py` can count in such a picture (it takes camera
-and window from the match's own fit and layout since 24 Dec 2026), but `one_camera()` lets only the layout of Houston, California and Utah through.
-Experiment 109 tried to open it for the others. **It stays off: the test on the real event missed the condition set beforehand.**
+and window from the match's own fit and layout since 24 Dec 2026), but `one_camera()` let only the layout of Houston, California and Utah through.
+Experiment 109 tried to open it for all the others at once. **That stays off: the test on the real event missed the condition set beforehand.** Since 29 Dec 2026 single screens are let in
+(`view_launches.COUNTED_SCREENS`), each after a test of its own.
 
 **Ten simulated Ontario matches, counted in the field camera only** (error of the fuel per robot, names left free):
 
