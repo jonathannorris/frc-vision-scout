@@ -1480,14 +1480,15 @@ Known limits:
   | large bar on top, 453 rows (`2026txhou`, 10) | 1.48 | 0.967 | 0 of 38 | 32 to 24% | 2.2 to 1.0% | yes |
   | large bar at the bottom, 540 rows (`2026ncelo`, 5) | 1.48 | 0.950 | 0 of 37 | 89 to 15% | 7.9 to 0.4% | no |
   | large bar at the bottom, 420 rows under a stone strip (`2026wilax`, 5) | 1.60 | 0.933 | 0 of 40 | 48 to 19% | 0.2 to 1.5% | no |
-- Chezy Champs (`2026cc`, the bar `chezy`) has alliance views, but they end about 1 m above the hub and the counter found only 22 to 62 % of the fuel in them, so all six alliances fell back
-  to the field camera's old launch finder. It is counted in the field camera (`view_launches.COUNTED_ABOVE_VIEWS`), in the field window alone: with the
-  105 rows above it too the count was no better (1.17 attempts a fuel, 26 % C or D). The views still serve the names. Three matches, 1 Jan 2027: 1.18 attempts a fuel, together at 0.966, 3 of 34 periods of 10 fuel or more under 0.8, fuel graded
-  C or D 54 to 19 %. No person has looked at the robots that changed.
 
   Claude looked at eight robots whose fuel changes by 15 or more, four on each kind of screen: the counted split was the right one in all eight. No person has looked at them. The bar at
   the bottom stays uncounted all the same, because its attempts follow the score bar less closely. Not tested yet: lower pictures (`2026txcmp`, `2026txmca`), other first rows and the
   small bar on other screens.
+- Chezy Champs (`2026cc`, the bar `chezy`) has alliance views, but they end about 1 m above the hub and the counter found only 22 to 62 % of the fuel in them, so all six alliances fell back
+  to the field camera's old launch finder. It is counted in the field camera (`view_launches.COUNTED_ABOVE_VIEWS`), in the field window alone: with the
+  105 rows above it too the count was no better (1.17 attempts a fuel, 26 % C or D). The views still serve the names. Three matches, 1 Jan 2027: 1.18 attempts a fuel, together at 0.966, 3 of 34 periods of 10 fuel or more under 0.8, fuel graded
+  C or D 54 to 19 %. On 14 stretches of video a Claude agent found the new count nearer in 13; no person has looked. Left for the next version, because it changes the kept sightings: the score
+  bar over the field window (rows 105 to 181) is not masked in this search (`view_balls.field_area`).
 - 25 live events with the large bar on top were made without the count: the Indiana championship, Columbus and Lafayette, Cabarrus, Granite State and UNH, Farmersville, Manor, Waco and the
   Mercury division in Texas, Lakeland in Wisconsin, and ten events and the four championship divisions in Michigan. Do not run only their fuel step again with this code: such an event would be made with two
   versions. They wait for a whole new run.
