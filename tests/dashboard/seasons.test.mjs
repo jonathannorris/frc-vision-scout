@@ -49,7 +49,7 @@ test("open an archive, an event, the default, and an old tracked link without mi
     "lists/start.json": { events: { "2026aa": { ...district, n: 1, list: { file: "lists/2026aa.json", version: "v" } } }, teams: {},
       season: { file: "season.json", version: "1" } },
     "lists/2026aa.json": { event: "2026aa", version: "v", matches: [{ id: "2026aa_qm1", event_key: "2026aa" }] },
-    "season.json": { version: "1", season: { matches: 1, teams: 6 }, events: { "2026aa": { matches: 1 } }, match_ids: ["2026aa_qm1"] },
+    "season.json": { version: "1", season: { matches: 1, teams: 6 }, events: { "2026aa": { matches: 1 } }, teams: Object.fromEntries([1, 2, 3, 4, 5, 6].map((t) => [t, { season: {}, events: { "2026aa": {} } }])), match_ids: ["2026aa_qm1"] },
   };
   const asked = [], nodes = {}, node = (id) => nodes[id] ||= { classList: { add() {}, remove() {} }, querySelector() { return null; } };
   globalThis.document = { getElementById: node, querySelectorAll: () => [] };

@@ -1,8 +1,11 @@
 // The Events page's index (dashboard/js/events.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bars, openedFrom, openGroups } from "../../dashboard/js/events.js";
+import { readFileSync } from "node:fs";
+import { bars, offsLink, openedFrom, openGroups } from "../../dashboard/js/events.js";
 import { eventLine, groupLines, seasonWeek } from "../../dashboard/js/eventnames.js";
+import { officialTeams } from "../../dashboard/js/datapage.js";
+import { TBA } from "../../dashboard/js/tba.js";
 
 test("weeks as The Blue Alliance counts them in 2026", () => {
   for (const [day, week] of [["2026-03-06", 1], ["2026-03-12", 2], ["2026-03-20", 3], ["2026-03-26", 4], ["2026-04-08", 6], ["2026-04-19", 7]]) assert.equal(seasonWeek("2026onx", day), week, day);
@@ -44,4 +47,15 @@ test("the open groups on a phone: the first one at the start, then what the visi
   assert.deepEqual([...openGroups(["Ontario", "Texas"], ["California"])], ["Ontario"]); // a season from before that district
   assert.deepEqual(openedFrom('{"district":["Texas",3],"week":"x","other":[]}'), { district: ["Texas"] });
   for (const bad of [null, "", "{", "null", "4", "[]"]) assert.deepEqual(openedFrom(bad), {});
+});
+
+test("the off-season events at the bottom have a link in the lead, and only when there are any", () => {
+  assert.equal(offsLink(0), ""); assert.match(offsLink(1), /^ Also <button type="button" id="evsOff">1 off-season event<\/button>\.$/); assert.match(offsLink(3), /3 off-season events/);
+});
+
+test("the teams of the season: one with withheld numbers counts, as on the homepage, one that was only at an off-season event does not", () => {
+  const was = TBA.index; TBA.index = { matches: [], teams: {}, events: { "2026aa": { name: "Aa" }, "2026zz": { name: "Zz", offseason: true } } };
+  try { assert.equal(officialTeams({ teams: { 1: { events: { "2026aa": { n: 3 } } }, 9419: { events: { "2026aa": { n: 0, doubt: 4 } } }, 9996: { events: { "2026zz": { n: 7 } } } } }), 2); } finally { TBA.index = was; }
+  // both pages use this count, not the export's count of teams with numbers
+  assert.match(readFileSync(new URL("../../dashboard/js/events.js", import.meta.url), "utf8"), /officialTeams\(season\)/);
 });

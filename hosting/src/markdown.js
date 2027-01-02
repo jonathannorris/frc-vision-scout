@@ -122,7 +122,7 @@ async function home(x) {
   const all = s && seasonAll(s), sum = (all && all.totals) || {};
   const fuel = all && sum.official_fuel_matches === all.matches ? sum.official_fuel : sum.score_bar_fuel;
   return page("# FRC Vision Scout: open scouting data from FRC match videos",
-    `Vision models and code find each robot in the broadcast of FIRST Robotics Competition matches, then trace where it drives and what it scores. The result is an open scouting dataset that anyone can use${all ? `: ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far` : ""}.`,
+    `Vision models and code find each robot in the broadcast of FIRST Robotics Competition matches, then trace where it drives and what it scores. The result is an open scouting dataset that anyone can use${all ? `: ${int(all.matches)} matches, ${int(seasonHeads(s).length)} teams and ${int(all.events)} events so far` : ""}.`,
     "## Pages", list([`[Events](${x.site}/events): every event`, `[Teams](${x.site}/teams): every team`, `[Data](${x.site}/data): all of it to download, free to use`, `[Processing queue](${x.site}/queue): which events come next`,
       `One event: ${x.site}/event/2026oncmp1 (the event's key on The Blue Alliance)`, `One team: ${x.site}/team/610`, `One match: ${x.site}/match/2026onnob_sf7m1`]),
     "These pages are also sent as markdown to a request with `Accept: text/markdown`.",
@@ -186,7 +186,7 @@ async function events(x) {
   const s = await seasonFile(x, "season"), info = indexEvents(x.index);
   if (!s) return page("# Events", "Season numbers are not available at the moment.", list(Object.keys(info).map((k) => `[${t(eventLine(k, info[k]).name)}](${x.site}/event/${k})`)));
   const totals = seasonEvents(s), lines = linesOf(totals, info).filter((l) => !isOff(l)), all = seasonAll(s), soon = await soonOf(x);
-  return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(all.teams)} teams.`, soon.length > 0 && `${plural(soon.length, "more event")} of the season are not processed yet: ${x.site}/queue`,
+  return page("# Events", `${int(all.matches)} matches tracked at ${plural(lines.length, "event")}, with ${int(seasonHeads(s).length)} teams.`, soon.length > 0 && `${plural(soon.length, "more event")} of the season are not processed yet: ${x.site}/queue`,
     groupLines([...lines, ...soon.map(lineOf)], "district").flatMap(([head, l]) => [`## ${t(head)}`, table(["Event", "When", "Matches tracked", "Teams"], l.map((e) => [`[${t(e.name)}](${x.site}/event/${e.key})`, whenOf(e) || fmtDates(info[e.key]) || "–", ...(e.queued ? ["Not processed yet", "–"] : [int(e.n), int(e.teams)])]))]), offseasonTable(x, totals));
 }
 
@@ -361,7 +361,7 @@ async function data(x) {
   const s = await seasonFile(x, "season"), all = s && seasonAll(s), info = indexEvents(x.index), zips = JSON.parse(await x.read("downloads/index.json") || "{}").events || {};
   const lines = groupLines(Object.keys(zips).filter((k) => info[k]).map((k) => eventLine(k, info[k])), "district").flatMap(([, l]) => l);
   const columns = (cols) => list(cols.map(([k, what]) => `\`${k}\`: ${t(what)}`));
-  return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(all.teams)} teams and ${int(all.events)} events so far.` : ""}`,
+  return page("# Data", `Everything this site has measured, free to use however you like.${all ? ` ${int(all.matches)} matches, ${int(seasonHeads(s).length)} teams and ${int(all.events)} events so far.` : ""}`,
     list([`Code: ${REPO}`, ...PAGES_ABOUT.map(([url, name, what]) => `[${name}](${url}): ${what}`)]),
     "## Raw match data", "One ZIP per event, with two JSON files for each match.",
     table(["Event", "Key", "Matches", "ZIP"], lines.map((l) => { const z = zips[l.key]; return [`[${t(l.name)}](${x.site}/event/${l.key})${isOff(l) ? ` (${OFFSEASON.toLowerCase()})` : ""}`, l.key, int(z.matches), `[${sizeOf(z.bytes)}](${PUBLIC_DATA}downloads/${z.file}?v=${z.version})`]; })),
