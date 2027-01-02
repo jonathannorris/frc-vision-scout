@@ -1356,6 +1356,12 @@ cores of the batch PC.
    hub's outflow, with a soft prior toward the own hub. The ball's size through the lens helps to tell near from far.
    Where the tracker only carried a robot on, its launch point may lie further off, the more so the longer ago the robot
    was seen (up to 1.5 m, 5 ft). A flight that comes down in this end's hub never goes to the other alliance.
+   A robot the tracker found for less than one second of the whole match has no place at all and launches nothing
+   (`leave_out_unseen`, Jan 2027): its path is a guess, and it took launches from the robots that did play. In
+   qualification 22 at the University of Waterloo that cost 15 to 28 of 334 attempts, depending on where the guess ran.
+   On six simulated matches with a robot hidden that launched nothing (three cases), the other robots' counts were off
+   by 171 in all without it and by 202 to 219 with its guessed path. The limit stays at one second because a robot that
+   does launch or pass while nobody sees it would hand its launches to its partners.
 3. Choice: best flights first, and each must explain yellow that no counted flight explains. Then each robot's own
    flights propose more launches between them, and launches the field camera or the other view saw are tried in the
    shooter's own picture. A field-camera launch counts alone only where that picture could not have shown it.

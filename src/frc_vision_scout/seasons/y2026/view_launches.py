@@ -92,6 +92,7 @@ LINK = dict(big=10.0, sbig=0.20, seed_big=0.30, vmin=1.2, vmax=85.0, seed_a=3.0,
 ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
 HOME_SD = 2.0                                     # a carried position this many spreads outside the own side may still be inside
+NEVER_SEEN = 1.0                                  # s, a robot found for less than this all match has no place and launches nothing
 PARTNER = 1.8                                     # m, two robots' widths: a launch this close to a partner the tracker sees is not a lost robot's
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
 PASS_TO, PASS_S, PASS_MAX = 2.5, 1.15, 9.0         # a pass comes down this far from the own wall (m), after s, m/s at most
@@ -1666,6 +1667,14 @@ def one_camera(spec) -> bool:
     return not spec.end_views and any(spec.bar == bar and spec.field_y0 == y0 and b - a >= rows for bar, y0, rows in COUNTED_SCREENS)
 
 
+def leave_out_unseen(xy: np.ndarray, seen: np.ndarray, a: int, b: int) -> list[str]:
+    """Takes the place of every robot away that the tracker found for less than NEVER_SEEN seconds of the match (frames a..b-1). Its path is a guess all
+    match, and a guessed place fits nearly every flight around it: it took its partners' and even the other alliance's launches."""
+    gone = np.isfinite(xy[..., 0]).any(0) & (seen[max(a, 0):b].sum(0) < NEVER_SEEN * fps())
+    xy[:, gone], seen[:, gone] = np.nan, False
+    return [s for s, g in zip(SLOTS, gone) if g]
+
+
 def scene(match_id: str, passes: bool = False) -> Scene | None:
     """None for a match without a picture to count in. passes: the field picture is searched too (view_passes)."""
     from ...config import out_dir
@@ -1694,6 +1703,7 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
         seen[q.frame.to_numpy(int) - f0, k] = (q.status == "detected").to_numpy()
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
+    leave_out_unseen(xy, seen, start - f0, end - f0)
     return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")), frame_map(match_id))
 
 

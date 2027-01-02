@@ -790,3 +790,16 @@ def test_where_an_alliance_camera_stands_still_the_field_camera_counts(tmp_path,
     assert got() == [(200, "R1"), (200, "B1"), (2000, "R1")]
     says(still={"red": [[100, 1390]]})
     assert got() == [(200, "B1"), (300, "R2"), (301, "R3"), (2000, "R1")]
+
+
+def test_a_robot_nobody_saw_all_match_is_no_source(monkeypatch):
+    monkeypatch.setattr(VL, "fps", lambda: 30.0)
+    xy, seen = np.full((400, 6, 2), (12.0, 4.0)), np.ones((400, 6), bool)
+    xy[:, 1], seen[:, 1], seen[:, 2] = np.nan, False, False                 # no track at all; seen for 29 frames of the match, and after it
+    seen[50:79, 2], seen[350:, 2] = True, True
+    seen[:, 3] = False
+    seen[50:80, 3] = True                                                   # one second: stays
+    assert VL.leave_out_unseen(xy, seen, 20, 350) == ["R3"]
+    assert np.isnan(xy[:, 2]).all() and not seen[:, 2].any() and np.isfinite(xy[:, [0, 3, 4, 5]]).all()
+    p, sd, cost = VL.Sources(xy, 0, seen).starts(np.array([0, 2]), np.array([60., 60.]))
+    assert p[0, 0] == 12.0 and p[1, 0] == 1e3                               # too far away for any flight
