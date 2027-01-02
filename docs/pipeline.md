@@ -210,7 +210,8 @@ never overwritten). Keys:
   ([below](#placing-the-alliance-view-cameras-frc_views_tags-auto-by-default)).
 - `also_worn`: off-season matches only, entered by hand: `[{"team": 9990, "number": 7520, "why": ..., "checked_by": ...}]`, a listed robot that carries another
   number on some sides of its bumper. Crops that say the number speak for the team, from the reading of the numbers on (`offseason.count_worn`). A number that is part of a
-  listed one, or one digit from it, is refused.
+  listed one, or one digit from it, is refused. The reading notes the entries it used; after a later change the match stops and
+  says that the bumpers must be read again (`offseason.worn_when_read`).
 - `no_picture`: stretches without a usable field picture, and `steadied`: stretches in which the picture was moved and has been laid back
   ([below](#broadcast-stalls-frc_stall_cut-on-by-default-since-21-dec-2026)).
 

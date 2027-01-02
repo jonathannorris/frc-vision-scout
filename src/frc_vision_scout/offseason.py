@@ -149,6 +149,28 @@ def also_worn(match_id: str) -> dict[int, int]:
     return out
 
 
+def worn_when_read(match_id: str) -> dict[int, int]:
+    """also_worn for what comes after the reading. An entry made, changed or taken out since then would be used by some steps and not by others: the kept answers
+    are the old ones. That stops the match with what to do."""
+    from .config import out_dir
+    from .identity import READS_FILE, SCORES_FILE
+
+    now, od = also_worn(match_id), out_dir(match_id)
+    if not (od / READS_FILE).exists():      # nothing was read by the program
+        return now
+    doc = json.loads((od / READS_FILE).read_text())
+    if "also_worn" in doc:
+        then = {int(k): int(v) for k, v in doc["also_worn"].items()}
+    else:      # no entry at the reading, or a reading from before it was written down (1 Jan 2027): its answers have a column of the numbers
+        sp = od / SCORES_FILE
+        said = pd.read_csv(sp, usecols=lambda c: c == "worn_number") if sp.exists() else pd.DataFrame()
+        then = {int(n): now.get(int(n), 0) for n in said.get("worn_number", pd.Series(dtype=float)).dropna().unique() if n > 0}
+    if then != now:
+        raise RuntimeError(f"{match_id}: match.json also_worn is {now or 'empty'} now and was {then or 'empty'} when the bumpers were read. Read them again: "
+                           f"`batch run --identity --from identify --matches {match_id}` (needs the card), or put the entry back")
+    return now
+
+
 def count_worn(sc: pd.DataFrame, teams: dict, worn_by: dict[int, int], floor: float | None = None) -> pd.DataFrame:
     """A crop that says a number of also_worn speaks for that team, as surely as it says the number: every later rule goes by the team. Column worn_number: what it said.
     floor: the reader's (identity.mark_unlikely); a number said less surely is no read here either."""
@@ -600,7 +622,7 @@ def robot_notes(match_id: str, slots: dict, od: Path | None = None, fps: float |
     for s, r in slots.items():
         if not_official(r.get("team")):
             out[s]["not_official"] = True
-    for number, team in also_worn(match_id).items():
+    for number, team in worn_when_read(match_id).items():
         for s, r in slots.items():
             if str(r.get("team") or "") == str(team):
                 out[s]["bumper_number"] = number

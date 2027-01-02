@@ -949,6 +949,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     if s.get("endview"):
         st.update(read_margin=min(float(s["read_margin"]), float(s["end_margin"])),
                   field_read_margin=float(s["read_margin"]), end_read_margin=float(s["end_margin"]))
+    worn = offseason.also_worn(match_id) if cfg.offseason_match(match_id) else {}      # which entry this reading used (offseason.worn_when_read)
     doc = {"_doc": ("AUTOMATIC team reads made by frc_vision_scout.identity (pretrained text recogniser, closed set of "
                     "the match's six team numbers), NOT by a person. Used by the tracker only when "
                     "FRC_IDENTITY_AUTO=1; hand reads in bumper_reads.json always take precedence. Do not edit; "
@@ -956,7 +957,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
                     "read team and the alliance's next best; reads are the crops with margin >= read_margin; every "
                     f"scored crop is in {SCORES_FILE}."),
            "automatic": True, "model": s["model"], "teams": teams, "settings": st,
-           **meta, "n_reads": len(reads), "reads_per_team": per_team, "reads": reads}
+           **({"also_worn": {str(k): v for k, v in worn.items()}} if worn else {}), **meta, "n_reads": len(reads), "reads_per_team": per_team, "reads": reads}
     replace(od / READS_FILE, lambda p: p.write_text(json.dumps(doc, indent=1)))
     return doc
 

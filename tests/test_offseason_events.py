@@ -111,6 +111,32 @@ def test_a_carried_number_like_a_listed_one_is_refused():
     assert entry(8044) == {8044: 9990} and entry(7205) == {7205: 9990}
 
 
+def test_an_entry_from_after_the_reading_stops_the_match():
+    """Half used, the kept answers would call those crops unlisted while the site names the number."""
+    reads, scores = (cfg.out_dir(OFF_M) / f for f in (I.READS_FILE, I.SCORES_FILE))
+    (cfg.out_dir(OFF_M) / "match.json").write_text(json.dumps({"teams": TEAMS}))
+    sc = pd.DataFrame([dict(frame=1, alliance="red", conf=.9, x0=1.0, y0=1.0, x1=2.0, y1=2.0, bx=1.5, by=2.0, overlap=0.0, n_windows=1, pred=1, second=2, margin=20.0,
+                            cand1_score=-1.0, cand2_score=-21.0, cand3_score=-30.0, s1=-1.0, s2=-21.0, s3=-30.0, s67=-60.0, s51=-60.0, s6002=-60.0)])
+    assert "also_worn" not in I.write_outputs(OFF_M, sc, TEAMS, {**I.DEFAULTS, "model": "x"}, {}) and OFF.worn_when_read(OFF_M) == {}
+    slots = {"B1": {"team": "67", "alliance": "blue"}}
+    _entry()
+    for step in (OFF.worn_when_read, lambda m: OFF.robot_notes(m, slots)):
+        with pytest.raises(RuntimeError, match="--from identify"):
+            step(OFF_M)
+    assert I.write_outputs(OFF_M, sc, TEAMS, {**I.DEFAULTS, "model": "x"}, {})["also_worn"] == {"7520": 67}      # read again
+    assert OFF.worn_when_read(OFF_M) == {7520: 67} and OFF.robot_notes(OFF_M, slots) == {"B1": {"bumper_number": 7520}}
+    _entry(team=51)
+    with pytest.raises(RuntimeError, match="also_worn"):
+        OFF.worn_when_read(OFF_M)
+    (cfg.out_dir(OFF_M) / "match.json").write_text(json.dumps({"teams": TEAMS}))                       # taken out again
+    with pytest.raises(RuntimeError, match="also_worn"):
+        OFF.worn_when_read(OFF_M)
+    _entry()                                                                                        # a reading from before it was written down
+    reads.write_text("{}")
+    scores.write_text("frame,worn_number\n1,0\n2,7520\n")
+    assert OFF.worn_when_read(OFF_M) == {7520: 67}
+
+
 def test_the_colour_step_counts_the_carried_number_too():
     wd = cfg.work_dir(OFF_M, "identity")
     wd.mkdir(parents=True, exist_ok=True)
@@ -121,6 +147,7 @@ def test_the_colour_step_counts_the_carried_number_too():
     (cfg.out_dir(OFF_M) / "match.json").write_text(json.dumps({"teams": TEAMS}))
     assert BC.stored_crops(OFF_M).free.tolist() == [7520, 1]
     _entry()
+    (cfg.out_dir(OFF_M) / I.READS_FILE).write_text(json.dumps({"also_worn": {"7520": 67}}))
     c = BC.stored_crops(OFF_M)
     assert c.free.tolist() == [67, 1] and c.s67.tolist() == [pytest.approx(-0.1), -50.0] and len(OFF.evidence(c, TEAMS, -30.0)) == 2
 
