@@ -978,7 +978,7 @@ def task_detect(m: str, stop: int | None) -> dict:
                     _DET[w] = detect.YoloRobotDetector(w)
                 print("detector:", _DET[w].settings, flush=True)
             det_ = _DET[w]
-            band = detect.detect_band(m)
+            band, pictures = detect.detect_band(m), detect.neural_pictures(det_)
             t = time.time()
             with TM.part("setting up the pass"):
                 taps = one_pass.Taps(m, det_, _looker()) if one_pass.enabled() and stop is None else None
@@ -1000,6 +1000,7 @@ def task_detect(m: str, stop: int | None) -> dict:
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"),
                     **({"compiled_sizes": lr["compiled"]} if "compiled" in lr else {}),
                     **({"compiled_refused": lr["compiled_refused"]} if lr.get("compiled_refused") else {}),
+                    **({"neural_engine": use} if (use := detect.neural_use(det_, pictures)) else {}),
                     "batches_twice": lr.get("batches_twice"), "batches_again": lr.get("batches_again"), **n}
         run_stage_fn("detect", lambda: gpu_share.call(det), res)
     return {"stages": res}

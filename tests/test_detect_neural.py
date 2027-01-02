@@ -12,7 +12,7 @@ from frc_vision_scout import detect, detect_neural as N, views
 
 @pytest.mark.parametrize("system,device,setting,want", [
     ("darwin", "mps", "", True), ("darwin", None, "", True), ("linux", "mps", "", False), ("darwin", "cpu", "", False),
-    ("darwin", "auto", "0", False), ("darwin", "mps", "off", False),
+    ("darwin", "auto", "0", False), ("darwin", "mps", "off", False), ("darwin", "mps", "on", True), ("darwin", "mps", "True", True),
     ("darwin", "mps", "matcher", False), ("darwin", "mps", "matcher, Finder", True),
     ("darwin", None, "1", True), ("darwin", "cpu", "1", False),
     ("linux", "mps", "1", False), ("linux", "cuda", "finder", False),
@@ -137,7 +137,7 @@ def test_loading_needs_real_pictures_per_size(monkeypatch):
 
     def load(h, w, samples):
         assert len(samples) == 3
-        f.status[f"{h}x{w}"] = {"pictures": 0}
+        f.status[f"{h}x{w}"] = {"pictures": 0, "with_robots": 3}
         return h, w
 
     f.load = load
@@ -173,7 +173,7 @@ def test_mac_video(monkeypatch, tmp_path):
         status = d.settings["neural_engine"]
         assert "refused" not in status
         info, = status.values()
-        assert info["checked"] == 3 and info["pictures"] == 6
+        assert info["checked"] >= 3 and info["with_robots"] >= 1 and info["pictures"] == 6
         del d
     assert len(list(tmp_path.glob("*/build.json"))) == 1
 
@@ -249,3 +249,34 @@ def test_one_element_shapes_become_scalars_while_converting():
         ops._cast(context, node(np.int32(3)), int, "int32")
     assert seen == [7, "original", "original"] and type(seen[0]) is int
     assert ops._cast is original
+
+
+def test_robots_are_checked_after_an_empty_start(monkeypatch, capsys):
+    """The pictures at the load showed no robot: the first ones that do are compared too, then every 1,000th."""
+    d = detector()
+    f = d.neural = N.Finder.__new__(N.Finder)
+    f.net, f.samples, f.conf, f.iou = None, {}, .01, .5
+    f.models, f.status = {(32, 64): None}, d.settings["neural_engine"]
+    f.status["32x64"] = dict(checked=3, with_robots=0, worst_median=0., pictures=0)
+    state = f.status["32x64"]
+    empty, robot = np.empty((0, 8), np.float32), np.array([[2, 2, 12, 14, .8, 1, 8, 7]], np.float32)
+    rows, truth = [empty], [empty]
+    heads = [np.zeros((2, 2, 2), np.float32)] * 9
+    monkeypatch.setattr(N, "predict", lambda *a: heads)
+    monkeypatch.setattr(N, "decode", lambda *a: rows[0])
+    monkeypatch.setattr(N, "reference", lambda *a: (heads, truth[0]))
+    crop = np.zeros((32, 64, 3), np.uint8)
+    d.detect_crops([crop] * 29, 0)
+    assert state["checked"] == 3
+    d.detect_crops([crop], 0)
+    assert (state["checked"], state["with_robots"]) == (4, 0)        # the 30th, in case the program misses robots
+    rows[0] = truth[0] = robot
+    d.detect_crops([crop] * 5, 0)
+    assert (state["checked"], state["with_robots"]) == (7, 3)
+    before = detect.neural_pictures(d)
+    d.detect_crops([crop] * 965, 0)
+    assert state["checked"] == 8 and detect.neural_use(d, before) == {"pictures": {"32x64": 965}}
+    rows[0], state["with_robots"] = empty, 2
+    d.detect_crops([crop] * 30, 0)
+    assert "strong finder boxes" in d.settings["neural_engine"]["refused"] and d.neural is None
+    capsys.readouterr()

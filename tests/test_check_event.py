@@ -77,3 +77,9 @@ def test_notes_of_the_pipeline_itself_are_not_missed(tmp_path):
         (tmp_path / name / "meta.json").write_text(json.dumps({"tables": {"robot_fuel": [row]}}))
         (tmp_path / name / "frames.json").write_text(json.dumps(fr))
     assert T.lacking(tmp_path / "site", tmp_path / "new") == ["meta.json: tables.robot_fuel.range_method"]
+
+
+def test_an_event_made_two_ways_is_a_fault():
+    assert C.finders_mixed([{"finder": "neural"}, {"finder": "neural"}, {}]) is None
+    assert C.finders_mixed([{"finder": "neural"}, {"finder": "graphics"}, {"finder": "neural"}]) == \
+        "the finder ran on graphics in 1 matches and neural in 2 matches"

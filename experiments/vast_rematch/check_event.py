@@ -14,7 +14,7 @@ import json
 import os
 import sys
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -161,6 +161,12 @@ def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: floa
     return right, wrong
 
 
+def finders_mixed(rows: list[dict]) -> str | None:
+    """A Mac's finder gives slightly other boxes on the Neural Engine than on the graphics part: one event, one way."""
+    n = Counter(r["finder"] for r in rows if r.get("finder"))
+    return f"the finder ran on {' and '.join(f'{k} in {v} matches' for k, v in sorted(n.items()))}" if len(n) > 1 else None
+
+
 def main() -> int:
     import quality_check as Q
     import together as T
@@ -200,6 +206,9 @@ def main() -> int:
             st = json.loads((a.data / m / "status.json").read_text())["stages"]
             n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
             Q.measure_data(q, a.data / m, meta["events"])
+            if use := ((st.get("detect") or {}).get("result") or {}).get("neural_engine"):
+                r["finder"] = "graphics" if use.get("refused") else "neural"
+                n += [f"look the Neural Engine was refused: {use['refused'][:100]}"] if use.get("refused") else []
             r["seconds"] = round(sum(v.get("seconds") or 0 for k, v in st.items() if k != "calibration"))
             if (a.data / m / "auto_reads.json").exists():
                 r["reads_right"], r["reads_wrong"] = reads_against_names(json.loads((a.data / m / "auto_reads.json").read_text())["reads"], meta, fr)
@@ -255,6 +264,8 @@ def main() -> int:
             if om["final"] != meta["final"]:
                 n.append(f"look the final score bar reads otherwise than {other}")
         rows.append(r)
+    if mixed := finders_mixed(rows):
+        notes["event"].append(f"FAULT {mixed}")
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")
     cols = list(dict.fromkeys(k for r in rows for k in r))
