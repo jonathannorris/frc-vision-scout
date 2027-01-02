@@ -79,6 +79,11 @@ def test_notes_of_the_pipeline_itself_are_not_missed(tmp_path):
     assert T.lacking(tmp_path / "site", tmp_path / "new") == ["meta.json: tables.robot_fuel.range_method"]
 
 
+def test_an_event_has_one_way_of_placing_hidden_robots():
+    assert C.places_mixed({"a": True, "b": True}) is None and C.places_mixed({"a": False}) is None and C.places_mixed({}) is None
+    assert "2 matches with hidden_places, 1 without (b)" in C.places_mixed({"a": True, "b": False, "c": True})
+
+
 def test_an_event_made_two_ways_is_a_fault():
     assert C.finders_mixed([{"finder": "neural"}, {"finder": "neural"}, {}]) is None
     assert C.finders_mixed([{"finder": "neural"}, {"finder": "graphics"}, {"finder": "neural"}]) == \

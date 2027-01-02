@@ -172,6 +172,13 @@ def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
     return f"the {what} ran on {' and '.join(f'{k} in {v} matches' for k, v in sorted(n.items()))}" if len(n) > 1 else None
 
 
+def places_mixed(metas: dict) -> str | None:
+    """Places of robots out of sight come from the smoother or from hidden_places.csv (FRC_TRACK_GAPS): one event, one way. metas: match -> does its meta.json have hidden_places?"""
+    with_, without = (sorted(m for m, x in metas.items() if x is y) for y in (True, False))
+    few = min(with_, without, key=len)
+    return f"places of robots out of sight made in two ways: {len(with_)} matches with hidden_places, {len(without)} without ({', '.join(few[:5])})" if few else None
+
+
 def main() -> int:
     import quality_check as Q
     import together as T
@@ -276,6 +283,8 @@ def main() -> int:
     for what in ("finder", "matcher"):
         if mixed := finders_mixed(rows, what):
             notes["event"].append(f"FAULT {mixed}")
+    if mixed := places_mixed({m: "hidden_places" in json.loads((a.new / m / "meta.json").read_text()) for m in ms}):
+        notes["event"].append(f"FAULT {mixed}")
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")
     cols = list(dict.fromkeys(k for r in rows for k in r))

@@ -82,6 +82,7 @@ import pandas as pd
 from .config import DEFAULT_MATCH_ID, FIELD_VIEW, out_dir
 from . import config as cfg
 from . import timing as TM
+from . import track_gaps as TG
 from .field import FIELD_LENGTH, FIELD_WIDTH, draw_field
 from .overlay import load_overlay, load_summary
 from .track_report import SPEED_DEADBAND
@@ -174,6 +175,16 @@ ZONE_COLOR = {
 # ============================================================================ data
 def default_tracks_path(match_id: str) -> Path:
     return out_dir(match_id) / "tracks.csv"
+
+
+def shown_tracks(match_id: str) -> pd.DataFrame:
+    """tracks.csv with the places of hidden_places.csv (track_gaps.py). A cut in the middle of a gap holds the place before it, as in the export."""
+    from . import stalls
+    from .track import hold_cut_rows
+
+    was = load_tracks(default_tracks_path(match_id))
+    tr, fm = TG.shown(was, out_dir(match_id)), stalls.frame_map(match_id)
+    return tr if tr is was or fm.empty else hold_cut_rows(tr[~fm.in_cut(tr.frame.to_numpy())], fm)
 
 
 def load_tracks(path: Path) -> pd.DataFrame:
@@ -1439,7 +1450,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int
     t0 = time.time()
     od = out_dir(match_id)
     tpath = Path(tracks) if tracks else default_tracks_path(match_id)
-    tr = load_tracks(tpath)
+    tr = load_tracks(tpath) if tracks else shown_tracks(match_id)
     ev = load_summary(match_id)["events"]
     teams = slot_teams(tr)
     res: dict = {"tracks": str(tpath)}

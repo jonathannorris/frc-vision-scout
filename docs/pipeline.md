@@ -317,6 +317,12 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   0.93. They are slightly below v3 on Ontario validation (box mAP50 0.942 vs 0.947), so they are for the
   Championship layout only.
 
+**The finder on every 2nd picture** was tried on 2 January 2027 and is not in the code. The boxes of the pictures left out were drawn in between. On 8 real matches on
+an AMD card, with bumper numbers, matcher and everything after them made anew, the network took 7 s less a match, but the finder step took 1 s longer: reading
+the video is then what everything waits for. All 48 robots kept their numbers and, where both runs saw them, nearly always their places. But the fuel of 6 of 47 robots moved by
+more than 5, once by 57, while the same match run twice with every picture gives the same files. Drawn boxes are also no sightings: a robot seen only in a picture
+left out is gone, and numbers would be read from boxes nobody saw.
+
 ### Adding a match's frames to training
 
 1. Run the pipeline on the match with the current detector, including identities.
@@ -706,6 +712,47 @@ Why this form and size (experiment 38, 14 Dec 2026; numbers in `data/work/exp38_
 
 Not corrected: the end-camera points used by the bumper reader, and the detector's training labels (the cleaner
 fix is to label the point at the true centre of the bumper ring and retrain).
+
+### Robots that no camera sees (`FRC_TRACK_GAPS`, off by default)
+
+The smoother fills a gap with the smoothest drive between two sightings, also across carpet that is in plain view, where a robot would have been
+found. `FRC_TRACK_GAPS=1` (`track_gaps.py`) looks for a better place in gaps of over a second. It counts per match where robots get seen and where
+they get lost, and runs a grid filter over place and motion through the gap from both ends. A step makes places less likely where the camera would have
+seen the robot, in walls and hubs, and where another robot stands. Up to 3 s only the change this evidence makes is added to the smoother's path; from 6 s
+the filter's path counts alone.
+
+- **One route.** The path is the mean place of each moment. Where that mean is a place the robot can hardly be, because there are two ways round a hub or two
+  hiding places, the filter takes the likelier one. Nothing forbids a path through a hub outright: in the 674 gaps measured below no frame of a
+  final path lay in one (the smoother alone: 27 frames), and `frames_in_hub` in the tracker's report counts them per match. Places are kept inside the field's walls.
+- **Pictures without the field camera** (another camera, or five or more in a row without a single box) say nothing about a robot and are left out of the evidence.
+- **A file of its own.** `tracks.csv` is the same with the setting on or off. The new places are in `hidden_places.csv` (frame, slot, and the eight columns they
+  replace). The replay, paths, heat maps, zones and distance read them (`track_gaps.shown`, `dashboard_export.places_shown`). Names, robot angles, attempts and fuel
+  do not, so nothing about a robot in sight depends on a guess. The file names the `tracks.csv` it belongs to by its hash; beside any other tracks it is ignored. Only rows in
+  which no camera saw the robot take a place from it.
+- **The setting counts when a match is tracked, and only then.** A run that starts later (`--from fuel`, a recount, an export) keeps the match as it was made, whatever the
+  setting says: the places are used if their file is there, and no match is tracked again because of it. That holds in the batch, with combined naming and
+  on the command line. So with the setting off, the file of an earlier run with it on is still shown; tracking the match again with the setting off deletes it. To change a whole
+  event, track it again (`--from track`).
+- **One event, one way.** The setting is in `status.json`, in the tracker's fingerprint and, as `hidden_places`, in `meta.json`. `check_event.py` reports an event that
+  mixes the two.
+
+Measured on 2 January 2027, share of the time in gaps of over a second that is over 3.3 ft off:
+
+| | Gaps | Off | On |
+|---|---|---|---|
+| 30 real matches of 5 events that had no part in the work, looked at once, at the end | 235 | 30.9% | 13.2% |
+| 36 real matches of 5 other events than the settings were chosen on, looked at several times | 439 | 41.6% | 26.5% |
+
+What this measures: robots that an alliance view saw and the field camera did not, with those views taken from the tracker. Their place in the view, good to about 1.5 ft,
+stands for the truth, and every frame counts the same, so long gaps weigh most; the first row has 30 gaps of over 6 s. It does not measure robots that no camera saw at all, for which there is no truth, nor how good
+the distance driven is. In the first
+row gaps of up to 3 s are as good as before (1.0% and 1.1%), and the gain is in the longer ones: 19% to 9% from 3 to 6 s, 52% to 35% from 6 to 10 s (16 gaps), 74% to 22% over
+10 s (14 gaps). All five events got better. The 17 simulated matches, tracked from the field camera alone, decide nothing: 37.5% to 33.5% on
+nine of them, 13.7% to 15.2% on the other eight, both within chance, with only three gaps of over 6 s. A route instead of a mean costs a little on average, because the wrong one of two places is further off than the middle.
+
+With the setting on, 17 simulated matches gave the same `tracks.csv`, `identities.json`, `headings.csv`, `launches.csv`, `shots_summary.csv` and `robot_fuel.csv`, byte for byte. Tried and
+worse or no better: keeping a robot parked when it was lost at low speed, a few hundred guessed drives weighed by the same evidence (good to 3 s, too few good
+guesses in longer gaps), and recent sightings of other robots at the same spot.
 
 ### Placing the alliance-view cameras (`FRC_VIEWS_TAGS`, `auto` by default)
 

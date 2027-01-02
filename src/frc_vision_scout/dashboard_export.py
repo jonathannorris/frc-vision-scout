@@ -86,6 +86,7 @@ from . import field_geometry as G
 from .seasons.y2026 import right_play
 from . import tba as TBA
 from . import timing as TM
+from . import track_gaps as TG
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, after_season, event_excluded, load_match_info, match_excluded, offseason_match
 from .track_noshow import HIDDEN
 
@@ -112,7 +113,7 @@ DEPENDS = {
 }
 CSV_OPTIONAL = ("shooting.csv", "launches.csv", "fuel_timeline.csv", "fuel_alliance_timeline.csv",
                 "robot_fuel.csv", "alliance_fuel.csv", "robot_summary.csv", "scouting_summary.csv",
-                "shots_summary.csv")
+                "shots_summary.csv", TG.FILE)
 JSON_OPTIONAL = ("overlay_summary.json", "match.json", "identities.json", "fuel_report.json", "identity.json", "bar_mended.json")
 # read only when tracks.csv has the pos_state column (the tracker ran with FRC_VIEWS_TRACKER on): the view boxes used and
 # the tracker's record of the view camera fits; without it the export is exactly as before
@@ -154,6 +155,7 @@ class Table:
     def __init__(self, name: str, header: list[str], rows: list[list[str]]):
         self.name, self.header, self.rows = name, header, rows
         self.ix = {h: i for i, h in enumerate(header)}
+        self.mark = ""      # of a file read: track_gaps.tracks_mark
 
     def has(self, *cols: str) -> bool:
         return all(c in self.ix for c in cols)
@@ -164,6 +166,23 @@ class Table:
 
     def records(self) -> list[dict]:
         return [{h: typed(v) for h, v in zip(self.header, r)} for r in self.rows]
+
+
+def places_shown(tr: Table, hidden: Table | None) -> Table:
+    """tracks.csv with the places of hidden_places.csv (track_gaps.py) in the frames no camera saw a robot; the same table without that file (load_sources leaves
+    out one that belongs to other tracks)."""
+    if hidden is None:
+        return tr
+    pos = tr.ix.get("pos_state")
+    new = {(r[hidden.ix["frame"]], r[hidden.ix["slot"]]): r for r in hidden.rows}
+    put, f, s, rows = [(tr.ix[c], hidden.ix[c]) for c in TG.COLUMNS], tr.ix["frame"], tr.ix["slot"], []
+    for r in tr.rows:
+        if (h := new.get((r[f], r[s]))) and TG.unseen(r[tr.ix["status"]].strip(), r[pos].strip() if pos is not None else "c"):
+            r = list(r)
+            for a, b in put:
+                r[a] = h[b]
+        rows.append(r)
+    return Table(tr.name, tr.header, rows)
 
 
 def read_csv_stable(path: Path, required: tuple[str, ...] = ()) -> tuple[Table, tuple[int, int]]:
@@ -183,7 +202,9 @@ def read_csv_stable(path: Path, required: tuple[str, ...] = ()) -> tuple[Table, 
     missing = [c for c in required if c not in header]
     if missing:
         raise Unstable(f"{path.name}: missing columns {missing}")
-    return Table(path.name, header, body), sig
+    t = Table(path.name, header, body)
+    t.mark = TG.tracks_mark(data)
+    return t, sig
 
 
 def read_json_stable(path: Path) -> tuple[object, tuple[int, int]]:
@@ -611,6 +632,9 @@ def load_sources(match_id: str, retries: int, wait: float) -> tuple[dict, dict]:
         if (od / name).exists():
             src[name], sig[name] = with_retries(lambda: read_csv_stable(od / name), f"{match_id}/{name}",
                                                 retries, wait)
+    if TG.FILE in src and not src[TG.FILE].has(src["tracks.csv"].mark):
+        print(f"  {match_id}: {TG.FILE} belongs to other tracks and is left out", flush=True)
+        del src[TG.FILE], sig[TG.FILE]
     for name in JSON_OPTIONAL:
         if (od / name).exists():
             src[name], sig[name] = with_retries(lambda: read_json_stable(od / name), f"{match_id}/{name}",
@@ -958,7 +982,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         warnings.append(f"the video starts {dropped} analysis frames after the match start: track rows before the "
                         f"first video frame are left out")
     ov: Table = src["overlay.csv"]
-    tr: Table = src["tracks.csv"]
+    tr: Table = places_shown(src["tracks.csv"], src.get(TG.FILE))
     ov_frames = [int(v) for v in ov.col("frame")]
     tr_frames = [int(v) for v in tr.col("frame")]
     if not ov_frames or not tr_frames:
@@ -1309,6 +1333,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["alliance_views"] = vmeta
+    if src.get(TG.FILE) is not None:
+        meta["hidden_places"] = {"robot_frames": len(src[TG.FILE].rows)}      # check_event: an event is made with it or without it
     from .identity_certainty import enabled as certainty_enabled
 
     if certainty_enabled():   # experiment 71, on by default: ADDED per-frame identity certainty (identity_certainty.py)

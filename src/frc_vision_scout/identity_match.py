@@ -59,6 +59,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from . import track_gaps as TG
 
 MODE_ENV = "FRC_IDENTITY_MODE"
 MODES = ("reader", "matcher_first", "matcher_only", "combined")
@@ -75,7 +76,7 @@ DEFAULT_BASE_LIBRARY = cfg.WORK_DIR / "models" / "matcher" / "base_library"
 MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 SOFT_STAGES = MATCHER_STAGES
 TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.csv", "track_report.json",
-              "identity_sheet.png")
+              "identity_sheet.png", TG.FILE)
 JOINS_FILE = "identity_joins.json"   # kept with a pass for risky_cut and the grades (not in files.json: it does not count in restore's comparison)
 RISKY_CUT_ENV = "FRC_MATCHER_RISKY_CUT"
 
@@ -243,7 +244,7 @@ def check_setup() -> dict:
 
 
 # ------------------------------------------------------------------ track pass copies
-TRACK_CHECK = ("tracks.csv", "identities.json", "robot_summary.csv", "track_report.json")   # restore compares these
+TRACK_CHECK = ("tracks.csv", "identities.json", "robot_summary.csv", "track_report.json", TG.FILE)   # restore compares these
 
 
 def save_track_pass(m: str, name: str) -> dict:
@@ -281,8 +282,8 @@ def restore_track_pass(m: str, name: str) -> bool:
         return False
     for f in shas:
         shutil.copyfile(dd / f, od / f)
-    if "identity.json" not in shas:   # the saved pass wrote none: one from another run must not survive
-        (od / "identity.json").unlink(missing_ok=True)
+    for f in {"identity.json", TG.FILE} - set(shas):   # the saved pass wrote none: one from another run must not survive
+        (od / f).unlink(missing_ok=True)
     if (dd / JOINS_FILE).exists():
         shutil.copyfile(dd / JOINS_FILE, od / JOINS_FILE)
     else:      # the grades take the joins for those of these tracks
