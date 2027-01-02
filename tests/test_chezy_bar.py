@@ -59,7 +59,7 @@ def _write(img, kind, text, x, y0, y1, dark, gap=3):
     return x
 
 
-def _screen(red, blue, letters=15, number="5", down=0):
+def _screen(red, blue, letters=15, number="5", down=0, between=None):
     """red, blue: (score, auto fuel, auto tower, teleop fuel, teleop tower, foul)"""
     f = np.full((1080, 1920, 3), 120, np.uint8)
     f[240:420, 461:960], f[240:420, 960:1459] = (68, 67, 251), (252, 126, 31)
@@ -73,7 +73,8 @@ def _screen(red, blue, letters=15, number="5", down=0):
     for _ in range(letters):
         f[822:842, x:x + 7] = 255
         x += 10
-    _write(f, "team", number, x + 10, *C.FOOT[:2], dark=False)
+    for k, n in enumerate([number] if between is None else number):      # between: px from one digit's place to the next
+        _write(f, "team", n, x + 10 + k * (between or 0), *C.FOOT[:2], dark=False)
     return f
 
 
@@ -105,6 +106,16 @@ def test_the_foot_names_the_match():
     every = ("2026cc_qm5", "2026cc_qm15", "2026cc_qm6", "2026cc_f1m5", "2026cc_sf5m1")
     assert named(_screen(RED, BLUE), *every) == ["2026cc_qm5"] and named(_screen(RED, BLUE, number="15"), *every) == ["2026cc_qm15"]
     assert named(_screen(RED, BLUE, letters=5), *every) == ["2026cc_f1m5"]
+
+
+def test_the_two_ones_of_qualification_11_are_one_number():
+    """9 px lie between them, as wide as a space: 2026cc_qm11's screen was not taken."""
+    f = _screen(RED, BLUE, number="11", between=13)
+    y0, y1, x0, x1 = C.FOOT
+    g = O.segment(O.text_mask(255 - f[y0:y1, x0:x1], "d"), min_mass=3.0)
+    gap = [int(b[0] - a[1]) for a, b in zip(g, g[1:])]
+    assert C.WORD_GAP <= gap[-1] < C.SPACE_SHARE * gap[-2], gap
+    assert [m for m in ("2026cc_qm11", "2026cc_qm1", "2026cc_qm111", "2026cc_f1m1", "2026cc_sf1m1") if C.read_screen(f, m)] == ["2026cc_qm11"]
 
 
 def test_the_screen_of_another_match_is_not_taken():

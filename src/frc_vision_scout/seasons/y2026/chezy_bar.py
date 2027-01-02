@@ -80,6 +80,7 @@ FOOT = (815, 846, 1150, 1440)      # y0, y1, x0, x1
 REJECT, FOOT_REJECT = 0.24, 0.32      # a digit further from every template is not read; the foot is smaller
 WORDS = {"qm": (12, 16), "f": (5, 5)}      # glyphs of "Qualification" (two letters fall into pieces) and "Final"
 WORD_GAP = 8
+SPACE_SHARE = 0.8      # of the widest gap in the foot: a narrower one is no space
 _reader: list = []
 
 
@@ -121,7 +122,7 @@ def names(img: np.ndarray, match_id: str) -> bool:
     mask = O.text_mask(light_on_dark, "d")
     g = O.segment(mask, min_mass=3.0)
     gap = [int(b[0] - a[1]) for a, b in zip(g, g[1:])]
-    wide = [i + 1 for i, w in enumerate(gap) if w >= WORD_GAP]
+    wide = [i + 1 for i, w in enumerate(gap) if w >= max(WORD_GAP, SPACE_SHARE * max(gap))]      # between the two ones of 11 lie 9 px, before them 13
     if not m or not wide:
         return False
     number, a = (m[3] if m[1] == "f" else m[2]), wide[-1]
