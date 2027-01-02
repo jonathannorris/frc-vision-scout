@@ -247,6 +247,26 @@ pages into an AI Search index, every 24 hours by default, and answers searches a
 page, so the live pages differ from `public/` by those tags. `/review/` was not in the index on 27 Dec 2026 (17 pages). Usage falls under
 Cloudflare's AI Search pricing. The switch is in the Cloudflare dashboard, on the domain's Overview page.
 
+## Visitor numbers
+
+Cloudflare Web Analytics, on since 2 January 2027 (the owner's choice). To see the numbers: Cloudflare dashboard, the account, **Web Analytics**, then the
+site `frcscout.app` ([direct link](https://dash.cloudflare.com/?to=/:account/web-analytics)).
+
+- **How it works:** Cloudflare adds its script to each HTML page on the way to a browser; it is not in our files. The security policy allows that
+  one script (`ANALYTICS` in `dashboard/server.py`) and nothing else on its host. The address ends with a `/` because Cloudflare adds a version to it.
+  The report goes to the page's own address, `/cdn-cgi/rum`, which Cloudflare answers before the Worker. So `connect-src` did not change.
+- **What is measured:** page views, visits (a page view that comes from another site or from nowhere), the page's address without what follows `?` or `#`,
+  the page before it, country, browser, system, kind of device, and how fast the page loaded. It counts visits, not persons.
+- **Page changes inside the app are counted**, also where the browser loads nothing anew (tried on 2 January 2027 with a click, a tab and the Queue page, in
+  Chrome and with the two older ways the script falls back to). Two things to know: in Chrome each letter typed into the Queue page's search is one
+  more view of `/queue` (the letters themselves are not sent), and going back may not be counted there.
+- **Not counted:** visitors from the EU (the setting of this site in Web Analytics), browsers that block the script, the markdown pages, downloads and
+  everything on `data.frcscout.app`, and the unlisted review page, whose policy leaves the script out (`review_csp()` in `build.py`).
+- **Cookies:** none. [Cloudflare's documentation](https://developers.cloudflare.com/use-cases/performance/monitoring/) says that it measures without cookies
+  and [does not collect or use visitors' personal data](https://developers.cloudflare.com/web-analytics/about/). The script of that day has no code for cookies or browser storage.
+- `live_files.py` gets the pages without the script (Cloudflare adds it only for a browser's `Accept` header), so its comparison is unchanged.
+- To turn it off: take `ANALYTICS` out of the policy, or switch the site off in Web Analytics.
+
 ## Publish data (after an export)
 
 ```sh
@@ -439,7 +459,7 @@ is public, and a crawler told to stay away would never see the `noindex`.
   `/review/` is a one-line placeholder. The page plays its videos straight from the public clips bucket
   (`https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev`); the videos are never in the data bucket.
 - **Policy:** `/review/*` gets the site's Content-Security-Policy with that one host added to `media-src`, and
-  nothing else changed (`build.py`, `review_csp()`; `_headers` drops the site policy for these paths with `!` and
+  the visitor counter taken out of `script-src`, nothing else changed (`build.py`, `review_csp()`; `_headers` drops the site policy for these paths with `!` and
   sets this one). Every other path keeps the site policy exactly. No inline scripts on the page either.
 - **API:** `/review/api/*` runs the Worker (`src/review_api.js`). Storage is the D1 database `frc-review-notes`
   (binding `REVIEW_DB`, schema in `migrations/`), not KV and not the data bucket, so `sync.py` never sees it.

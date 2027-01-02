@@ -10,7 +10,8 @@ Standard library only (any Python >= 3.9). Binds to 127.0.0.1 only.
   /video/<file>     data/videos/<file>         (served in place, never copied; Range requests -> 206)
 Every response is "Cache-Control: no-cache", so a re-export shows up on reload. A Content-Security-Policy
 header limits the page to this origin, plus YouTube's player API script and its embedded player (host
-www.youtube.com) and the one pinned three.js file the 3D field view imports from cdn.jsdelivr.net.
+www.youtube.com), the one pinned three.js file the 3D field view imports from cdn.jsdelivr.net, and Cloudflare's
+visitor counter, which only the hosted site has.
 """
 from __future__ import annotations
 
@@ -52,10 +53,14 @@ YT_FRAME = "https://www.youtube.com"
 # a module only when the 3D view is shown. The exact file, not the host (hosting/build.py checks that the
 # replay imports nothing else from outside).
 THREE_JS = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
+# Cloudflare Web Analytics, the hosted site's visitor numbers (the owner's choice, 2 Jan 2027; hosting/README.md, "Visitor numbers").
+# Cloudflare itself adds the script to each page, as beacon.min.js/<version>: the "/" at the end allows every version of this one
+# script and nothing else on that host. It reports to the page's own address (/cdn-cgi/rum), which connect-src 'self' covers.
+ANALYTICS = "https://static.cloudflareinsights.com/beacon.min.js/"
 # the hosted site's data files and team icons, on their own address (js/datahome.js, js/teamicons.js); library/ stays on this one
 DATA_HOST = "https://data.frcscout.app"
 CSP = (f"default-src 'self'; img-src 'self' data: blob: {DATA_HOST}; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
-       f"script-src 'self' {YT_SCRIPTS} {THREE_JS}; frame-src {YT_FRAME}; connect-src 'self' {DATA_HOST}; font-src 'self'; "
+       f"script-src 'self' {YT_SCRIPTS} {THREE_JS} {ANALYTICS}; frame-src {YT_FRAME}; connect-src 'self' {DATA_HOST}; font-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 # the first word of every address that is a page of the app (js/route.js has the same list, and so must hosting/)
 APP_PAGES = {"events", "event", "match", "teams", "team", "compare", "training"}

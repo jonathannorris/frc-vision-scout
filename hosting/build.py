@@ -44,16 +44,20 @@ REVIEW_SRC = HERE.parent / "experiments" / "synthetic" / "review"
 REVIEW_TYPES = {".html", ".js", ".json", ".css"}
 # the one host added to the review page's policy, in media-src only: the public bucket of finished clips
 CLIPS_HOST = "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev"
+# the visitor counter in the site's policy (ANALYTICS in dashboard/server.py), which the review page does not get
+ANALYTICS = "https://static.cloudflareinsights.com/beacon.min.js/"
 REVIEW_PLACEHOLDER = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">'
                       "<title>Review</title></head><body><p>Nothing to review yet.</p></body></html>\n")
 
 
 def review_csp(csp: str) -> str:
-    """The site's policy with CLIPS_HOST added to media-src, and nothing else changed."""
-    old = "media-src 'self' blob:;"
-    if csp.count(old) != 1:
-        raise SystemExit(f"build: the site policy no longer has exactly one {old!r}; update review_csp()")
-    return csp.replace(old, f"media-src 'self' blob: {CLIPS_HOST};")
+    """The site's policy with CLIPS_HOST added to media-src and without the visitor counter (the unlisted page is not
+    counted), and nothing else changed."""
+    for old, new in ((" " + ANALYTICS, ""), ("media-src 'self' blob:;", f"media-src 'self' blob: {CLIPS_HOST};")):
+        if csp.count(old) != 1:
+            raise SystemExit(f"build: the site policy no longer has exactly one {old!r}; update review_csp()")
+        csp = csp.replace(old, new)
+    return csp
 
 
 def replay_scripts(folder: Path, csp: str) -> list[Path]:

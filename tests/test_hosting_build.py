@@ -78,6 +78,25 @@ def test_pictures_may_come_from_the_data_address_and_nothing_else_is_wider():
     assert policy["object-src"] == policy["base-uri"] == policy["form-action"] == ["'none'"]
 
 
+def test_scripts_may_come_from_these_addresses_only():
+    policy = {name: rest for name, *rest in (part.split() for part in server.CSP.split(";"))}
+    counter = "https://static.cloudflareinsights.com/beacon.min.js/"     # ends with "/": Cloudflare adds the script's version
+    assert policy["script-src"] == ["'self'", "https://www.youtube.com/iframe_api", "https://www.youtube.com/s/player/",
+                                    "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", counter]
+    assert server.CSP.count("cloudflareinsights") == 1      # its report goes to the site's own address, not to that host
+    assert server.ANALYTICS == build.ANALYTICS == counter
+
+
+def test_the_review_page_has_the_clips_and_is_not_counted():
+    site, review = ({name: rest for name, *rest in (part.split() for part in p.split(";"))} for p in (server.CSP, build.review_csp(server.CSP)))
+    assert "cloudflareinsights" not in build.review_csp(server.CSP)
+    assert review.pop("media-src") == [*site.pop("media-src"), build.CLIPS_HOST]
+    assert review.pop("script-src") == site.pop("script-src")[:-1]
+    assert review == site
+    with pytest.raises(SystemExit, match="update review_csp"):           # a policy it does not know stops the build
+        build.review_csp(server.CSP.replace(server.ANALYTICS, ""))
+
+
 def test_robots_and_sitemap_are_published():
     assert {"robots.txt", "sitemap.xml"} <= set(build.TOP_FILES)
     # the file is public: it must not give the unlisted page's address away

@@ -341,8 +341,9 @@ flowchart TD
 
 - **Page, styles and scripts** are static assets copied from `dashboard/` by `hosting/build.py`. The security
   headers, including the Content-Security-Policy, are taken from `dashboard/server.py`, so the local server and the
-  hosted site send the same policy. It allows the page's own files, YouTube's player, and exactly one outside script
-  file: three.js 0.170.0 from jsDelivr.
+  hosted site send the same policy. It allows the page's own files, YouTube's player, and two outside scripts:
+  three.js 0.170.0 from jsDelivr, and Cloudflare's visitor counter, which sets no cookies
+  ([`hosting/README.md`](../hosting/README.md#visitor-numbers)).
 - **Match data** lives in a private R2 bucket with no public address. Only the Worker reads it, through a binding.
   The Worker refuses requests whose `Sec-Fetch-Site`, `Origin` or `Referer` says they come from another site, and
   keeps answers in Cloudflare's cache. This stops other sites reading or embedding the data; it does not stop
