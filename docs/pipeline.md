@@ -275,12 +275,15 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   Each field band or pair of alliance views goes to Core ML one picture at a time: larger batches have silently given wrong answers. Decoding and
   suppression run in full precision on the processor. The first use builds a program for each picture size (a few seconds) under `FRC_NEURAL_CACHE`
   (default `WORK_DIR/neural_engine`) from the selected weights; the cache key holds their checksum, the size, software versions and export format.
-  Each load checks the files and compares the outputs, strong boxes and bumper points with PyTorch on three pictures of the match. Any refusal turns
-  the option off for that detector and redoes the batch with PyTorch; see `settings.neural_engine` in the `detect` result for sizes, picture counts
-  and refusals. Remove a damaged cache entry before trying again.
+  Each load checks the files and compares the outputs, strong boxes and bumper points with PyTorch on three pictures of the match. Those often show
+  no robot yet, so the first three pictures with robots are compared too (until then also every 30th picture), and later every 1,000th. Any
+  disagreement turns the option off for that detector and redoes the batch with PyTorch. Each match's `status.json` has `neural_engine` in the `detect`
+  result: pictures by size, and the reason of a refusal; `check_event.py` calls an event made both ways a fault. Remove a damaged cache entry before
+  trying again.
 
-  Measured on a base M4 Mac mini, 1 Jan 2027, whole matches, one after the other on a quiet machine, small batches for the other networks
-  (agent checks, no person):
+  Measured on a base M4 Mac mini, 1 Jan 2027, whole matches, one after the other on a quiet machine (agent checks, no person). To save memory the PyTorch
+  finder ran two pictures at a time (usual: 8) and the matcher and the number reader in small batches too, so an ordinary run may gain a somewhat
+  other share. Of the 140 s at California about 15 s are in steps this does not touch.
 
   | Match (layout) | Finder step | Whole match | Scoring attempts, all robots | Fuel of one robot, largest change |
   |---|---|---|---|---|
@@ -290,7 +293,9 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 
   All 18 names were the same. Robots in sight stood at the same place (median difference under 0.01 ft). Differences are in moments
   without a sighting: one path of 1.5 s was filled in differently (417 ft driven in place of 400), and a robot that was seen for less than a second of
-  the match got another guessed path. Every robot's attempts stayed inside the range it is shown with; the largest change was 32 -> 25.
+  the match got another guessed path. That path also explains nearly all of the attempts missing at Waterloo: it ran near the other alliance's wall,
+  where such a robot competes for their fuel (a weakness of the counter, not of the finder). Every robot's attempts stayed inside the range it
+  is shown with; the largest change was 32 -> 25.
   The same run repeated gives the same numbers. The results are not those of PyTorch to the last digit, so do not make half an event each way.
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.

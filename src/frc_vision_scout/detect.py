@@ -247,11 +247,25 @@ def _half_head(head) -> None:
 def _neural_requested(device: str | None) -> bool:
     """On by default on a Mac (where the finder would use MPS). FRC_NEURAL_ENGINE=0 or off is the way back."""
     names = (os.environ.get("FRC_NEURAL_ENGINE", "").strip() or "finder").lower().split(",")
-    if not any(name.strip() in ("1", "finder") for name in names):
+    if not any(name.strip() in ("1", "on", "true", "yes", "finder") for name in names):
         return False
     import sys
 
     return sys.platform == "darwin" and (device or "").strip().lower() in ("", "auto", "mps")
+
+
+def neural_pictures(det) -> dict[str, int]:
+    """Pictures of each size the detector has given to the Neural Engine so far (one detector serves many matches)."""
+    return {k: v["pictures"] for k, v in ((getattr(det, "settings", None) or {}).get("neural_engine") or {}).items() if k != "refused"}
+
+
+def neural_use(det, before: dict[str, int]) -> dict | None:
+    """What one match used, for its status.json: {"pictures": {size: n}, "refused": why}; None without the option."""
+    if "neural_engine" not in (getattr(det, "settings", None) or {}):
+        return None
+    n = {k: v - before.get(k, 0) for k, v in neural_pictures(det).items()}
+    why = det.settings["neural_engine"].get("refused")
+    return {"pictures": {k: v for k, v in n.items() if v}, **({"refused": why} if why else {})}
 
 
 class YoloRobotDetector:

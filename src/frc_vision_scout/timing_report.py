@@ -162,6 +162,8 @@ def made_with(sts: list[dict]) -> dict:
             note("torch", s.get("torch"))
             note("detector", Path(str(s.get("weights"))).name if s.get("weights") else None)
             note("compiled detector", "on" if det.get("compiled_sizes") else "off")
+            if use := det.get("neural_engine"):
+                note("finder on the Neural Engine", f"refused: {use['refused']}" if use.get("refused") else "on")
             if det.get("compiled_refused"):
                 note("compiled detector refused", det["compiled_refused"])
         note("matcher", mat.get("model_id"))

@@ -19,7 +19,9 @@ import numpy as np
 STRIDES = (8, 16, 32)
 CHANNELS = (64, 2, 3)  # YOLO11 pose: 4 x 16 bins, two alliances, one point with visibility
 FORMAT = 1
-CHECK = 3
+CHECK = 3          # pictures compared at the load, and then pictures with robots
+LOOK_FOR = 30      # until those are found: every picture with a strong box, and every 30th without one
+LATER = 1000       # afterwards every 1,000th picture
 
 
 def digest(path):
@@ -248,16 +250,29 @@ class Finder:
         spec = specification(self.sha, h + (-h % 32), w, self.versions)
         path = cached(self.root, spec, lambda dest: export(self.ct, self.net, spec["input"], dest))
         model = self.ct.models.CompiledMLModel(str(path), compute_units=self.ct.ComputeUnit.CPU_AND_NE)
-        worst = 0.
+        state = dict(key=path.parent.name, checked=0, with_robots=0, worst_median=0., pictures=0)
         for crop in examples:
             x = picture(crop)
-            ref, expected = reference(self.net, x, h, w, self.conf, self.iou)
             got = predict(model, x)
-            rows = decode(got, h, w, self.conf, self.iou)
-            worst = max(worst, check(ref, got, expected, rows))
-        self.status[f"{h}x{w}"] = dict(key=path.parent.name, checked=len(examples), worst_median=worst, pictures=0)
+            self.compare(state, x, got, decode(got, h, w, self.conf, self.iou), h, w)
+        worst = state["worst_median"]
+        self.status[f"{h}x{w}"] = state
         print(f"detector: Core ML CPU_AND_NE {h}x{w} batch 1 checked on {len(examples)} pictures, worst median {worst:.4f}", flush=True)
         return model
+
+    def compare(self, state, x, got, rows, h, w):
+        """One picture against PyTorch on the processor; raises when they disagree."""
+        ref, expected = reference(self.net, x, h, w, self.conf, self.iou)
+        state["worst_median"] = max(state["worst_median"], check(ref, got, expected, rows))
+        state["checked"] += 1
+        state["with_robots"] += bool((expected[:, 4] >= .3).any())
+
+    def due(self, state, rows):
+        """The first pictures of a video often show no robot, so the check at the load may have compared no box at all."""
+        n = state["pictures"]
+        if state["with_robots"] < CHECK:
+            return bool((rows[:, 4] >= .3).any()) or n % LOOK_FOR == 0
+        return n % LATER == 0
 
     def run(self, crops):
         h, w = size = crops[0].shape[:2]
@@ -273,6 +288,13 @@ class Finder:
             if len(samples) < CHECK:
                 return None  # use PyTorch until there are enough real pictures, even for single-picture callers
             self.models[size] = self.load(h, w, self.samples.pop(size))
-        rows = [decode(predict(self.models[size], picture(c)), h, w, self.conf, self.iou) for c in crops]
-        self.status[f"{h}x{w}"]["pictures"] += len(rows)
-        return rows
+        state, out = self.status[f"{h}x{w}"], []
+        for c in crops:
+            x = picture(c)
+            got = predict(self.models[size], x)
+            rows = decode(got, h, w, self.conf, self.iou)
+            state["pictures"] += 1
+            if self.due(state, rows):
+                self.compare(state, x, got, rows, h, w)
+            out.append(rows)
+        return out
