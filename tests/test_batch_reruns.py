@@ -86,6 +86,7 @@ def test_a_stored_start_moves_only_where_the_match_is_tracked_again_and_then_fro
     got = json.loads((out / "overlay_summary.json").read_text())
     assert got["events"]["match_start"] == (60 if moves else 72)
     assert r.needs(A, "detect") is moves and ("match_start_note" in got) is moves
+    assert (json.loads((out / "status.json").read_text())["stages"]["detect"]["status"] == batch.OUTDATED) is moves      # on disk at once: a run that ends here leaves no old detections marked "ok"
     if not moves:
         assert before == {p.name: p.read_bytes() for p in out.glob("overlay*")}
 

@@ -1771,6 +1771,7 @@ class Runner(MatcherFirstMixin):
                 collect_info(m, st)
                 if (st["stages"].get("detect") or {}).get("status") in DONE:
                     st["stages"]["detect"] = {"status": OUTDATED, "at": now(), "note": f"made with the match start {c['from']}, it is {c['to']}"}
+                self.save(m)      # at once: the score bar on disk has the new start already, a run that ends here must not leave "ok" beside it
         ov = (st.get("info") or {}).get("overlay") or {}
         ev = ov.get("events") or {}
         if ov and not self.needs(m, "overlay") and (ev.get("match_start") is None or ev.get("match_end") is None):

@@ -587,7 +587,7 @@ def _limit_auto(ev: dict, t: np.ndarray, fr: np.ndarray, start: int, i_end: int)
         ev["auto_end"] = min(ev["teleop_start"], z[0] if z is not None else ev["auto_end"])
 
 
-START_OFF_S = 0.2         # s: the start follows the whole countdown of auto only where the first change says something else by more than this
+START_OFF_S = 0.2         # s: the start follows the whole countdown of auto only where that is earlier than the first change says by more than this
 START_SPREAD_S = 0.5      # s: ... and only if its changes agree: from the 10th to the 90th percentile. A clock that ran unevenly, or a recording with pieces missing, says nothing
 START_CHANGES = 6         # ... and so many were seen
 
@@ -595,7 +595,7 @@ START_CHANGES = 6         # ... and so many were seen
 def start_by_countdown(t: np.ndarray, fr: np.ndarray, teleop: int) -> int | None:
     """The start of the match as every change of the auto clock gives it: v seconds left first show at frame f, so the match began AUTO_S - v s before. Their median;
     None when too few changes were read or they do not agree. The first change alone is late where the bar was not readable before it (2026cc_qm34: 0:19 was
-    partly over) and early or late where one reading came in late."""
+    partly over); where it says an earlier start than the countdown the clock ran slowly (_limit_start)."""
     i = np.flatnonzero((t[1:] == t[:-1] - 1) & (np.diff(fr) == 1) & (t[1:] >= 1) & (t[1:] < game.AUTO_S) & (fr[1:] < teleop)) + 1
     if len(i) < START_CHANGES:
         return None
@@ -606,11 +606,12 @@ def start_by_countdown(t: np.ndarray, fr: np.ndarray, teleop: int) -> int | None
 
 
 def _limit_start(ev: dict, t: np.ndarray, fr: np.ndarray) -> None:
-    """match_start where the whole countdown has it, when the first change is more than START_OFF_S off."""
+    """match_start where the whole countdown has it, when that is more than START_OFF_S before what the first change says. Never later: there the clock ran slowly in auto
+    (2026miche_qm48), and the robots of 646 such matches set off where the first change has the start, 0.25 s before the countdown's."""
     if ev.get("match_start") is None or ev.get("teleop_start") is None:
         return
     at = start_by_countdown(t, fr, ev["teleop_start"])
-    if at is not None and abs(at - ev["match_start"]) > START_OFF_S * cfg.FPS:
+    if at is not None and ev["match_start"] - at > START_OFF_S * cfg.FPS:
         ev["match_start_note"] = (f"the first change of the auto clock gives frame {ev['match_start']}, its whole countdown {at} "
                                   f"({(at - ev['match_start']) / cfg.FPS:+.2f} s); match_start set there" + (", before the video begins" if at < fr[0] else ""))
         ev["match_start"] = at
