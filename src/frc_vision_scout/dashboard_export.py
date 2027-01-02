@@ -1755,7 +1755,7 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
                      "(point-symmetric field): own wall at x = length, outpost on the near side",
         "lanes_m": {"trench_inner_y": round(G.TRENCH_INNER_Y, 3), "hub_half": round(G.HUB_SIZE / 2, 3),
                     "starting_line_depth": round(G.ALLIANCE_ZONE_DEPTH, 3)},
-        "fuel_note": "auto fuel = robot_fuel.csv period 'auto' (launch time in auto or the disabled transition)",
+        "fuel_note": "auto fuel = robot_fuel.csv period 'auto' (counted by the bar before teleop began)",
         "robots": robots,
     }
 

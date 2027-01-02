@@ -369,7 +369,8 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
 
 def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None,
                    fuel: dict | None = None, more: dict | None = None, bar: dict | None = None,
-                   unseen: dict | None = None, lost: dict | None = None, absent: set | frozenset = frozenset()) -> list[dict]:
+                   unseen: dict | None = None, lost: dict | None = None, absent: set | frozenset = frozenset(),
+                   moved: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low,
@@ -381,7 +382,7 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     unseen: fuel_range.beyond(): (slot, period) -> attempts it may have made in stretches where hardly any were counted while
     the bar rose; they raise the high. lost: fuel_lost.attempts(): (slot, period) -> (its attempts made while the tracker had lost it, its
     partners'): the first may be a partner's, the second its own. absent: slots of robots that did not play (fuel_lost.absent()): 0 of everything
-    where their alliance is counted."""
+    where their alliance is counted. moved: fuel.late_auto(): slot -> its attempts of autonomous whose fuel the bar counted in teleop; they go with their fuel."""
     # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
     counted, low = views["alliances"] + views.get("low", []), views.get("low", []) + views.get("few", [])
     per = _with_sums(periods)
@@ -402,6 +403,9 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
             mine, theirs = (lost or {}).get((s, n), (0, 0))
             if seen:
                 lo = max(0, min(lo, k - mine))
+            late = (moved or {}).get(s, 0) * ((n in (periods[1][0], "teleop")) - (n == periods[0][0]))
+            if seen and late:
+                k, lo, hi = k + late, max(0, lo + late), hi + late
             if seen and more:
                 add = sum(more[s][q][0] for q, _, _ in periods if n in (q, "total") or n == "teleop" and q != "auto")
                 k, hi = (k + add if RAISE else k), hi + add

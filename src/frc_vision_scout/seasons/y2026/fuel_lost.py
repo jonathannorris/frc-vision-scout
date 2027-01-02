@@ -88,12 +88,12 @@ def balls(inp, est, rb: dict) -> dict:
 
 def ranges(inp, est, rb: dict) -> dict:
     """{(slot, period, "teleop" or "total"): (balls down, balls up)}, only where there are any."""
-    from .fuel import AL_SLOTS, period_of_frame
+    from .fuel import AL_SLOTS, period_of_ball
 
     out = {}
     for al, (down, up) in balls(inp, est, rb).items():
         for j, s in enumerate(AL_SLOTS[al]):
-            per = period_of_frame(inp, np.round(inp.frames - rb[al]["lag"][j]).astype(int))
+            per = period_of_ball(inp, al, np.round(inp.frames - rb[al]["lag"][j]).astype(int), np.arange(inp.n))
             sums = {p[0]: (down[j, per == p[0]].sum(), up[j, per == p[0]].sum()) for p in inp.periods}
             sums["teleop"] = tuple(np.sum([v for n, v in sums.items() if n not in SIDES], axis=0))
             sums["total"] = down[j].sum(), up[j].sum()
