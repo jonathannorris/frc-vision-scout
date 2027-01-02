@@ -84,9 +84,7 @@ test("open an archive, an event, the default, and an old tracked link without mi
   assert.match(node("evsYears").innerHTML, /href="\/events\/2026" aria-current/);
   assert.match(node("evsList").innerHTML, /2026aa.*svg/);
   assert.doesNotMatch(node("evsList").innerHTML, /2026bb|2025aa/);
-  assert.match(node("eventsBody").innerHTML, /<details class="evs-extra"><summary>1 event without tracking/);
-  assert.match(node("evsOther").innerHTML, /2026bb.*Test &lt;event&gt;/);
-  assert.doesNotMatch(node("evsOther").innerHTML, /2026aa|<svg/);
+  assert.doesNotMatch(node("eventsBody").innerHTML, /without tracking|2026bb/);
   app.eventView = { show: (ek, tab) => { assert.deepEqual([ek, tab], ["2026aa", "matches"]); } };
   await visit("/event/2026aa/matches");
   assert.ok(app.matchById.has("2026aa_qm1"));

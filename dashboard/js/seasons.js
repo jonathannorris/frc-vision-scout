@@ -1,5 +1,5 @@
 // Only published fields and scoring tables belong here. The calendar works without either.
-import { eventDates, eventLine, groupLines, isOff, officialName, placeOf } from "./eventnames.js";
+import { eventDates, eventLine, groupLines, isOff, officialName, placeOf, heldOnly } from "./eventnames.js";
 import { dataUrl, fetchJson } from "./datahome.js";
 
 export const GAMES = {
@@ -18,8 +18,8 @@ function read(name) {
 
 // Older exports (including the local one-event download) have just the tracked list.
 export const loadSeasons = () => read("seasons").catch(() => ({ missing: true, default: 2026, years: { 2026: { tracked: true } } }));
-export const loadCalendar = (year) => Object.hasOwn(GAMES, year) ? read(`season-${year}`) : Promise.resolve({});
-export const loadEventSearch = () => read("event-search");
+export const loadCalendar = (year) => Object.hasOwn(GAMES, year) ? read(`season-${year}`).then(heldOnly) : Promise.resolve({});
+export const loadEventSearch = () => read("event-search").then((d) => ({ ...d, events: heldOnly(d.events) }));
 
 // A season's teams where we tracked no match (dashboard/season_teams.py), as objects with the file's own field names
 export const seasonTeams = (d) => ({ ...d, teams: d.teams.map((r) => ({ ...Object.fromEntries(d.fields.map((f, i) => [f, r[i]])), team: String(r[0]) })) });

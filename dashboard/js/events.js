@@ -103,7 +103,6 @@ export class EventsView {
         <div class="seg" id="evsBy" role="group" aria-label="Group the events by">
           <button type="button" data-by="week">By week</button><button type="button" data-by="district">By district</button>${strong ? '<button type="button" data-by="strength">By strength</button>' : ""}</div>
       </div>
-      ${keys.length && this.other.length ? `<details class="evs-extra"><summary>${plural(this.other.length, "event")} without tracking</summary><div id="evsOther"></div></details>` : ""}
       <div id="evsList"></div>
       <div id="evsStrong"></div>
       ${all ? seasonFigures(all) : ""}`;
@@ -124,8 +123,6 @@ export class EventsView {
     const strong = this.by === "strength";
     $("evsList").hidden = strong;
     $("evsStrong").hidden = !strong;
-    if ($("evsOther")) $("evsOther").innerHTML = calendarGroups(this.other, strong ? "week" : this.by).map(([h, rows]) =>
-      `<section><h2>${esc(h)}</h2><ul>${rows.map(calendarRow).join("")}</ul></section>`).join("");
     if (strong) { this.strength(); return; }
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     const tracked = this.lines.length > 0;

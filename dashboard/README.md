@@ -21,6 +21,8 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   every event, team and match in the published index. Each address appears once, without tabs. Stage the
   [calendars](../docs/seasons.md#event-calendars-on-the-website) before running `landing_bake.py` or
   `python3 dashboard/sitemap.py`. The former refreshes the homepage and team names as well.
+  Two events of 2026 that The Blue Alliance still lists but that were never played (`2026isde3`, `2026isde4`) are kept out of it and of every list:
+  `CANCELLED` in `dashboard/js/eventnames.js` and in `dashboard/sitemap.py`. A season with tracked events lists only those; the others are on the queue page.
 - **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
   broadcast with the tracking drawn on it, two search fields (team, event), the ten latest events as small charts of
   their matches with a link to all of them, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,

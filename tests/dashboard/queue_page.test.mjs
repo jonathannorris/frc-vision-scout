@@ -108,3 +108,13 @@ test("an event outside the line says its own reason, or what its stage means", (
   const read = (why) => readQueue({ queue: [{ event: "2026mose", name: "City of Fountains Regional", stage: "hold", ...(why ? { why } : {}) }] }).events[0];
   assert.equal(stageSay(read("The near edge is cut off")), "The near edge is cut off."); assert.match(stageSay(read()), /^It is on hold/); assert.equal(read(7).why, "");
 });
+
+test("events that were never played are in no list: queue, calendars, search, sitemap", async () => {
+  const { CANCELLED, heldOnly } = await import("../../dashboard/js/eventnames.js");
+  const { readQueue } = await import("../../dashboard/js/queue.js");
+  assert.deepEqual(Object.keys(heldOnly({ "2026isde1": {}, "2026isde3": {}, "2026isde4": {} })), ["2026isde1"]);
+  const q = readQueue({ queue: ["2026isde1", "2026isde3", "2026isde4"].map((event) => ({ event, name: event, place: "Israel", stage: "novideo" })) });
+  assert.deepEqual(q.events.map((e) => e.key), ["2026isde1"]);
+  const { readFileSync } = await import("node:fs"), at = (p) => readFileSync(new URL(`../../dashboard/${p}`, import.meta.url), "utf8");
+  for (const key of CANCELLED) { assert.ok(!at("sitemap.xml").includes(`/event/${key}<`)); assert.ok(at("sitemap.py").includes(`"${key}"`)); }
+});

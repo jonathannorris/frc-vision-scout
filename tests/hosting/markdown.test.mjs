@@ -241,7 +241,8 @@ test("a season's markdown has links to the other years but reads just its own ca
   const current = await (await S.ask("/events")).text();
   assert.equal(current, await (await S.ask("/events/2026")).text());
   assert.match(current, /2026aa\) \| Week 1 \| 1 \| 1/);
-  assert.match(current, /without tracking[\s\S]*2026bb/);
+  assert.match(current, /^2 events\. Matches tracked at 1 event/m);
+  assert.doesNotMatch(current, /without tracking|2026bb/);
   for (const p of ["/events/2023", "/events/2025/aa", "/events/bad", "/event/2027zz"]) assert.equal((await S.ask(p)).status, 404);
 });
 

@@ -7,7 +7,7 @@
 // CPU: the free plan allows 10 ms a request, and parsing index.json, season.json and season_matches.json (2 to 3 MB each) takes more than that. So
 // they are read as text and only the entries a page needs are cut out and parsed (pick, below).
 import { SLOTS, attemptsOf, doubtShort, doubtWhy, absentWhy, ftNum, isAbsent, isDoubtful, scoutRow, summaryRow, teamText, throwsNote, toFt } from "../../dashboard/js/data.js";
-import { districtName, eventLine, groupLines, isOff, officialName, placeOf, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
+import { districtName, eventLine, groupLines, isOff, officialName, placeOf, heldOnly, seasonWeek, whenOf } from "../../dashboard/js/eventnames.js";
 import { bumperNotes, isOffseason, isUnofficialTeam, NOT_OFFICIAL, OFFSEASON } from "../../dashboard/js/offseason.js";
 import { GAMES, calendarGroups, calendarLines, daysUntil, eventDetails, placed, seasonTeams } from "../../dashboard/js/seasons.js";
 import { eventsYear } from "../../dashboard/js/route.js";
@@ -162,7 +162,7 @@ async function calendarPage(x, requested) {
   if (!year) return null;
   const meta = seasons.years[year], raw = await x.read(`lists/season-${year}.json`);
   if (!raw) return page(`# ${year} events`, "The calendar is not available at the moment.");
-  const calendar = JSON.parse(raw), links = Object.keys(seasons.years).map((y) => `[${y}](${x.site}/events/${y})`);
+  const calendar = heldOnly(JSON.parse(raw)), links = Object.keys(seasons.years).map((y) => `[${y}](${x.site}/events/${y})`);
   const s = meta.tracked && GAMES[year].scoring && await seasonFile(x, "season");
   const totals = s ? seasonEvents(s) : {};
   const lines = calendarLines(calendar), tracked = lines.filter((l) => calendar[l.key].tracked).map(({ key }) => ({
@@ -172,12 +172,11 @@ async function calendarPage(x, requested) {
   const upcoming = other.some((l) => !l.past);
   const link = (e) => `[${t(e.name)}](${x.site}/event/${e.key})`;
   return page(`# ${year} events${meta.game ? ` · ${t(meta.game)}` : ""}`, links.join(" · "),
-    `${plural(meta.events, "event")}. ${meta.tracked ? `Matches tracked at ${plural(meta.tracked, "event")}.` : upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`,
+    `${plural(lines.length, "event")}. ${meta.tracked ? `Matches tracked at ${plural(meta.tracked, "event")}.` : upcoming ? "Dates may change." : "We haven’t tracked these matches yet."}`,
     groupLines(tracked, "district").flatMap(([h, rows]) => [`## ${t(h)}`, table(["Event", "When", "Matches tracked", "Teams"],
       rows.map((e) => [link(e), whenOf(e) || fmtDates(calendar[e.key]), int(e.n), int(e.teams)]))]),
     tracked.length > 0 && offseasonTable(x, totals, year),
-    tracked.length && other.length && "## Events without tracking",
-    calendarGroups(other, upcoming ? "week" : "district").flatMap(([h, rows]) => [`${tracked.length ? "###" : "##"} ${t(h)}`,
+    !tracked.length && calendarGroups(other, upcoming ? "week" : "district").flatMap(([h, rows]) => [`## ${t(h)}`,
       table(["Event", "Dates", "Place"], rows.map((e) => [link(e), t(e.dates), t(e.place)]))]));
 }
 
@@ -224,7 +223,7 @@ async function event(x, ek) {
 // an event that is still in the queue: its place there and its official results, none of our own numbers
 async function soonEvent(x, ek) {
   const year = ek.slice(0, 4);
-  const entry = GAMES[year] && JSON.parse(await x.read(`lists/season-${year}.json`) || "{}")[ek];
+  const entry = GAMES[year] && heldOnly(JSON.parse(await x.read(`lists/season-${year}.json`) || "{}"))[ek];
   const future = entry && daysUntil(entry.start_date) > 0;
   const e = !future && (await soonOf(x)).find((q) => q.key === ek);
   if (!e) return entry ? page(`# ${t(officialName(ek, entry))}`, t(eventDetails(ek, entry)),

@@ -40,7 +40,7 @@ test("made from the same data as the homepage: run landing_bake.py and commit al
   if (official.length === matches.length) assert.equal(teams.size, count("nTeams"));
   else assert.ok(teams.size >= count("nTeams"));
   assert.deepEqual(keys("events"), ["2024", "2025", "2026", "2027"]);
-  for (const [year, n] of [["2024", 190], ["2025", 203], ["2026", 215]]) {
+  for (const [year, n] of [["2024", 190], ["2025", 203], ["2026", 213]]) {
     assert.equal([...events].filter((k) => k.startsWith(year) && !offseason.has(k)).length, n);
   }
   assert.ok(events.has("2027oncmp1"));
