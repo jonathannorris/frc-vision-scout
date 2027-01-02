@@ -1559,8 +1559,11 @@ Known limits:
   a fuel for red, `2026cacac` 8 of 13 with two shares off by 24 and 42 points, `2026caasv` 7 of 15 because throws by people are missed. With the small bar the picture must therefore begin at the window's first row
   (`view_launches.FROM_FIRST_ROW`).
 - **People's throws of both counters** (`FRC_THROWS_BOTH=1`, off by default; 2 Jan 2027; only where the field camera is counted). The newer counter misses throws that begin past the edge of the picture, and it gives some of them to robots; the older
-  one (`launches.csv`) finds more of them. With the switch the two lists are joined (`view_launches.both_counters`): a throw of the older counter is added unless the newer one already has that ball (the two paths within 15 px at one frame) or a throw by the same
-  alliance's people at most 4 frames away. A ball the newer counter gave to a robot or to the hub's outflow is not added. Every throw and who saw it is in `view_human_throws.csv`, and the fuel split uses this list. The robots' attempts stay byte for byte the same.
+  one (`launches.csv`) finds more of them. With the switch the two lists are joined (`view_launches.both_counters`): a throw of the older counter is added unless the newer one already has that ball (the two paths within 15 px at the older throw's first or last frame; the frames between are not compared) or a throw by
+  the same alliance's people at most 4 frames away (the nearest first, each of them once; an older throw left over may share one and is then not added). A ball the newer counter gave to a robot or to the hub's outflow is not added. Every throw and who saw it is in
+  `view_human_throws.csv`, and the fuel split uses this list. Only `view_robot_launches.csv` and the robots' rows of `view_launches.csv` stay byte for byte the same. The exported attempts can change a little: `shots_added` raises them to the fuel, and `attempts_low` counts people's throws too.
+  Where the newer count is not believed (`too_many`, `too_few`) the older launches split the fuel, with the older counter's own throws, as without the switch. A count made with the other setting of the switch is made again before a fuel stage run alone (`fuel_views.counts_current`), and
+  `check_event.py --data` calls an event with both kinds a fault. The rematch tools take the switch from the queue's `env`, not from the shell.
 
   Twelve fresh row-256 matches from twelve events not used before, limits set beforehand, each against the count without the switch. An AI agent named the sources from pictures without seeing any count; no person has looked. **All limits held, the first one narrowly.**
 
@@ -1574,8 +1577,19 @@ Known limits:
 
   One moment fewer and it would have failed. The rule was changed once after the development round: the first plan also wanted 22 of 24 alliances within 1.0 to 2.5, which the switch cannot change. Of 40 added throws shown to the agent, 26 were a hand's, 1 was nothing and
   13 could not be told (only the two ends of such a path are known); of the newer counter's own 66 it called 55 a hand's and 8 nothing. The agent named the right source in 26 of 30 simulated moments. The largest change for one robot was 8 fuel.
+
+  **The rule was changed after this test.** A reading of the code found that the joined throws also steered the split where the newer count is not believed, and that two throws 3 frames apart could count as three. Both are cured; the table above is the test as it was sealed. The same
+  sealed labels scored again, no new pictures:
+
+  | People's moments | Wrong without | Won | Lost | Needed | |
+  |---|---|---|---|---|---|
+  | As sealed | 13 | 5 | 0 | 4.3 | held |
+  | Cured rule, same scoring | 13 | 5 | 0 | 4.3 | held |
+  | Cured rule, the older counter in both columns where it splits the fuel (`2026inmis_sf9m1`) | 9 | 3 | 0 | 3 | held, nothing to spare |
+
+  The other limits hold in both ways. On the twelve matches the cures change 6 of 72 robots by 1 fuel each, and people's fuel given to robots goes from 2.4% to 2.5%; the first fault had changed no fuel in any of the 30 matches looked at, the second had counted 11 throws twice.
 - **Pale balls are not seen** (2 Jan 2027). In `2026inmis_sf9m1`, one of the twelve, the camera shows the balls almost white. The newer counter found 1 attempt for 417 fuel, because it takes only yellow of a saturation of 70 or more (`view_balls.LOW`): in this match 76% of the moving balls' yellow is below that, in the other eleven 1 to 13%.
-  Such a match is caught (`fuel_views.too_few`): the fuel is split by the older counter, the attempts are raised to the fuel the bar proves and marked `attempts_low`, the match page says "at least" and no average uses them. Without this match the switch's first limit would just have held (3 won, 3 needed).
+  Such a match is caught (`fuel_views.too_few`): the fuel is split by the older counter, the attempts are raised to the fuel the bar proves and marked `attempts_low`, the match page says "at least" and no average uses them.
 - Chezy Champs (`2026cc`, the bar `chezy`) has alliance views, but they end about 1 m above the hub and the counter found only 22 to 62 % of the fuel in them, so all six alliances fell back
   to the field camera's old launch finder. It is counted in the field camera (`view_launches.COUNTED_ABOVE_VIEWS`), in the field window alone: with the
   105 rows above it too the count was no better (1.17 attempts a fuel, 26 % C or D). The views still serve the names. Three matches, 1 Jan 2027: 1.18 attempts a fuel, together at 0.966, 3 of 34 periods of 10 fuel or more under 0.8, fuel graded
