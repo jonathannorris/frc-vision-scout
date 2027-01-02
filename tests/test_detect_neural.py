@@ -315,10 +315,37 @@ def test_boxes_that_keep_moving_turn_it_off_after_any_history(monkeypatch, capsy
     for start in (0, 2999):
         d, state = scripted(monkeypatch, [(BOX, BOX)] * start + [(SHIFT, BOX)] * 3)
         assert "moved a little" in d.settings["neural_engine"]["refused"] and d.neural is None and state["moved"] == 3
+    monkeypatch.setattr(N, "LATER", 1)       # every picture compared
+    d, state = scripted(monkeypatch, ([(SHIFT, BOX)] + [(BOX, BOX)] * 9) * 20)      # one in ten: two at most among the last 20
+    assert state["moved"] == 20 and d.neural is not None
+    d, state = scripted(monkeypatch, ([(SHIFT, BOX)] + [(BOX, BOX)] * 8) * 20)
+    assert state["moved"] == 3 and d.neural is None
     capsys.readouterr()
 
 
-@pytest.mark.parametrize("wrong", [NONE, BOX[:, [0, 1, 2, 3, 4, 7, 6, 7]], SHIFT + np.float32([12, 0, 12, 0, 0, 0, 12, 0]), BOX + np.float32([0, 0, 0, 0, 0, 0, 20, 0]),
+def test_two_boxes_never_share_one_partner():
+    heads = [np.zeros((2, 2, 2), np.float32)] * 9
+    with pytest.raises(ValueError, match="disagree"):
+        N.check(heads, heads, np.r_[BOX, SHIFT], BOX)
+    with pytest.raises(N.Moved):
+        N.check(heads, heads, np.r_[SHIFT, BOX], np.r_[BOX, BOX + np.float32([21, 0, 10, 0, 0, 0, 0, 0])])
+
+
+def test_pictures_of_the_load_are_compared_once(monkeypatch):
+    f = N.Finder.__new__(N.Finder)
+    f.net, f.samples, f.models, f.status, f.conf, f.iou, compared = None, {}, {}, {}, .01, .5, []
+    monkeypatch.setattr(N, "predict", lambda model, x: x)
+    monkeypatch.setattr(N, "decode", lambda *a: BOX)
+    monkeypatch.setattr(f, "load", lambda h, w, known: f.status.update({f"{h}x{w}": dict(checked=3, with_robots=0, moved=0, worst_median=0., pictures=0)}))
+    monkeypatch.setattr(f, "compare", lambda state, x, *a: compared.append(int(x.max() * 255 + .5) if x.max() <= 1 else int(x.max())))
+    crops = [np.full((32, 64, 3), k, np.uint8) for k in range(1, 6)]
+    for k, c in enumerate(crops):
+        c[0, 0] = 0
+    f.run(crops)
+    assert compared == [4, 5]
+
+
+@pytest.mark.parametrize("wrong", [NONE, BOX - np.float32([0, 0, 0, 0, 0, 1, 0, 0]), SHIFT + np.float32([12, 0, 12, 0, 0, 0, 12, 0]), BOX + np.float32([0, 0, 0, 0, 0, 0, 20, 0]),
                                    np.r_[BOX, BOX + np.float32([200, 0, 200, 0, 0, 0, 200, 0])]], ids=["lost", "colour", "place", "bumper point", "extra"])
 def test_another_robot_turns_it_off_at_once(monkeypatch, capsys, wrong):
     two = np.r_[BOX, BOX + np.float32([0, 90, 0, 90, 0, 0, 0, 90])]

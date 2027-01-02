@@ -224,16 +224,21 @@ def check(ref, got, expected, rows):
         worst = max(error, worst)
     moved = False
     for left, right in ((expected, rows), (rows, expected)):
-        used = set()
+        free, rest = np.ones(len(right), bool), []
         for r in left[left[:, 4] >= .3]:
-            near = (right[:, 5] == r[5]) & (abs(right[:, 4] - r[4]) <= .15)
+            near = free & (right[:, 5] == r[5]) & (abs(right[:, 4] - r[4]) <= .15)
             near &= np.max(abs(right[:, [0, 1, 2, 3, 6, 7]] - r[[0, 1, 2, 3, 6, 7]]), axis=1) <= 8
-            candidates = set(np.flatnonzero(near)) - used
-            if not candidates and not (r[4] < .4 or same_robot(r, right).any()):
+            if near.any():
+                free[min(np.flatnonzero(near), key=lambda j: abs(right[j, 4] - r[4]))] = False
+            else:
+                rest.append(r)
+        for r in rest:      # after the others, so that none takes another robot's box
+            near = free & same_robot(r, right)
+            if near.any():
+                free[near.argmax()] = False
+            elif r[4] >= .4:
                 raise ValueError("strong finder boxes or bumper points disagree with PyTorch")
-            moved |= not candidates
-            if candidates:
-                used.add(min(candidates, key=lambda j: abs(right[j, 4] - r[4])))
+        moved |= bool(rest)
     if moved:
         raise Moved("strong finder boxes moved a little against PyTorch, too often")
     return worst
@@ -307,6 +312,7 @@ class Finder:
         h, w = size = crops[0].shape[:2]
         if w % 32 or any(c.shape != (h, w, 3) or c.dtype != np.uint8 for c in crops):
             raise ValueError("expected equal-sized uint8 BGR pictures at native width")
+        known = ()          # pictures of this batch that were compared at the load
         if size not in self.models:
             samples = self.samples.setdefault(size, [])
             for c in crops:
@@ -316,14 +322,15 @@ class Finder:
                     break
             if len(samples) < CHECK:
                 return None  # use PyTorch until there are enough real pictures, even for single-picture callers
-            self.models[size] = self.load(h, w, self.samples.pop(size))
+            known = self.samples.pop(size)
+            self.models[size] = self.load(h, w, known)
         state, out = self.status[f"{h}x{w}"], []
         for c in crops:
             x = picture(c)
             got = predict(self.models[size], x)
             rows = decode(got, h, w, self.conf, self.iou)
             state["pictures"] += 1
-            if self.due(state, rows):
+            if self.due(state, rows) and not any(np.array_equal(c, k) for k in known):
                 self.compare(state, x, got, rows, h, w)
             out.append(rows)
         return out

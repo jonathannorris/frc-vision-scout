@@ -282,8 +282,9 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   Each load checks the files and compares the outputs, strong boxes and bumper points with PyTorch on three pictures of the match. Those often show
   no robot yet, so the first three pictures with robots are compared too (until then also every 30th picture), and later every 1,000th. Wrong
   numbers or another robot (missing, extra, other colour, elsewhere) turn the option off for that detector at once, and the batch is done again with
-  PyTorch. Where the same robot's strong box only moved by a few pixels, or a box of under 0.4 is in one of the two, the next picture is compared too, and
-  the third such picture among the last 20 compared turns it off. (Until 2 Jan 2027 the first was enough, and one box stopped it early in `2026cancmp_qm31`.) Each match's `status.json` has `neural_engine` in the `detect`
+  PyTorch. Where the same robot's strong box only moved by a few pixels, or a box of 0.3 to 0.4 is in only one of the two, the next picture is compared
+  too, and the third such picture among the last 20 compared turns it off. Each picture size is counted for itself, on through the matches of one run: a
+  size with under 1,000 pictures in a match may pass that match without a comparison. (Until 2 Jan 2027 the first was enough, and one box stopped it early in `2026cancmp_qm31`.) Each match's `status.json` has `neural_engine` in the `detect`
   result: pictures by size, and the reason of a refusal; `check_event.py` calls an event made both ways a fault. Remove a damaged cache entry before
   trying again.
 
