@@ -1,6 +1,6 @@
 team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 1,not_clear,0.222,11,standing,4.158,0.101,0.318
-4,turns,0.134,170,standing,5.054,0.136,0.562
+4,not_clear,0.134,170,standing,5.054,0.136,0.562
 8,turns,0.003,95,standing,4.157,0.083,0.267
 11,fixed,0.772,127,standing,4.776,0.226,0.685
 16,fixed,0.856,174,standing,4.882,0.175,0.618
@@ -19,7 +19,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 56,not_clear,0.183,73,standing,2.43,0.064,0.046
 58,fixed,0.857,133,standing,3.048,0.111,0.166
 59,turns,0.013,133,standing,4.557,0.085,0.334
-60,turns,0.046,16,standing,2.7,0.086,0.088
+60,not_clear,0.046,16,standing,2.7,0.086,0.088
 61,fixed,0.71,69,standing,3.691,0.2,0.446
 63,fixed,0.529,15,standing,2.412,0.082,0.06
 66,fixed,0.954,10,standing,3.939,0.165,0.431
@@ -148,7 +148,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 364,turns,0.002,202,standing,5.08,0.105,0.482
 365,fixed,0.539,104,standing,3.276,0.058,0.101
 369,fixed,0.808,65,standing,4.885,0.257,0.737
-378,turns,0.136,10,standing,2.567,0.027,0.023
+378,not_clear,0.136,10,standing,2.567,0.027,0.023
 379,fixed,0.749,102,standing,3.952,0.172,0.449
 386,turns,0.041,184,standing,3.331,0.085,0.158
 399,fixed,0.734,13,standing,5.514,0.18,0.713
@@ -191,7 +191,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 540,fixed,0.853,210,standing,4.463,0.166,0.532
 548,fixed,0.838,232,standing,5.881,0.302,0.864
 554,fixed,0.817,13,standing,5.663,0.286,0.839
-555,turns,0.089,10,standing,3.388,0.05,0.094
+555,not_clear,0.089,10,standing,3.388,0.05,0.094
 558,fixed,0.839,70,standing,4.538,0.221,0.64
 564,turns,0.1,19,standing,2.918,0.096,0.124
 569,fixed,0.519,29,all,,,
@@ -231,7 +231,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 702,turns,0.067,54,standing,4.415,0.119,0.411
 706,not_clear,-0.006,175,all,3.008,0.07,0.096
 708,turns,0.029,152,standing,3.196,0.063,0.103
-714,turns,0.142,25,standing,3.517,0.071,0.151
+714,not_clear,0.142,25,standing,3.517,0.071,0.151
 716,not_clear,0.208,60,all,3.148,0.149,0.245
 743,not_clear,0.276,35,all,2.615,0.237,0.256
 744,wide,0.837,185,standing,6.949,0.276,0.904
@@ -433,7 +433,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 1640,turns,-0.007,169,standing,3.658,0.082,0.193
 1646,fixed,0.721,67,standing,3.225,0.17,0.296
 1647,fixed,0.42,85,all,2.754,0.075,0.08
-1648,turns,0.135,117,standing,4.371,0.245,0.648
+1648,not_clear,0.135,117,standing,4.371,0.245,0.648
 1661,fixed,0.885,37,standing,2.312,0.062,0.038
 1671,fixed,0.823,215,standing,6.374,0.297,0.889
 1672,fixed,0.726,34,standing,3.107,0.078,0.119
@@ -452,7 +452,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 1711,fixed,0.876,44,standing,2.61,0.127,0.126
 1712,fixed,0.543,137,all,2.912,0.064,0.079
 1714,fixed,0.81,203,standing,5.012,0.186,0.658
-1716,turns,0.17,16,standing,2.56,0.021,0.019
+1716,not_clear,0.17,16,standing,2.56,0.021,0.019
 1718,fixed,0.705,109,standing,3.035,0.143,0.215
 1719,fixed,0.408,101,all,3.198,0.258,0.423
 1720,wide,0.562,102,standing,6.411,0.345,0.91
@@ -643,7 +643,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 2445,fixed,0.819,34,standing,3.063,0.066,0.096
 2457,fixed,0.707,18,standing,4.262,0.134,0.422
 2468,wide,0.788,299,standing,8.049,0.346,0.954
-2470,turns,0.153,31,standing,3.866,0.092,0.249
+2470,not_clear,0.153,31,standing,3.866,0.092,0.249
 2471,not_clear,0.251,32,standing,4.706,0.118,0.458
 2472,wide,0.861,164,standing,7.709,0.338,0.946
 2473,fixed,0.777,30,standing,3.841,0.189,0.458
@@ -766,7 +766,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 2875,fixed,0.935,49,standing,2.689,0.084,0.085
 2876,fixed,0.791,117,standing,4.475,0.285,0.711
 2877,turns,0.044,188,standing,3.904,0.17,0.435
-2881,turns,0.06,146,standing,4.173,0.15,0.444
+2881,not_clear,0.06,146,standing,4.173,0.15,0.444
 2883,turns,0.127,180,standing,4.18,0.064,0.213
 2890,fixed,0.788,59,standing,3.849,0.225,0.521
 2898,not_clear,0.298,89,all,2.632,0.087,0.084
@@ -943,7 +943,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 3487,not_clear,0.486,28,standing,3.682,0.15,0.351
 3488,fixed,0.72,36,standing,4.041,0.211,0.537
 3490,fixed,0.508,10,standing,3.15,0.134,0.22
-3492,turns,0.083,136,standing,3.32,0.101,0.186
+3492,not_clear,0.083,136,standing,3.32,0.101,0.186
 3494,turns,0.04,136,standing,3.854,0.105,0.278
 3501,wide,0.902,333,standing,8.622,0.348,0.963
 3504,fixed,0.741,39,standing,3.53,0.114,0.247
@@ -953,7 +953,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 3526,fixed,0.772,29,standing,3.269,0.217,0.381
 3527,fixed,0.833,20,standing,4.01,0.191,0.496
 3532,not_clear,0.212,32,all,2.435,0.235,0.213
-3536,turns,0.079,181,standing,3.633,0.159,0.359
+3536,not_clear,0.079,181,standing,3.633,0.159,0.359
 3537,not_clear,0.357,115,all,2.721,0.167,0.193
 3538,turns,0.124,186,standing,5.073,0.145,0.586
 3539,turns,0.097,89,standing,3.231,0.118,0.205
@@ -973,7 +973,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 3598,turns,0.035,72,standing,2.218,0.089,0.052
 3602,not_clear,0.448,140,standing,3.641,0.112,0.26
 3603,fixed,0.839,246,standing,4.341,0.182,0.542
-3604,turns,0.128,101,standing,2.871,0.093,0.116
+3604,not_clear,0.128,101,standing,2.871,0.093,0.116
 3610,fixed,0.592,25,all,1.68,0.068,0.016
 3616,fixed,0.855,34,standing,4.76,0.198,0.64
 3618,fixed,0.619,92,standing,2.973,0.094,0.128
@@ -998,13 +998,13 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 3663,turns,0.048,114,standing,3.322,0.071,0.129
 3667,turns,0.05,110,standing,2.885,0.071,0.087
 3668,not_clear,0.345,212,standing,4.341,0.166,0.51
-3669,turns,0.107,19,standing,4.587,0.218,0.644
+3669,not_clear,0.107,19,standing,4.587,0.218,0.644
 3673,not_clear,0.18,52,all,4.703,0.138,0.51
 3674,fixed,0.581,89,standing,3.57,0.156,0.339
 3676,fixed,0.441,72,all,3.136,0.089,0.14
 3679,fixed,0.861,43,standing,4.995,0.176,0.638
 3680,not_clear,0.366,87,all,2.404,0.0,0.005
-3681,turns,0.035,10,standing,3.219,0.097,0.165
+3681,not_clear,0.035,10,standing,3.219,0.097,0.165
 3683,turns,0.056,374,standing,4.171,0.06,0.198
 3688,fixed,0.865,120,standing,2.691,0.171,0.193
 3691,fixed,0.819,19,standing,5.485,0.322,0.848
@@ -1118,7 +1118,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 4141,fixed,0.732,76,standing,4.814,0.191,0.637
 4143,wide,0.782,290,standing,9.509,0.438,0.98
 4145,turns,0.064,74,standing,3.95,0.069,0.198
-4150,turns,0.151,48,standing,2.206,0.143,0.09
+4150,not_clear,0.151,48,standing,2.206,0.143,0.09
 4152,turns,0.018,240,standing,4.271,0.081,0.278
 4159,fixed,0.811,54,standing,5.697,0.293,0.846
 4160,fixed,0.525,19,standing,4.26,0.11,0.36
@@ -1256,7 +1256,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 4598,not_clear,0.129,43,all,5.55,0.355,0.87
 4601,fixed,0.597,31,standing,2.657,0.075,0.072
 4603,fixed,0.846,13,standing,3.262,0.188,0.333
-4607,turns,0.162,75,standing,5.948,0.211,0.798
+4607,not_clear,0.162,75,standing,5.948,0.211,0.798
 4611,wide,0.83,183,standing,10.021,0.361,0.978
 4613,wide,0.668,44,standing,11.059,0.407,0.986
 4617,not_clear,0.062,70,all,4.316,0.402,0.784
@@ -1276,7 +1276,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 4646,turns,0.1,137,standing,4.405,0.094,0.34
 4652,fixed,0.414,43,all,2.805,0.073,0.082
 4653,not_clear,0.395,76,all,3.256,0.164,0.292
-4655,turns,0.135,142,standing,4.263,0.078,0.267
+4655,not_clear,0.135,142,standing,4.263,0.078,0.267
 4656,fixed,0.526,42,all,3.084,0.082,0.123
 4662,fixed,0.536,43,all,2.472,0.078,0.061
 4663,fixed,0.891,82,standing,2.643,0.153,0.162
@@ -1328,7 +1328,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 4904,fixed,0.888,63,standing,2.66,0.098,0.098
 4905,fixed,0.722,85,standing,3.042,0.134,0.201
 4907,not_clear,0.24,133,standing,3.828,0.09,0.237
-4909,turns,0.124,559,standing,4.777,0.219,0.675
+4909,not_clear,0.124,559,standing,4.777,0.219,0.675
 4911,fixed,0.656,71,standing,3.535,0.071,0.152
 4915,turns,0.103,138,standing,4.922,0.155,0.585
 4917,turns,-0.008,168,standing,4.195,0.115,0.363
@@ -1348,7 +1348,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 4959,fixed,0.672,62,standing,6.585,0.28,0.891
 4961,fixed,0.957,10,standing,2.213,0.122,0.075
 4964,fixed,0.735,25,standing,2.657,0.141,0.149
-4967,turns,0.15,300,standing,3.483,0.089,0.185
+4967,not_clear,0.15,300,standing,3.483,0.089,0.185
 4972,wide,0.803,38,standing,6.72,0.341,0.92
 4973,not_clear,0.228,50,all,4.208,0.257,0.636
 4976,turns,0.164,189,standing,3.498,0.082,0.171
@@ -1492,7 +1492,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 5468,turns,0.094,68,standing,4.366,0.098,0.346
 5470,not_clear,0.289,66,all,2.727,0.2,0.236
 5472,turns,0.073,68,standing,3.138,0.125,0.202
-5474,turns,0.138,134,standing,4.63,0.202,0.626
+5474,not_clear,0.138,134,standing,4.63,0.202,0.626
 5478,not_clear,0.283,125,all,2.358,0.099,0.07
 5484,fixed,0.876,19,standing,3.079,0.092,0.139
 5486,not_clear,0.325,173,all,2.915,0.14,0.189
@@ -1775,7 +1775,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 6417,turns,0.008,71,standing,2.288,0.107,0.07
 6418,wide,0.73,223,standing,6.49,0.331,0.908
 6419,fixed,0.871,140,standing,4.097,0.08,0.248
-6420,turns,0.149,14,standing,2.976,0.196,0.284
+6420,not_clear,0.149,14,standing,2.976,0.196,0.284
 6421,not_clear,0.19,66,standing,2.692,0.06,0.058
 6423,fixed,0.835,36,standing,3.061,0.062,0.088
 6424,not_clear,0.333,142,standing,4.142,0.131,0.394
@@ -2014,7 +2014,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 7415,wide,0.814,284,standing,9.554,0.439,0.981
 7419,turns,0.133,164,standing,3.9,0.062,0.173
 7421,wide,0.783,135,standing,8.555,0.389,0.968
-7425,turns,0.148,82,standing,3.697,0.065,0.158
+7425,not_clear,0.148,82,standing,3.697,0.065,0.158
 7426,not_clear,0.179,190,standing,4.458,0.088,0.329
 7431,fixed,0.642,31,all,,,
 7436,not_clear,0.138,41,all,5.67,0.391,0.892
@@ -2154,7 +2154,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 8041,fixed,0.959,11,standing,2.276,0.075,0.046
 8044,turns,0.074,286,standing,7.085,0.106,0.728
 8045,not_clear,0.297,64,all,3.249,0.388,0.583
-8046,turns,0.129,222,standing,4.306,0.108,0.362
+8046,not_clear,0.129,222,standing,4.306,0.108,0.362
 8048,fixed,0.735,151,standing,3.816,0.06,0.159
 8051,fixed,0.844,76,standing,4.056,0.114,0.335
 8056,turns,0.136,27,standing,3.813,0.155,0.385
@@ -2175,7 +2175,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 8103,fixed,0.722,35,standing,3.845,0.142,0.365
 8112,fixed,0.729,24,standing,3.807,0.128,0.325
 8114,turns,0.14,78,standing,3.072,0.093,0.139
-8115,turns,0.107,15,standing,2.957,0.153,0.216
+8115,not_clear,0.107,15,standing,2.957,0.153,0.216
 8116,fixed,0.837,88,standing,3.97,0.114,0.32
 8117,fixed,0.448,43,all,,,
 8119,wide,0.868,239,standing,7.748,0.35,0.95
@@ -2420,14 +2420,14 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 9126,turns,0.019,96,standing,4.149,0.095,0.302
 9128,wide,0.856,303,standing,8.311,0.356,0.96
 9132,not_clear,0.341,66,all,2.201,0.051,0.027
-9134,turns,0.141,114,standing,4.295,0.223,0.603
+9134,not_clear,0.141,114,standing,4.295,0.223,0.603
 9136,fixed,0.807,78,standing,4.425,0.158,0.508
 9137,fixed,0.868,23,standing,3.614,0.068,0.155
 9138,fixed,0.654,25,all,,,
 9140,turns,0.09,110,standing,4.049,0.08,0.244
 9148,fixed,0.541,81,all,2.308,0.118,0.081
 9149,fixed,0.884,15,standing,2.584,0.048,0.041
-9150,turns,0.16,19,standing,2.719,0.062,0.062
+9150,not_clear,0.16,19,standing,2.719,0.062,0.062
 9153,fixed,0.627,17,standing,3.079,0.15,0.234
 9155,not_clear,0.214,42,all,2.722,0.25,0.297
 9160,fixed,0.914,22,standing,3.082,0.228,0.354
@@ -2539,7 +2539,7 @@ team,verdict,same_angle,weight,bursts_used,fuel_per_s,share_together,p_wide
 9505,not_clear,0.171,27,all,,,
 9506,fixed,0.613,75,standing,4.587,0.182,0.586
 9512,fixed,0.887,50,standing,2.984,0.073,0.098
-9513,turns,0.094,10,standing,2.989,0.225,0.329
+9513,not_clear,0.094,10,standing,2.989,0.225,0.329
 9519,turns,0.101,38,standing,3.014,0.074,0.103
 9520,not_clear,0.306,51,all,4.551,0.198,0.607
 9522,not_clear,0.143,57,all,4.995,0.32,0.805

@@ -12,7 +12,9 @@ decide:
            turret) the bursts' mean directions, modulo a quarter turn, are compared pair by pair: 1 = always the same angle, 0 = any
            angle. The groups' values are averaged by their size. Used: bursts of 5 or more attempts with the robot standing (under
            0.4 m/s), over 1 m from the hub, in groups of 5 bursts or more. A team with too few of these is judged on all its bursts
-           under 1.6 m/s, which can only say "fixed": there a wrong name or a stray attempt looks like a turret. LIMITS has the limits; between them: "not clear".
+           under 1.6 m/s, which can only say "fixed": there a wrong name or a stray attempt looks like a turret. "Turns"
+           must also hold: without any one match (up to HOLD), in each large group by itself, and for an eighth of a turn instead of a
+           quarter (a robot with two fixed directions half a quarter apart). LIMITS has the limits; between them: "not clear".
   wide     a fixed shooter whose fuel leaves fast and side by side. Logistic fit on the described fixed robots (fuel a second
            within a run of attempts, share of attempts within 45 ms of the one before); "wide" at 90 % or more. A low value
            does not prove a single shooter: those teams stay "fixed".
@@ -38,6 +40,8 @@ SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 DISPUTED = {"2609", "2702"}
 # (attempts' greatest speed m/s, least attempts a burst, least weight, "turns" up to, "fixed" from), tried in this order
 LIMITS = ((0.4, 5, 10, 0.17, 0.50), (1.6, 1, 25, None, 0.40))
+HOLD = 0.25                  # "turns" without any one match: up to this
+LARGE, AGAINST = 9, 0.50     # a group of this weight and this much alike speaks against "turns"
 WIDE_MIN = 0.90
 
 
@@ -99,21 +103,33 @@ def bursts(rows: list, fps: float) -> list:
     return out
 
 
-def sameness(groups: dict, vmax: float, least: int) -> tuple[float, int]:
-    """(how alike the angles are within a group, 0 to 1, slightly under 0 by chance; its weight, bursts less one per group)."""
+def sameness(groups: dict, vmax: float, least: int, folds: int = 4, without: str | None = None) -> tuple[float, int]:
+    """(how alike the angles are within a group, 0 to 1, slightly under 0 by chance; its weight, bursts less one per group).
+    groups: {(event, alliance): [(match, burst), ...]}; folds: 4 = angles modulo a quarter turn; without: leave this match out."""
     total = weight = 0.0
     for bs in groups.values():
         z = []
-        for b in bs:
+        for m, b in bs:
+            if m == without:
+                continue
             g = [r for r in b if r[2] < vmax and r[3] > 1]
-            v = sum(cmath.rect(1, math.radians(4 * r[1])) for r in g)
+            v = sum(cmath.rect(1, math.radians(folds * r[1])) for r in g)
             if len(g) >= least and abs(v) > 1e-6:
                 z.append(v / abs(v))
         n = len(z)
         if n >= 5:
-            total += (abs(sum(z)) ** 2 - n) / n          # mean of cos(4 x difference) over all pairs, times n - 1
+            total += (abs(sum(z)) ** 2 - n) / n          # mean of cos(folds x difference) over all pairs, times n - 1
             weight += n - 1
     return (total / weight if weight else 0.0), int(weight)
+
+
+def holds(groups: dict, vmax: float, least: int) -> bool:
+    """Whether "turns" stands without any one match, in every large group, and for two directions an eighth of a turn apart."""
+    if any(sameness(groups, vmax, least, without=m)[0] > HOLD for m in {m for bs in groups.values() for m, _ in bs}):
+        return False
+    if any(c >= AGAINST and n >= LARGE for c, n in (sameness({k: bs}, vmax, least) for k, bs in groups.items())):
+        return False
+    return sameness(groups, vmax, least, folds=8)[0] < AGAINST
 
 
 def speed_of(runs: list) -> tuple[float, float] | None:
@@ -155,7 +171,7 @@ def decide(work: Path, listing: str | None) -> None:
     per, runs, matches = collections.defaultdict(lambda: collections.defaultdict(list)), collections.defaultdict(list), set()
     for line in open(work / "attempts.jsonl"):
         m, slot, t, fps, rows = json.loads(line)
-        per[t][m.split("_")[0], slot[0]] += bursts(rows, fps)
+        per[t][m.split("_")[0], slot[0]] += [(m, b) for b in bursts(rows, fps)]
         runs[t].append((fps, rows))
         matches.add(m)
     verdict, seen = {}, {}
@@ -164,7 +180,7 @@ def decide(work: Path, listing: str | None) -> None:
             c, n = sameness(g, vmax, least)
             if n >= enough:
                 seen[t] = (c, n, "standing" if vmax < 1 else "all")
-                verdict[t] = "turns" if turn is not None and c <= turn else "fixed" if c >= fixed else "not_clear"
+                verdict[t] = "fixed" if c >= fixed else "turns" if turn is not None and c <= turn and holds(g, vmax, least) else "not_clear"
                 break
     truth, feat = described(), {}
     for t, r in runs.items():
