@@ -132,3 +132,10 @@ def test_four_events_keep_the_finder_they_were_made_with():
     assert C.wrong_finder("2026tuak2", screen, "models/robot_pose.pt").startswith("FAULT")
     notes = {"a": ["accepted: x", "look y"], "b": ["accepted: x"], "event": []}
     assert C.accepted_once(notes) == ({"a": ["look y"], "b": [], "event": []}, ["2 matches accepted: x"])
+
+
+def test_autonomous_fuel_far_from_the_official_count_is_looked_at():
+    meta = {"official": {"red": {"auto": 96}, "blue": {"auto": 40}}, "tables": {"alliance_fuel": [dict(alliance=al, period=p, counter_balls=n) for al, p, n in (
+        ("red", "auto", 152), ("blue", "auto", 45), ("red", "total", 300), ("blue", "total", 200))]}}
+    assert C.autos_off(meta) == ["look red: autonomous fuel 152, official 96"]
+    assert C.autos_off(dict(meta, official=None)) == C.autos_off({"tables": {"alliance_fuel": [dict(alliance="red", period="auto")]}, "official": meta["official"]}) == []

@@ -138,6 +138,16 @@ def other_play(meta: dict, frames: dict) -> list[str]:
     return [f"look the video may show a play that was replayed: {al} auto {bar[al][0]}, official {off[al][0]}; total {bar[al][1]}, official {off[al][1]}" for al in RP.off(bar, off)]
 
 
+AUTO_LOOK = 5      # fuel; 1,500 published matches, 2 Jan 2027: 16 of 3,000 alliances were further from the official count, 2,452 met it exactly
+
+
+def autos_off(meta: dict) -> list[str]:
+    """Autonomous fuel of an alliance far from the official count: the bar stood still or could not be read around the start of teleop, so its fuel was filed by the launches."""
+    off = meta.get("official") or {}
+    return [f"look {r['alliance']}: autonomous fuel {r['counter_balls']}, official {a}" for r in meta["tables"]["alliance_fuel"] if r["period"] == "auto" and r.get("counter_balls") is not None
+            and (a := (off.get(r["alliance"]) or {}).get("auto")) is not None and abs(r["counter_balls"] - a) > AUTO_LOOK]
+
+
 def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: float = 12) -> tuple[int, int]:
     """(right, wrong): bumper numbers read with a margin of at least `least`, against the sure name of the tracked robot they were read on. The names are made with
     these reads, so this finds contradictions; it proves nothing. Boxes of some layouts are shifted down between the two files: the shift that fits most is used."""
@@ -291,7 +301,7 @@ def main() -> int:
         r["no_source"], odd = without_source(meta, (rep.get("kernel") or {}).get("fit"), float(meta["fps"]))
         n += [f"look {x}" for x in odd]
         bad, look = periods(meta)
-        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look] + other_play(meta, fr) + gaps(meta, fr)
+        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look] + other_play(meta, fr) + autos_off(meta) + gaps(meta, fr)
         gone = {s for s, x in meta["robots"].items() if x.get("absent") or x.get("identity_method") == "absent" or x.get("doubtful")}
         h = (fr.get("headings") or {}).get("robots") or {}
         r["angle"] = round(sum(c in "fa" for t in h.values() for c in t["sure"]) / max(1, sum(len(t["sure"]) for t in h.values())), 3)

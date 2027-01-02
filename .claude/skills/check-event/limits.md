@@ -36,5 +36,6 @@ The scripts hold the same numbers. Change both together, and say on which matche
 | 8 reads in a row of a partner's number | `partner_reads.py` |
 | a team seen 10 points less in one colour than the event's teams usually are | `colour_check.py` |
 | autonomous more than 10 off, total more than 60 off: another play | `right_play.py` |
+| an alliance's autonomous fuel more than 5 off the official count: LOOK | `check_event.py` (`AUTO_LOOK`); 16 of 3,000 alliances of 1,500 published matches, 2 Jan 2027. Usual cause: a bar that stood still or was not readable around the start of teleop |
 | ends of the spread of the live matches, by kind of broadcast | `quality_limits.json`; how it was made: `docs/vast-rematch.md` |
 | about 15 fuel: under that, a difference between partners does not hold a release | owner, 28 Dec 2026 |
