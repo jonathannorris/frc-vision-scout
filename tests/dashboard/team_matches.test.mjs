@@ -28,7 +28,7 @@ test("bars first; the table has every number", () => {
   assert.equal((bars.match(/class="r( po)?" data-id=/g) || []).length, 3);
   assert.ok(!bars.includes("<table") && bars.includes("55–69") && bars.includes('href="/match/2026bb_sf1m1"'));
   assert.equal((table.match(/<tr data-id=/g) || []).length, 3);
-  assert.ok(table.includes("Distance ft") && !table.includes("tp-list"));
+  assert.ok(table.includes("Distance") && !table.includes("Could be") && !table.includes("tp-list"));
 });
 test("attempts that are only a floor say so", () => {
   const html = eventFolds(evs, att, "2026bb");

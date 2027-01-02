@@ -448,7 +448,7 @@ export class Playback {
   // ------------------------------------------------------------------ timeline
   tlLayout(w) {
     const narrow = w < 560, coarse = matchMedia("(pointer: coarse)").matches;
-    const G = narrow ? 76 : 104, R = narrow ? 50 : 78, top = 4, lane = coarse ? 22 : 15;
+    const G = narrow ? 55 : 104, R = narrow ? 36 : 78, top = 4, lane = coarse ? 22 : 15;
     const rows = {};
     let y = top;
     rows.phase = [y, 18]; y += 22;
@@ -458,7 +458,8 @@ export class Playback {
     y += 6;
     rows.fuel = [y, narrow ? 60 : 70]; y += narrow ? 64 : 74;
     rows.axis = [y, 16]; y += 18;
-    return { G, R, rows, H: y, narrow, x: (f) => G + (f / Math.max(1, this.m.n - 1)) * (w - G - R), f: (x) => ((x - G) / (w - G - R)) * (this.m.n - 1) };
+    const [a, b] = narrow ? matchSpan(this.m) : [0, this.m.n - 1], len = Math.max(1, b - a);
+    return { G, R, rows, H: y, narrow, a, b, x: (f) => G + ((Math.max(a, Math.min(b, f)) - a) / len) * (w - G - R), f: (x) => a + ((x - G) / (w - G - R)) * len };
   }
   drawTimeline() {
     const wrap = $("timelineWrap");
@@ -482,7 +483,7 @@ export class Playback {
       if (isAbsent(this.m.meta, s) || isDoubtful(this.m.meta, s)) continue;
       const [y, hh] = L.rows[s], fu = fuelSoFar(this.m, s, this.frame);
       ctx.globalAlpha = (this.selected && this.selected !== s) || !this.visible(s) ? 0.45 : 1;
-      ctx.fillStyle = "#e8e8ea"; ctx.fillText(fu ? String(fu.est) : "–", w - 12, y + hh / 2 + 0.5);
+      ctx.fillStyle = "#e8e8ea"; ctx.fillText(fu ? String(fu.est) : "–", w - (L.narrow ? 5 : 12), y + hh / 2 + 0.5);
     }
     ctx.globalAlpha = 1;
     const x = L.x(this.frame);
@@ -496,11 +497,12 @@ export class Playback {
     const X = L.x, sel = this.selected;
     g.font = "11px system-ui, sans-serif"; g.textBaseline = "middle";
     // gutter labels
-    const label = (t, y, col = text2, bold = false) => { g.fillStyle = col; g.font = `${bold ? 600 : 400} 11px system-ui, sans-serif`; g.textAlign = "right"; g.fillText(t, L.G - 8, y); };
+    const label = (t, y, col = text2, bold = false) => { g.fillStyle = col; g.font = `${bold ? 600 : 400} 11px system-ui, sans-serif`; g.textAlign = "right"; g.fillText(t, L.G - (L.narrow ? 5 : 8), y); };
     // phases / shifts
     const [py, ph] = L.rows.phase;
     const shade = { none: "#26282d", pre: "#26282d", post: "#26282d", auto: "#4b4f58", transition: "#33363c", teleop: "#3f434b" };
     m.phaseRuns.forEach((r) => {
+      if (r.end <= L.a || r.start >= L.b) return;
       const isShift = /^S\d/.test(r.value);
       g.fillStyle = isShift ? (+r.value.slice(1) % 2 ? "#40444c" : "#4b4f58") : shade[r.value] || "#26282d";
       const x0 = X(r.start), x1 = X(r.end);
@@ -511,7 +513,7 @@ export class Playback {
       if (lab) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
     });
     label("Shift", py + ph / 2);
-    g.fillText(L.narrow ? "Fuel" : "Fuel so far", w - 12, py + ph / 2);
+    g.fillText(L.narrow ? "Fuel" : "Fuel so far", w - (L.narrow ? 5 : 12), py + ph / 2);
     // hub counting
     for (const a of ["red", "blue"]) {
       const [y, hh] = L.rows[a];
@@ -528,10 +530,10 @@ export class Playback {
       if (sel === s) { g.fillStyle = "rgba(255,255,255,0.10)"; g.fillRect(0, y - 1, w, hh + 2); }
       g.globalAlpha = dim ? 0.35 : 1;
       // gutter: marker + slot + team
-      g.save(); markerPath(g, 12, y + hh / 2, slotShape(s), 5); g.fillStyle = slotColor(s); g.fill(); g.lineWidth = 1; g.strokeStyle = "#fff"; g.stroke(); g.restore();
+      g.save(); markerPath(g, L.narrow ? 8 : 12, y + hh / 2, slotShape(s), 5); g.fillStyle = slotColor(s); g.fill(); g.lineWidth = 1; g.strokeStyle = "#fff"; g.stroke(); g.restore();
       g.fillStyle = sel === s ? text : text2; g.font = `${sel === s ? 700 : 500} 11px system-ui, sans-serif`; g.textAlign = "left";
-      g.fillText(teamShort(m.meta, s) + (isAbsent(m.meta, s) ? " DNP" : ""), 22, y + hh / 2 + 0.5);
-      drawLane(g, m, s, X, y, hh, 0, m.n - 1);
+      g.fillText(teamShort(m.meta, s) + (isAbsent(m.meta, s) ? " DNP" : ""), L.narrow ? 17 : 22, y + hh / 2 + 0.5);
+      drawLane(g, m, s, X, y, hh, L.a, L.b);
       g.globalAlpha = 1;
     }
     // fuel counters (score bar) and the selected robot's estimate with its range
@@ -545,9 +547,9 @@ export class Playback {
     g.lineWidth = 1; g.strokeStyle = grid; g.fillStyle = text2; g.textAlign = "right"; g.font = "10px system-ui, sans-serif";
     for (let v = 0; v <= ymax; v += step) {
       g.beginPath(); g.moveTo(L.G, Math.round(Y(v)) + 0.5); g.lineTo(w - L.R, Math.round(Y(v)) + 0.5); g.stroke();
-      g.fillText(String(v), L.G - 8, Y(v));
+      g.fillText(String(v), L.G - (L.narrow ? 5 : 8), Y(v));
     }
-    g.textAlign = "left"; g.fillText("Fuel", 6, fy + 2);
+    g.textAlign = "left"; g.fillText("Fuel", L.narrow ? 3 : 6, fy + 2);
     if (sel && m.fuel) {
       const F = m.fuel[sel];
       g.fillStyle = withAlpha(SCORING, 0.25);
@@ -566,13 +568,13 @@ export class Playback {
     ends.sort((a, b) => b.v - a.v);
     let lastY = -1e9;
     g.textAlign = "left"; g.font = "600 10px system-ui, sans-serif";
-    for (const e of ends) { let y = Math.max(Y(e.v), lastY + 11); lastY = y; g.fillStyle = e.c; g.fillRect(w - L.R + 4, y - 1, 6, 2); g.fillStyle = text; g.fillText(e.t, w - L.R + 12, y); }
+    for (const e of ends) { let y = Math.max(Y(e.v), lastY + 11); lastY = y; g.fillStyle = e.c; g.fillRect(w - L.R + (L.narrow ? 3 : 4), y - 1, L.narrow ? 5 : 6, 2); g.fillStyle = text; g.fillText(e.t, w - L.R + (L.narrow ? 10 : 12), y); }
     // time axis (video time) + match events
     const [ay] = L.rows.axis;
     const pxPerS = (X(m.fps) - X(0));
     const tstep = [5, 10, 15, 30, 60].find((s) => s * pxPerS > 52) || 60;
     g.fillStyle = text2; g.textAlign = "center"; g.font = "10px system-ui, sans-serif";
-    for (let t = 0; t * m.fps < m.n; t += tstep) {
+    for (let t = Math.ceil(L.a / m.fps / tstep) * tstep; t * m.fps <= L.b; t += tstep) {
       const x = X(t * m.fps);
       g.fillRect(Math.round(x), ay, 1, 4);
       g.fillText(fmtClock(t), x, ay + 10);
@@ -637,6 +639,13 @@ export function liveRow(m, s, f) {
   const t = trackAt(m, s, f), act = m.falseSlots.has(s) ? null : fuelActionAt(m, s, f), lost = !!(t && t.notSeen);
   return { now: act === "scoring" ? "Scoring" : act === "passing" ? "Passing" : !t ? "" : lost ? "Out of view" : zoneWord(t.zone, m.meta.robots[s].alliance),
     kind: act || (lost ? "lost" : ""), speed: t && !lost && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "" };
+}
+
+// the frames a phone's timeline shows: the match, 2 seconds before it and 5 after (the last fuel still counts then), not the whole video
+export function matchSpan(m) {
+  const ev = m.meta.events || {}, last = m.n - 1;
+  const a = Number.isFinite(ev.match_start) ? Math.max(0, ev.match_start - 2 * m.fps) : 0, b = Number.isFinite(ev.match_end) ? Math.min(last, ev.match_end + 5 * m.fps) : last;
+  return b - a > 30 * m.fps ? [a, b] : [0, last];
 }
 
 // one robot's lane on the timeline (Playback and Auto): a band where a camera saw it, scoring in yellow, passing in light grey
