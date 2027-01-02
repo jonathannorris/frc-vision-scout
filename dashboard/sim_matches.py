@@ -52,12 +52,12 @@ MATCHES = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", y) for m, v, y in (
 # (match, its video, event, match name, the still's crop of the video: width, height, x, y), newest season first
 PAST = [(m, f"sim_{m}_{v}_broadcast_1080p.mp4", e, l, c) for m, v, e, l, c in (
     ("2025cmptx_f1m1", "dec27", "Einstein 2025", "Final 1", "800:450:1000:170"),
-    ("2025oncmp_f1m1", "dec27", "Ontario Provincial Championship 2025", "Final 1", "784:441:260:175"),
+    ("2025oncmp_f1m1", "jan1b", "Ontario Provincial Championship 2025", "Final 1", "784:441:260:175"),
     ("2025oncmp_f1m2", "dec27", "Ontario Provincial Championship 2025", "Final 2", "784:441:1000:175"),
     ("2024cmptx_f1m1", "dec25", "Einstein 2024", "Final 1", "720:405:1190:90"),
     ("2024oncmp_f1m1", "jan1", "Ontario Provincial Championship 2024", "Final 1", "940:528:160:4"),
     ("2024oncmp_f1m2", "dec27", "Ontario Provincial Championship 2024", "Final 2", "940:528:940:4"))]
-REDRAWN = {"2024oncmp_f1m1"}   # drawn again with other movement: the ZIP carries the video's tag (past_seasons/public_data.py)
+REDRAWN = {"2024oncmp_f1m1", "2025oncmp_f1m1"}   # drawn again with other movement: the ZIP carries the video's tag (past_seasons/public_data.py)
 KIND = {"shot": "scoring attempt", "pass": "pass", "human_player": "human player", "spill": "spill"}
 README = """FRC Vision Scout: exact data of the simulated match {match}
 https://frcscout.app/data
