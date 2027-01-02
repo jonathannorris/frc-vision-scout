@@ -216,13 +216,22 @@ def places_mixed(metas: dict) -> str | None:
 
 
 def versions_mixed(made: dict) -> list[str]:
-    """One event, one version of the results (version.py), step by step. made: (match, step) -> version, None without a mark. A step made two ways is a fault; steps of different
-    versions, the same in every match, are a later rerun of the event from that step on: a look."""
+    """One event, one version of the results (version.py), step by step. made: (match, step) -> version, None without a mark. A step made two ways is a fault, but for single matches
+    made again from an earlier step on: where fuel and export have one version in the whole event, the detections and tracks of some may have that version too beside one
+    older one. That, and steps of different versions that are the same in every match (a later rerun of the event from that step on), is a look."""
     by = {}
     for (m, step), v in sorted(made.items()):
         by.setdefault(step, {}).setdefault(v or "no mark", []).append(m)
-    out = [f"FAULT {step} made with more than one version: " + "; ".join(f"{v} in {len(x)} matches ({', '.join(x[:3])}{', ...' if len(x) > 3 else ''})" for v, x in sorted(vs.items()))
-           for step, vs in sorted(by.items()) if len(vs) > 1]
+    last = {v for step in ("fuel", "export") for v in by.get(step, ())}
+    out = []
+    for step, vs in sorted(by.items()):
+        if len(vs) < 2:
+            continue
+        if step in ("detections", "tracks") and len(last) == 1 and len(vs) == 2 and last <= set(vs):
+            new = vs[next(iter(last))]
+            out.append(f"look {step}: {len(new)} matches made again from an earlier step on ({', '.join(new[:5])}{', ...' if len(new) > 5 else ''}), the others older ones")
+        else:
+            out.append(f"FAULT {step} made with more than one version: " + "; ".join(f"{v} in {len(x)} matches ({', '.join(x[:3])}{', ...' if len(x) > 3 else ''})" for v, x in sorted(vs.items())))
     if not out and len({v for vs in by.values() for v in vs}) > 1:
         out = ["look the steps are of different versions: " + ", ".join(f"{step} {next(iter(vs))}" for step, vs in sorted(by.items()))]
     return out

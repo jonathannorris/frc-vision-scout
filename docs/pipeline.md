@@ -2203,7 +2203,8 @@ uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by 
 
 **One event, one version.** `src/frc_vision_scout/version.py` holds the version of the results (`RESULTS`). Raise it with every change that gives a match other numbers. Every stage of the batch records it (`status.json`,
 `stages.<stage>.version`), so do `track_report.json` and `fuel_report.json`, and the export puts both into `meta.json` (`made_with`: `detections` from `status.json`, `tracks`, `fuel`, and `export` for the export itself, which makes the headings). `check_event.py` calls it a fault when a step of an event was made with two versions, the event's other matches on the site
-included. An event whose fuel step alone was run again, in every match, is a look: older tracks, newer fuel. Matches from before 2 Jan 2027 have no mark, which counts as a version of its own.
+included. An event whose fuel step alone was run again, in every match, is a look: older tracks, newer fuel. So are single matches made again from
+the detector or the tracks on, where fuel and export have one version in the whole event. Matches from before 2 Jan 2027 have no mark, which counts as a version of its own.
 
 (`uv run frc-vision-scout batch ...` is the same.) Videos are read in place from the NAS archive
 (`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`, else

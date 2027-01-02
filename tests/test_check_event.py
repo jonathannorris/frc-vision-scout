@@ -107,6 +107,12 @@ def test_an_event_made_with_two_versions_is_a_fault():
     old = {("a", "tracks"): None, ("b", "tracks"): None}
     assert C.versions_mixed({}) == C.versions_mixed(old) == C.versions_mixed({("a", "tracks"): "1", ("a", "fuel"): "1", ("b", "tracks"): "1", ("b", "fuel"): "1"}) == []
     assert C.versions_mixed({**old, ("a", "fuel"): "1", ("b", "fuel"): "1"}) == ["look the steps are of different versions: fuel 1, tracks no mark"]
+    # one match made again from the detector or the tracks on, the event's fuel all of one version: no fault; an older version of fuel, or three kinds of tracks, is one
+    fuel = {(m, step): "2" for m in "abc" for step in ("fuel", "export")}
+    assert C.versions_mixed({**fuel, ("a", "tracks"): "2", ("b", "tracks"): None, ("c", "tracks"): None}) == ["look tracks: 1 matches made again from an earlier step on (a), the others older ones"]
+    assert C.versions_mixed({**fuel, ("a", "tracks"): "2", ("b", "tracks"): "1", ("c", "tracks"): None})[0].startswith("FAULT tracks")
+    assert C.versions_mixed({**fuel, ("a", "tracks"): "1", ("b", "tracks"): None, ("c", "tracks"): None})[0].startswith("FAULT tracks")
+    assert [x[:10] for x in C.versions_mixed({**fuel, ("c", "fuel"): "1", ("a", "tracks"): "2", ("b", "tracks"): None, ("c", "tracks"): None})] == ["FAULT fuel", "FAULT trac"]
     assert C.versions_mixed({**old, ("a", "fuel"): "1", ("b", "fuel"): None}) == ["FAULT fuel made with more than one version: 1 in 1 matches (a); no mark in 1 matches (b)"]
 
 
