@@ -10,6 +10,9 @@ import { NOT_OFFICIAL } from "./offseason.js";
 import { fin, fx } from "./home.js";
 import { cueEdges } from "./scrollcue.js";
 
+// one decimal first, as in season.json, so an average made here and the one stored there read the same
+export const num = (x, v = Math.round(x * 10) / 10) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(x)));
+
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 const quantile = (sorted, q) => { const p = (sorted.length - 1) * q, i = Math.floor(p); return sorted[i] + (sorted[Math.min(i + 1, sorted.length - 1)] - sorted[i]) * (p - i); };
 export const nth = (n) => `${n.toLocaleString("en-US")}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;

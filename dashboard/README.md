@@ -184,7 +184,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     (fuel with its auto part and its range, auto fuel, passes, distance, stopped time; touch or point to read a match and
     open it). Under it its matches, one section per event (1 Jan 2027, `eventFolds`): bars of the chosen measure, or with the
     Bars / Table switch every number per match. The event whose bar is pointed at opens, with that match marked. On a phone the
-    number stands on its bar. The CSV button saves all its tracked matches (`teamMatchesCsv` in `js/datapage.js`: the robots' file and the time stopped). *Fuel per match over the season* compares the video with ratings from official scores (below).
+    number stands on its bar. The CSV button saves all its tracked matches (`teamMatchesCsv` in `js/datapage.js`: the robots' file and the time stopped). On *Fuel* the chart also has lines that compare the video with ratings from official scores (below).
     *Against other robots* shows its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Time in each
@@ -193,13 +193,14 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     What a chart shows is behind the "?" beside its title (`js/help.js`, the browser's popover), not in a paragraph under it.
   - **The tabs stay at the top while scrolling**, with the team's icon, number and (on a wide screen) name (`pinHead`). The CSS variable
     `--pinned` is where that row ends; the page's `scroll-padding-top` uses it, so a jump or the Tab key does not end up under it.
-  - **Fuel per match over the season** (`js/teamfuel.js`) covers all the team's events here, whatever event the maps show.
-    Each yellow dot is our video estimate with a thin line for its range. The solid line averages the estimates up to that
-    match, carrying the average through gaps. The dashed violet line is fuel EPA after each official match, even where
+  - **The fuel chart of *Match by match*** (`js/teamfuel.js`, 1 Jan 2027: the bars and the former season chart in one) covers all the team's events here,
+    whatever event the maps show. A bar is our video estimate, with its auto part and a thin line for its range; each event's average is under its name. The
+    white line averages the last 10 counted matches, carrying the average through gaps. The dashed violet line is fuel EPA after each official match, even where
     there is no video. The dotted cyan line is The Blue Alliance's fuel OPR (`coprs[team].fuel_total`), one value for each
     whole event. Missing ratings leave gaps. Total EPA includes tower points, so the chart leaves it out.
-    Tap or point at a match, use the previous and next buttons or focus the chart and press the arrow keys, Home or End.
-    The readout gives the full event name, match and values, including the estimated range, and works with a screen reader.
+    A button per line, with its value at the chosen match, hides or shows it. A match is at least 12 px wide, so a long season scrolls sideways on a phone,
+    the newest match first in view; the scale stays. Tap or point at a match, or focus the chart and press the arrow keys, Home or End: its event opens in
+    the list below. A team without a fuel count has the two ratings only, with a title of their own (`fuelRatingsHtml`).
     Matches follow TBA's times of play within each event where available. EPA keeps its original schedule order, so a late
     replay can put an earlier rating at the right of the chart. The page flags this difference. The markdown team table
     gives fuel EPA at the end of each event and the event's fuel OPR using the files it already reads.

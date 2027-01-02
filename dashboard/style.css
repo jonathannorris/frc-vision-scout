@@ -1041,13 +1041,11 @@ html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 #teamHead .t-nick { font: inherit; color: var(--text-2); }
 .tp-box { position: relative; padding-top: 16px; }
 .tp-bkey { margin: 0 0 4px; } .tp-bkey span::before { background: var(--bar); } .tp-bkey .au::before { background: var(--scout); } .tp-bkey .po::before { background: var(--bar-po); }
-.tp-plot .c em { position: absolute; inset: auto 0 0; background: var(--scout); }
 .tp-plot { display: flex; gap: 14px; cursor: crosshair; touch-action: pan-y; }
 .tp-plot .ev { flex: 1 1 0; min-width: 0; }
 .tp-plot .pl { position: relative; display: flex; gap: 2px; height: 170px; border-bottom: 1px solid var(--text-3); background: linear-gradient(var(--grid), var(--grid)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--grid), var(--grid)) 0 50% / 100% 1px no-repeat; }
 .tp-plot .c { position: relative; flex: 1 1 0; max-width: 26px; } .tp-plot .c i { position: absolute; inset: auto 0 0; min-height: 1px; background: var(--bar); }
 .tp-plot .po i { background: var(--bar-po); } .tp-plot .c.on i { box-shadow: 0 0 0 2px var(--focus); }
-.tp-plot u { position: absolute; left: calc(50% - 0.5px); width: 1px; background: #121316; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.45); }
 .tp-plot s { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--text); opacity: 0.7; pointer-events: none; }
 .tp-plot p { display: flex; justify-content: space-between; gap: 6px; margin: 5px 0 0; font-size: 12.5px; line-height: 1.25; color: var(--text-2); } .tp-plot p b { color: var(--text); }
 .help { display: inline-grid; place-items: center; width: 20px; height: 20px; margin: 0 0 0 8px; padding: 0; border: 1px solid var(--text-3); border-radius: 50%; background: none; color: var(--text-2); font: 600 12px/1 var(--sans, system-ui), sans-serif; font-stretch: normal; vertical-align: 2px; cursor: pointer; position: relative; }
@@ -1085,47 +1083,35 @@ html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 @media (max-width: 700px), (pointer: coarse) { .tp-ev summary { min-height: 44px; } }
 .tp-plot.many .ev { min-width: 104px; } .tp-plot.many p, .tp-plot.many p b { display: block; }
 .tp-top { position: absolute; z-index: 1; top: -1px; left: 0; font-size: 11.5px; color: var(--text-2); }
-/* Fuel over the season. The plot uses percentages, with the same stroke weights at every width. */
-.tf { --opr: #65d7df; }
-.tf-chart { margin: 22px 6px 0 32px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.tf-plot { height: clamp(190px, 24vw, 270px); user-select: none; }
+/* Fuel, match by match, with the ratings as lines (js/teamfuel.js). The plot uses percentages, with the same stroke weights at every width.
+   A match is at least 12 px wide, so a long season scrolls sideways on a phone; the scale is outside what scrolls. */
+.tf { --opr: #65d7df; --tall: clamp(210px, 24vw, 290px); }
+.tf-chart { position: relative; margin-top: 2px; padding-left: 30px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tf-axis { position: absolute; left: 0; top: 10px; width: 24px; height: var(--tall); text-align: right; } .tf-axis span { position: absolute; right: 0; transform: translateY(-50%); }
+.tf-scroll { overflow-x: auto; overflow-y: hidden; padding-top: 10px; scrollbar-width: none; } .tf-scroll::-webkit-scrollbar { display: none; } .tf-in { min-width: calc(var(--n) * 12px); padding-right: 1px; }
+.tf-plot { height: var(--tall); user-select: none; }
+.tf-plot:focus-visible { outline-offset: -2px; }
 .tf-tick { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grid); }
 .tf-tick.zero { border-color: var(--text-3); }
-.tf-tick span { position: absolute; right: calc(100% + 7px); transform: translateY(-50%); }
 .tf-plot i { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--bar); opacity: 0.6; }
 .tf-plot svg { position: relative; width: 100%; height: 100%; overflow: visible; }
-.tf-plot line { stroke: var(--scout); stroke-opacity: 0.44; }
-.tf-plot circle { fill: var(--scout); fill-opacity: 0.82; stroke: var(--bg); stroke-width: 0.8px; }
-.tf-plot path { vector-effect: non-scaling-stroke; fill: none; stroke: currentColor; stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; }
-.tf .fuel, .tf .avg { color: var(--scout); }
-.tf .epa { color: var(--rate); stroke-dasharray: 7 5; }
-.tf .opr { color: var(--opr); stroke-dasharray: 0.1 5; }
+.tf-plot .ba { fill: var(--bar); } .tf-plot .po { fill: var(--bar-po); } .tf-plot .au { fill: var(--scout); } .tf-plot line { stroke: #fff; stroke-opacity: 0.38; }
+.tf-plot path { vector-effect: non-scaling-stroke; fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linejoin: round; stroke-linecap: round; }
+.tf .avg { color: #fff; } .tf .epa { color: var(--rate); stroke-dasharray: 7 5; } .tf .opr { color: var(--opr); stroke-dasharray: 0.1 5; }
+.tf-plot path.under { stroke: #121316; stroke-width: 5px; stroke-dasharray: none; opacity: 0.55; }
+.no-avg path.avg, .no-epa path.epa, .no-opr path.opr { display: none; }
 .tf-plot .ec-at { box-shadow: 0 0 0 1px var(--bg); }
 .tf-events { display: flex; margin-top: 9px; text-align: center; font: 500 13px/1.2 var(--narrow); font-stretch: condensed; }
-.tf-events span { min-width: 0; overflow: hidden; padding: 0 2px; text-overflow: ellipsis; line-height: 1.2; max-height: 2.4em; }
-.tf-read { margin-top: 14px; border-block: 1px solid var(--border); padding: 6px 0 12px; }
-.tf-match { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: center; }
-.tf-match strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.tf-match button { flex: none; width: 44px; height: 44px; margin: 0; padding: 0; font-size: 24px; line-height: 1; }
-.tf-match button:disabled { opacity: 0.35; cursor: default; }
-.tf-key { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
-.tf-key > span > span { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-.tf-key > span > span::before { content: ""; width: 22px; border-top: 2px solid; }
-.tf-key .fuel span::before { width: 7px; height: 7px; border: 0; border-radius: 50%; background: currentColor; }
-.tf-key .epa span::before { border-top-style: dashed; }
-.tf-key .opr span::before { border-top: 3px dotted; }
-.tf-key b { display: block; margin-top: 2px; color: var(--text); font-weight: 600; }
-@media (min-width: 700px) {
-  .tf-key { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .tf-match { justify-content: center; }
-  .tf-match strong { width: 28em; }
-  .tf-events { font: inherit; font-size: 13px; }
-}
-@media (min-width: 1000px) {
-  .tf-read { display: flex; align-items: center; gap: 4%; padding: 10px 0; }
-  .tf-match { width: 32%; }
-  .tf-key { flex: 1; margin-top: 0; }
-}
+.tf-events span { min-width: 0; overflow: hidden; padding: 0 2px; text-overflow: ellipsis; }
+.tf-events b { display: block; color: var(--text); font: 700 13px/1.4 system-ui, sans-serif; }
+.tf-key { display: flex; gap: 8px; margin: 10px 0 4px; }
+.tf-key button { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.tf-key button::before { content: ""; width: 18px; border-top: 2px solid; } .tf-key .epa::before { border-top-style: dashed; } .tf-key .opr::before { border-top: 3px dotted; }
+.tf-key b { color: var(--text); font-variant-numeric: tabular-nums; } .tf-key [aria-pressed="false"] { background: none; } .tf-key [aria-pressed="false"] > * { opacity: 0.55; } .tf-key [aria-pressed="false"]::before { opacity: 0.35; }
+.tf-key .slim { display: none; }
+@media (min-width: 700px) { .tf-events { font: inherit; font-size: 13px; } }
+@media (max-width: 700px) { .tf-key { gap: 6px; } .tf-key button { flex: 1 1 auto; justify-content: center; min-height: 44px; padding: 0 6px; gap: 6px; } .tf-key button::before { width: 14px; } .tf-key .slim { display: inline; } .tf-key .wide { display: none; } }
+@media (max-width: 350px) { .tf-key button { padding: 0 3px; gap: 4px; font-size: 12px; } }
 .tp-stand .r { position: relative; grid-template-columns: 7.4rem minmax(0, 1fr) 4.4rem 7.9rem; min-height: 38px; }
 /* what a line is: over the line on pointing at it, or after a tap */
 .tp-stand .tl button { padding: 6px 0; border: 0; background: none; font: inherit; line-height: 1.25; color: inherit; text-align: left; cursor: help; text-decoration: underline dotted var(--text-3); text-underline-offset: 4px; }
