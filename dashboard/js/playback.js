@@ -501,13 +501,15 @@ export class Playback {
     // phases / shifts
     const [py, ph] = L.rows.phase;
     const shade = { none: "#26282d", pre: "#26282d", post: "#26282d", auto: "#4b4f58", transition: "#33363c", teleop: "#3f434b" };
+    g.font = "600 10px system-ui, sans-serif"; // the four shifts are all "Shift 1" or all "1"
+    const full = m.phaseRuns.every((r) => { const n = /^S[2-5]$/.test(r.value) ? +r.value.slice(1) : 0; return !n || g.measureText(shiftName(n)).width + 4 < X(r.end) - X(r.start); });
     m.phaseRuns.forEach((r) => {
       if (r.end <= L.a || r.start >= L.b) return;
       const isShift = /^S\d/.test(r.value);
       g.fillStyle = isShift ? (+r.value.slice(1) % 2 ? "#40444c" : "#4b4f58") : shade[r.value] || "#26282d";
       const x0 = X(r.start), x1 = X(r.end);
       g.fillRect(x0, py, Math.max(1, x1 - x0 - 1), ph);
-      const n = isShift ? +r.value.slice(1) : 0, names = n ? [shiftName(n), n === 1 ? "Trans." : n === 6 ? "End" : String(n - 1)] : r.value === "auto" ? ["Auto"] : [];
+      const n = isShift ? +r.value.slice(1) : 0, names = n ? [...(full || n === 1 || n === 6 ? [shiftName(n)] : []), n === 1 ? "Trans." : n === 6 ? "End" : String(n - 1)] : r.value === "auto" ? ["Auto"] : [];
       g.font = "600 10px system-ui, sans-serif"; g.textAlign = "center";
       const lab = names.find((t) => g.measureText(t).width + 4 < x1 - x0);
       if (lab) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
