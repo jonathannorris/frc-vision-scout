@@ -26,6 +26,21 @@ def light(p: np.ndarray) -> np.ndarray:
     return p.min(2) > 170
 
 
+def carded(p: np.ndarray) -> np.ndarray:
+    """The ground of a number whose team carries a card: yellow (qm30: 245, 212, 20 in red, green, blue) or red (not seen yet)."""
+    b, g, r = (p[..., k].astype(np.int16) for k in range(3))
+    return (r > 180) & (b < 110) & ((g > 170) | (g < 100))
+
+
+def wide(frame: np.ndarray) -> bool:
+    """Do the teams' numbers stand where the wide bar has them? The middle one of each side on white, or, when a card colours one, all six on white or a card's colour."""
+    cell = {k: frame[y0:y1, x0:x1] for k, (x0, y0, x1, y1) in AT.items() if "_team" in k}
+    white = {k: light(p).mean() > 0.5 for k, p in cell.items()}
+    if white["red_team2"] and white["blue_team2"]:
+        return True
+    return all(white[k] or carded(p).mean() > 0.5 for k, p in cell.items())
+
+
 class Reader(O.GlyphClassifier):
     """overlay.GlyphClassifier for this bar: overlay.read_frame_values takes what quick() says for the whole answer."""
 
@@ -53,7 +68,7 @@ class Reader(O.GlyphClassifier):
 
     def quick(self, frame: np.ndarray):
         # before the match the bar is narrow, with the teams' logos where the numbers will be: it says nothing yet
-        there = O.bar_visible(frame) and all(light(frame[y0:y1, x0:x1]).mean() > 0.5 for x0, y0, x1, y1 in (AT["red_team2"], AT["blue_team2"]))
+        there = O.bar_visible(frame) and wide(frame)
         ring = [float(light(frame[y0:y1, x0:x1]).mean() > RING_MIN) if there else 0.0 for x0, y0, x1, y1 in (AT["red_ring"], AT["blue_ring"])]
         if not there:
             return False, tuple(ring), {}

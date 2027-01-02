@@ -30,6 +30,37 @@ def test_without_the_wide_bar_it_says_nothing():
     assert not there and ring == (0.0, 0.0) and say == {}
 
 
+CELLS = [f"{al}_team{k}" for al in ("red", "blue") for k in (1, 2, 3)]
+WHITE, YELLOW, CARD_RED, BLUE_GROUND, GREY = (255, 255, 255), (20, 212, 245), (68, 50, 238), (252, 126, 31), (60, 60, 60)      # blue, green, red
+
+
+def _cells(**colour):
+    f = np.full((1080, 1920, 3), 60, np.uint8)
+    for k in CELLS:
+        x0, y0, x1, y1 = C.AT[k]
+        f[y0:y1, x0:x1] = colour.get(k, WHITE)
+    return f
+
+
+def test_a_team_with_a_card_does_not_hide_the_bar(monkeypatch):
+    """2026cc qm30: 841's number, the middle one of blue, stands on yellow all match."""
+    monkeypatch.setattr(O, "bar_visible", lambda f: True)
+    there = lambda f: C.Reader().quick(f)[0]      # noqa: E731
+    assert there(_cells())
+    assert all(there(_cells(**{k: c})) for k in CELLS for c in (YELLOW, CARD_RED))
+    assert there(_cells(red_team1=YELLOW, red_team2=YELLOW, red_team3=YELLOW))      # a card of the playoffs is the whole alliance's
+
+
+def test_a_card_s_colour_alone_makes_no_bar(monkeypatch):
+    monkeypatch.setattr(O, "bar_visible", lambda f: True)
+    there = lambda f: C.Reader().quick(f)[0]      # noqa: E731
+    assert not there(np.full((1080, 1920, 3), 60, np.uint8))
+    assert not any(there(_cells(blue_team2=YELLOW, **{k: c})) for k in CELLS if k != "blue_team2" for c in (GREY, BLUE_GROUND))      # beside it all the others have to be there
+    assert not there(_cells(red_team2=GREY))
+    monkeypatch.setattr(O, "bar_visible", lambda f: False)
+    assert not there(_cells(blue_team2=YELLOW))
+
+
 def test_the_templates_have_every_digit():
     r = C.Reader()
     assert {"timer", "score", "fuel", "team"} <= set(r.kinds)
