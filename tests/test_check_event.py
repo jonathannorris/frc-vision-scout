@@ -87,3 +87,12 @@ def test_an_event_made_two_ways_is_a_fault():
             C.mac_way(None, [], None)] == ["neural", "graphics", "graphics", None, None]
     assert C.finders_mixed([{"finder": "neural", "matcher": "neural"}, {"finder": "neural", "matcher": "graphics"}], "matcher") == \
         "the matcher ran on graphics in 1 matches and neural in 1 matches"
+
+
+def test_peoples_throws_counted_two_ways_in_one_event_are_a_fault():
+    from frc_vision_scout.seasons.y2026 import view_launches as VL
+
+    rep = lambda counts, source=VL.SOURCE_FIELD: {"source": source, "throws": {"red": {"counts": counts}, "blue": {"counts": counts}}}      # noqa: E731
+    both, one, view = rep(VL.BOTH), rep("field_camera"), rep("alliance_view", VL.SOURCE)
+    assert C.throws_mixed({}) is C.throws_mixed({"a": both, "b": both, "c": view}) is C.throws_mixed({"a": one, "c": view}) is None
+    assert C.throws_mixed({"a": both, "b": one, "c": both, "d": {"source": VL.SOURCE_FIELD}}) == "people's throws counted in two ways: 2 matches with both counters, 2 without (a, c)"

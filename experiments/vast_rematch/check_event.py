@@ -5,7 +5,7 @@
   --data         the pipeline's own out folder (data/out): stages and camera checks
   --other        a second run of some of the same matches, for example the rehearsal
 Checks: every stage ok; nothing the site has is lacking; match length; no piece of the match missing from the recording; names against the site; time unseen; every ball of the score bar given to somebody or marked as
-without a source, and no unusual share of a match without one; the delay between launch and score bar not at a limit (--data); attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
+without a source, and no unusual share of a match without one; the delay between launch and score bar not at a limit (--data); attempts not below the fuel in any period (but for alliances marked attempts_low); people's throws counted one way in the whole event (--data); robot angles there; dead time and defence worked out for the
 robots seen enough; the video shows the play the official result is of; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
 """
 import argparse
@@ -172,6 +172,15 @@ def finders_mixed(rows: list[dict], what: str = "finder") -> str | None:
     return f"the {what} ran on {' and '.join(f'{k} in {v} matches' for k, v in sorted(n.items()))}" if len(n) > 1 else None
 
 
+def throws_mixed(reports: dict) -> str | None:
+    """People's throws come from the newer counter alone or from both counters (FRC_THROWS_BOTH): one event, one way. reports: match -> its view_launches_report.json; matches not
+    counted in the field camera say nothing."""
+    kinds = {m: any(t.get("counts") == "both_counters" for t in (x.get("throws") or {}).values()) for m, x in reports.items() if x.get("source") == "field_camera_v3"}
+    both, one = (sorted(m for m, x in kinds.items() if x is y) for y in (True, False))
+    few = min(both, one, key=len)
+    return f"people's throws counted in two ways: {len(both)} matches with both counters, {len(one)} without ({', '.join(few[:5])})" if few else None
+
+
 def main() -> int:
     import quality_check as Q
     import together as T
@@ -276,6 +285,9 @@ def main() -> int:
     for what in ("finder", "matcher"):
         if mixed := finders_mixed(rows, what):
             notes["event"].append(f"FAULT {mixed}")
+    counted = {m: a.data / m / "view_launches_report.json" for m in ms} if a.data else {}
+    if mixed := throws_mixed({m: json.loads(p.read_text()) for m, p in counted.items() if p.exists()}):
+        notes["event"].append(f"FAULT {mixed}")
     if odd := attempts_odd(ratios):
         notes["event"].append(f"FAULT {odd}")
     cols = list(dict.fromkeys(k for r in rows for k in r))
