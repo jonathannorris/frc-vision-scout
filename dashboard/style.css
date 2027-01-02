@@ -1381,3 +1381,52 @@ html:has(#teamHead:not(.hidden)) { scroll-padding-top: var(--pinned, 92px); }
 .tp-off { margin-top: 30px; } .tp-off h3 { margin: 16px 0 2px; font-size: 16px; } .tp-off h3 a { color: var(--text); text-decoration: none; } .tp-off h3 a:hover { text-decoration: underline; text-underline-offset: 3px; } .tp-off summary h3 { display: inline; margin: 0; }
 #view-team .tp-offh { margin: 34px 0 2px; } .tp-offh + .note { margin: 0; }
 @media (max-width: 700px), (pointer: coarse) { .tp-off h3 a { display: inline-flex; align-items: center; min-height: 44px; } }
+
+/* ------------------------------------------------ how strong an event's robots were (js/strength.js): the Events page, a Rankings tab */
+#view-events { --scout: #ffd83a; --bar: #6d7b91; --rate: #a996e6; }
+#view-events, #ecField { --opr: #65d7df; }
+.sr-by { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 8px; }
+.sr-by .ec-seg { margin: 0; }
+.sr-by select { min-height: 44px; max-width: 100%; padding: 0 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
+.sr-list, #evsStrong .note { max-width: 1000px; }
+.sr-list ul { margin: 0; padding: 0; list-style: none; }
+.sr-row { display: grid; grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1fr) repeat(var(--ms), 56px); column-gap: 12px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; }
+a.sr-row:hover { background: var(--surface); }
+.sr-row.head { font-size: 13px; color: var(--text-2); }
+.sr-row.head button { min-height: 44px; padding: 0; border: 0; background: none; font-size: 13px; text-align: right; white-space: nowrap; cursor: pointer; }
+.sr-row.head .on { font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
+.sr-row .p { text-align: right; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sr-row .nm { padding: 6px 0; line-height: 1.25; }
+.sr-row .nm b { font-size: 15px; font-weight: 600; }
+.sr-row small { margin-left: 6px; font-size: 12.5px; color: var(--text-2); }
+a.sr-row .tr { position: relative; }
+a.sr-row .tr { height: 20px; }
+a.sr-row .tr::before { content: ""; position: absolute; inset: 9px 0; background: var(--grid); }
+.sr-row .tr i { position: absolute; }
+.sr-row .tr .w { inset-block: 5px; background: var(--bar); opacity: 0.75; border-radius: 2px; }
+.sr-row .tr .m { inset-block: 0; width: 3px; margin-left: -1px; background: var(--scout); }
+.sr-row .v { text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
+.sr-row .v.on { font-weight: 700; }
+:is(.sr-row, .fs-table) .epa { color: var(--rate); } :is(.sr-row, .fs-table) .opr { color: var(--opr); }
+#ecField { max-width: 860px; margin-bottom: 30px; }
+.fs-plot { position: relative; display: flex; align-items: flex-end; gap: 1px; height: clamp(180px, 24vw, 250px); margin-top: 40px; border-bottom: 1px solid var(--bar); cursor: pointer; touch-action: pan-y; }
+.fs-plot i { flex: 1; min-height: 1px; background: var(--bar); }
+.fs-plot .k { background: var(--scout); } .fs-plot .cur { background: #fff; }
+.fs-plot span { position: absolute; padding-bottom: 3px; font-size: 13px; line-height: 1.2; white-space: nowrap; color: var(--text-2); pointer-events: none; }
+.fs-plot span b { font-size: 15px; color: var(--text); }
+.fs-read { min-height: 42px; margin: 10px 0 12px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.fs-read b { color: var(--text); }
+.fs-table { width: 100%; max-width: 520px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.fs-table :is(th, td) { height: 36px; padding: 0; border-bottom: 1px solid var(--border); font-weight: 400; text-align: right; }
+.fs-table th:first-child { text-align: left; }
+.fs-table thead th { font-size: 13px; color: var(--text-2); }
+@media (max-width: 700px) {
+  .sr-row { grid-template-columns: 22px minmax(0, 1fr) repeat(var(--ms), 40px); column-gap: 8px; }
+  .sr-row small { display: block; margin: 0; }
+  .sr-row .nm { padding: 9px 0 5px; }
+  .sr-row > :is(.p, .v) { grid-row: 1 / 3; }
+  .sr-row.head .tr { display: none; }
+  a.sr-row .tr { grid-area: 2 / 2; height: 12px; margin-bottom: 9px; }
+  a.sr-row .tr::before { inset: 5px 0; }
+  .sr-row .tr .w { inset-block: 3px; }
+}

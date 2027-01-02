@@ -6,8 +6,8 @@
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
 import { hasCounts, countCell, countSeg, countKey } from "./fuelcount.js";
-import { esc, hiddenSay, isHidden } from "./data.js";
-import { TBA, teamLink, eventUrl, fmtDates, matchKeyLink, offseasonAt, unofficialAt } from "./tba.js";
+import { esc, hiddenSay, isHidden, loadSummary } from "./data.js";
+import { TBA, teamLink, eventUrl, fmtDates, matchKeyLink, offseasonAt, unofficialAt, unpackScores } from "./tba.js";
 import { offTagHtml, unofficialSay } from "./offseason.js";
 import { loadSeason, loadFigures, RankTable, official, int, officialCount, ownEpa } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
@@ -15,6 +15,7 @@ import { officialName, placeOf, seasonWeek } from "./eventnames.js";
 import { GAMES } from "./seasons.js";
 import { cueRows } from "./scrollcue.js";
 import * as C from "./eventcharts.js";
+import { bindField, robotsAt, strengths } from "./strength.js";
 
 const $ = (id) => document.getElementById(id);
 export const SB_SITE = "https://www.statbotics.io";
@@ -127,7 +128,7 @@ class EventTable extends RankTable {
   renderTable() { super.renderTable(); for (const a of this.el.querySelectorAll('a[href^="/team/"]')) a.href = `${a.pathname}/matches?event=${encodeURIComponent(this.ek)}`; }
 }
 const OLD_TABS = { teams: "rankings", numbers: "scouting" };
-const SOURCE = { scouting: ["scout", `From our video tracking. ${ESTIMATES}`], rankings: ["rate", "From official results, not from our video."] };
+const SOURCE = { scouting: ["scout", `From our video tracking. ${ESTIMATES}`], rankings: ["rate", "From official results. Only “our count” is from our video."] };
 export class EventView {
   constructor(app) { this.app = app; this.metric = "fuel"; this.sort = "avg"; this.zone = "own"; this.order = "rank"; }
 
@@ -225,7 +226,7 @@ export class EventView {
     const R = C.ratings(season, ek), sb = `<a class="tba" href="${SB_SITE}/event/${encodeURIComponent(ek)}" target="_blank" rel="noopener">Statbotics</a>`, tba = `<a class="tba" href="${esc(eventUrl(ek))}" target="_blank" rel="noopener">The Blue Alliance</a>`;
     if (!R.ranked && !R.kind) { body.innerHTML = `<p class="dim">This event has no qualification ranking and no ratings${offseasonAt(ek) ? "" : ": only playoff matches were played"}.</p>`; return; }
     const both = R.ranked && R.kind, by = !R.ranked ? "rating" : !R.kind ? "rank" : this.order;
-    body.innerHTML = `<p class="ec-lead">${R.ranked ? `<b>Rank</b> is the official qualification ranking. ` : ""}${R.kind === "EPA" ? `<b>EPA</b> is the points a robot adds to its alliance's score: a version of Elo from ${sb}${ownEpa(season) ? ", worked out here the same way from official results" : ""}.` : R.kind ? `<b>OPR</b> is the rating of ${tba}: the points a robot adds to its alliance's score. ${sb} has no ratings for this event here.` : ""}</p>
+    body.innerHTML = `<section id="ecField" aria-labelledby="fsTitle" hidden></section><h2 id="ecRankTitle" hidden>Ranking</h2><p class="ec-lead">${R.ranked ? `<b>Rank</b> is the official qualification ranking. ` : ""}${R.kind === "EPA" ? `<b>EPA</b> is the points a robot adds to its alliance's score: a version of Elo from ${sb}${ownEpa(season) ? ", worked out here the same way from official results" : ""}.` : R.kind ? `<b>OPR</b> is the rating of ${tba}: the points a robot adds to its alliance's score. ${sb} has no ratings for this event here.` : ""}</p>
       ${both ? `<div class="ec-seg" id="ecOrder" role="group" aria-label="Order by"><button type="button" data-o="rank">By rank</button><button type="button" data-o="rating">By ${R.kind}</button></div>` : ""}
       <div id="ecRate"></div>
       <p class="note small">${both ? `▲ or ▼: rated at least ${C.farOf(R)} places above or below its rank, often down to its schedule and partners. ` : ""}Ranks from ${tba}.</p>
@@ -233,7 +234,18 @@ export class EventView {
     const draw = (o) => { $("ecRate").innerHTML = inEvent(C.ratingsHtml(R, o, ek), ek); if (both) for (const b of $("ecOrder").children) { b.classList.toggle("on", b.dataset.o === o); b.setAttribute("aria-pressed", String(b.dataset.o === o)); } };
     if (both) $("ecOrder").onclick = (e) => { const b = e.target.closest("[data-o]"); if (b) draw((this.order = b.dataset.o)); };
     draw(by);
+    this.field(ek, season);
     if (season.events[ek]) this.table($("ecTable"), season, ek, ["team", "off", "sb"]); else $("ecTable").remove();
+  }
+
+  // how strong the robots were (js/strength.js). Its place among the events by OPR needs the lists; without them the rest is still there
+  async field(ek, season) {
+    const box = $("ecField"), robots = robotsAt(season, ek, TBA.events[ek]), app = this.app, turn = app.turn;
+    const scores = offseasonAt(ek) ? null : await loadSummary(app.index, "scores");
+    if (turn !== app.turn || !box.isConnected) return;
+    this.strong ??= { measure: "fuel", team: null };
+    bindField(box, robots, offseasonAt(ek) ? null : strengths(season, scores ? unpackScores(scores) : {}), ek, this.strong);
+    box.hidden = $("ecRankTitle").hidden = !box.innerHTML;
   }
 
   // the full table of one kind of number, made when it is first opened

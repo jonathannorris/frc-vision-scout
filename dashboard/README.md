@@ -99,7 +99,7 @@ The official name and dates appear below.
 
 | Route | Page | Main data |
 | --- | --- | --- |
-| `/events`, `/events/<year>` | The newest tracked season or the year chosen beside the title. Grouped by week first, or by district; the choice holds for every year. Tracked events keep their match charts. An expandable section lists the rest with dates and places. Years with no tracking show the whole schedule, with upcoming weeks first. | `lists/seasons.json`, one calendar, and for a tracked year the start list, `lists/scores.json` and available season figures |
+| `/events`, `/events/<year>` | The newest tracked season or the year chosen beside the title. Grouped by week first, or by district, or **By strength**: one list of the official events by the fuel per match of their best, 8th best, 24th best or average robot, by our count, EPA or OPR (`js/strength.js`); the choice holds for every year. Tracked events keep their match charts. An expandable section lists the rest with dates and places. Years with no tracking show the whole schedule, with upcoming weeks first. | `lists/seasons.json`, one calendar, and for a tracked year the start list, `lists/scores.json` and available season figures |
 | `/event/<event>[/<tab>]` | Tracked events have **Scouting**, **Matches** and **Rankings**. The old `teams` and `numbers` addresses open Rankings and Scouting. Other official events show dates, place, district, week, tracking status and a link to The Blue Alliance. | The tracked event’s lists and season files, or its calendar and any queue entry |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams of the newest tracked season: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `lists/teams.json`, `season.json`, `icons/` and event lists for a chosen district |
@@ -158,7 +158,9 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   seconds or more is "played defence". Rankings ask for 3 matches where it was counted;
   events are ranked and averaged from 20 matches on (not the finals events of 2 and 16). An export without these hides it all.
   Checked blind against video by a Claude agent (24 stretches, 6 robots without any): see `defence.py`.
-- **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
+- **Event > Rankings**, first *How strong the field was* (`js/strength.js`): a bar per robot by our count, fuel EPA or fuel OPR, and the
+  event's place among the official events by its 8th best robot. It needs 24 robots with a number. Our count is the one thing on this tab
+  that is from our video, and the line at the top says so. Below it the official rank and record beside the rating, as bars with auto lighter, in order of either. The
   rating is EPA (see "EPA ratings" below), or TBA's OPR for an event without one (none on 24 Dec 2026);
   a mark shows a rating at least a sixth of the field (5 places or more) away from the rank. The full table is folded.
 - **Match header**: breadcrumb (Events › event › match), the match's long name, ‹ › previous / next match of the same
@@ -480,7 +482,9 @@ where) and load `lists/<event>.json` for the events they show (matches and their
 newer than the start file, the page loads `index.json` instead. On frcscout.app each JSON file is read from `br/<same name>`, packed with Brotli 11
 (`dashboard/pack.py`, kept in `packed/` beside the data folder), and from the plain address when that fails (`fetchJson` in `js/datahome.js`).
 
-The start list also names three summaries by content version. `lists/scores.json` supplies the bars and official
+The start list also names three summaries by content version. `lists/scores.json` also has `opr`, four numbers for each event's strength
+by fuel OPR (`field_strength` in `site_lists.py`, the same rule as `strengthOf` in `js/strength.js`, with a test for both); until it is there
+the Events page leaves OPR out. `lists/scores.json` supplies the bars and official
 counts. `lists/teams.json` carries event details, team names, places, ranks and records. Full official results
 come from `tba/<event>.json` on an event or match page and for the teams selected on Team or Compare, including
 appearances without video. `lists/data.json` uses the same ordering and column functions as the download buttons.
@@ -993,6 +997,7 @@ dashboard/sitemap.py                  writes sitemap.xml, the list of public pag
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots view
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
+dashboard/js/strength.js              how strong the robots of an event were: the list and the chart
 dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text under the event index
 dashboard/js/eventnames.js            event names, districts and weeks (Events page), and the names both searches find
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table

@@ -1,7 +1,7 @@
 """The site's own small lists, made from index.json and season_matches.json (both hold the whole season and grow with it).
 
 lists/start.json     what every page needs first: the events, the versions of the season files, which teams played where (and in how many official matches)
-lists/scores.json    scores and match order for the event charts
+lists/scores.json    scores and match order for the event charts, and how strong each event's robots were by fuel OPR
 lists/teams.json     event details, team names, places and qualification records
 lists/data.json      download sizes, examples and match choices
 lists/<event>.json   one event's matches, their numbers and, when available, fuel EPA after each official match
@@ -45,6 +45,12 @@ def load_ratings(dash: Path, index: dict) -> dict:
     return ratings
 
 
+def field_strength(values) -> list[float] | None:
+    """Fuel per match of an event's best, 8th best, 24th best and average robot, as strengthOf in js/strength.js; None with fewer than 24."""
+    top = sorted((max(0.0, float(v)) for v in values if v is not None), reverse=True)
+    return [round(v, 1) for v in (top[0], top[7], top[23], sum(top) / len(top))] if len(top) >= 24 else None
+
+
 def summaries(index: dict, read) -> tuple[dict, dict]:
     """Keep the order of the index. Read one official file at a time."""
     teams, scores = {}, {}
@@ -67,6 +73,8 @@ def summaries(index: dict, read) -> tuple[dict, dict]:
         scores[ek] = {"type": event.get("type"), "matches": [
             [m["key"], m["comp_level"], m["set"], m["number"], m["played"], m["red"]["score"],
              m["blue"]["score"], m.get("winner"), m["label"]] for m in data.get("matches") or []]}
+        if opr := field_strength(c.get("fuel_total") for c in (data.get("coprs") or {}).values()):
+            scores[ek]["opr"] = opr
     return teams, scores
 
 
