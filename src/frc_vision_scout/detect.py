@@ -24,7 +24,8 @@ Runtime options. Unset = on MPS / CPU exactly the behaviour before they existed 
 predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the flags of this module's CLI:
     FRC_DETECT_DEVICE    --device   mps, cpu, 0 / cuda / cuda:0 (CUDA or ROCm GPU), or auto (GPU if available, else
                                     MPS, else CPU)
-    FRC_NEURAL_ENGINE    1 or finder: try checked Core ML programs for the finder on Macs using MPS (default off)
+    FRC_NEURAL_ENGINE    on a Mac using MPS the finder runs on the Neural Engine, each program checked against PyTorch
+                                    first (default). 0 or off: PyTorch on MPS, as before. Ignored elsewhere
     FRC_DETECT_FAST      --fast     on a CUDA/ROCm GPU: the fast path (default on; off = ultralytics predict()). Fast
                                     path = fused model, FP16 with the pose head in FP32, preprocessing and one batched
                                     torchvision NMS on the GPU, batch 16, decoding in a background thread. Tuned on the
@@ -244,7 +245,8 @@ def _half_head(head) -> None:
 
 
 def _neural_requested(device: str | None) -> bool:
-    names = os.environ.get("FRC_NEURAL_ENGINE", "").lower().split(",")
+    """On by default on a Mac (where the finder would use MPS). FRC_NEURAL_ENGINE=0 or off is the way back."""
+    names = (os.environ.get("FRC_NEURAL_ENGINE", "").strip() or "finder").lower().split(",")
     if not any(name.strip() in ("1", "finder") for name in names):
         return False
     import sys
