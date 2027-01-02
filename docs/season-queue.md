@@ -270,7 +270,7 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
   `crops_max` (60) limits how many. Past that no group is detected beside the names until enough matches are read. A group whose turn has come is then
   detected without keeping them, and the reader takes them from the video as before (about 14 s a match more, 25 Dec 2026).
 
-- The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
+- The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU on a PC (about 127 s a match instead of 15). The queue sets it.
 - On by default in the code since 22 Dec 2026, so `env` need not name them: alliance views in the tracker (`FRC_VIEWS_TRACKER`), fuel from
   the counted scoring attempts (`FRC_FUEL_FROM_VIEWS`) and robot headings (`FRC_HEADINGS`); `0` turns one off. Headings need
   `headings_r102.pt` and the `team_fronts.json` made for it in the queue's `data/work/models/headings/`; without them each match

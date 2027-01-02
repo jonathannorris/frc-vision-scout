@@ -415,6 +415,15 @@ def _fuse(net):
     return net
 
 
+def default_device() -> str:
+    """Nothing asked for: a Mac's graphics, else the processor (a PC with a card says so itself, with FRC_DETECT_DEVICE)."""
+    import sys
+
+    import torch
+
+    return "mps" if sys.platform == "darwin" and torch.backends.mps.is_available() else "cpu"
+
+
 class Looker:
     """The two networks (field picture, alliance views) on one device; look(table, pictures) -> (n, 120) uint8."""
 
@@ -424,7 +433,7 @@ class Looker:
         from .detect import resolve_device
 
         p = require_weights()
-        self.device = resolve_device(device or os.environ.get("FRC_DETECT_DEVICE") or "cpu")
+        self.device = resolve_device(device or os.environ.get("FRC_DETECT_DEVICE") or default_device())
         self.sha256, self.weights = hashlib.sha256(p.read_bytes()).hexdigest(), p.name
         d = torch.load(p, map_location="cpu", weights_only=True)
         self.nets = {}
@@ -974,7 +983,7 @@ def export_fields(slots, od: Path) -> dict | None:
 # ------------------------------------------------------------------------------------------------ command line
 def run_extra(match_id: str) -> bool:
     """Inside the batch, before the export (FRC_HEADINGS=0: not at all). Uses the looks the view pass made; when there are none (no
-    alliance views, or older detections) it looks now, on FRC_DETECT_DEVICE or the CPU. False when the option is off.
+    alliance views, or older detections) it looks now, on FRC_DETECT_DEVICE or default_device(). False when the option is off.
     Missing weights or any failure: a message, and the match goes on without headings (none of an earlier run stay)."""
     if not enabled():
         return False
@@ -1011,7 +1020,7 @@ def main() -> int:
                     help="cut: only store the pictures of every robot in --crops")
     ap.add_argument("--crops", type=Path, default=None, help="folder of stored pictures (read; written by --only cut)")
     ap.add_argument("--step", type=int, default=None, help=f"frames between looks (default {LOOK_STEP}; cut 3)")
-    ap.add_argument("--device", default=None, help="cpu | cuda:0 | auto (default FRC_DETECT_DEVICE, else cpu)")
+    ap.add_argument("--device", default=None, help="cpu | mps | cuda:0 | auto (default FRC_DETECT_DEVICE, else a Mac's graphics, else cpu)")
     a = ap.parse_args()
     ms, bad = [m for m in a.match.split(",") if m], 0
     if a.only == "cut" and a.crops is None:
