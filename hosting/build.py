@@ -53,11 +53,13 @@ REVIEW_PLACEHOLDER = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8
 def review_csp(csp: str) -> str:
     """The site's policy with CLIPS_HOST added to media-src and without the visitor counter (the unlisted page is not
     counted), and nothing else changed."""
-    for old, new in ((" " + ANALYTICS, ""), ("media-src 'self' blob:;", f"media-src 'self' blob: {CLIPS_HOST};")):
-        if csp.count(old) != 1:
-            raise SystemExit(f"build: the site policy no longer has exactly one {old!r}; update review_csp()")
-        csp = csp.replace(old, new)
-    return csp
+    parts = [p.split() for p in csp.split(";")]
+    scripts, media = ([p for p in parts if p[:1] == [name]] for name in ("script-src", "media-src"))
+    if media != [["media-src", "'self'", "blob:"]] or len(scripts) != 1 or scripts[0].count(ANALYTICS) != 1 or csp.count(ANALYTICS) != 1:
+        raise SystemExit("build: the site policy's media-src or visitor counter is not what it was; update review_csp()")
+    scripts[0].remove(ANALYTICS)
+    media[0].append(CLIPS_HOST)
+    return "; ".join(" ".join(p) for p in parts)
 
 
 def replay_scripts(folder: Path, csp: str) -> list[Path]:

@@ -925,8 +925,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   no-cache` and a Content-Security-Policy that allows only the page's own files plus YouTube's player script
   (`https://www.youtube.com/iframe_api`, `https://www.youtube.com/s/player/`), player frame
   (`https://www.youtube.com`), the 3D field's one three.js file
-  (`https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`) and, for the hosted site only, Cloudflare's visitor
-  counter (`https://static.cloudflareinsights.com/beacon.min.js/`; `hosting/README.md`, "Visitor numbers").
+  (`https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`) and Cloudflare's visitor
+  counter, which only the hosted site has (`https://static.cloudflareinsights.com/beacon.min.js/`; `hosting/README.md`, "Visitor numbers").
 - Hosted copy: https://frcscout.app (Cloudflare; see `hosting/README.md` for deploy, data sync and roll
   back). `dashboard/` plus `data/dashboard/` as `/data/` is the whole app. The local file is unavailable there (the
   page detects that and uses YouTube). The CSP header is copied from `server.py` at deploy time. `meta.json`

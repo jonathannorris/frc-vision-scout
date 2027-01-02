@@ -93,8 +93,16 @@ def test_the_review_page_has_the_clips_and_is_not_counted():
     assert review.pop("media-src") == [*site.pop("media-src"), build.CLIPS_HOST]
     assert review.pop("script-src") == site.pop("script-src")[:-1]
     assert review == site
-    with pytest.raises(SystemExit, match="update review_csp"):           # a policy it does not know stops the build
-        build.review_csp(server.CSP.replace(server.ANALYTICS, ""))
+    for other in ("", server.ANALYTICS + "v1", f"{server.ANALYTICS} {server.ANALYTICS}"):     # a policy it does not know stops the build
+        with pytest.raises(SystemExit, match="update review_csp"):
+            build.review_csp(server.CSP.replace(server.ANALYTICS, other))
+
+
+def test_the_live_check_takes_the_policies_from_the_build():
+    live = load("hosting_live_files", ROOT / "hosting" / "live_files.py")
+    text = build.headers(server.CSP) + build.vary(server.APP_PAGES, server.EXACT_PAGES)
+    assert live.policies(text) == {"/*": server.CSP, "/review/*": build.review_csp(server.CSP)}
+    assert "/review/" in live.PAGES and "/" in live.PAGES
 
 
 def test_robots_and_sitemap_are_published():

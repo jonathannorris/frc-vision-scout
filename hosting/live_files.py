@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENT = re.compile(rb'(<meta name="agent:(?:instructions|endpoint|method|documentation)" content="[^"]*">)+')
 HEAD = {"User-Agent": "frc-vision-scout-check", "Accept": "*/*"}       # without "*/*" Cloudflare adds its analytics script to the pages
 SECURITY = ("content-security-policy", "x-content-type-options", "referrer-policy")
-PAGES = ("/", "/app", "/events", "/js/app.js", "/style.css")
+PAGES = ("/", "/app", "/events", "/js/app.js", "/style.css", "/review/")
 
 
 def address(file: str) -> str | None:
@@ -39,17 +39,22 @@ def get(url: str) -> tuple[int, bytes, dict]:
         return e.code, b"", {}
 
 
+def policies(headers: str) -> dict[str, str]:
+    """{"/*": the site's policy, "/review/*": the review page's}, from a build's own _headers: an older build is compared with its own."""
+    blocks = (b.strip().splitlines() for b in headers.split("\n\n"))
+    return {b[0].strip(): m.group(1).strip() for b in blocks if b and (m := re.search(r"^  Content-Security-Policy: (.+)$", "\n".join(b), re.M))}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("public", type=Path, nargs="?", default=ROOT / "hosting/public")
     ap.add_argument("--site", default="https://frcscout.app")
     ap.add_argument("--times", type=int, default=2)
     a = ap.parse_args(argv)
-    sys.path.insert(0, str(ROOT / "dashboard"))
-    from server import CSP
     files = sorted(str(p.relative_to(a.public)) for p in a.public.rglob("*") if p.is_file())
     if "app.html" not in files:
         raise SystemExit(f"{a.public} is no built site: run hosting/build.py")
+    policy = policies((a.public / "_headers").read_text(encoding="utf-8"))
     bad, asked = set(), 0
     for k in range(a.times):
         for f in files:
@@ -63,8 +68,8 @@ def main(argv=None) -> int:
             time.sleep(5)
     for p in PAGES:
         code, _, h = get(a.site + p)
-        if h.get("content-security-policy") != CSP:
-            bad.add(f"{p}: the policy is not the one in dashboard/server.py")
+        if h.get("content-security-policy") != policy["/review/*" if p.startswith("/review/") else "/*"]:
+            bad.add(f"{p}: the policy is not the one in the build's _headers")
         bad |= {f"{p}: no {x}" for x in SECURITY if x not in h}
     print(f"{len(files)} files built, {asked} requests, {len(bad)} differences", *(f"DIFFERENT {x}" for x in sorted(bad)), sep="\n")
     return int(bool(bad))

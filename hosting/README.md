@@ -253,19 +253,20 @@ Cloudflare Web Analytics, on since 2 January 2027 (the owner's choice). To see t
 site `frcscout.app` ([direct link](https://dash.cloudflare.com/?to=/:account/web-analytics)).
 
 - **How it works:** Cloudflare adds its script to each HTML page on the way to a browser; it is not in our files. The security policy allows that
-  one script (`ANALYTICS` in `dashboard/server.py`) and nothing else on its host. The address ends with a `/` because Cloudflare adds a version to it.
+  one script (`ANALYTICS` in `dashboard/server.py`) and not the rest of its host. The address ends with a `/` because Cloudflare adds a version to it.
   The report goes to the page's own address, `/cdn-cgi/rum`, which Cloudflare answers before the Worker. So `connect-src` did not change.
-- **What is measured:** page views, visits (a page view that comes from another site or from nowhere), the page's address without what follows `?` or `#`,
-  the page before it, country, browser, system, kind of device, and how fast the page loaded. It counts visits, not persons.
+- **What is measured:** page views, visits (a page view that comes from another site or from nowhere), the page's address and the one before it (the script leaves out what follows `?` or `#`),
+  country, browser, system, kind of device, and how fast the page loaded. It counts visits, not persons.
 - **Page changes inside the app are counted**, also where the browser loads nothing anew (tried on 2 January 2027 with a click, a tab and the Queue page, in
   Chrome and with the two older ways the script falls back to). Two things to know: in Chrome each letter typed into the Queue page's search is one
-  more view of `/queue` (the letters themselves are not sent), and going back may not be counted there.
+  more view of `/queue` (the script does not report the letters; the browser's `Referer` header can carry them to Cloudflare, as with every request to the site), and going back may not be counted there.
 - **Not counted:** visitors from the EU, the EEA, the UK and Switzerland (this site's setting in Web Analytics), browsers that block the script, the markdown pages, downloads and
   everything on `data.frcscout.app`, and the unlisted review page, whose policy leaves the script out (`review_csp()` in `build.py`).
 - **Cookies:** none. [Cloudflare's documentation](https://developers.cloudflare.com/use-cases/performance/monitoring/) says that it measures without cookies
   and [does not collect or use visitors' personal data](https://developers.cloudflare.com/web-analytics/about/). The script of that day has no code for cookies or browser storage.
 - `live_files.py` gets the pages without the script (Cloudflare adds it only for a browser's `Accept` header), so its comparison is unchanged.
-- To turn it off: take `ANALYTICS` out of the policy, or switch the site off in Web Analytics.
+  It checks both policies, the site's and the review page's, against the build's own `_headers`.
+- To turn it off: switch the site off in Web Analytics. To close the policy again too, take out `ANALYTICS` in `dashboard/server.py`, its use in `review_csp()` and their tests.
 
 ## Publish data (after an export)
 

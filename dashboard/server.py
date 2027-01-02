@@ -54,8 +54,8 @@ YT_FRAME = "https://www.youtube.com"
 # replay imports nothing else from outside).
 THREE_JS = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
 # Cloudflare Web Analytics, the hosted site's visitor numbers (the owner's choice, 2 Jan 2027; hosting/README.md, "Visitor numbers").
-# Cloudflare itself adds the script to each page, as beacon.min.js/<version>: the "/" at the end allows every version of this one
-# script and nothing else on that host. It reports to the page's own address (/cdn-cgi/rum), which connect-src 'self' covers.
+# Cloudflare itself adds the script to each page, as beacon.min.js/<version>: the "/" at the end allows every version of this
+# script, and not the rest of that host. It reports to the page's own address (/cdn-cgi/rum), which connect-src 'self' covers.
 ANALYTICS = "https://static.cloudflareinsights.com/beacon.min.js/"
 # the hosted site's data files and team icons, on their own address (js/datahome.js, js/teamicons.js); library/ stays on this one
 DATA_HOST = "https://data.frcscout.app"
