@@ -24,6 +24,11 @@ test("scoring right after a hidden start never reads as earlier than the picture
   assert.match(at(5.6, 5.43, 9.17), /first 6 seconds\. Scoring at 6 to 9 s\./);
   assert.match(at(0, 0.4, 2.1), /Scoring at 0 to 2 s\./);
 });
+test("two bursts that meet in whole seconds read as one", () => {
+  const say = (...b) => autoWords({ ...robot(0), bursts: [] }, b.map(([t0, t1, pass]) => ({ t0, t1, pass })));
+  assert.match(say([5, 7], [13.9, 15.8], [16.1, 17.2]), /Scoring at 5 to 7 s and 14 to 17 s\./);
+  assert.match(say([14, 16], [17, 18], [16, 17, true]), /Scoring at 14 to 16 s and 17 to 18 s\. Passing at 16 to 17 s\./);
+});
 test("a robot first seen on the other alliance's half: its start is not known, its times stay", () => {
   const m = meta(163, 0); m.auto.robots.R2.start = { x: null, lane: null, other_half: true };
   assert.equal(startUnknown(m.auto.robots.R2), true); assert.equal(startUnknown(robot(0)), false); assert.equal(startUnknown(robot(4.2)), true); assert.equal(matchNotShown(m), 0);

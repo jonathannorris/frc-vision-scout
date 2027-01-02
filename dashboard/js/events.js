@@ -143,7 +143,7 @@ export class EventsView {
 
   strength(focus) {
     const el = $("evsStrong"), set = (v, back) => { Object.assign(this.pick, v); this.strength(back); };
-    el.innerHTML = strengthList(this.strong.S, this.strong.lines, this.pick);
+    el.innerHTML = strengthList(this.strong.S, this.strong.lines, { ...this.pick, offs: this.lines.some(isOff) });
     bindHelp(el);
     el.onclick = (e) => {
       const b = e.target.closest("button");

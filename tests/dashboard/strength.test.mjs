@@ -47,6 +47,7 @@ test("the list: dashes, how much of an event we saw, a district, and no OPR befo
   assert.match(html, /10 of 80 matches/); assert.doesNotMatch(strengthList(S, lines, { ...pick, measure: "epa" }), /10 of 80 matches/);
   assert.match(html, /1 event without enough robots in our count is at the end\. 1 event with numbers for fewer than 24 robots is not listed\. EPA here is for fuel alone/);
   assert.match(html, /EPA\.<button[^>]*class="help"[^>]*>\?<\/button><span class="help-box" popover[^>]*>The grey bar runs/);
+  assert.doesNotMatch(html, /Off-season/); assert.match(strengthList(S, lines, { ...pick, offs: true }), /not listed\. Off-season events are left out\. EPA here/);
   const ont = strengthList(S, lines, { ...pick, district: "Ontario" }); assert.equal(ont.match(/<li>/g).length, 1); assert.match(ont, /<option selected>Ontario/);
   assert.doesNotMatch(strengthList(S, lines, { ...pick, measure: "epa", district: "Ontario" }), /at the end|not listed/); // the note is about the district
   assert.equal(strengthList(S, lines, { ...pick, district: "Gone" }).match(/<li>/g).length, 3);
