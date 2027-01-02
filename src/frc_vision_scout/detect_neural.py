@@ -22,12 +22,12 @@ FORMAT = 1
 CHECK = 3          # pictures compared at the load, and then pictures with robots
 LOOK_FOR = 30      # until those are found: every picture with a strong box, and every 30th without one
 LATER = 1000       # afterwards every 1,000th picture
-GIVE_UP = 3        # pictures whose strong boxes disagree, and over a tenth of those compared: then the program is not trusted. Half precision
-#                    moves one box in some 200 pictures (one edge by 9 to 12 pixels), a wrong program nearly every one
+GIVE_UP, RECENT = 3, 20      # so many of the last 20 comparisons with a moved box (Moved): the program is not trusted. Half precision moves one
+#                              edge by 9 to 12 pixels in some 200 pictures
 
 
-class BoxesDisagree(ValueError):
-    """The numbers agree, one picture's strong boxes do not."""
+class Moved(ValueError):
+    """A picture with the same robots, but a strong box lies a little elsewhere, or a box hardly strong is only in one of the two."""
 
 
 def digest(path):
@@ -211,7 +211,7 @@ def reference(net, x, h, w, conf, iou):
 
 
 def check(ref, got, expected, rows):
-    """Worst per-head median on a single frame. Also reject missing, extra or displaced strong detections."""
+    """Worst per-head median on a single frame. Also reject missing, extra or displaced strong detections; Moved for a small shift."""
     if len(ref) != 9 or len(got) != 9:
         raise ValueError("wrong number of finder outputs")
     worst = 0.
@@ -222,16 +222,29 @@ def check(ref, got, expected, rows):
         if error > .2:
             raise ValueError(f"o{i} median error {error:.3g} against PyTorch")
         worst = max(error, worst)
+    moved = False
     for left, right in ((expected, rows), (rows, expected)):
         used = set()
         for r in left[left[:, 4] >= .3]:
             near = (right[:, 5] == r[5]) & (abs(right[:, 4] - r[4]) <= .15)
             near &= np.max(abs(right[:, [0, 1, 2, 3, 6, 7]] - r[[0, 1, 2, 3, 6, 7]]), axis=1) <= 8
             candidates = set(np.flatnonzero(near)) - used
-            if not candidates:
-                raise BoxesDisagree("strong finder boxes or bumper points disagree with PyTorch")
-            used.add(min(candidates, key=lambda j: abs(right[j, 4] - r[4])))
+            if not candidates and not (r[4] < .4 or same_robot(r, right).any()):
+                raise ValueError("strong finder boxes or bumper points disagree with PyTorch")
+            moved |= not candidates
+            if candidates:
+                used.add(min(candidates, key=lambda j: abs(right[j, 4] - r[4])))
+    if moved:
+        raise Moved("strong finder boxes moved a little against PyTorch, too often")
     return worst
+
+
+def same_robot(r, rows):
+    """Boxes of the same colour and confidence that cover the same place, the bumper point within a fifth of the width (8 to 16 pixels)."""
+    side = np.minimum(rows[:, 2:4], r[2:4]) - np.maximum(rows[:, :2], r[:2])
+    both = np.prod(np.maximum(side, 0), axis=1)
+    area = np.prod(rows[:, 2:4] - rows[:, :2], axis=1) + np.prod(r[2:4] - r[:2])
+    return (rows[:, 5] == r[5]) & (abs(rows[:, 4] - r[4]) <= .15) & (both >= .8 * (area - both)) & (np.max(abs(rows[:, 6:8] - r[6:8]), axis=1) <= np.clip(.2 * (r[2] - r[0]), 8, 16))
 
 
 class Finder:
@@ -256,7 +269,7 @@ class Finder:
         spec = specification(self.sha, h + (-h % 32), w, self.versions)
         path = cached(self.root, spec, lambda dest: export(self.ct, self.net, spec["input"], dest))
         model = self.ct.models.CompiledMLModel(str(path), compute_units=self.ct.ComputeUnit.CPU_AND_NE)
-        state = dict(key=path.parent.name, checked=0, with_robots=0, disagreed=0, worst_median=0., pictures=0)
+        state = dict(key=path.parent.name, checked=0, with_robots=0, moved=0, worst_median=0., pictures=0)
         for crop in examples:
             x = picture(crop)
             got = predict(model, x)
@@ -267,25 +280,24 @@ class Finder:
         return model
 
     def compare(self, state, x, got, rows, h, w):
-        """One picture against PyTorch on the processor. Raises when the numbers differ, a sure robot has no box at all, or boxes disagree too often."""
+        """One picture against PyTorch on the processor; raises when they disagree, or when boxes moved a little in GIVE_UP of the last RECENT."""
         ref, expected = reference(self.net, x, h, w, self.conf, self.iou)
         state["checked"] += 1
+        state["recent"] = state.get("recent", [])[1 - RECENT:] + [0]
         try:
             state["worst_median"] = max(state["worst_median"], check(ref, got, expected, rows))
-        except BoxesDisagree:
-            state["disagreed"] += 1
-            state["again"] = True
-            lost = (expected[:, 4] >= .6).any() and not (rows[:, 4] >= .3).any()
-            if lost or state["disagreed"] >= GIVE_UP and state["disagreed"] > .1 * state["checked"]:
+        except Moved:
+            state["moved"] += 1
+            state["recent"][-1] = 1
+            if sum(state["recent"]) >= GIVE_UP:
                 raise
             return
-        state.pop("again", None)
         state["with_robots"] += bool((expected[:, 4] >= .3).any())
 
     def due(self, state, rows):
         """The first pictures of a video often show no robot, so the check at the load may have compared no box at all."""
         n = state["pictures"]
-        if state.get("again"):           # the last one disagreed: compare on until one agrees
+        if state.get("recent", [0])[-1]:       # boxes had moved in the last one: compare on until one agrees
             return True
         if state["with_robots"] < CHECK:
             return bool((rows[:, 4] >= .3).any()) or n % LOOK_FOR == 0
